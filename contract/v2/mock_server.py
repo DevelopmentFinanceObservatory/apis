@@ -334,7 +334,10 @@ class Ctx:
 
     @property
     def token(self) -> bool:
-        return self.request.headers.get("authorization", "").lower().startswith("bearer ")
+        headers = self.request.headers
+        return "x-api-key" in headers or headers.get("authorization", "").lower().startswith(
+            "bearer "
+        )
 
     @property
     def curator(self) -> bool:
@@ -3038,11 +3041,16 @@ def request_checks(ctx: Ctx, handler: Any) -> Response | None:
         return ctx.problem("forbidden", "This route answers first-party origins only.")
     reads_credential = name in READS_CREDENTIAL
     if reads_credential and "x-api-key" in headers:
-        return ctx.problem(
-            "request_invalid",
-            "/v2 reads its credential from Authorization alone.",
-            parameter="X-API-Key",
-        )
+        key = headers["x-api-key"].strip()
+        sent = headers.get("authorization")
+        if sent is not None and sent.partition(" ")[2].strip() != key:
+            return ctx.problem(
+                "request_invalid",
+                "X-API-Key and Authorization hold different credentials. Send one.",
+                parameter="X-API-Key",
+            )
+        if not key.startswith("dfo_"):
+            return ctx.problem("invalid_api_key", "The API key is not valid.")
     if reads_credential and len(headers.getlist("authorization")) > 1:
         return ctx.problem(
             "request_invalid", "Send one Authorization header.", parameter="Authorization"

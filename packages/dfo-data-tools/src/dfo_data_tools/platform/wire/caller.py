@@ -242,6 +242,9 @@ VERIFIED_VISITOR_LOG_FIELDS = "verified_visitor_log_fields"
 """Request state set by the visitor verifier after authenticating the token."""
 SERVICE_ACCOUNT_LOG_FIELDS = "service_account_log_fields"
 """Request state set by the verified service-account rollout."""
+WITHHOLD_CLAIMS = "withhold_claimed_identity"
+"""Request state set true where nothing in front of the service checks the ID token, so its
+`email` and `aud` are whatever the client wrote and `log_request` leaves them out."""
 
 
 def log_request(
@@ -252,13 +255,16 @@ def log_request(
     headers: Mapping[str, str],
     verified_visitor: Mapping[str, str] | None = None,
     service_account: Mapping[str, object] | None = None,
+    withhold_claims: bool = False,
 ) -> None:
     """Log one line for a finished request with the caller's claimed identity and the
     SDK client its `X-DFO-Client` header names.
 
-    `status` is `None` when the request ended without a response.
+    `status` is `None` when the request ended without a response. `withhold_claims` leaves out
+    `caller_email` and `caller_aud` (`WITHHOLD_CLAIMS`).
     """
     caller = caller_identity_from_headers(headers)
+    claims = {} if withhold_claims else {"caller_email": caller.email, "caller_aud": caller.aud}
     user_agent = headers.get("user-agent")
     _log.info(
         "request",
@@ -269,8 +275,7 @@ def log_request(
                 "http_status": status,
                 "user_agent": _clip(user_agent) if user_agent is not None else None,
                 "caller_token_present": caller.token_present,
-                "caller_email": caller.email,
-                "caller_aud": caller.aud,
+                **claims,
                 **client_fields_from_headers(headers),
                 **(verified_visitor or {}),
                 **(service_account or {}),

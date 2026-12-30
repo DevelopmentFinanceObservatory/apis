@@ -15,7 +15,7 @@ Generated from `openapi.yaml` by `policy.py`.
 | `GET /v2/datasets/{id}/versions` | short | — | capacity_exhausted, request_invalid, not_found, dataset_unknown, version_unknown, dataset_not_carried_over, internal_error, service_unavailable |
 | `GET /v2/datasets/{id}/versions/{cv}` | short | — | capacity_exhausted, request_invalid, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable |
 | `GET /v2/datasets/{id}/versions/{cv}/data` | [{'class': 'no-store', 'when': 'a file (the 302)'}, {'class': 'short', 'when': 'format=json'}] | file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing. | request_invalid, unauthenticated, invalid_api_key, allowance_exhausted, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error |
-| `GET /v2/jobs/{id}` | no-store | — | capacity_exhausted, not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable |
+| `GET /v2/jobs/{id}` | no-store | — | capacity_exhausted, not_found, request_invalid, unauthenticated, invalid_api_key, rate_limited, internal_error, service_unavailable |
 | `GET /v2/graph/node` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
 | `GET /v2/graph/node/detail` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
 | `GET /v2/graph/node/members` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
@@ -70,7 +70,7 @@ A breaking change is one a client written against this document can fail on: rem
 
 | Tier | Limit | Value |
 | --- | --- | --- |
-| All | description | Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. A version request counts against the read-heavy limit by minute alone and adds nothing to the daily read-heavy count. The build limits, by minute and by day, count one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request use none, and a caller at either limit still gets the first two. X-RateLimit headers on a version request show the minute's read-heavy count, whether or not it starts a build, and on a 429 from a build limit the count of that limit. |
+| All | description | Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. A version request counts against the read-heavy limit by minute alone and adds nothing to the daily read-heavy count. The build limits, by minute and by day, count one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request use none, and a caller at either limit still gets the first two. X-RateLimit headers on a version request show the minute's read-heavy count, whether or not it starts a build, and on a 429 from a build limit the count of that limit. call counts every request made with an API key that one of the other limits meters, by minute and by day for the whole account, beside that limit. Requests with a website token do not count toward it, and a DELETE of a component or a patch of published false alone on a published component counts toward it by minute alone. An account can have limits of its own. A higher call limit raises the account's other limits in proportion for requests made with its API keys, a higher daily one counts those requests apart from its website token's, and a lower one refuses first. A key can have a daily cap below its account's call limit, and a key at its cap answers 429 allowance_exhausted while the account's other keys work. |
 | anonymous | answer | minute 20, day 1000 |
 | anonymous | build | minute 10, day 200 |
 | anonymous | write | minute 20, day 500 |
@@ -84,6 +84,7 @@ A breaking change is one a client written against this document can fail on: rem
 | signed-in | read-heavy | minute 120, day 10000 |
 | signed-in | component_writes | day 500 |
 | signed-in | cite | day 50 |
+| signed-in | call | minute 600, day 10000 |
 | signed-in | largest_build | rows 2000000, source_requests 800 |
 | first-party | answer | minute 600 |
 | first-party | build | minute 300 |

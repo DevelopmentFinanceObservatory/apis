@@ -57,13 +57,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _TRUTHY_VALUES = frozenset({"1", "true"})
+_FALSY_VALUES = frozenset({"", "0", "false"})
 
 
 class _SurfaceFlags(BaseSettings):
     """Read mount flags on each call. Only `1` and `true` enable a flag, ignoring case
-    and surrounding whitespace. Unset and unrecognised values are false. The worker flag
-    selects a separate ASGI app for its `/internal/` route, outside the platform
-    `Surface` prefix.
+    and surrounding whitespace. Unset and unrecognised values are false, except that an
+    unrecognised `public_edge` is refused. The worker flag selects a separate ASGI app for its
+    `/internal/` route, outside the platform `Surface` prefix.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
@@ -75,6 +76,7 @@ class _SurfaceFlags(BaseSettings):
     graph_cold_on_missing: bool = False
     warm_cold_fallback: bool = False
     warm_before_ready: bool = False
+    public_edge: bool = False
     startup_timings: bool = False
     v2_mount_service: bool = False
     v2_mount_datasets: bool = False
@@ -104,6 +106,15 @@ class _SurfaceFlags(BaseSettings):
     @classmethod
     def _parse_flag(cls, value: object) -> object:
         return lenient_bool(truthy=_TRUTHY_VALUES, strip=True)(value)
+
+    @field_validator("public_edge", mode="before")
+    @classmethod
+    def _parse_public_edge(cls, value: object) -> object:
+        """Refuse a value that is neither on nor off. Read as off, a misspelt one would leave a
+        service that anyone can reach without its checks."""
+        if isinstance(value, str) and value.strip().lower() not in _TRUTHY_VALUES | _FALSY_VALUES:
+            raise ValueError("DFO_PUBLIC_EDGE is true or false")
+        return cls._parse_flag(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,6 +431,12 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             from dfo_apis.datasets.runtime.config import PrincipalSettings
 
             grant_settings = PrincipalSettings()
+        if flags.public_edge:
+            from dfo_apis.public_edge import check_settings
+            from dfo_data_tools.platform.runtime.config import CallerSettings
+
+            edge_caller = settings.caller if settings is not None else CallerSettings.from_env()
+            check_settings(principals=grant_settings, caller=edge_caller)
         if flags.datasets_surface:
             link = datasets_link()
         v2: FastAPI | None = None
@@ -475,6 +492,16 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        if flags.public_edge:
+            from dfo_apis.datasets.admission.principals import Principals
+            from dfo_apis.public_edge import RequireServiceAccount
+
+            assert grant_settings is not None  # refused above without the settings it needs
+            app.add_middleware(
+                RequireServiceAccount,
+                principals=Principals.resolve(settings=grant_settings, record_reads=True),
+                caller=edge_caller,
+            )
         if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
@@ -509,6 +536,10 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             install_readiness_probes(app, graph_deps)
         if flags.warm_before_ready:
             _install_readiness(app)
+        if flags.public_edge:
+            from dfo_apis.public_edge import install_client_address
+
+            install_client_address(app)
     log_event(
         logger,
         logging.INFO,

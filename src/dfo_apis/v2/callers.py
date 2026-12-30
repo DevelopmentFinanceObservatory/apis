@@ -7,15 +7,17 @@ or a refusal. The trust rules are data. `TRUST_RULES` maps each kind of credenti
 that resolves a caller (`Site`), which sources it reads and in what order. The resolver
 memoises its answer per site on the request, so every reader at one site sees one caller.
 
-At the `ROUTE` site (`v2_caller`), a verified website visitor token comes first, then a
-Datasets principal with any grant, then a caller a relay vouches for with
-`x-dfo-caller-principal` in `x-dfo-caller`, then the client address. A vouched Studio
+At the `ROUTE` site (`v2_caller`), a verified API key comes first (`api_keys.presented_key`),
+where this service verifies keys, then a verified website visitor token, then a
+Datasets principal with any grant that names no other caller, then a caller a relay vouches for
+with `x-dfo-caller-principal` in `x-dfo-caller`, then the client address. A vouched Studio
 conversation counts under the caller it serves, which the harness names in `x-dfo-end-caller`
 (`END_CALLER_HEADER`): the `user:` account or `ip:` visitor the website identified for the
 turn. A conversation that names no end caller counts as an anonymous caller keyed by the
 conversation. `x-dfo-end-caller` beside any other caller is ignored.
 
-At the `COMPONENT_WRITE` site (`component_caller`), a visitor token comes first. A tokenless
+At the `COMPONENT_WRITE` site (`component_caller`), an API key or a visitor token comes first. A
+tokenless
 writer needs a relay, vouched by a Datasets grant or the caller principal, that names the
 visitor's `ip:` address, in `x-dfo-end-caller` when present and `x-dfo-caller` otherwise. It is
 anonymous and ownerless, even when its relay has a Datasets grant.
@@ -33,9 +35,14 @@ IPv6 address keyed by its /56 (`IPV6_PREFIX`). Otherwise it is `unresolved` for 
 service cannot name by address, as v1's analysis share does. A key an upstream names in
 `x-dfo-caller` is the upstream's digest, taken as named.
 
-A visitor credential that fails its check answers `401` (`access.verify_bearer`). A request
+A key's caller is its account, exactly as the account's user token names it, so the two share
+their components, scopes and, unless the account has raised limits, their counts
+(`limits.ledger.class_count_keys`).
+
+A visitor credential that fails its check answers `401` (`access.verify_bearer`), and so does a key
+the website does not know. A request
 whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` answers `401
-unauthenticated` at a route when no visitor token or Datasets grant precedes it, and with a
+unauthenticated` at a route when no visitor token precedes it, and with a
 guest token when no Datasets grant vouches for the relay. A vouched request whose
 `x-dfo-caller` is missing, repeated or malformed answers `400 request_invalid`, as v1 answers
 it, and so does a conversation whose `x-dfo-end-caller` is repeated or is not a `user:` or
@@ -56,7 +63,15 @@ from fastapi import Request
 from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Grant, Principal, Principals
 from dfo_apis.datasets.runtime.config import PrincipalSource
-from dfo_apis.v2.access import ADDRESS_KEY, Visitor, relayed, token_verifier, verify_bearer
+from dfo_apis.v2.access import (
+    ADDRESS_KEY,
+    USER_SCOPES,
+    Visitor,
+    relayed,
+    token_verifier,
+    verify_bearer,
+)
+from dfo_apis.v2.api_keys import KeyedAccount, presented_key
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.wire.caller import (
@@ -88,6 +103,7 @@ class Credential(StrEnum):
     GUEST_TOKEN = "guest_token"
     USER_TOKEN = "user_token"
     FIRST_PARTY_TOKEN = "first_party_token"
+    API_KEY = "api_key"
     DATASETS_GRANT = "datasets_grant"
     RELAYED_ACCOUNT = "relayed_account"
     RELAYED_ADDRESS = "relayed_address"
@@ -105,6 +121,8 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         Credential.USER_TOKEN: Tier.SIGNED_IN,
         # A website-signed ES256 token with tier claim `first-party`.
         Credential.FIRST_PARTY_TOKEN: Tier.FIRST_PARTY,
+        # A key whose tag this service verified and whose account the website named.
+        Credential.API_KEY: Tier.SIGNED_IN,
         # A Datasets principal with any grant: an `x-dfo-principal` secret, or in account mode
         # a verified `x-dfo-service-token` of an allowlisted service account.
         Credential.DATASETS_GRANT: Tier.FIRST_PARTY,
@@ -146,6 +164,7 @@ class Site(StrEnum):
 class Source(StrEnum):
     """A step of a site's resolution."""
 
+    API_KEY = "api_key"
     VISITOR_TOKEN = "visitor_token"
     DATASETS_GRANT = "datasets_grant"
     VOUCHED_CALLER = "vouched_caller"
@@ -157,12 +176,18 @@ class Source(StrEnum):
 SITE_RULES: Mapping[Site, tuple[Source, ...]] = MappingProxyType(
     {
         Site.ROUTE: (
+            Source.API_KEY,
             Source.VISITOR_TOKEN,
             Source.DATASETS_GRANT,
             Source.VOUCHED_CALLER,
             Source.CLIENT_ADDRESS,
         ),
-        Site.COMPONENT_WRITE: (Source.VISITOR_TOKEN, Source.RELAYED_ADDRESS, Source.REFUSE),
+        Site.COMPONENT_WRITE: (
+            Source.API_KEY,
+            Source.VISITOR_TOKEN,
+            Source.RELAYED_ADDRESS,
+            Source.REFUSE,
+        ),
         Site.RATE_WINDOW: (Source.RELAYED_ADDRESS, Source.CLIENT_ADDRESS),
     }
 )
@@ -183,6 +208,8 @@ class V2Caller:
     scopes: frozenset[str] = frozenset()
     token: bool = False
     credential: Credential = Credential.ADDRESS
+    keyed: KeyedAccount | None = None
+    """The account and limits of the API key that proved the caller, when one did."""
 
     @property
     def count_keys(self) -> tuple[str, ...]:
@@ -230,10 +257,11 @@ def resolve(
     """The caller of `request` at `site`, read by `SITE_RULES` and resolved once per site.
 
     Raises:
-        access.BearerRefused: `401` for a visitor credential that fails its check.
+        access.BearerRefused: `401` for a visitor credential or an API key that fails its check.
         ProblemError: `401 unauthenticated` for a caller principal that fails its check, or a
             tokenless component write no relay vouches for, and `400 request_invalid` for a
-            vouched request with no well-formed caller.
+            vouched request with no well-formed caller. `503 upstream_unavailable` for a key
+            that could not be checked.
     """
     return _memoised(request, site, _Inputs(caller=caller, principals=principals))
 
@@ -252,14 +280,18 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
     caller = inputs.caller
     for source in SITE_RULES[site]:
         match source:
+            case Source.API_KEY:
+                if account := presented_key(request):
+                    return _keyed_caller(request, account)
             case Source.VISITOR_TOKEN:
                 if visitor := _verified_visitor(request):
                     return _visitor_caller(request, visitor, inputs)
             case Source.DATASETS_GRANT:
-                # A protected operation already checked the grant. If the relay also
-                # names a caller, verify that proof and charge the visitor below.
-                admitted = getattr(request.state, "principal", None)
-                if admitted is not None and request.headers.getlist(CALLER_PRINCIPAL_HEADER):
+                # A service that relays a request sends the caller it relays for. The proof of
+                # that caller is checked below, and the caller is charged in place of the service.
+                # This applies with `DFO_PUBLIC_EDGE` off too: a rule that waited for it would make
+                # every relayed visitor first-party while the relays already send a service token.
+                if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
                     continue
                 principal = inputs.principal(request)
                 if principal is not None and principal.grants and principal.label is not None:
@@ -336,6 +368,23 @@ def _address(request: Request, settings: CallerSettings) -> V2Caller:
     except CallerUnresolved:
         key = UNRESOLVED_CALLER
     return _proved(Credential.ADDRESS, key)
+
+
+def _keyed_caller(request: Request, account: KeyedAccount) -> V2Caller:
+    setattr(
+        request.state,
+        VERIFIED_VISITOR_LOG_FIELDS,
+        {"token_tier": "api-key", "api_key_id": account.key_id, "sub": account.account},
+    )
+    return V2Caller(
+        tier=TRUST_RULES[Credential.API_KEY],
+        key=account.account,
+        subject=account.account,
+        scopes=USER_SCOPES,
+        token=True,
+        credential=Credential.API_KEY,
+        keyed=account,
+    )
 
 
 def _verified_visitor(request: Request) -> Visitor | None:
@@ -468,9 +517,11 @@ def admit_operation(
 
 def publishes(request: Request, caller: V2Caller, *, principals: Principals) -> bool:
     """Whether `caller` may use the first-party answer options: a first-party token, or a
-    tokenless request with the `publish` grant."""
+    service's request for itself with the `publish` grant. One it relays for a visitor may not."""
     if caller.token:
         return caller.tier is Tier.FIRST_PARTY
+    if caller.credential is not Credential.DATASETS_GRANT:
+        return False
     return Grant.publish in principals.parse(request).grants
 
 

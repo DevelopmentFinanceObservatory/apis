@@ -19,9 +19,11 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.store import OperationState
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.v2 import jobs
+from dfo_apis.v2.api_keys import ApiKeyVerifier, IssuerUnavailable, KeyedAccount, key_hash
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_api_keys import SECRET, make_key
 from tests.apis.v2.test_versions_live import inline_builds_left
 
 _STATE: dict[str, OperationState] = {
@@ -510,3 +512,39 @@ def test_a_job_read_refuses_a_misplaced_credential_before_it_reads_the_job(
     problem = response.json()
     assert (response.status_code, problem["code"]) == (400, "request_invalid")
     assert problem["parameter"] == parameter
+
+
+@pytest.mark.parametrize("prefer", [{}, {"Prefer": "wait=5"}], ids=["at-once", "with-wait"])
+@pytest.mark.parametrize("header", ["X-API-Key", "Authorization"])
+@pytest.mark.parametrize(
+    ("key", "status", "code"),
+    [
+        ("dfo_k_forged", 401, "invalid_api_key"),
+        (make_key("r"), 401, "invalid_api_key"),
+        (make_key("u"), 503, "upstream_unavailable"),
+    ],
+    ids=["forged", "revoked", "uncheckable"],
+)
+def test_a_job_read_refuses_a_failed_api_key_before_it_reads_the_job(
+    monkeypatch: pytest.MonkeyPatch, key: str, status: int, code: str, header: str, prefer: dict
+):
+    class _Issuer:
+        def introspect(self, digest: str) -> KeyedAccount | None:
+            if digest == key_hash(make_key("u")):
+                raise IssuerUnavailable
+            return None
+
+    async def read_job(*_args: object) -> Job:
+        raise AssertionError("the job was read")
+
+    monkeypatch.setattr(jobs, "read_job", read_job)
+    app = build_v2_app(
+        [RouteGroup.JOBS],
+        datasets=SimpleNamespace(),  # type: ignore[arg-type]
+        api_keys=ApiKeyVerifier((SECRET,), _Issuer()),
+    )
+    sent = {header: key if header == "X-API-Key" else f"Bearer {key}", **prefer}
+
+    response = TestClient(app).get(f"/v2/jobs/job_{'0' * 26}", headers=sent)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)

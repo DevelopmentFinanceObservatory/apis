@@ -1318,6 +1318,9 @@ def _writes_client(monkeypatch, runtime):
         async def admit(self, request, work_class, **kwargs):
             return SimpleNamespace(caller=None, window=None)
 
+        async def count_call(self, caller):
+            pass
+
     monkeypatch.setattr(component_writes, "_admission", lambda runtime: _Admission())
     app = FastAPI()
     install_problem_handlers(app)

@@ -30,7 +30,7 @@ from dfo_apis.stores.database import (
     takedown_causes,
     v2_versions,
 )
-from dfo_apis.stores.database.component_counts import Count
+from dfo_apis.stores.database.component_counts import Count, keyed_count_key
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import HoldCharge, Withdrawal
@@ -310,20 +310,22 @@ def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int)
 
 
 def forget_caller(store: DatasetStore, caller_key: str) -> None:
-    """Remove a deleted caller's daily counts and stored charge keys."""
+    """Remove a deleted caller's daily counts and stored charge keys, those of its API keys'
+    requests (`keyed_count_key`) included."""
+    keys = [caller_key, keyed_count_key(caller_key)]
     with store.transaction() as tx:
         tx.execute(
             """
             WITH affected AS (
                 SELECT intent_key FROM datasets.component_settlement
-                WHERE counts ? %s ORDER BY intent_key FOR UPDATE
+                WHERE counts ?| %s::text[] ORDER BY intent_key FOR UPDATE
             )
-            UPDATE datasets.component_settlement AS s SET counts = s.counts - %s::text
+            UPDATE datasets.component_settlement AS s SET counts = s.counts - %s::text[]
             FROM affected WHERE s.intent_key = affected.intent_key
             """,
-            (caller_key, caller_key),
+            (keys, keys),
         )
-        tx.execute("DELETE FROM datasets.daily_count WHERE caller_key = %s", (caller_key,))
+        tx.execute("DELETE FROM datasets.daily_count WHERE caller_key = ANY(%s)", (keys,))
 
 
 def _lock_component(tx: Transaction, component_id: str) -> Mapping[str, object]:

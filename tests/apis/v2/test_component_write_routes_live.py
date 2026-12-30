@@ -42,6 +42,7 @@ from dfo_apis.stores.database.v2_versions import (
 )
 from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.v2 import component_render, components
+from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.component_access import STATE_HEX
 from dfo_apis.v2.components import DRAWING_PATH, LEGACY_PATH
 from dfo_apis.v2.datasets import drawing_router
@@ -60,6 +61,7 @@ from tests.apis.presentation.components import test_component_write_crash_live a
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as version_fixtures
 from tests.apis.v2.support import ComponentClient, schema_errors
+from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.test_versions_live import _rig, _sql
 from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -119,7 +121,7 @@ def saved_card_reader(monkeypatch):
         )
 
 
-def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_000):
+def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_000, api_keys=None):
     rig = _rig(store, tmp_path)
     settings = rig.runtime.settings.model_copy(update={"pin_open_daily_max": open_pins})
     rig = replace(rig, runtime=replace(rig.runtime, settings=settings))
@@ -129,6 +131,7 @@ def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_00
         component_store=presentation,
         component_writes=writes,
         allowed_origins=["https://site.test"],
+        api_keys=api_keys,
     )
     app.add_middleware(BufferedGzipMiddleware)
     return ComponentClient(app), rig
@@ -1351,6 +1354,54 @@ def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
         answer = _patch(client, path, change, owner, etag=etag)
     assert answer.status_code == 200, answer.text
     assert count() - before == counted
+
+
+def test_an_account_at_its_daily_calls_can_still_withdraw(store, presentation, tmp_path):
+    """A DELETE and a takedown patch are neither counted as daily calls nor refused by the
+    account's limit or the key's cap. Every other write is, one with a refused body and a
+    repeat that takes nothing down included."""
+    account = KeyedAccount(key_id="k", account="website-user", daily_limit=5, key_daily_limit=4)
+    client, _ = _writer_client(
+        store,
+        presentation,
+        tmp_path,
+        api_keys=ApiKeyVerifier((SECRET,), Issuer(account)),
+    )
+    owner = {"X-API-Key": SITE_KEY}
+
+    def calls() -> list[tuple[int]]:
+        return _sql(
+            "SELECT count FROM datasets.daily_count WHERE class = 'call' ORDER BY caller_key"
+        )
+
+    def refused(answer) -> None:
+        assert (answer.status_code, answer.json()["code"]) == (429, "allowance_exhausted")
+        assert answer.json()["params"] == {"allowance": "call"}
+
+    made = [
+        client.post(_PATH, json={"kind": "note", "text": text}, headers=owner)
+        for text in ("One", "Two")
+    ]
+    (first, etag), (second, second_etag) = [
+        (one.headers["location"], one.headers["etag"]) for one in made
+    ]
+    bad = _patch(client, first, {"published": "no"}, owner, etag=etag)
+    assert (bad.status_code, bad.json()["code"]) == (400, "request_invalid")
+    edited = _patch(client, first, {"text": "Edited"}, owner, etag=etag)
+    assert edited.status_code == 200, edited.text
+    # The four calls are one key's cap.
+    assert calls() == [(4,), (4,)]
+
+    refused(_patch(client, first, {"text": "Again"}, owner, etag=edited.headers["etag"]))
+    hidden = _patch(client, first, {"published": False}, owner, etag=edited.headers["etag"])
+    assert hidden.status_code == 200 and hidden.json()["published"] is False, hidden.text
+    # The same request sent again confirms the takedown, and a new one takes nothing down.
+    again = _patch(client, first, {"published": False}, owner, etag=edited.headers["etag"])
+    assert again.status_code == 200, again.text
+    refused(_patch(client, first, {"published": False}, owner, etag=hidden.headers["etag"]))
+    gone = client.delete(second, headers={**owner, "If-Match": second_etag})
+    assert gone.status_code == 200 and gone.json()["withdrawn"] is True, gone.text
+    assert calls() == [(4,), (4,)]
 
 
 def test_the_listed_scope_alone_curates_a_public_component(
