@@ -6,6 +6,7 @@ separate test checks that indexed five-tuples cannot form availability-sibling p
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import gzip
 import json
@@ -19,6 +20,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.families.values.bound_values import (
     five_tuple_member_facts,
+    identity_member_facts,
     shape_member_facts,
 )
 from dfo_apis.search.families.values.measure_election import (
@@ -519,9 +521,20 @@ def test_the_measure_family_holds_one_datasets_rows():
     assert provenances == {(CRS_PROVENANCE,)}
 
 
-def test_five_tuple_member_facts_reads_every_row_of_the_shapes_family():
+def test_five_tuple_member_facts_reads_every_row_of_the_shapes_family(monkeypatch):
     """A shape with the CRS slot keys reads every CRS row of its five-tuple, and no DAC1 row
-    of the same five-tuple."""
+    of the same five-tuple. The index builds each row's facts once, whichever reader and
+    dataset selection asks, and no caller can change them."""
+    index = copy.copy(get_index())
+    monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
+    built: list[str] = []
+
+    def build(*, row: StatVarRow, dataset: str | None = None) -> IndexMemberFacts:
+        if dataset is None:
+            built.append(row.dcid)
+        return IndexMemberFacts(row=row, dataset=dataset)
+
+    monkeypatch.setattr(bound_values_module, "IndexMemberFacts", build)
     shape, _ = _education_shape(education_aid_identity())
     shape = dataclasses.replace(
         shape,
@@ -545,6 +558,13 @@ def test_five_tuple_member_facts_reads_every_row_of_the_shapes_family():
     assert set(member_facts) == five_tuple_rows
     assert set(member_facts) > _search_family(education_aid_identity())
     assert five_tuple_rows.isdisjoint(_imputed_rows())
+    published = dataclasses.replace(shape, datasets=(CRS_PROVENANCE,))
+    for reader in (five_tuple_member_facts, identity_member_facts):
+        for asked in (shape, published):
+            assert reader(asked) == (member_facts, True)
+    assert sorted(built) == sorted(five_tuple_rows)
+    with pytest.raises(TypeError):
+        member_facts["added"] = next(iter(member_facts.values()))
 
 
 def test_slot_taxonomy_offers_the_one_value_of_a_slot_the_five_tuple_pins():

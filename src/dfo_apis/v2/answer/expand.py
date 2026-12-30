@@ -48,7 +48,7 @@ from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE
 from search.engine.sector_choices import NamedChoice, sector_readings
-from search.engine.withheld_figures import renderable, withhold, withhold_part
+from search.engine.withheld_figures import Rows, renderable, withhold, withhold_part
 from search.engine.withheld_options import Picks
 
 logger = logging.getLogger(__name__)
@@ -295,17 +295,26 @@ async def _read_one(
         sink.refused[position] = part
 
 
-def withheld(expanded: Expanded, withdrawn: frozenset[str] | None) -> Expanded:
-    """`expanded` without the figures of the datasets `withdrawn`, or of every dataset when it
-    is None (`search.engine.withheld_figures.withhold`), its readings included."""
+def withheld(
+    expanded: Expanded,
+    withdrawn: frozenset[str] | None,
+    *,
+    rows: Rows = frozenset(),
+) -> Expanded:
+    """`expanded` without the figures of the datasets `withdrawn` and of those that can have one of
+    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`),
+    its readings included."""
     with Picks() as picks:
         return Expanded(
-            withhold(expanded.response, withdrawn, picks).shown,
+            withhold(expanded.response, withdrawn, picks, rows=rows).shown,
             {
                 index: replace(
                     readings,
                     definite=tuple(
-                        cast("DefinitePart", withhold_part(part, withdrawn, picks).shown)
+                        cast(
+                            "DefinitePart",
+                            withhold_part(part, withdrawn, picks, rows=rows).shown,
+                        )
                         for part in readings.definite
                     ),
                 )

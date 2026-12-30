@@ -20,6 +20,11 @@ source or none declared, is therefore no part of a name, and a dataset whose con
 wrong shares its names with those in the other units. Two definitions that say the same thing in
 different ways are two contents, such as a region beside the list of its members. Those are found by
 their rows alone (`stores.database.takedown_closure`).
+
+Every name and every id hashes the subject of its definition: the measure, the places, the years
+and the open roles. No slot, facet, family, source or party total changes those four on the way to
+a name. Two definitions with different subjects therefore share no name and no id, and
+`shares_no_subject` tells such a pair apart without working a name out.
 """
 
 from __future__ import annotations
@@ -72,7 +77,13 @@ logger = logging.getLogger(__name__)
 # contents are compared, which a forward deploy may not drop.
 HONOURS = "withdrawn_contents_in_every_unit"
 
-_CONTENT, _READS = "content_", "reads_"
+_CONTENT, _READS, _SUBJECT = "content_", "reads_", "subject_"
+
+SUBJECT_MEMBERS = ("shape", "entities", "requested_window", "open_roles")
+"""The members of an identity that `subject_name` reads."""
+
+_EVERY_SUBJECT = "every_subject_known"
+"""Stands in the names of the withdrawn datasets (`withdrawn_names`) that have the subject of each."""
 
 
 def content_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
@@ -109,12 +120,43 @@ def stored_names(
         IdentityError, ValueError: `definition` is no definition the rules read (`UNNAMED`).
         ReleaseNotBound: no graph release is bound.
     """
+    identity = _stored_identity(definition, version)
+    return frozenset() if identity is None else content_names(identity, sources=sources)
+
+
+def _stored_identity(definition: bytes, version: str) -> BaseIdentity | None:
+    """The identity a stored definition states, None for a dataset made from others.
+
+    Raises:
+        IdentityError, ValueError: as `stored_names` raises.
+    """
     document = json.loads(definition)
     if "inputs" in document:
-        return frozenset()
+        return None
     with admitting(2):
-        stated = BaseIdentity.model_validate(registry_projection(document, version))
-        return content_names(stated, sources=sources)
+        return BaseIdentity.model_validate(registry_projection(document, version))
+
+
+def subject_name(identity: BaseIdentity) -> str:
+    """The name of what `identity` is about, whatever its slots, facets, family and party totals.
+    It has the form in which `content_names` and the id of `identity` hash the same members.
+
+    Raises:
+        IdentityError: `identity` is no identity the rules read.
+    """
+    stated = identity.model_dump(mode="json", exclude_none=True, include={*SUBJECT_MEMBERS})
+    query = {"identity_version": identity_core.IDENTITY_VERSION, "slots": [], **stated}
+    projection = project_v1(query, enabled_rules())
+    subject = [projection.get(member) for member in SUBJECT_MEMBERS]
+    text = json.dumps(subject, sort_keys=True, separators=(",", ":"))
+    return _SUBJECT + hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+def shares_no_subject(subjects: Collection[str], withdrawn: frozenset[str]) -> bool:
+    """Whether no dataset behind the names `withdrawn` (`withdrawn_names`) has one of `subjects`
+    (`subject_name`), and so none has the content of a definition with one. False when the names do
+    not tell the subject of every dataset."""
+    return _EVERY_SUBJECT in withdrawn and withdrawn.isdisjoint(subjects)
 
 
 def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozenset[str]:
@@ -152,6 +194,9 @@ def withdrawn_names(datasets: tuple[KnownDataset, ...]) -> frozenset[str]:
     of their contents, kept for as long as the same graph release content is served. An ERROR line
     names those of which nothing but the ids is known.
 
+    Their subjects are there too, for `shares_no_subject`, when that of every dataset is known. No
+    dataset is looked up by one.
+
     Raises:
         ReleaseNotBound: no graph release is bound.
     """
@@ -164,7 +209,50 @@ def _withdrawn_names(datasets: tuple[KnownDataset, ...], _release: str) -> froze
     unknown = [each.id for each in datasets if not names[each.id] and not made_from_others(each)]
     if unknown:
         log_event(logger, logging.ERROR, "withdrawn_contents_unknown", datasets=sorted(unknown))
-    return frozenset().union(*(each.ids | names[each.id] for each in datasets))
+    held = _subjects_held([(each, names[each.id]) for each in datasets])
+    return frozenset().union(held, *(each.ids | names[each.id] for each in datasets))
+
+
+def _subjects_held(datasets: Sequence[tuple[KnownDataset, frozenset[str]]]) -> frozenset[str]:
+    """The subjects of `datasets`, each given with its names, and `_EVERY_SUBJECT`. Empty when that
+    of one is unknown, and a WARNING line then names it.
+
+    A dataset with no definition has the subject of one it shares a name with, since a name hashes
+    the subject. That is how the version 2 id a takedown behind `/api` blocks is known when nothing
+    was stored under it: its block keeps the names of the version 1 dataset."""
+    held, named = {_EVERY_SUBJECT}, set[str]()
+    untold: list[tuple[KnownDataset, frozenset[str]]] = []
+    for dataset, names in datasets:
+        subjects = _stated_subjects(dataset, names)
+        if subjects is None:
+            untold.append((dataset, names))
+        else:
+            held |= subjects
+            named |= names
+    unknown = [each.id for each, names in untold if each.definitions or named.isdisjoint(names)]
+    if unknown:
+        log_event(logger, logging.WARNING, "withdrawn_subjects_unknown", datasets=sorted(unknown))
+        return frozenset()
+    return frozenset(held)
+
+
+def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> set[str] | None:
+    """The subjects of `dataset`, whose names are `names`, by its definitions (`subject_name`). None
+    when they do not tell that of every id: one has no definition, or one that cannot be read.
+
+    A dataset made from others has the id and the content of no identity, and so has no subject.
+    Nor has an id of another form than a definition's (`mint_spec_id`), such as that of an
+    analysis: no identity has it."""
+    read, subjects = 0, set[str]()
+    for version, definition in dataset.definitions:
+        with suppress(*UNNAMED):
+            identity = _stored_identity(definition, version)
+            if identity is not None:
+                subjects.add(subject_name(identity))
+            read += 1
+    minted = sum(each.startswith("spec_") for each in dataset.ids)
+    every = read >= max(minted, len(dataset.definitions))
+    return subjects if every and (subjects or not names) else None
 
 
 def made_from_others(dataset: KnownDataset) -> bool:
@@ -362,13 +450,16 @@ def _document(identity: BaseIdentity) -> dict[str, Any]:
 
 
 __all__ = [
+    "SUBJECT_MEMBERS",
     "UNNAMED",
     "content_names",
     "known_names",
     "lookup_names",
     "made_from_others",
     "read_names",
+    "shares_no_subject",
     "stored_names",
+    "subject_name",
     "version_2_ids",
     "withdrawn_names",
 ]

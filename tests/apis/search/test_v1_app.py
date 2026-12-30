@@ -408,7 +408,7 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
     armed: list[float] = []
 
     class _RecordingAsyncio:
-        """`search.engine.v1.routes.asyncio` with `timeout` recording when each timer fires, on the
+        """The `asyncio` of `request_deadline` with `timeout` recording when each timer fires, on the
         loop clock, which is `time.monotonic()`."""
 
         def __getattr__(self, name: str) -> object:
@@ -421,7 +421,9 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
             armed.append(when)
             return timer
 
-    monkeypatch.setattr("search.engine.v1.routes.asyncio", _RecordingAsyncio())
+    monkeypatch.setattr(
+        "dfo_data_tools.platform.runtime.request_deadline.asyncio", _RecordingAsyncio()
+    )
 
     async def _hanging_events(*_args: object, budget: RequestBudget, **_kwargs: object):
         budgets.append(budget)

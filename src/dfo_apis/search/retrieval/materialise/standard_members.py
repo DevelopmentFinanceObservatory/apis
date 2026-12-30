@@ -1030,8 +1030,8 @@ def member_places(
 
 
 def facet_reads(svs: Sequence[str], places: Sequence[str]) -> list[list[str]]:
-    """The `StatVar` chunks one facet read of `svs` at `places` issues, one POST each: at most
-    `FACET_PROBE_MAX_PAIRS_PER_POST` pairs, or one `StatVar` when its places alone exceed
-    that."""
+    """The `StatVar` chunks one facet read of `svs` at `places` issues: at most
+    `FACET_PROBE_MAX_PAIRS_PER_POST` pairs each, or one `StatVar` when its places alone exceed
+    that. A chunk is one POST, or several for a dated read of many places."""
     step = max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(places))
     return [list(svs[i : i + step]) for i in range(0, len(svs), step)]

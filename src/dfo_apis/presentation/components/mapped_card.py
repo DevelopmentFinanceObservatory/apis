@@ -443,7 +443,7 @@ class LiveCardCheck:
                     saved_on=SavedOn(
                         FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"])),
                         self._datasets,
-                        lambda tier, name: objects[tier].open_reader(name),
+                        lambda tier, name, size: objects[tier].open_reader(name, size=size),
                         lambda: live.code_index,
                     ),
                 )
