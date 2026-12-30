@@ -28,11 +28,12 @@ class SpecIdMismatch(SpecRegistryError, Refusal):
 class IdentityCollision(SpecRegistryError, Refusal):
     """Canonical bytes differ at `subject_id`.
 
-    Both versions are quarantined before this raises. Wire error is `identity_collision`,
-    fail-closed and non-retryable.
+    Both versions are quarantined before this raises. Wire error is `internal_error`,
+    fail-closed and non-retryable, and only the log names the id.
     """
 
-    code = "identity_collision"
+    code = "internal_error"
+    detail = "The build failed."
 
     def __init__(self, *, subject_id: str) -> None:
         super().__init__(

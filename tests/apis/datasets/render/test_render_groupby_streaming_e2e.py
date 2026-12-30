@@ -201,7 +201,7 @@ def _parquet_frame() -> ParquetFrameChunks:
 def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     monkeypatch, chunks, frame_rows, fold_functions
 ):
-    """A collapse of a frame of more rows than the fold ceiling refuses `over_ceiling` (`rows`)
+    """A collapse of a frame of more rows than the fold ceiling refuses `too_many_rows` (`rows`)
     before any fold runs, and codes only the slices within the ceiling, and not the one that
     crosses it. A frame at the ceiling renders as an uncapped render does."""
     monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
@@ -230,7 +230,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     assert coded == [1] * (len(_ROWS) - 1)
     assert at_ceiling.artifact.artifact_digest == uncapped.artifact.artifact_digest
     assert at_ceiling_bytes == uncapped_bytes
-    assert (refused.value.code, refused.value.ceiling_kind) == ("over_ceiling", "rows")
+    assert (refused.value.code, refused.value.ceiling_kind) == ("too_many_rows", "rows")
     assert (refused.value.count, refused.value.cap) == (len(_ROWS), len(_ROWS) - 1)
 
 
