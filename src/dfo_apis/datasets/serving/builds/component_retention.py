@@ -777,7 +777,7 @@ def _needed(
     tx: Transaction, component_id: str, held: Sequence[keeping.HeldVersion]
 ) -> dict[keeping.Holder, Collection[str]]:
     """The versions the component and its finished writes need: the component the ones it last
-    drew, none once it is withdrawn, and a write that is no longer reserved none. A reserved write
+    drew, none once it is withdrawn, and a write whose reservation ended none. A reserved write
     is left out, since `reserve` is still keeping its versions, unless the component is
     withdrawn."""
     component = tx.fetch_one(

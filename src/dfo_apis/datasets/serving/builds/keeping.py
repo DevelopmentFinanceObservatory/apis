@@ -63,7 +63,7 @@ caller works out what its holders need from what it stores: a component from its
 writes still reserved (`component_retention`), a live share's slot from its check
 (`dfo_apis.presentation.shares.slot_pass`), and a snapshot of an answer from the versions its
 parts name (`dfo_apis.presentation.shares.operations`). It copies nothing, so a version not kept
-yet goes through `keep` first. `release` ends the one row a caller has just placed and undoes.
+yet goes through `keep` first. `release` ends the one row that a caller placed and undoes.
 
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
@@ -604,7 +604,7 @@ class HeldVersion:
 @dataclass(frozen=True)
 class SettledHolds:
     """What one `settle_holds` call did: the `hold` rows it placed and ended, and the versions a
-    holder needs that got no row because they are unkept, expired or gone. A withdrawn version is
+    holder needs that did not get a row because they are unkept, expired or gone. A withdrawn version is
     not among them, since nothing keeps one."""
 
     placed: int = 0
