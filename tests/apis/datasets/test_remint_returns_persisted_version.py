@@ -25,7 +25,12 @@ from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
+from dfo_apis.datasets.wire.records.versions import (
+    BuildStart,
+    VersionRecord,
+    VersionWrite,
+    WrittenVersion,
+)
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -603,7 +608,7 @@ class _RaceObservingWriter:
             entries, subject_id=subject_id, content_version=content_version
         )
 
-    def refuse_blocked(self, subject_id: str) -> datetime:
+    def refuse_blocked(self, subject_id: str) -> BuildStart:
         return self._delegate.refuse_blocked(subject_id)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:

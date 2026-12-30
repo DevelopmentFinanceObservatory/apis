@@ -441,15 +441,17 @@ def test_series_counts_count_each_facets_pairs_with_data_in_the_window(
     index = slice_index()
     first, last = window
     counted = 0
-    for variable in sorted(index.role_names):
+    variables = [*sorted(index.role_names), "TEST/NoSuchVariable"]
+    counts_of = index.series_counts(
+        variables=variables, bound=bound, first_year=first, last_year=last
+    )
+    assert list(counts_of) == variables
+    for variable, counts in counts_of.items():
         pairs: dict[str, int] = {}
         rows = index.pair_rows(variables=[variable], bound=bound, first_year=first, last_year=last)
         for (_variable, facet_id, _donor, _recipient), n_obs in _pair_map(rows).items():
             if n_obs:
                 pairs[facet_id] = pairs.get(facet_id, 0) + 1
-        counts = index.series_counts(
-            variable=variable, bound=bound, first_year=first, last_year=last
-        )
         assert counts == pairs
         counted += len(counts)
     if window == (None, None):
@@ -2045,6 +2047,55 @@ def test_one_group_read_passes_only_that_groups_rows_to_any_kernel(
     assert max(largest.values()) <= _ONE_GROUP_SIZE, largest
     assert largest["lexsort"] == _ONE_GROUP_SIZE
     assert probed == many_groups.num_rows
+
+
+def test_each_group_is_the_rows_holding_its_variable_and_facet() -> None:
+    """Every (variable, facet) lookup, the first and the repeated one, finds the rows a scan
+    of the key columns finds, over all rows, over the rows left by `excluding`, and over none.
+    `f/c` has rows under `sv/b` alone, and `sv/none` and `f/none` have none."""
+    table, horizon = coverage_table(
+        [
+            ("sv/b", "f/c", "donor/1", "recipient/1", [2001]),
+            ("sv/a", "f/b", "donor/1", "recipient/1", [2002]),
+            ("sv/b", "f/a", "donor/2", "recipient/2", [2003]),
+            ("sv/a", "f/a", "donor/2", "recipient/1", [2004]),
+            ("sv/a", "f/b", "donor/2", "recipient/2", [2005]),
+            ("sv/c", "f/b", "donor/1", "recipient/2", [2006]),
+        ]
+    )
+    variables = ["sv/a", "sv/b", "sv/c"]
+    idx = CoverageIndex(
+        table, {sv: RoleNames(donor="d", recipient="r") for sv in variables}, horizon=horizon
+    )
+    every = idx.pair_rows(variables=variables)
+    narrowed = every.excluding(role="donor", dcids=frozenset({"donor/1"}))
+    empty = idx.pair_rows(variables=["sv/none"])
+    assert [rows.num_rows for rows in (every, narrowed, empty)] == [6, 3, 0]
+    for rows in (every, narrowed, empty, every, narrowed):
+        held = list(
+            zip(
+                rows._table["variable"].to_pylist(),
+                rows._table["facet_id"].to_pylist(),
+                strict=True,
+            )
+        )
+        for variable in (*variables, "sv/none"):
+            for facet_id in ("f/a", "f/b", "f/c", "f/none"):
+                found = rows._group(variable, facet_id)
+                positions = [] if found is None else list(range(rows.num_rows))[found]
+                assert positions == [
+                    at for at, key in enumerate(held) if key == (variable, facet_id)
+                ], (variable, facet_id)
+
+
+def test_a_group_read_again_searches_no_column(many_groups: PairRows, monkeypatch) -> None:
+    _read_one_group(many_groups)
+    largest = _spy_on_kernels(monkeypatch)
+    _read_one_group(many_groups)
+    monkeypatch.undo()
+
+    assert largest["lexsort"] == _ONE_GROUP_SIZE
+    assert "searchsorted" not in largest
 
 
 def test_one_group_read_allocates_nothing_sized_by_the_population(

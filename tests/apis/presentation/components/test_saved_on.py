@@ -278,7 +278,8 @@ def test_an_original_that_does_not_decode_refuses_only_a_card_that_needs_it(held
 def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected, settled):
     made_on = _on("a", _TWO)
 
-    def open_file(tier, name):
+    def open_file(tier, name, size):
+        assert size == made_on[1].files["parquet"].bytes
         raise raised
 
     frame = FrameRef(made_on[1].dataset_id, made_on[1].version_id)

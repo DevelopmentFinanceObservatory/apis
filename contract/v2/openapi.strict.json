@@ -1978,7 +1978,7 @@
     "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
-    "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version. While a source that the build reads is down, a request for the latest version is answered with the stored one, with the warning not_refreshed, where only newer data are due and the version has not expired. Otherwise it answers the problem of the failed build. The source is asked again 15 minutes later.",
+    "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version. While a source that the build reads is down, a request for the latest version is answered with the stored one, with the warning not_refreshed, where only newer data are due and the version has not expired. So is a request for a dataset that is not a calculation, where newer data have a source row that DFO withholds and the stored version has none. Otherwise it answers the problem of the failed build. The source is asked again 15 minutes later.",
     "x-metered": "read-heavy by minute for each request, and build by minute and by UTC day for each build the request starts",
     "x-reads-headers": [
      "Prefer",
@@ -3582,7 +3582,7 @@
      "components"
     ],
     "summary": "A component drawn on its data",
-    "description": "A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.",
+    "description": "A v1 component or share id answers 308 to the component mapped from it, and a page's share_code to the page. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.",
     "x-route": 18,
     "x-cache-class": [
      {
@@ -20367,6 +20367,11 @@
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
      },
+     "share_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$",
+      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, while a change to the v1 share has not reached the page made from it, and where that share shows a note, title or view set on a card, a text card, a card stored by its values, or a theme, none of which a page holds. The address of a page without it has the id of the page."
+     },
      "revisions": {
       "type": "array",
       "items": {
@@ -23340,6 +23345,11 @@
      "live": {
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
+     },
+     "share_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$",
+      "description": "The short code of a page's address on the website, /s/{share_code} and /embed/{share_code}. It never changes. A page made from a v1 share has the id of that share. Absent on every other kind, on a page stored before pages had codes, while a change to the v1 share has not reached the page made from it, and where that share shows a note, title or view set on a card, a text card, a card stored by its values, or a theme, none of which a page holds. The address of a page without it has the id of the page."
      },
      "revisions": {
       "type": "array",

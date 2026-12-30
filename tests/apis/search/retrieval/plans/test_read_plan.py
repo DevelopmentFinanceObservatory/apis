@@ -7,17 +7,20 @@ import functools
 import itertools
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 import dfo_apis.search.retrieval.plans.read_plan as read_plan
 from dfo_apis.search.families.series.facts import FiveTuple
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.values.measure_election import SeriesRows, ServedRows, served_rows
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.words.dates import DateRequest, TrailingSpan
-from dfo_apis.search.retrieval.download import download_facts
+from dfo_apis.search.retrieval.download import download_facts, pair_extent
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope, pair_series
@@ -49,11 +52,13 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     unserved_entities,
     window_gap,
 )
+from dfo_apis.search.retrieval.units.conversion import UNDECIDED, CountedConversion
 from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -71,11 +76,13 @@ from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.region.convertibility import _served_keys
 from search.engine.region.facets import FacetAdmission, answer_facets, filter_answer
+from search.engine.region.observations import party_totals
 from search.engine.region.observations.bulk_role_series import (
     _bulk_role_series,
     _plan_role_bulk_fetch,
 )
 from search.engine.region.observations.fetch import _dispatched_series, _dispatches
+from search.engine.region.observations.party_totals import LeftOutTotals
 from search.engine.region.option_coverage import RoleServedFilter
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
@@ -666,20 +673,149 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
             (2024, 9),
             (2023, 11),
         ]
-        option = RoleServedFilter(
+        ((option, elected),) = RoleServedFilter(
             probe_entities={"debtor": _ELECTION_DEBTORS},
             open_axes=frozenset(),
             years="latest",
             coverage=index,
-        ).served({_TOTAL: _Constraints()})
+        ).served_picks({_TOTAL: _Constraints()}, [[_TOTAL]])
         epoch = index.horizon.epoch_year
-        assert {rows.years for rows in option[_TOTAL].values()} == {1 << (2024 - epoch)}
-        assert len(option[_TOTAL]) == series
+        assert {rows.years for rows in option.values()} == {1 << (2024 - epoch)}
+        assert (len(option), elected) == (series, "2024")
     assert (download.rows, download.series, download.window) == (
         series,
         series,
         TimeWindow(start_year=year, end_year=year),
     )
+
+
+_AID = "TEST/Count_Aid"
+_GRANTS = "TEST/Count_Grants"
+_LOANS = "TEST/Count_Loans"
+_DEBT = "TEST/Count_Debt"
+_COUNT_DATASET = "provenance/TestCount"
+_COUNT_TOTAL = "DACTotal"
+_COUNT_FRANCE = "country/FRA"
+_COUNT_KENYA = "country/KEN"
+_COUNT_ROWS = [
+    (_AID, "dollars", _COUNT_TOTAL, _COUNT_KENYA, [2020, 2021]),
+    (_AID, "dollars", _COUNT_FRANCE, _COUNT_KENYA, [2021, 2022]),
+    (_GRANTS, "dollars", _COUNT_FRANCE, _COUNT_KENYA, [2020]),
+    (_GRANTS, "projections", _COUNT_FRANCE, _COUNT_KENYA, [2023]),
+    (_LOANS, "euros", _COUNT_FRANCE, _COUNT_KENYA, [2021]),
+    (_DEBT, "dollars", ABSENT_ENTITY, _COUNT_KENYA, [2021]),
+]
+_COUNT_ROLES = RoleNames(donor="provider", recipient="recipient")
+_COUNT_CONVERSION = CountedConversion(
+    tables=cast(Any, None),
+    recipe=cast(Any, None),
+    natives=frozenset({"USD"}),
+    base_year=None,
+    deflator_role=None,
+    target_role="provider",
+    named=frozenset({_COUNT_FRANCE}),
+)
+_COUNT_CUT = LeftOutTotals.of_identity({"entities": {"destination": [_COUNT_KENYA]}})
+
+
+@pytest.mark.parametrize(
+    ("members", "read", "cut_rows", "counted"),
+    [
+        pytest.param([_AID, _GRANTS], {}, None, (5, True), id="all-years"),
+        pytest.param([_AID, _GRANTS, _DEBT], {}, None, (6, True), id="two-role-classes"),
+        pytest.param(
+            [_AID, _GRANTS],
+            {"years": TimeWindow(start_year=2021, end_year=2023)},
+            None,
+            (3, True),
+            id="range",
+        ),
+        pytest.param(
+            [_AID, _GRANTS],
+            {"years": TimeWindow(start_year=2021, end_year=2023, include=["projected"])},
+            None,
+            (4, True),
+            id="range-opt-in",
+        ),
+        # One group has 2022 and two have 2021, so 2022 has enough of them to be elected.
+        pytest.param([_AID, _GRANTS], {"years": "latest"}, None, (1, True), id="latest"),
+        pytest.param([_AID], {"facets_pinned": True}, None, (4, False), id="pinned-facet"),
+        pytest.param([_AID, _GRANTS], {"bulk_read": True}, None, (5, True), id="bulk-one-facet"),
+        pytest.param([_AID, _LOANS], {"bulk_read": True}, None, (5, False), id="bulk-two-facets"),
+        pytest.param([_AID, _LOANS], {}, None, (5, True), id="pairs-two-facets"),
+        # The conversion's target role leaves out the total, which no single currency names.
+        pytest.param([_AID], {"conversion": _COUNT_CONVERSION}, None, (2, True), id="converted"),
+        pytest.param(
+            [_AID, _LOANS], {"conversion": _COUNT_CONVERSION}, None, (3, False), id="other-unit"
+        ),
+        pytest.param([_AID], {"conversion": UNDECIDED}, None, (4, False), id="undecided-unit"),
+        # The cut empties the total's group, whose cell France is in too.
+        pytest.param([_AID, _GRANTS], {"party_totals": _COUNT_CUT}, None, (3, True), id="cut"),
+        pytest.param(
+            [_AID, _GRANTS], {"party_totals": _COUNT_CUT}, 1, (5, False), id="cut-over-the-limit"
+        ),
+        pytest.param([], {}, None, (0, True), id="no-members"),
+    ],
+)
+def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
+    monkeypatch, members, read, cut_rows, counted
+) -> None:
+    """`RoleServedFilter.count` states the rows and exactness `served_rows` sums from the
+    groups `RoleServedFilter.served_picks` lists for one pick of every member, and builds none of those groups."""
+    parties = {
+        _COUNT_TOTAL: PartyRow(
+            dcid=_COUNT_TOTAL, kind="total", published=((_COUNT_DATASET, "origin"),)
+        ),
+        _COUNT_FRANCE: PartyRow(
+            dcid=_COUNT_FRANCE, kind="party", published=((_COUNT_DATASET, "origin"),)
+        ),
+    }
+    monkeypatch.setattr(
+        party_totals,
+        "get_index",
+        lambda: SimpleNamespace(parties=parties, dataset_of=lambda provenance: provenance),
+    )
+    if cut_rows is not None:
+        monkeypatch.setattr(party_totals, "SAMPLED_CUT_ROWS", cut_rows)
+    served_filter = RoleServedFilter(
+        **{
+            "probe_entities": {"recipient": [_COUNT_KENYA]},
+            "open_axes": frozenset({"origin"}),
+            "years": None,
+            "coverage": build_coverage_index(
+                _COUNT_ROWS,
+                role_names={
+                    **dict.fromkeys((_AID, _GRANTS, _LOANS), _COUNT_ROLES),
+                    _DEBT: RoleNames(donor=None, recipient="recipient"),
+                },
+                facet_metadata={
+                    facet: FacetMetadata(
+                        provenance_id=_COUNT_DATASET, observation_period="P1Y", unit=unit
+                    )
+                    for facet, unit in (("dollars", "USDollar"), ("euros", "Euro"))
+                }
+                | {
+                    "projections": FacetMetadata(
+                        provenance_id=_IDS,
+                        observation_period="P1Y",
+                        unit="USDollar",
+                        measurement_method="Estimated",
+                    )
+                },
+            ),
+            **read,
+        }
+    )
+    facts = {sv: _Constraints() for sv in members}
+    ((groups, _elected),) = served_filter.served_picks(facts, [members])
+    summed = served_rows(groups)
+
+    def refuse(self, **_fields: object) -> None:
+        raise AssertionError("the count builds an observation group")
+
+    monkeypatch.setattr(SeriesRows, "__init__", refuse)
+
+    assert served_filter.count(facts) == summed == ServedRows(*counted)
 
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
@@ -2674,6 +2810,104 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
         ),
     ):
         assert read() == ((ledger,), (ledger,), "2025")
+
+
+def test_an_answer_reads_each_group_s_dates_once_per_window(monkeypatch) -> None:
+    """The served dates, the download extent, the data's years and the continuation check of one
+    plan, and of a plan derived from it, read each facet once under the plan's window and once
+    under every date."""
+    reads: list[tuple[str | None, object]] = []
+    facet_dates = plan_series.facet_dates
+
+    def counted(facet: Facet, years: plan_series.PlanYears) -> plan_series.ServedDates | None:
+        reads.append((facet.facet_id, years))
+        return facet_dates(facet, years)
+
+    monkeypatch.setattr(plan_series, "facet_dates", counted)
+    monkeypatch.setattr(read_plan, "facet_dates", counted)
+    window = TimeWindow(start_year=2020, end_year=2022)
+    plan = plan_standard(
+        {
+            ("sv", "country/KEN"): [_facet("f-a", range(2010, 2025))],
+            ("sv", "country/NOR"): [_facet("f-b", range(2015, 2022))],
+        },
+        share_latest_year=False,
+        members=["sv"],
+        years=window,
+        declared=NO_DECLARED_POLICIES,
+    )
+    reads.clear()
+
+    for each in (plan, replace(plan, request_filtered=True)):
+        assert served_dates(each) == {"sv": ("2020", "2022")}
+        assert pair_extent(each, window).window == window
+        assert read_plan.data_years(each) == (2010, 2024)
+        assert not read_plan.serves_continuation(each)
+
+    assert sorted(reads, key=str) == sorted(
+        [("f-a", window), ("f-b", window), ("f-a", None), ("f-b", None)], key=str
+    )
+
+
+_MONTHS = ("2023-11", "2023-12", "2024-01", "2024-02", "2024-03")
+_QUARTERS = ("2023-Q3", "2023-Q4", "2024-Q1")
+
+
+@pytest.mark.parametrize(
+    ("dates", "span", "years", "mark", "expected"),
+    [
+        (("2019", "2021", "2023"), None, (2020, 2022), None, ("2021", "2021")),
+        (("2019", "2023"), None, (2020, 2022), None, None),
+        (("2023", "2019", "2021"), None, (2020, None), None, ("2021", "2023")),
+        (("2019", "2021", "2023"), None, (None, 2021), None, ("2019", "2021")),
+        (_MONTHS, None, (2024, 2024), None, ("2024-01", "2024-03")),
+        (_MONTHS, None, (2024, 2024), "2024-03", ("2024-01", "2024-02")),
+        (_MONTHS, None, (2024, 2024, "partial"), "2024-03", ("2024-01", "2024-03")),
+        (_MONTHS, None, "latest", "2024-03", ("2023-11", "2024-02")),
+        (_MONTHS, None, None, None, ("2023-11", "2024-03")),
+        (_QUARTERS, None, (None, 2023), None, ("2023-Q3", "2023-Q4")),
+        (("2019", "undated"), None, (2020, 2022), None, ("undated", "undated")),
+        (("2023",), None, (2023, 2023), "2023", None),
+        ((), ("2010", "2030"), (2020, 2022), None, ("2020", "2022")),
+        ((), ("2010-05", "2021-06"), (2010, None), None, ("2010-05", "2021-06")),
+        ((), (None, "2021"), (2020, 2022), None, ("2020", "2021")),
+        ((), (None, None), (2020, None), None, ("2020", None)),
+        ((), ("undated", "undated"), (2020, 2022), None, ("2020", "2022")),
+        ((), ("2010", "2015"), (2020, 2022), None, None),
+        ((), (None, None), None, None, (None, None)),
+    ],
+)
+def test_a_facet_s_dates_in_a_window(dates, span, years, mark, expected) -> None:
+    """Years, months, quarters, dates with no year and unknown bounds, under ranges, `latest` and
+    every date, with a source's partial mark and the opt-in to it."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
+
+    source = "provenance/SomeSource"
+    earliest, latest = span or (min(dates), max(dates))
+    facet = Facet(
+        obs_count=len(dates) or 5,
+        earliest_date=earliest,
+        latest_date=latest,
+        facet_id="f",
+        provenance_id=source,
+        dates=dates,
+        values=(1.0,) * len(dates),
+    )
+    if isinstance(years, tuple):
+        start, end, *include = years
+        years = TimeWindow(start_year=start, end_year=end, include=include or None)
+    facts = {"lastDataRefreshDate": ("2026-10-29",)}
+    if mark is not None:
+        facts["partialObservationDate"] = (mark,)
+
+    with bound_catalogue(documenting({source: facts})):
+        assert plan_series.facet_dates(facet, years) == expected
+        assert plan_series.facet_dates(replace(facet, obs_count=0), years) is None
+        if dates:
+            short = replace(facet, obs_count=len(dates) + 1, dates_complete=False)
+            unlisted = replace(short, dates=(), values=())
+            assert plan_series.facet_dates(short, years) == plan_series.facet_dates(unlisted, years)
 
 
 def test_no_dates_need_no_catalogue() -> None:

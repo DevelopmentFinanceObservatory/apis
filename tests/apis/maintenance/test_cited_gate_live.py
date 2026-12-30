@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.maintenance.cited_gate import (
     CitedGate,
@@ -213,16 +214,18 @@ def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("pinned", "principals", "aged", "gate_class"),
+    ("pinned", "principals", "aged", "rule", "gate_class"),
     [
-        (True, None, False, GateClass.PINNED_IN_APIS),
-        (False, None, False, GateClass.UNRESOLVED),
-        (False, (), False, GateClass.UNRESOLVED),
-        (False, None, True, GateClass.UNRESOLVED),
-        (False, (), True, GateClass.UNRESOLVED),
+        (True, None, False, "cv2", GateClass.PINNED_IN_APIS),
+        (True, None, False, "cv1", GateClass.PINNED_IN_APIS),
+        (False, None, False, "cv2", GateClass.UNRESOLVED),
+        (False, (), False, "cv2", GateClass.UNRESOLVED),
+        (False, None, True, "cv2", GateClass.UNRESOLVED),
+        (False, (), True, "cv2", GateClass.UNRESOLVED),
     ],
     ids=[
         "pin-left-for-migrate-pins",
+        "pin-named-with-its-lineage-left-for-migrate-pins",
         "pin-lost-in-apis",
         "reference-alone",
         "pin-aged-out",
@@ -230,13 +233,14 @@ def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
     ],
 )
 def test_an_inventory_pair_the_backfill_never_saw_fails_the_gate(
-    store, tmp_path: Path, pinned, principals, aged, gate_class
+    store, tmp_path: Path, pinned, principals, aged, rule, gate_class
 ):
-    """A pin or a live reference cites its pair whatever its v1 locations: with none servable
-    and no map row, the pair fails, where the export alone would exclude it as `aged_out`."""
+    """A pin or a live share slot, here one that names no holder of its own, promises its pair
+    whatever its v1 locations: with none servable and no map row, the pair fails, where a card
+    head or the export alone would leave it `aged_out`."""
     rig = _rig(store, tmp_path)
     kwargs = {} if principals is None else {"principals": principals}
-    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=pinned, **kwargs)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=pinned, rule=rule, **kwargs)
     if aged:
         _sql(
             "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
@@ -247,6 +251,68 @@ def test_an_inventory_pair_the_backfill_never_saw_fails_the_gate(
 
     assert _classes(gate) == {gate_class.value: 1}
     assert [(j.content_version, j.gate_class) for j in gate.failing] == [(old, gate_class)]
+
+
+_CARD = Holder(kind="component", id=_COMPONENT)
+_AGED = (
+    "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+    "stored_at = now() - interval '31 days'"
+)
+_CSV_ONLY = """UPDATE datasets.version_artifact SET rendering = '{"format": "csv"}'"""
+_FRAME1_ONLY = """UPDATE datasets.version_artifact SET rendering = '{"format": "frame1"}'"""
+_UNMAPPED = "DELETE FROM datasets.id_map"
+
+
+@pytest.mark.parametrize(
+    ("holders", "pinned_by", "changes", "gate_class"),
+    [
+        ((_CARD,), (), (_AGED,), GateClass.AGED_OUT),
+        ((_CARD,), (), (_AGED, _UNMAPPED), GateClass.AGED_OUT),
+        ((_CARD,), (), (_CSV_ONLY,), GateClass.AGED_OUT),
+        ((_CARD,), (), (_FRAME1_ONLY,), GateClass.UNRESOLVED),
+        ((_CARD,), (), (), GateClass.UNRESOLVED),
+        ((_CARD,), (), (_UNMAPPED,), GateClass.DATASET_UNMAPPED),
+        ((_CARD,), (("pin", _PRINCIPAL),), (_AGED,), GateClass.UNRESOLVED),
+        ((_CARD, slot_holder("ShareAaa", 2)), (), (_AGED,), GateClass.UNRESOLVED),
+        ((slot_holder("ShareAaa", 2),), (), (_AGED, _UNMAPPED), GateClass.DATASET_UNMAPPED),
+    ],
+    ids=[
+        "card",
+        "card-unmapped",
+        "card-with-a-pinned-csv",
+        "card-with-a-pinned-frame1",
+        "card-with-a-pinned-frame",
+        "card-unmapped-with-a-pinned-frame",
+        "card-and-pin",
+        "card-and-slot",
+        "slot-unmapped",
+    ],
+)
+def test_a_pair_is_aged_out_once_nothing_promises_it_and_no_frame_of_it_exists(
+    store, tmp_path: Path, holders, pinned_by, changes, gate_class
+):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=pinned_by, pinned=False)
+    for change in changes:
+        _sql(change)
+
+    gate = _gate(store, rig, references=[CitingReference((_OLD, old), own) for own in holders])
+
+    assert _classes(gate) == {gate_class.value: 1}
+    assert len(gate.failing) == (gate_class is not GateClass.AGED_OUT)
+
+
+def test_an_aged_out_card_whose_frame_ai_keeps_is_not_excluded(store, tmp_path: Path):
+    from tests.apis.maintenance.test_cited_frames_live import _ai_copy
+
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    _sql(_AGED)
+
+    gate = _gate(store, rig, references=[CitingReference((_OLD, old), _CARD)], ai=ai)
+
+    assert _classes(gate) == {"unresolved": 1}
 
 
 def test_a_derived_frame_is_excluded_and_an_unkept_v2_version_fails(store, tmp_path: Path):

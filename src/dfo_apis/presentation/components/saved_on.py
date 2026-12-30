@@ -58,12 +58,13 @@ class OriginalBusy(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class SavedOn:
     """The frame a mapped card was made on, as v1 recorded it, and the stores that read it.
+    `open_file` opens a file by its bucket tier, object name and recorded size.
     `settled` says that the card already stands on the version drawn, so the move there was judged
     and an original that cannot be read no longer refuses the drawing."""
 
     frame: FrameRef
     datasets: DatasetStore
-    open_file: Callable[[Tier, str], AbstractContextManager[BinaryIO]]
+    open_file: Callable[[Tier, str, int], AbstractContextManager[BinaryIO]]
     code_index: Callable[[], CodeIndex | None]
     settled: bool = False
 
@@ -102,7 +103,7 @@ class SavedOn:
             raise OriginalUnread(self.frame, "has no stored rows")
         tier, name = file_location(version, "parquet")
         try:
-            with self.open_file(tier, name) as stream:
+            with self.open_file(tier, name, file.bytes) as stream:
                 return stream.read(file.bytes + 1)
         except ObjectMissing:
             raise OriginalUnread(self.frame, "has lost its file") from None
@@ -129,7 +130,7 @@ def saved_on(
     state: Mapping[str, object],
     *,
     datasets: DatasetStore,
-    open_file: Callable[[Tier, str], AbstractContextManager[BinaryIO]],
+    open_file: Callable[[Tier, str, int], AbstractContextManager[BinaryIO]],
     code_index: Callable[[], CodeIndex | None],
     settled: bool = False,
 ) -> SavedOn | None:

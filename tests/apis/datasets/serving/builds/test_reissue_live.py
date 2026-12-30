@@ -215,6 +215,8 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
 
     if correct == "source":
         total = 800
+        # A refused dataset with no version is built again after `staleness.SCOPE_RETRY`.
+        _sql("UPDATE datasets.operation SET updated_at = updated_at - interval '16 minutes'")
     else:
         # The takedown was a mistake. No build issues the uncut rows under an id of this dataset.
         total = 900

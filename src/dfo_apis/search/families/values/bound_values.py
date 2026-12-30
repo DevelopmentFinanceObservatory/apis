@@ -32,6 +32,7 @@ from collections.abc import (
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
 from dataclasses import replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.series.code_reads import carried_values, reads_code
@@ -114,7 +115,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
-from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
     ProvenanceScope,
@@ -144,6 +145,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
 )
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.vocabulary.roles import (
     declared_role_for,
 )
@@ -241,10 +243,85 @@ def shape_for_part(
     )
 
 
-def five_tuple_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
+PUBLISHED_FACTS_ENTRIES = 64
+"""How many dataset selections `_FamilyFacts` keeps per index, the most recently read. The
+fixture index needs 18, one per family. One dataset publishes each family, so every selection
+is its family's mapping and adds no row. A selection of part of a family adds one dict naming
+its rows, about 0.4 MB for 12,771 rows, the most any family there has. At worst 64 of those
+take about 27 MB per index, and twice that while two releases are served."""
+
+
+class _FamilyFacts:
+    """The facts of one index's rows by family, each built on its first read and shared by
+    every later one, so the mappings are read-only. Two threads may both build a mapping,
+    and either serves, since the two are equal."""
+
+    def __init__(self) -> None:
+        # Each family's rows and their facts, by the id of the rows. The entry holds the
+        # rows, so no other tuple takes the id.
+        self._families: dict[
+            int, tuple[tuple[StatVarRow, ...], Mapping[str, IndexMemberFacts]]
+        ] = {}
+        # The facts of the rows some datasets of a family publish. A selection of every
+        # row is the family's own mapping, and any other shares its facts.
+        self._published: LruMemo[tuple[int, tuple[str, ...]], Mapping[str, IndexMemberFacts]] = (
+            LruMemo(PUBLISHED_FACTS_ENTRIES)
+        )
+
+    def of_family(self, rows: tuple[StatVarRow, ...]) -> Mapping[str, IndexMemberFacts]:
+        """The facts of `rows`, one family's (`IndexFamily.rows`), in their order."""
+        held = self._families.get(id(rows))
+        if held is None:
+            facts = MappingProxyType({row.dcid: IndexMemberFacts(row=row) for row in rows})
+            held = self._families.setdefault(id(rows), (rows, facts))
+        return held[1]
+
+    def of_published(
+        self,
+        rows: tuple[StatVarRow, ...],
+        datasets: tuple[str, ...],
+        select: Callable[[], tuple[StatVarRow, ...]],
+    ) -> Mapping[str, IndexMemberFacts]:
+        """The facts of the rows of family `rows` that `datasets` publish, which `select`
+        reads."""
+        family = self.of_family(rows)
+        key = (id(rows), datasets)
+        found = self._published.get(key)
+        if found is None:
+            published = select()
+            found = (
+                family
+                if len(published) == len(rows)
+                else MappingProxyType({row.dcid: family[row.dcid] for row in published})
+            )
+            self._published.put(key, found)
+        return found
+
+
+@per_index
+def _family_facts(_index: CodeIndex) -> _FamilyFacts:
+    """The member facts read so far from one index."""
+    return _FamilyFacts()
+
+
+def _index_member_facts(
+    shape: ShapeDraft, index: CodeIndex, datasets: tuple[str, ...] | None
+) -> Mapping[str, IndexMemberFacts]:
+    """The facts of the rows of `shape`'s family (`index_member_rows`) that `datasets`, the
+    shape's stamped ones, publish (`part_member_rows`), or of all of them for `None`."""
+    rows = index_member_rows(shape, index)
+    if not rows:
+        return {}
+    facts = _family_facts(index)
+    if datasets is None:
+        return facts.of_family(rows)
+    return facts.of_published(rows, datasets, lambda: part_member_rows(shape, index))
+
+
+def five_tuple_member_facts(shape: ShapeDraft) -> tuple[Mapping[str, MemberFacts], bool]:
     """The rows of `shape`'s family its part may answer from, across those datasets, else
     the shape's recall-sourced ``sv_arc_facts``. Returns (member_facts_by_sv,
-    index_sourced).
+    index_sourced). Index-sourced facts are a read-only mapping every request shares.
 
     The pre-bind readers use this. A shape that shape candidacy keeps includes the datasets its
     part may answer from (`ShapeDraft.datasets`): the dataset the part names, else every
@@ -258,22 +335,21 @@ def five_tuple_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], 
     (`shape_population_arcs`): the family the catalogue contains for it beside its recalled
     members, else those alone.
     """
-    rows = part_member_rows(shape, get_index())
-    if rows:
-        return {row.dcid: IndexMemberFacts(row=row) for row in rows}, True
+    if facts := _index_member_facts(shape, get_index(), shape.datasets):
+        return facts, True
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
 
 
 def identity_index_rows(shape: ShapeDraft) -> tuple[StatVarRow, ...]:
-    """The code index rows of the family `shape`'s identity denotes, which
-    `identity_member_facts` reads. Empty for a shape the index does not include."""
+    """The code index rows of the family `shape`'s identity denotes, whose facts
+    `identity_member_facts` returns. Empty for a shape the index does not include."""
     index = get_index()
     if shape.named_dataset is not None:
         return part_member_rows(shape, index)
     return index_member_rows(shape, index)
 
 
-def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
+def identity_member_facts(shape: ShapeDraft) -> tuple[Mapping[str, MemberFacts], bool]:
     """The members of the family `shape`'s identity denotes, in the form
     `five_tuple_member_facts` returns. A part naming a dataset (`ShapeDraft.named_dataset`)
     denotes that dataset's rows (`part_member_rows`). A part naming none has no source
@@ -286,9 +362,9 @@ def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bo
     judge one read it. The menu the binder sees stays narrowed to the part's datasets
     (`shape_for_part`), so a slot the menu offers one code for stays open when a row of an
     excluded dataset contains another."""
-    rows = identity_index_rows(shape)
-    if rows:
-        return {row.dcid: IndexMemberFacts(row=row) for row in rows}, True
+    datasets = shape.datasets if shape.named_dataset is not None else None
+    if facts := _index_member_facts(shape, get_index(), datasets):
+        return facts, True
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
 
 
