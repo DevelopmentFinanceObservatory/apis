@@ -35,11 +35,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parser_read import read_query
 from search.engine.events import serialize_sse
-from tests.apis.search.scope.test_source_scope import (  # noqa: F401  # the fixture
-    OECD,
-    WORLD_BANK,
-    catalogue,
-)
+from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader

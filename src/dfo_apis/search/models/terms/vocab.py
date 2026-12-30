@@ -3,12 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Literal, get_args
 
-from dfo_data_tools.indexes.code_index.model.scope_conventions import (
-    ProviderScope,  # noqa: F401 -- re-exported by dfo_apis.search.models
-)
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,  # noqa: F401 -- re-exported by dfo_apis.search.models
-)
+from dfo_data_tools.indexes.code_index.model.scope_conventions import ProviderScope  # noqa: F401 -- re-exported by dfo_apis.search.models
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis  # noqa: F401 -- re-exported by dfo_apis.search.models
 
 SCHEMA_VERSION = 1
 
