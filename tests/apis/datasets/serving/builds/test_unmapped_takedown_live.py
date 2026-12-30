@@ -30,6 +30,7 @@ from dfo_apis.search.families.dataset_content import (
     withdrawn_names,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database import api_heads
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
 from dfo_apis.stores.database.version_id import base_version_id
@@ -629,6 +630,9 @@ def test_a_later_takedown_of_another_version_of_a_dataset_behind_api_needs_a_bui
         current,
     )
     lift(dataset, "--apply")
+    # The source still gives the rows of the current version, which has the wrong figure too.
+    assert isinstance(_v2_build(store, jobs, moved, _CUT_ROWS), Published)
+    assert _withheld(store) == every
     assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
     assert _withheld(store) == set()
 
@@ -638,6 +642,12 @@ def test_a_later_takedown_of_another_version_of_a_dataset_behind_api_needs_a_bui
     assert _withheld(store) == every
     assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
     assert _withheld(store) == set()
+
+
+@pytest.mark.parametrize("rows", [_ROWS, _CUT_ROWS, _CORRECTED])
+def test_the_database_names_rows_as_version_1_did(rows):
+    named = api_heads.v1_version("%s::text")
+    assert _sql(f"SELECT {named}", rows) == [(mint_content_version(frame_sha256=rows),)]
 
 
 def test_a_takedown_with_the_source_corrected_asks_for_a_build_of_the_v2_dataset(

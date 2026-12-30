@@ -554,11 +554,11 @@ def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the takedown's transaction, after the row lock and the withdrawal row.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
@@ -690,11 +690,11 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the takedown's transaction, holding the version row and its withdrawal row.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
@@ -1206,11 +1206,11 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
     if takedown_first:
         mark = v2.mark_stale_where_latest
 
-        def paused_takedown(tx, version_id):
+        def paused_takedown(tx, version_id, **also):
             # Inside the named version's transaction, holding its row lock.
             locked.set()
             assert release.wait(10)
-            return mark(tx, version_id)
+            return mark(tx, version_id, **also)
 
         monkeypatch.setattr(v2, "mark_stale_where_latest", paused_takedown)
     else:
@@ -1370,11 +1370,11 @@ def test_two_takedowns_naming_other_replacements_one_wins_and_the_other_names_it
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the first takedown's transaction, after it inserted the withdrawal.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: dict[str, object] = {}

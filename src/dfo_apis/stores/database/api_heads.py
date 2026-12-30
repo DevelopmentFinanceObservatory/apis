@@ -30,7 +30,7 @@ OTHER_IDS = """
 `spec_alias` binds it to, since a posted id and its canonical one build the same rows."""
 
 
-def _v1_version(rows_sha256: str) -> str:
+def v1_version(rows_sha256: str) -> str:
     """A SQL expression for the id version 1 gives the rows with the digest `rows_sha256`
     (`dfo_frame_grammar.mint_content_version`). A `/v2` id has the dataset in it too, so the same
     rows have another one there."""
@@ -79,9 +79,12 @@ REVOKED_BEHIND_API = f"""
               AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
               AND v.facts ->> 'rows_sha256' IS NOT NULL
               AND NOT EXISTS (
-                  SELECT 1 FROM block t JOIN datasets.version_revocation x
-                    ON x.subject_id = t.dataset_id AND x.content_version = t.version_id
-                   WHERE t.version_id = {_v1_version("v.facts ->> 'rows_sha256'")}
+                  SELECT 1 FROM own o
+                    JOIN datasets.version_revocation x ON x.subject_id = o.id
+                    LEFT JOIN datasets.version_record y
+                      ON y.subject_id = x.subject_id AND y.content_version = x.content_version
+                   WHERE v.facts ->> 'rows_sha256' = y.frame_sha256
+                      OR x.content_version = {v1_version("v.facts ->> 'rows_sha256'")}
               )
        )
 """
@@ -95,9 +98,11 @@ are those `spec_alias` binds to it, directly or through the id both were posted 
 One is left out too once `/v2` has a sound version of it, since no build moves a head behind
 `/api` once version 1 is gone. That is the latest version of a `/v2` dataset that `id_map` and
 `spec_alias` lead to (`OTHER_IDS`), when it is not withdrawn, its build began reading after every
-takedown and lift of the dataset, and it does not have the rows of a revoked version that an
-operator named. Such a build read a source that was not corrected, and no withdrawal has its `/v2`
-id. One such dataset is enough where there are several: an export of the code index can move a
+takedown and lift of the dataset, and it does not have the rows of a v1 version of it that is
+still revoked. A build that finds those read a source that was not corrected, and no withdrawal has
+its `/v2` id. Rows are told by their digest and by the id it gives. A version named under the
+earlier rule (`cv1`) and stored without a digest is told by neither.
+One such dataset is enough where there are several: an export of the code index can move a
 `/v2` id as well, and nothing builds the earlier one again. An id from which no row leads to a
 `/v2` dataset stays.
 

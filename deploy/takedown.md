@@ -682,7 +682,7 @@ Write down the ids in `blocked_datasets` of all your takedowns, and work through
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
 2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1.
-3. Add every id in `figures_withheld_by` that is not on your list. One table can have several ids, on `/api` and on `/v2` and in several units, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it only needs a build. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
+3. Add every id in `figures_withheld_by` that is not on your list. One table can have several ids, on `/api` and on `/v2` and in several units, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it needs a build. If that build answers 410, a block on another id of the dataset stands: lift the id too. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
 4. Go on until no id is left to lift. Then build them all.
 
 If `figures_not_told` names an id, the run could not work out its other ids. The others may still keep the figures away, so check Search after the builds. `release_unread` on the line means that the run could not read the graph release, and compared the datasets by their ids alone: run it again when the API answers.
@@ -734,21 +734,21 @@ The lift makes the next request build. `version_withdrawn` after a lift means th
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
-When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` leaves the line once `/v2` has built its dataset after the lift, and the new version is not withdrawn and does not have the rows of the version you named. If it stays after that, read [the next section](#when-an-api-id-stays-withheld).
+When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` leaves the line once `/v2` has built its dataset after the lift, and the new version is not withdrawn and does not have the rows of an `/api` version of it that is still closed. If it stays after that, read [the next section](#when-an-api-id-stays-withheld).
 
 ### When an `/api` id stays withheld
 
 The API has no build on `/api`, so an `/api` id waits for its dataset on `/v2`. The API's id map gives that dataset. Look for the cause in this order:
 
-- The build found the withdrawn rows again. `/v2` gives them another id, which is not withdrawn. Read the new version with `rows`. If the figure is still wrong, take that version down. If the rows were right, [free the version](#if-the-takedown-was-a-mistake) with `--reissue`.
+- The build found the withdrawn rows again. `/v2` gives them another id, which is not withdrawn. Read the new version with `rows`. If the figure is still wrong, take that version down. If its rows are right, [free the `/api` version](#if-the-takedown-was-a-mistake) that has them: give `--reissue` its `spec_...@cv_...`, as `stays_closed` names it.
 - The version on `/v2` is from before the lift, because the id joined the map later or the lift was made by an earlier release of the API. The next build comes within 7 days, when someone asks for the dataset.
-- The id is not in the map. It stays withheld, even when `/v2` has a sound version of the same table, until someone who maintains the API adds it with `admin load-id-map` and `/v2` builds it again.
+- The id is not in the map. It stays withheld, even when `/v2` has a sound version of the same table, until someone who maintains the API adds it with `admin load-id-map` and `/v2` builds it again. The load cannot add an id that the import holds back, such as one of no known family. Such an id stays withheld for good, unless its rows were right and `--reissue` frees its version.
 
 A change to the database by hand is no way out. Search keeps the figures hidden under every id with the same content, in every unit. The address of the `/v2` version gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
 
 A `/v2` build can also fail for good, for example when the graph has lost the variable or the place. Read `code` and `detail` in the answer. If the graph should have it, ask a pipeline maintainer to load it again, and build the dataset when the API serves a release that has it. If it is gone for good, leave the dataset as it is.
 
-In both cases, tell the people who deploy the API: the dataset stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents_in_every_unit"` again. The same holds for a series that you exclude while a dataset of it is taken down.
+While a dataset is withheld, tell the people who deploy the API: it stays in `withheld_contents_present`, so no rollback goes below `HONOURS = "withdrawn_contents_in_every_unit"` again. The same holds for a series that you exclude while a dataset of it is taken down.
 
 When the new version has the right figure, [answer the person who reported it](#answer-the-person-who-reported-it).
 
