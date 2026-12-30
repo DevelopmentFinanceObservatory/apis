@@ -80,9 +80,9 @@ def test_catalogue_producer_holds_release_lease(
     assert release_lease(root, lease)
 
 
-def _catalogues_held() -> list[str]:
-    """The build id of each catalogue in memory."""
-    return [held.build_id for held in gc.get_objects() if type(held) is CatalogueSnapshot]
+def _catalogues_held() -> set[int]:
+    """The ids of the catalogues in memory."""
+    return {id(held) for held in gc.get_objects() if type(held) is CatalogueSnapshot}
 
 
 @pytest.mark.usefixtures("_register_dfo_graph_pack")
@@ -96,12 +96,13 @@ def test_catalogue_swap_waits_for_matching_documents(
     documents.prepare(root, current_release().loaded)()
     with TestClient(native_graph_app(warm_before_ready=True)) as client:
         candidate = publish_sample(uri, build_id="build-b")
+        before = _catalogues_held()
         gc.disable()
         try:
             with pytest.raises(FileNotFoundError):
                 service.snapshot_current()
             # The refused build is freed with its error, before any garbage collection.
-            assert "build-b" not in _catalogues_held()
+            assert _catalogues_held() <= before
         finally:
             gc.enable()
         assert service.loaded_build_id() == "build-a"

@@ -63,7 +63,6 @@ import contextlib
 import functools
 import logging
 import time
-import traceback
 from collections.abc import Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -182,6 +181,7 @@ from dfo_data_tools.platform.generation.registry import (
 )
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
+from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
@@ -229,7 +229,7 @@ def _run_to_end(work: Coroutine[object, object, None]) -> None:
     try:
         asyncio.run(work, loop_factory=asyncio.SelectorEventLoop)
     except BaseException as exc:
-        traceback.clear_frames(exc.__traceback__)
+        clear_frames(exc)
         raise
 
 
