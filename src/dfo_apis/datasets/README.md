@@ -81,6 +81,8 @@ For a variable that DFO and the base Data Commons both publish, facet selection 
 
 With `DATASETS_PRINCIPAL_SOURCE=secret`, the default, a caller sends its secret in the `DATASETS_PRINCIPAL_HEADER` header. An empty secret grants nothing. With `account`, the caller sends a Google ID token for `DATASETS_SERVICE_TOKEN_AUDIENCE` in `x-dfo-service-token`, and `DATASETS_PRINCIPAL_ACCOUNTS` maps grants to service accounts.
 
+With an audience configured, request logs show `principal_source`, the grants used for authorisation in `principal_grants`, and the account's mapped grants in `principal_account_grants`. The `service_account` field contains the verified email or the status `absent`, `invalid`, or `unavailable`. Set the audience in secret mode to read these before switching to `account`. A certificate fetch outage leaves secret-mode authorisation in place. In account mode, a token that requires unavailable certificates receives a retryable `503 service_unavailable`.
+
 `dfo_data_tools.platform.wire.caller` names the caller each daily allowance counts under: the caller a relay vouches for in `x-dfo-caller`, else a digest of the client address. `datasets.caller_allowance` keeps the counts (`admission/allowance.py`). A write that fails gives its unit back.
 
 ## Maintenance

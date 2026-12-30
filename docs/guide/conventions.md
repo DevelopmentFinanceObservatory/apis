@@ -78,7 +78,7 @@ curl -fsS "$DFO_API/v2" | jq '.limits.anonymous | {answer, build, write, "read-h
 
 `answer` counts the parts of the answers to your questions. `build` counts the builds you start, so a stored version costs none. `write` counts the datasets you post. `read-heavy` counts version requests, by minute alone, and the reads that search, such as a dataset's options. `file_redirects` counts file downloads. Days run from midnight to midnight UTC.
 
-A request that counts towards a limit answers with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`, which is the number of seconds until the count is full again. A request over a limit answers `429` with a `Retry-After` header.
+The answer to a question, a version request, or a write has `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`, which is the number of seconds until the count is full again. Responses that a shared cache may keep, and redirects to a file's data, leave them out. A request over a limit answers `429` with a `Retry-After` header.
 
 ## Paging
 

@@ -6,7 +6,8 @@ front of it sets, replaces, or removes the header, so knowing a secret is what a
 Each configured secret has one grant:
 
 - `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens the planner's scope reader,
-  `POST /internal/search/stated-scope`. `ai` sends it.
+  `POST /internal/search/stated-scope`, and the first-party answer options of `POST
+  /v2/search/resolve`, such as `skip_cache`. `ai` sends it.
 - `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` has `pin`, whose pins spend no caller limit. No route
   requires it. The website sends it.
 - `LIVE_REFRESH_PRINCIPAL` has `refresh`, which opens the first-party operations under

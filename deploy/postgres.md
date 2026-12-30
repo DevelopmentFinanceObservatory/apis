@@ -82,9 +82,9 @@ safe default. The service names a caller for its limits by them
 (`dfo_data_tools.platform.wire.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
 website's `DFO_CALLER_PRINCIPAL`, which vouches for the `x-dfo-caller` it
 sends, and `DFO_CALLER_HMAC_KEY` must equal the website's `CALLER_HMAC_KEY`, so
-both name a client by one key. Unset, the service starts, and a request
-that counts against a limit answers `service_unavailable` (503) unless the
-website vouches for its caller.
+both name a client by one key. Unset, the service starts, `/v2` counts every
+caller it cannot name under one shared key, and creating a share answers
+`service_unavailable` (503) unless the website vouches for its caller.
 `DFO_TRUSTED_PROXY_HOPS` (default `0`) counts the X-Forwarded-For entries the
 proxies in front of this service append after the client's.
 `DATASETS_PIN_DAILY_ALLOWANCE` (default `100`), `DATASETS_PIN_OPEN_DAILY_MAX`

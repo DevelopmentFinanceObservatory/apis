@@ -109,7 +109,7 @@ jq -c '.parts[0].alternatives[] | select(.axis == "measure_basis") | {label, act
 {"label":"commitments, current USD","active":false,"available":true}
 ```
 
-An available alternative has either a `dataset`, which you can use as it is, or an `edit`. Post the `edit` to `/v2/datasets` to get its dataset.
+An available alternative that isn't active has either a `dataset`, which you can use as it is, or an `edit`. Post the `edit` to `/v2/datasets` to get its dataset.
 
 ```bash
 jq '.parts[0].alternatives[] | select(.id == "measure_basis:commitments") | .edit' health.json \

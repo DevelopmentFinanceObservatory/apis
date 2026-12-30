@@ -110,7 +110,7 @@ curl -fsS "$DFO_API/v2/graph/node/detail?id=provenance/OECDCreditorReportingSyst
 | `code` | A code list | Every code in it |
 | `child` | A code | The codes directly below it |
 | `dataset` | A publisher | Its datasets |
-| `variable` | A dataset, a `provenance/` source, or a place | Its indicators |
+| `variable` | A dataset, most `provenance/` sources, or a place | Its indicators |
 
 ```bash
 curl -fsS "$DFO_API/v2/graph/node/members?id=CRSPurposeCode122&relation=child&page_size=3" \

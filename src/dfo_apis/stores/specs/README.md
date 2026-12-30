@@ -116,7 +116,7 @@ All domain exceptions inherit from `SpecRegistryError`. Store operations catch d
 
 | Exception | Cause / Condition | Answer on `/v2` |
 | --- | --- | --- |
-| `SpecIdMismatch` | The supplied `spec_id` differs from the recomputed identity. | `500 internal_error`, since `/v2` checks a caller's id before it registers a definition. |
+| `SpecIdMismatch` | The supplied `spec_id` differs from the recomputed identity. | `500 internal_error`, since `/v2` checks a caller's id before it registers a definition. Promotion of a version 1 definition logs it and promotes nothing. |
 | `IdentityCollision` | Stored `identity_bytes` differ from incoming canonical bytes for the same id. Both are quarantined. | `409 identity_quarantined` |
 | `IdentityQuarantined` | Identifier is present in `datasets.identity_quarantine`. Requests for this ID are refused. | `409 identity_quarantined` |
 | `SpecRegistryUnavailable` | Database connection pool exhausted (`PoolTimeoutError`). Transient condition. | `503 service_unavailable` |

@@ -34,7 +34,7 @@ Every caller can use these. An API key or a sign-in raises the limits, which `GE
 | `POST`   | `/v2/components/{id}/fix`              | Fixes a live component on the version it draws. Needs `If-Match`.                                                                    |
 | `GET`    | `/v/{cv}`                              | The citation link of a version: its landing page for a browser, or a redirect to the version.                                        |
 | `GET`    | `/v/{cv}/data`                         | A redirect to the cited version's data.                                                                                              |
-| `GET`    | `/codes/{code}`                        | The definition of a code.                                                                                                            |
+| `GET`    | `/codes/{code}`                        | The definition of a code. With `DFO_PUBLIC_EDGE` on, only verified service accounts reach it.                                                                                                          |
 
 The contract also describes `POST /v2/mcp`, which this service does not serve.
 
@@ -42,7 +42,7 @@ The contract also describes `POST /v2/mcp`, which this service does not serve.
 
 ### Internal routes
 
-The website, `ai`, and the maintenance and replay jobs call these. They are outside the public API's compatibility promise. Each needs a first-party proof that has the grant in the table: the `x-dfo-principal` secret, or an `x-dfo-service-token`, as `DATASETS_PRINCIPAL_SOURCE` selects. A request with no proof answers `401`, and a proof without the grant `403`.
+The website, `ai`, and the maintenance and replay jobs call these. They are outside the public API's compatibility promise. Each needs a first-party proof that has the grant in the table: the `x-dfo-principal` secret, or an `x-dfo-service-token`, as `DATASETS_PRINCIPAL_SOURCE` selects. A request with no proof answers `401`, and a proof without the grant `403`. With `DFO_PUBLIC_EDGE` on, a request outside `/v2` and `/v` from any caller but a verified service account answers `404 not_found` first.
 
 | Method   | Endpoint                                                                 | Grant                | Description                                                                                                                          |
 | :------- | :----------------------------------------------------------------------- | :------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,7 +96,7 @@ These routes need no grant and are absent from the contract:
 | `Strict-Transport-Security`                                       | Every response.                                                                                                                                                                                                           |
 | `x-dfo-trace-id`                                                  | Every response except one marked shared-cacheable (`Cache-Control: public`). A problem body has the same id in `trace_id`.                                                                                                |
 | `Server-Timing`                                                   | Every `/v2`, `/v`, and first-party `/internal` response: `app`, the time to the start of the response, after the phases the request recorded. Other responses have `total`, unless they are shared-cacheable or a stream. |
-| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | Responses that count against a per-minute or daily limit.                                                                                                                                                                 |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | `no-store` responses that count against a limit, and every problem such a request ends in. Not on responses a shared cache may keep, or on the redirect to a file.                                                                                                                                                                 |
 | `X-Robots-Tag`                                                    | Every response, as `noindex`, while `DFO_PUBLIC_EDGE` is on.                                                                                                                                                              |
 
 ## Configuration
@@ -136,7 +136,7 @@ A surface loads the stores, clients, and caches the `/v2` routes read. It has no
 | `DFO_V2_MOUNT_SERVICE`     | `""`    | Mounts the service document, the OpenAPI document, and the component catalogue.                                              |
 | `DFO_V2_MOUNT_DATASETS`    | `""`    | Mounts the datasets, versions, and citation link routes, and the dataset reads of the website. Needs the Datasets surface.   |
 | `DFO_V2_MOUNT_JOBS`        | `""`    | Mounts `GET /v2/jobs/{id}`. Needs the Datasets surface.                                                                      |
-| `DFO_V2_MOUNT_SEARCH`      | `""`    | Mounts `POST /v2/search/resolve`, `GET /v2/datasets/{id}/options`, and `/internal/search`.                                   |
+| `DFO_V2_MOUNT_SEARCH`      | `""`    | Mounts `POST /v2/search/resolve`, `GET /v2/datasets/{id}/options`, and `/internal/search`. Needs the Datasets surface.                                 |
 | `DFO_V2_MOUNT_GRAPH`       | `""`    | Mounts `/v2/graph` and `/internal/graph`. Needs the Graph surface.                                                           |
 | `DFO_V2_MOUNT_COMPONENTS`  | `""`    | Mounts the component reads, and the component and share routes of the website. Needs the Datasets and Presentation surfaces. |
 | `DFO_V2_IDENTITY`          | `""`    | Opens `POST /v2/datasets`, and questions and parts on `POST /v2/search/resolve`.                                             |

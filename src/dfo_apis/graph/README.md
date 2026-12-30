@@ -113,7 +113,7 @@ The membership policy (`dfo_data_tools.indexes.entity_resolution.pack.membership
 
 ### Nodes
 
-Every node is one envelope with a block named for its kind (`nodes.node_models`). `wire.kinds` lists the kinds, and `dfo_data_tools.indexes.entity_resolution.kinds.classify` chooses one from the membership policy, the node's `typeOf` and the code index, so resolve and a node read agree. `/v2` folds these kinds into the nine its `kind` parameter names. A value that cannot be known is `null` and its member path is in `gaps`.
+Every node is one envelope with a block named for its kind (`nodes.node_models`). `wire.kinds` lists the kinds, and `dfo_data_tools.indexes.entity_resolution.kinds.classify` chooses one from the membership policy, the node's `typeOf` and the code index, so resolve and a node read agree. `/v2` folds these kinds into the eight its `kind` parameter names and `other`. A value that cannot be known is `null` and its member path is in `gaps`.
 
 Reads take a fixed list of properties (`operations.node.ALLOWLIST`), which leaves out large ones such as polygon geometries. An indicator also has its `definition` (`nodes.card_definition`) and its `availability` (`nodes.availability`), which says where DFO has observations of it.
 
@@ -141,7 +141,7 @@ A check takes up to 2,000 rows and reads up to 200 ids. It answers `rows_checked
 
 Graph reads run on one bounded thread pool (`DcpReadExecutor`), which admits one read per worker and refuses the next at once. A running read keeps its worker until it returns, even after its request has timed out. Schema checks, node views, UN terms, usage bodies and most schema search reads have their own executors, and facet profiles run on the process's shared cache (`dfo_data_tools.materialise.facets.shared_profiles`).
 
-The executor logs a WARNING when its workers fill (`thread pool graph-dcp saturated`). A wait for a worker over 1 s or an upstream response over 2 s also logs at WARNING. Other waits and responses log at DEBUG, on the `graph_api` and `dfo_data_tools.datacommons.graph` loggers.
+The executor logs a WARNING when its workers fill (`thread pool graph-dcp saturated`). A wait for a worker over 1 s or an upstream response over 2 s also logs at WARNING. Other waits and responses log at DEBUG, on the `dfo_apis.graph` and `dfo_data_tools.datacommons.graph` loggers.
 
 ## Configuration
 

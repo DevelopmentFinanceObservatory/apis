@@ -227,7 +227,7 @@ jq '{id, window: .definition.window, unit: .definition.unit}' edited.json
 }
 ```
 
-`GET /v2/datasets/{id}/options` lists what an edit can choose from. `axis` is `provider`, `recipient`, `place`, `source`, `unit`, `method`, `currency`, or `base_year`, or one of the dataset's code dimensions, such as `crsPurpose`. An axis the dataset doesn't take answers `400`, and `detail` lists the ones it does.
+`GET /v2/datasets/{id}/options` lists what an edit can choose from. `axis` is `provider`, `recipient`, `place`, `source`, `unit`, `method`, `currency`, or `base_year`, or one of the dataset's code dimensions, such as `crsPurpose`. `base_year` also needs `currency`, as in `axis=base_year&currency=EUR`. An axis the dataset doesn't take answers `400`, and `detail` lists the ones it does.
 
 ```bash
 curl -fsS "$DFO_API/v2/datasets/$dataset/options?axis=provider&page_size=2" \
