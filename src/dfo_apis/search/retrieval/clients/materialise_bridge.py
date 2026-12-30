@@ -170,8 +170,11 @@ def observation_facets_via_materialise(
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
                 futures = [submit_with_context(pool, _fetch_chunk, chunk) for chunk in chunks]
-                for future in futures:
-                    by_stat_var.update(future.result())
+                # No local names a future whose result is read: its error holds this frame through
+                # its traceback, so a reference back would keep the facets read so far in memory
+                # until a garbage collection.
+                while futures:
+                    by_stat_var.update(futures.pop(0).result())
             finally:
                 # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)

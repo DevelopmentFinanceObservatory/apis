@@ -242,5 +242,10 @@ def map_in_threads[T, R](
         with lock:
             stopped = True
     if errors:
-        raise errors[min(errors)]
+        try:
+            raise errors[min(errors)]
+        finally:
+            # Each error holds a frame that reads `errors` through its traceback, so a reference
+            # back would keep the results in memory until a garbage collection.
+            errors.clear()
     return [results[index] for index in range(len(items))]
