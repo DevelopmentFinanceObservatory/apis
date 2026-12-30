@@ -211,9 +211,9 @@ class Row:
     `figures` says whose each number of the model is. `datasets` gives what the datasets
     its `Whose.OTHER` fields were read from are looked up by, and nothing when the model does not
     know them. `identity` gives the definition of that dataset, None when the model does not state
-    it. A row has none where `Picks` compares the dataset with the named source rows. `of_the_answer`
-    says whether the dataset is one the answer beside the model reads, which then states every
-    variable it serves (`ResolvedSpec.served_variables`)."""
+    it. A row has none where `Picks` compares the dataset with the named source rows.
+    `of_the_answer` says whether the dataset is one the answer beside the model reads, which then
+    states every variable it serves (`ResolvedSpec.served_variables`)."""
 
     stays: frozenset[str]
     emptied: Mapping[str, object] = field(default_factory=dict)

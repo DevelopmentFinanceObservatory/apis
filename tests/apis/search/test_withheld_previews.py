@@ -125,9 +125,9 @@ def _listing(monkeypatch: pytest.MonkeyPatch) -> None:
         dcid: SimpleNamespace(
             observation_properties=roles,
             population_type="FinancialFlow",
-            measured_property="amount",
+            measured_property="attributedAmount" if dcid == "ATTRIBUTED" else "amount",
         )
-        for dcid, roles in _LISTED.items()
+        for dcid, roles in {**_LISTED, "ATTRIBUTED": _LISTED["FLOW"]}.items()
     }
     index = SimpleNamespace(statvar_by_dcid=listed.get)
     monkeypatch.setattr(withheld_previews, "get_index", lambda: index)
@@ -205,6 +205,8 @@ _LIFE = IdentityShapeSchema(population_type="Person", measured_property="lifeExp
 _EQUIVALENT = IdentityShapeSchema(
     population_type="FinancialFlow", measured_property="grantEquivalent"
 )
+_OWED = IdentityShapeSchema(population_type="FinancialObligation", measured_property="amount")
+_HEADLINE = "provenance/ONEOECDHeadlineODA"
 _UNSTATED = IdentityShapeSchema(stat_type="measuredValue")
 
 
@@ -213,16 +215,24 @@ _UNSTATED = IdentityShapeSchema(stat_type="measuredValue")
     [
         pytest.param("FLOW", _AID, None, True, id="its-measure"),
         pytest.param("FLOW", _LIFE, None, False, id="another-measure"),
-        pytest.param("FLOW", _EQUIVALENT, IdentityBindingValue(ref=CRS), False, id="one-table"),
+        pytest.param("ATTRIBUTED", _AID, IdentityBindingValue(ref=CRS), False, id="one-table"),
         pytest.param(
-            "FLOW", _EQUIVALENT, IdentityBindingValue(ref=CRS_INCLUSIVE), True, id="composite"
+            "ATTRIBUTED", _AID, IdentityBindingValue(ref=CRS_INCLUSIVE), True, id="a-component"
+        ),
+        pytest.param("FLOW", _AID, IdentityBindingValue(ref=CRS_INCLUSIVE), True, id="composite"),
+        pytest.param(
+            "FLOW", _EQUIVALENT, IdentityBindingValue(ref=CRS_INCLUSIVE), False, id="no-component"
         ),
         pytest.param(
             "FLOW", _LIFE, IdentityBindingValue(ref=CRS_INCLUSIVE), False, id="composite-elsewhere"
         ),
         pytest.param(
-            "FLOW",
-            _EQUIVALENT,
+            "FLOW", _OWED, IdentityBindingValue(ref=_HEADLINE), True, id="another-population"
+        ),
+        pytest.param("FLOW", _OWED, IdentityBindingValue(ref=DAC1), False, id="its-population"),
+        pytest.param(
+            "ATTRIBUTED",
+            _AID,
             IdentityBindingSet(refs=[CRS_INCLUSIVE, DAC1]),
             True,
             id="a-set-of-them",

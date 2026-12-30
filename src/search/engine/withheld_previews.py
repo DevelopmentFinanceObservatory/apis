@@ -15,11 +15,16 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from itertools import permutations
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityShapePin,
+    IdentityShapeSchema,
+)
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES, can_be_from
+from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
@@ -64,24 +69,39 @@ def can_have_one(
 def _can_measure(identity: BaseIdentity, variable: str) -> bool:
     """Whether `variable` can be one that `identity` reads. A pinned variable is the only one its
     identity reads. Any other identity reads none that the code index lists with another population
-    or measured property. A composite can read another measured property for a component, so its own
-    rules out none."""
+    or measured property than it has itself, or gives a component of its composite."""
     shape = identity.shape
     if isinstance(shape, IdentityShapePin):
         return _bare(shape.id) == variable
     listed = get_index().statvar_by_dcid(variable)
     if listed is None:
         return True
-    pairs = [(shape.population_type, listed.population_type)]
-    if not _names_a_composite(identity):
-        pairs.append((shape.measured_property, listed.measured_property))
-    return all(None in (stated, held) or stated == held for stated, held in pairs)
+    held = (listed.population_type, listed.measured_property)
+    return any(
+        all(None in pair or pair[0] == pair[1] for pair in zip(stated, held, strict=True))
+        for stated in _measures(identity, shape)
+    )
 
 
-def _names_a_composite(identity: BaseIdentity) -> bool:
+def _measures(
+    identity: BaseIdentity, shape: IdentityShapeSchema
+) -> set[tuple[str | None, str | None]]:
+    """The population and measured property of `identity`, whose shape is `shape`, and those that
+    each component of a composite it names reads in their place."""
     source = (identity.facets or {}).get("provenance")
     refs = {getattr(source, "ref", None), *getattr(source, "refs", ())}
-    return not refs.isdisjoint(DECLARED_COMPOSITES)
+    measures = {(shape.population_type, shape.measured_property)}
+    for ref, composite in DECLARED_COMPOSITES.items():
+        for recipe in composite.components if ref in refs else ():
+            if recipe.basis is not None:
+                measured, netting = recipe.basis
+                stated = {"shape": shape.model_dump(mode="json")}
+                edited = edit_basis(stated, measured_property=measured, netting_basis=netting)
+                of = cast("Mapping[str, str | None]", edited["shape"])
+                measures.add((of.get("population_type"), measured))
+            elif recipe.measured_property is not None:
+                measures.add((shape.population_type, recipe.measured_property))
+    return measures
 
 
 def _has_room(entities: Mapping[str, frozenset[str]], row: WithheldRows) -> bool:

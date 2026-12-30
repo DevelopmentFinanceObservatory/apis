@@ -149,12 +149,12 @@ from search.engine.role_options import role_options
 from search.engine.withheld_figures import (
     Content,
     OptionAxis,
+    Rows,
     WithheldOptions,
     log_failure,
     states_figures,
     withhold_options,
 )
-from search.engine.withheld_previews import NO_ROWS, Rows
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
@@ -230,7 +230,7 @@ def options_router(
                 # compared with the canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
                 withdrawn = frozenset() if datasets is None else await datasets.current()
-                rows = NO_ROWS if datasets is None else datasets.rows()
+                rows = frozenset() if datasets is None else datasets.rows()
                 shown = slice(offset, offset + page_size)
                 listing, withdrawn = await _with_its_spec(listing, shown, withdrawn, rows)
                 listing, held = await blocking(

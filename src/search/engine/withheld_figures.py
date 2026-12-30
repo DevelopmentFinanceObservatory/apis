@@ -733,9 +733,10 @@ def withhold_options(
     has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
     is withdrawn under `dataset_id`, the id it was asked for by, or under any id with the same
     content (`dataset_content`). A dataset that can have a source row of `rows` is treated as a
-    withdrawn one, the listed dataset and that of a pick alike. A caller that lists the dataset's
-    own figures, and no options, gives no `axis`. Options that state no figure pass unchanged, with
-    no warning."""
+    withdrawn one, the listed dataset and that of a pick alike. Where `content` does not state the
+    listed dataset's variables, each pick is judged alone, since a row of another variable could
+    otherwise empty the whole list. A caller that lists the dataset's own figures, and no options,
+    gives no `axis`. Options that state no figure pass unchanged, with no warning."""
     if (withdrawn == frozenset() and not rows) or (
         axis is not None and not any(map(states_figures, options))
     ):
@@ -746,7 +747,8 @@ def withhold_options(
         names: frozenset[str] = frozenset()
         named_row = False
         try:
-            named_row = can_have_one(content.identity, content.variables, rows)
+            if axis is None or content.variables is not None:
+                named_row = can_have_one(content.identity, content.variables, rows)
             names = content.names()
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))

@@ -50,14 +50,19 @@ def test_legacy_place_option_withholds_the_picked_dataset(doors):
     )
 
 
-def test_legacy_place_option_that_can_have_a_named_row_states_no_figure(doors):
+@pytest.mark.parametrize("place", [_UGANDA, _KENYA], ids=["another-place", "the-listed-place"])
+def test_legacy_place_option_that_can_have_a_named_row_states_no_figure(doors, place):
+    """The variables of the listed dataset are not known, so a row of its own place takes the
+    figures of that place alone."""
     before = api(doors)
     assert before.figures[_UGANDA]
     doors.reader._rows = frozenset(
-        {WithheldRows("cv_other", "sv/unlisted", nodes=frozenset({_UGANDA}))}
+        {WithheldRows("cv_other", "sv/unlisted", nodes=frozenset({place}))}
     )
     after = api(doors)
-    assert after.figures == before.figures | {_UGANDA: {}}
+    assert after.figures == {
+        ref: {} if ref == place else figures for ref, figures in before.figures.items()
+    }
     assert (after.rest, after.warnings) == (before.rest, before.warnings)
 
 
