@@ -1,10 +1,11 @@
 """Whether an answer can have a source row that an operator named as wrong
 (`stores.database.withheld_rows`), and whether a preview shows one.
 
-`can_have_one` judges a Spec by its definition and the variables it serves. No data is read, so an
-answer from the cache, a candidate and a near match are judged like a fresh answer. The years and the
-source take no part. An answer over some years can still state how far all the data go, and one that
-pins no source can read another source over other years.
+`can_have_one` judges a dataset by its definition and the variables it serves. No data is read, so
+an answer from the cache, a candidate and a near match are judged like a fresh answer, and so is a
+dataset that an answer names or that a pick of an option reads. The years and the source take no
+part. An answer over some years can still state how far all the data go, and one that pins no source
+can read another source over other years.
 
 `shows_one` judges a preview. A series states what `datasets.frames.withheld` compares in a build:
 its variable, the nodes of its roles, the date of each point and the source. The unit and the value
@@ -14,17 +15,20 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from itertools import permutations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from dfo_apis.search.models.spec.observations import ObservationSeries, SpecObservations
-from dfo_apis.search.models.spec.spec import Spec
-from dfo_data_tools.indexes.code_index.model.composites import can_be_from
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES, can_be_from
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
     from dfo_apis.stores.database.withheld_rows import WithheldRows
+
+type Rows = frozenset[WithheldRows]
+NO_ROWS: Final[Rows] = frozenset()
 
 _OBSERVATION_ABOUT = "observationAbout"
 
@@ -36,21 +40,48 @@ def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRo
     return any(_is_of(series, each) for series in observations.series for each in rows)
 
 
-def can_have_one(spec: Spec, rows: Collection[WithheldRows]) -> bool:
-    """Whether the data of `spec` can have one of `rows`: it serves the row's variable, and its
-    definition leaves a role for each node of the row (`_has_room`). A Spec that does not state its
-    variables is judged by its places alone. With no row nothing is read."""
+def can_have_one(
+    identity: BaseIdentity, served: Collection[str] | None, rows: Collection[WithheldRows]
+) -> bool:
+    """Whether the data of `identity` can have one of `rows`: it serves the row's variable, and its
+    definition leaves a role for each node of the row (`_has_room`). `served` are its variables.
+    Where they are not known (None), it can serve each one that its measure does not rule out
+    (`_can_measure`). With no row nothing is read."""
     if not rows:
         return False
-    served = spec.resolved.served_variables
     names = None if served is None else set(map(_bare, served))
-    of_variable = [row for row in rows if names is None or row.stat_var in names]
+    of_variable = [
+        row
+        for row in rows
+        if (_can_measure(identity, row.stat_var) if names is None else row.stat_var in names)
+    ]
     if not of_variable:
         return False
-    entities = {
-        key: frozenset(map(_bare, refs)) for key, refs in spec.definition.identity.entities.items()
-    }
+    entities = {key: frozenset(map(_bare, refs)) for key, refs in identity.entities.items()}
     return any(_has_room(entities, row) for row in of_variable)
+
+
+def _can_measure(identity: BaseIdentity, variable: str) -> bool:
+    """Whether `variable` can be one that `identity` reads. A pinned variable is the only one its
+    identity reads. Any other identity reads none that the code index lists with another population
+    or measured property. A composite can read another measured property for a component, so its own
+    rules out none."""
+    shape = identity.shape
+    if isinstance(shape, IdentityShapePin):
+        return _bare(shape.id) == variable
+    listed = get_index().statvar_by_dcid(variable)
+    if listed is None:
+        return True
+    pairs = [(shape.population_type, listed.population_type)]
+    if not _names_a_composite(identity):
+        pairs.append((shape.measured_property, listed.measured_property))
+    return all(None in (stated, held) or stated == held for stated, held in pairs)
+
+
+def _names_a_composite(identity: BaseIdentity) -> bool:
+    source = (identity.facets or {}).get("provenance")
+    refs = {getattr(source, "ref", None), *getattr(source, "refs", ())}
+    return not refs.isdisjoint(DECLARED_COMPOSITES)
 
 
 def _has_room(entities: Mapping[str, frozenset[str]], row: WithheldRows) -> bool:
@@ -109,4 +140,4 @@ def _bare(ref: str) -> str:
     return ref.removeprefix("dcid:")
 
 
-__all__ = ["can_have_one", "shows_one"]
+__all__ = ["NO_ROWS", "Rows", "can_have_one", "shows_one"]

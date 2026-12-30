@@ -25,7 +25,7 @@ A part that keeps its figures can name another dataset beside them: a source wit
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
 part and every later event, and the name stays (`withheld_fields.without_others`). An option
 stays too, without the rows and years of the withdrawn dataset a pick of it reads
-(`withheld_options.Picks`).
+(`withheld_options.Picks`). Those of a dataset that can have a named row go by the same rule.
 
 What an answer says of the question stays: the definition, the names it bound and the count of
 readings.
@@ -110,10 +110,7 @@ from search.engine.withheld_fields import (
     without_others,
 )
 from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
-from search.engine.withheld_previews import (
-    can_have_one,
-    shows_one,
-)
+from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one, shows_one
 
 if TYPE_CHECKING:
     # Search loads no database module when its own stores are off.
@@ -160,6 +157,11 @@ _LIST_WITHDRAWN: Final = Reason(
     OBSERVATIONS_WITHDRAWN,
     "The published figures of this dataset are withdrawn, so this list shows none of them.",
 )
+_LIST_ROW_WITHDRAWN: Final = Reason(
+    OBSERVATIONS_WITHDRAWN,
+    "Some published figures that this dataset could include are withdrawn, so this list shows none "
+    "of its figures.",
+)
 _LIST_UNCHECKED: Final = Reason(
     WITHDRAWAL_CHECK_FAILED,
     "We could not check whether this data has been withdrawn, so this list shows none of its "
@@ -168,13 +170,10 @@ _LIST_UNCHECKED: Final = Reason(
 _LIST_FAULT: Final = (
     "Some options are shown without their rows and years because of a fault on our side."
 )
-"""The three texts of a list of options, which has no answer beside it."""
+"""The four texts of a list of options, which has no answer beside it."""
 
 
 type Reasons = Mapping[str, Reason]
-
-type Rows = frozenset[WithheldRows]
-_NO_ROWS: Final[Rows] = frozenset()
 
 
 class WithdrawnReader(Protocol):
@@ -210,7 +209,9 @@ def _reason(
     names = picks.names_of(spec) if withdrawn else frozenset()
     if withdrawn and not withdrawn.isdisjoint({spec.spec_id, *names}):
         return _WITHDRAWN
-    if can_have_one(spec, rows) or shows_one(spec.resolved.observations, rows):
+    if can_have_one(spec.definition.identity, spec.resolved.served_variables, rows) or shows_one(
+        spec.resolved.observations, rows
+    ):
         return _ROW_WITHDRAWN
     return _UNCHECKED if withdrawn and not names else None
 
@@ -502,7 +503,7 @@ def withhold_part(
     withdrawn: frozenset[str] | None,
     picks: Picks | None = None,
     *,
-    rows: Rows = _NO_ROWS,
+    rows: Rows = NO_ROWS,
 ) -> Withheld[Part]:
     """`part` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
     withdrawn, or every dataset when `withdrawn` is None. A part that names none of them passes unchanged, and one that
@@ -527,11 +528,13 @@ def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
     return _omission_warning(Reason(WITHDRAWAL_CHECK_FAILED, message), None)
 
 
-def _without_total_years(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Part:
+def _without_total_years(
+    part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
+) -> Part:
     """`part` with no year of another dataset in the text of a departure, and `part` itself when
     it states none that is withdrawn."""
     ids = [spec.spec_id for spec in _answering_specs(part)]
-    departures = picks.departures(part.departures, ids, withdrawn)
+    departures = picks.departures(part.departures, ids, withdrawn, rows)
     if departures == part.departures:
         return part
     texts = _new_texts([part], [departures])
@@ -567,7 +570,8 @@ def _withhold_part(
     picks: Picks,
     rows: Rows,
 ) -> Withheld[Part]:
-    part = _without_total_years(without_others(part, withdrawn, picks), withdrawn, picks)
+    part = without_others(part, withdrawn, picks, rows)
+    part = _without_total_years(part, withdrawn, picks, rows)
     reasons = _reasons(part, withdrawn, picks, rows)
     if not reasons:
         if withdrawn is None and isinstance(part, NoDataPart):
@@ -608,7 +612,7 @@ def withhold(
     withdrawn: frozenset[str] | None,
     picks: Picks | None = None,
     *,
-    rows: Rows = _NO_ROWS,
+    rows: Rows = NO_ROWS,
 ) -> Withheld[ResolveResponse]:
     """`response` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
     withdrawn, or every dataset when `withdrawn` is None. A response that names none of them passes unchanged. `picks` is as
@@ -719,6 +723,7 @@ def withhold_options(
     *,
     content: Content,
     withdrawn: frozenset[str] | None,
+    rows: Rows = NO_ROWS,
     dataset_id: str | None = None,
 ) -> WithheldOptions:
     """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
@@ -727,15 +732,21 @@ def withhold_options(
     An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
     has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
     is withdrawn under `dataset_id`, the id it was asked for by, or under any id with the same
-    content (`dataset_content`). A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
-    that state no figure pass unchanged, with no warning."""
-    if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
+    content (`dataset_content`). A dataset that can have a source row of `rows` is treated as a
+    withdrawn one, the listed dataset and that of a pick alike. A caller that lists the dataset's
+    own figures, and no options, gives no `axis`. Options that state no figure pass unchanged, with
+    no warning."""
+    if (withdrawn == frozenset() and not rows) or (
+        axis is not None and not any(map(states_figures, options))
+    ):
         return WithheldOptions(list(options))
 
     with Picks() as picks:
         bare = picks.shown_options(options, axis or ("slot", ""), "", None)
         names: frozenset[str] = frozenset()
+        named_row = False
         try:
+            named_row = can_have_one(content.identity, content.variables, rows)
             names = content.names()
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))
@@ -745,6 +756,8 @@ def withhold_options(
             if withdrawn is None
             else _LIST_WITHDRAWN
             if not withdrawn.isdisjoint({dataset_id, *names} - {None})
+            else _LIST_ROW_WITHDRAWN
+            if named_row
             else None
         )
         if reason is not None:
@@ -755,7 +768,7 @@ def withhold_options(
         if axis is None:
             return WithheldOptions(list(options))
         picks.learn(spec_id, content)
-        shown = picks.shown_options(options, axis, spec_id, withdrawn)
+        shown = picks.shown_options(options, axis, spec_id, withdrawn, rows)
         return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
 
 
@@ -799,14 +812,17 @@ def _trailing_event(
     withdrawn: frozenset[str] | None,
     rows: Rows,
 ) -> Event:
-    event = without_others(event, withdrawn)
+    # Every source listed after the answer stands beside the Spec of its event.
+    listed = isinstance(event, FacetOptionsEvent)
+    served = answer.picks.variables_of(event.spec_id) if listed else None
+    event = without_others(event, withdrawn, rows=rows, served=served)
     if isinstance(event, ObservationsEvent) and shows_one(event.observations, rows):
         return without_data(event, observations=withheld_observations(_ROW_WITHDRAWN))
-    if withdrawn != frozenset():
+    if withdrawn != frozenset() or rows:
         if isinstance(event, MENU_EVENTS):
-            event = answer.picks.shown_menu(event, event.spec_id, withdrawn)
+            event = answer.picks.shown_menu(event, event.spec_id, withdrawn, rows)
         elif isinstance(event, DoneEvent):
-            event = _with_options_beside(event, answer, withdrawn)
+            event = _with_options_beside(event, answer, withdrawn, rows)
     if not answer.reasons and not answer.parts:
         return event
     if isinstance(event, ObservationsEvent):
@@ -835,7 +851,10 @@ def _trailing_event(
 
 
 def _with_options_beside(
-    event: DoneEvent, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+    event: DoneEvent,
+    answer: Withheld[ResolveResponse],
+    withdrawn: frozenset[str] | None,
+    rows: Rows,
 ) -> DoneEvent:
     """`event` with no year of a withdrawn total in its late departures, and with the warning of
     a fault in the options sent since the answer, which could not state it."""
@@ -844,7 +863,9 @@ def _with_options_beside(
         if departures == held.departures
         else held.model_copy(update={"departures": departures})
         for held in event.late_departures
-        for departures in (answer.picks.departures(held.departures, [held.spec_id], withdrawn),)
+        for departures in (
+            answer.picks.departures(held.departures, [held.spec_id], withdrawn, rows),
+        )
     ]
     warnings = event.warnings
     parts = answer.shown.parts if isinstance(answer.shown, Resolution) else []
@@ -853,11 +874,13 @@ def _with_options_beside(
     return event.model_copy(update={"late_departures": late, "warnings": warnings})
 
 
-async def off_the_loop[T](withhold: Callable[[], T], withdrawn: frozenset[str] | None) -> T:
-    """What `withhold` leaves of an answer while the datasets `withdrawn` are withdrawn, run in a
-    thread unless none is. Each option of a menu takes a millisecond or two to look up, and an
-    answer can hold a hundred."""
-    if withdrawn == frozenset():
+async def off_the_loop[T](
+    withhold: Callable[[], T], withdrawn: frozenset[str] | None, rows: Rows
+) -> T:
+    """What `withhold` leaves of an answer while the datasets `withdrawn` and the source rows
+    `rows` are withdrawn, run in a thread unless none is. Each option of a menu takes a millisecond
+    or two to look up, and an answer can hold a hundred."""
+    if withdrawn == frozenset() and not rows:
         return withhold()
     return await asyncio.to_thread(withhold)
 
@@ -875,7 +898,7 @@ async def withholding(
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
     withdrawn: frozenset[str] | None = None
-    rows = _NO_ROWS
+    rows = NO_ROWS
     with Picks() as picks:
         async with aclosing(events) as stream:
             async for event in stream:
@@ -886,14 +909,16 @@ async def withholding(
                 if isinstance(event, ResponseEvent):
                     withdrawn, rows = await datasets.current(), datasets.rows()
                     answer = await off_the_loop(
-                        partial(withhold, event.response, withdrawn, picks, rows=rows), withdrawn
+                        partial(withhold, event.response, withdrawn, picks, rows=rows),
+                        withdrawn,
+                        rows,
                     )
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
                         shown = event.model_copy(update={"response": answer.shown})
                 elif answer is not None:
                     shown = await off_the_loop(
-                        partial(_trailing, event, answer, withdrawn, rows), withdrawn
+                        partial(_trailing, event, answer, withdrawn, rows), withdrawn, rows
                     )
                 for sentence in held:
                     yield sentence

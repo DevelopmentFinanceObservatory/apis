@@ -19,6 +19,13 @@ from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapePin,
+    IdentityShapeSchema,
+)
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1
@@ -103,15 +110,27 @@ _FLOW = ("financingProvider", "financingRecipient")
 _LISTED: Mapping[str, tuple[str, ...]] = {"SV": (), "FLOW": _FLOW}
 
 
-def _spec(entities: Mapping[str, list[str]], served: set[str] | None) -> Spec:
-    identity = SimpleNamespace(entities=entities)
-    return cast(
-        Spec,
-        SimpleNamespace(
-            definition=SimpleNamespace(identity=identity),
-            resolved=SimpleNamespace(served_variables=served),
-        ),
-    )
+_AID = IdentityShapeSchema(population_type="FinancialFlow", measured_property="amount")
+
+
+def _identity(
+    entities: Mapping[str, list[str]], shape: object = _AID, source: object = None
+) -> BaseIdentity:
+    facets = None if source is None else {"provenance": source}
+    return cast(BaseIdentity, SimpleNamespace(entities=entities, shape=shape, facets=facets))
+
+
+def _listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    listed = {
+        dcid: SimpleNamespace(
+            observation_properties=roles,
+            population_type="FinancialFlow",
+            measured_property="amount",
+        )
+        for dcid, roles in _LISTED.items()
+    }
+    index = SimpleNamespace(statvar_by_dcid=listed.get)
+    monkeypatch.setattr(withheld_previews, "get_index", lambda: index)
 
 
 @pytest.mark.parametrize(
@@ -172,17 +191,56 @@ def test_an_answer_can_have_a_row_that_its_definition_leaves_room_for(
     can: bool,
 ) -> None:
     """A row over places the answer cannot serve leaves it alone, and so does one of a variable
-    that it does not serve. An answer that does not state its variables is judged by places."""
-    listed = {
-        dcid: SimpleNamespace(observation_properties=roles) for dcid, roles in _LISTED.items()
-    }
-    index = SimpleNamespace(statvar_by_dcid=listed.get)
-    monkeypatch.setattr(withheld_previews, "get_index", lambda: index)
+    that it does not serve. An answer of the row's measure that does not state its variables is
+    judged by places."""
+    _listing(monkeypatch)
     row = WithheldRows("cv_a", variable, nodes=frozenset(nodes), first_period="1990")
 
-    assert can_have_one(_spec(entities, {f"dcid:{variable}"}), [row]) is can
-    assert can_have_one(_spec(entities, None), [row]) is can
-    assert not can_have_one(_spec(entities, {"OTHER"}), [row])
+    assert can_have_one(_identity(entities), {f"dcid:{variable}"}, [row]) is can
+    assert can_have_one(_identity(entities), None, [row]) is can
+    assert not can_have_one(_identity(entities), {"OTHER"}, [row])
+
+
+_LIFE = IdentityShapeSchema(population_type="Person", measured_property="lifeExpectancy")
+_EQUIVALENT = IdentityShapeSchema(
+    population_type="FinancialFlow", measured_property="grantEquivalent"
+)
+_UNSTATED = IdentityShapeSchema(stat_type="measuredValue")
+
+
+@pytest.mark.parametrize(
+    ("variable", "shape", "source", "can"),
+    [
+        pytest.param("FLOW", _AID, None, True, id="its-measure"),
+        pytest.param("FLOW", _LIFE, None, False, id="another-measure"),
+        pytest.param("FLOW", _EQUIVALENT, IdentityBindingValue(ref=CRS), False, id="one-table"),
+        pytest.param(
+            "FLOW", _EQUIVALENT, IdentityBindingValue(ref=CRS_INCLUSIVE), True, id="composite"
+        ),
+        pytest.param(
+            "FLOW", _LIFE, IdentityBindingValue(ref=CRS_INCLUSIVE), False, id="composite-elsewhere"
+        ),
+        pytest.param(
+            "FLOW",
+            _EQUIVALENT,
+            IdentityBindingSet(refs=[CRS_INCLUSIVE, DAC1]),
+            True,
+            id="a-set-of-them",
+        ),
+        pytest.param("FLOW", _UNSTATED, None, True, id="no-measure-stated"),
+        pytest.param("UNLISTED", _LIFE, None, True, id="unlisted"),
+        pytest.param("FLOW", IdentityShapePin(id="dcid:FLOW"), None, True, id="pinned"),
+        pytest.param("FLOW", IdentityShapePin(id="OTHER"), None, False, id="another-pinned"),
+    ],
+)
+def test_a_measure_rules_out_a_row_where_the_variables_are_not_known(
+    monkeypatch: pytest.MonkeyPatch, variable: str, shape: object, source: object, can: bool
+) -> None:
+    _listing(monkeypatch)
+    identity = _identity({"observationAbout": [_FRANCE]}, shape, source)
+    row = WithheldRows("cv_a", variable, nodes=frozenset({_AFDB, _KENYA}))
+
+    assert can_have_one(identity, None, [row]) is can
 
 
 def _of_france_to_every_recipient(monkeypatch: pytest.MonkeyPatch) -> Spec:
@@ -239,6 +297,8 @@ def test_every_row_an_answer_reads_is_one_its_definition_leaves_room_for(
         nodes = frozenset(entity.ref for entity in series.entities)
         variable = series.stat_var.ref
 
-        assert can_have_one(spec, [WithheldRows("cv_a", variable, nodes=nodes)]), nodes
+        identity, served = spec.definition.identity, spec.resolved.served_variables
+        assert can_have_one(identity, served, [WithheldRows("cv_a", variable, nodes=nodes)]), nodes
         elsewhere = frozenset(f"{node}/elsewhere" for node in nodes)
-        assert not can_have_one(spec, [WithheldRows("cv_a", variable, nodes=elsewhere)])
+        row = WithheldRows("cv_a", variable, nodes=elsewhere)
+        assert not can_have_one(identity, served, [row])

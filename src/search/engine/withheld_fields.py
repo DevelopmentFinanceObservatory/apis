@@ -9,7 +9,8 @@ a model is shown only once someone has ruled on it.
 
 A part that keeps its figures can still state one of another dataset, such as the years of an
 equivalent source. The table therefore says of every number whose it is (`Whose`), and
-`without_others` empties those of a withdrawn dataset wherever a model names it.
+`without_others` empties those of a withdrawn dataset wherever a model names it, and those of a
+dataset that can have a source row an operator named (`withheld_previews.can_have_one`).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import traceback
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from functools import cache
+from functools import cache, partial
 from typing import Any, Final, Protocol, TypeAliasType, cast, get_args
 
 from pydantic import BaseModel
@@ -44,6 +45,7 @@ from dfo_apis.search.reading.words import extracted_date
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
 from search.engine import events
+from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one
 
 logger = logging.getLogger(__name__)
 
@@ -208,13 +210,18 @@ class Row:
 
     `figures` says whose each number of the model is. `datasets` gives what the datasets
     its `Whose.OTHER` fields were read from are looked up by, and nothing when the model does not
-    know them."""
+    know them. `identity` gives the definition of that dataset, None when the model does not state
+    it. A row has none where `Picks` compares the dataset with the named source rows. `of_the_answer`
+    says whether the dataset is one the answer beside the model reads, which then states every
+    variable it serves (`ResolvedSpec.served_variables`)."""
 
     stays: frozenset[str]
     emptied: Mapping[str, object] = field(default_factory=dict)
     rebuilt: Mapping[str, Rebuild | _Given] = field(default_factory=dict)
     figures: Mapping[str, Whose] = field(default_factory=dict)
     datasets: Callable[[Any], Collection[str]] | None = None
+    identity: Callable[[Any], BaseIdentity | None] | None = None
+    of_the_answer: Callable[[Any], bool] | None = None
 
 
 def _row(
@@ -229,6 +236,8 @@ def _row(
     holder: str = "",
     none: str = "",
     datasets: Callable[[Any], Collection[str]] | None = None,
+    identity: Callable[[Any], BaseIdentity | None] | None = None,
+    of_the_answer: Callable[[Any], bool] | None = None,
 ) -> Row:
     named = {
         Whose.OWN: own,
@@ -239,7 +248,26 @@ def _row(
         Whose.NONE: none,
     }
     figures = {name: whose for whose, names in named.items() for name in names.split()}
-    return Row(frozenset(stays.split()), emptied or {}, rebuilt or {}, figures, datasets)
+    if identity is not None:
+        datasets = partial(_names_stated, identity)
+    return Row(
+        frozenset(stays.split()),
+        emptied or {},
+        rebuilt or {},
+        figures,
+        datasets,
+        identity,
+        of_the_answer,
+    )
+
+
+def _names_stated(
+    identity: Callable[[Any], BaseIdentity | None], model: BaseModel
+) -> Collection[str]:
+    """What the dataset whose definition `identity` finds in `model` is looked up by, and nothing,
+    so that its figures leave, when the model does not state it."""
+    stated = identity(model)
+    return [] if stated is None else _named_by(stated)
 
 
 def _named_by(identity: BaseIdentity) -> Collection[str]:
@@ -250,12 +278,6 @@ def _named_by(identity: BaseIdentity) -> Collection[str]:
     except Exception as exc:
         log_failure(exc, "named_dataset_without_figures")
         return []
-
-
-def _source_names(source: response.PartSource) -> Collection[str]:
-    """What the dataset the row `source` answers with is looked up by, and nothing, so that its figures
-    leave, when it does not state that dataset's identity."""
-    return [] if source.served is None else _named_by(source.served)
 
 
 def states_data(code: str) -> bool:
@@ -386,7 +408,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         " identity spec_id served",
         emptied={"years": None, "series": None},
         other="years series",
-        datasets=_source_names,
+        identity=lambda source: source.served,
+        of_the_answer=lambda source: source.current,
     ),
     outcomes.CandidateSet: _row(
         "ordering max_candidates truncated", rebuilt={"specs": GIVEN}, none="max_candidates"
@@ -607,7 +630,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "definition label axis measure_axis_values",
         emptied={"served_rows": None, "served_rows_exact": None},
         other="served_rows served_rows_exact",
-        datasets=lambda measure: _named_by(measure.definition.identity),
+        identity=lambda measure: measure.definition.identity,
     ),
     resolved_facts.MeasureAxisValue: _row("axis value"),
     resolved_facts.RelatedMeasure: _row("stat_var definition"),
@@ -684,7 +707,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "role provenance identity",
         emptied={"periods": None, "content_version": None, "stat_vars": None},
         other="periods content_version stat_vars",
-        datasets=lambda component: _named_by(component.identity),
+        identity=lambda component: component.identity,
+        of_the_answer=lambda _: True,
     ),
     scope.LedgerStep: _row("axis prior applied revision", none="revision"),
     scope.DerivedWhole: _row(
@@ -876,30 +900,70 @@ def _ways_to_others(model: type[BaseModel]) -> tuple[str, ...]:
     )
 
 
+def _withdrawn(
+    value: BaseModel,
+    row: Row,
+    withdrawn: frozenset[str] | None,
+    rows: Rows,
+    served: Collection[str] | None,
+) -> bool:
+    """Whether the dataset that `value`, a model of `row`, names is one of `withdrawn` or can have
+    a source row of `rows`, or cannot be told. `served` are the variables of the answer that
+    `value` stands beside."""
+    if withdrawn is None:
+        return True
+    if rows and row.identity is not None:
+        identity = row.identity(value)
+        own = row.of_the_answer is not None and row.of_the_answer(value)
+        if identity is None or can_have_one(identity, served if own else None, rows):
+            return True
+    if not withdrawn or row.datasets is None:
+        return False
+    named = row.datasets(value)
+    return not named or not withdrawn.isdisjoint(named)
+
+
 class Offers(Protocol):
     """What the options of an answer state of the datasets a pick of them reads
     (`withheld_options.Picks`)."""
 
-    def shown[S: spec.Spec](self, held: S, withdrawn: frozenset[str] | None, /) -> S: ...
+    def shown[S: spec.Spec](
+        self, held: S, withdrawn: frozenset[str] | None, rows: Rows, /
+    ) -> S: ...
 
 
-def without_others[T](value: T, withdrawn: frozenset[str] | None, picks: Offers | None = None) -> T:
-    """`value` with no figure of a dataset of `withdrawn` that a model in it names, or of any
-    dataset it names when `withdrawn` is None, and `value` itself when nothing changes. The
-    model keeps its names. One that does not know its dataset loses the figures too, unless
-    nothing is withdrawn. `picks` does the same for the options of each Spec in it."""
-    if withdrawn is not None and not withdrawn:
+def without_others[T](
+    value: T,
+    withdrawn: frozenset[str] | None,
+    picks: Offers | None = None,
+    rows: Rows = NO_ROWS,
+    *,
+    served: Collection[str] | None = None,
+) -> T:
+    """`value` with no figure of a dataset that a model in it names and that is one of `withdrawn`
+    or can have a source row of `rows`, or of any dataset it names when `withdrawn` is None, and
+    `value` itself when nothing changes. The model keeps its names. One that does not know its
+    dataset loses the figures too, unless nothing is withdrawn. `picks` does the same for the
+    options of each Spec in it. `served` are the variables of the answer that `value` stands
+    beside, None where they are not known."""
+    if withdrawn == frozenset() and not rows:
         return value
     if isinstance(value, Mapping):
-        held = {key: without_others(item, withdrawn, picks) for key, item in value.items()}
+        held = {
+            key: without_others(item, withdrawn, picks, rows, served=served)
+            for key, item in value.items()
+        }
         return cast("T", held) if any(held[key] is not value[key] for key in value) else value
     if isinstance(value, list | tuple):
-        items = [without_others(item, withdrawn, picks) for item in value]
+        items = [without_others(item, withdrawn, picks, rows, served=served) for item in value]
         if all(new is old for new, old in zip(items, value, strict=True)):
             return value
         return cast("T", items if isinstance(value, list) else tuple(items))
     if not isinstance(value, BaseModel):
         return value
+    answer = value.spec if isinstance(value, response.DefinitePart) else value
+    if isinstance(answer, spec.Spec):
+        served = answer.resolved.served_variables
     update: dict[str, object] = {}
     row = row_of(type(value))
     if isinstance(row, Row) and row.datasets is not None:
@@ -908,18 +972,16 @@ def without_others[T](value: T, withdrawn: frozenset[str] | None, picks: Offers 
             for name, whose in row.figures.items()
             if whose is Whose.OTHER and getattr(value, name) != row.emptied[name]
         }
-        if stated:
-            named = () if withdrawn is None else row.datasets(value)
-            if withdrawn is None or not named or not withdrawn.isdisjoint(named):
-                update |= stated
+        if stated and _withdrawn(value, row, withdrawn, rows, served):
+            update |= stated
     for name in _ways_to_others(type(value)):
         held = getattr(value, name)
-        shown = without_others(held, withdrawn, picks)
+        shown = without_others(held, withdrawn, picks, rows, served=served)
         if shown is not held:
             update[name] = shown
     shown = value.model_copy(update=update) if update else value
     if picks is not None and isinstance(shown, spec.Spec):
-        shown = picks.shown(shown, withdrawn)
+        shown = picks.shown(shown, withdrawn, rows)
     return shown
 
 
