@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,8 +15,10 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
-from search.engine.region import grounding as grounding_module
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
+from search.engine.region import grounding, phase_answer, refs
 from search.engine.region.grounding import _build_entity, _ground_answer
+from search.engine.region.scope import fetch_scope_members
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph
@@ -91,7 +94,7 @@ class _TypesBeforeLabelsGraph(FakeGraph):
 def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
     """The types of the bound entities are requested while the label read is in flight."""
     pool = ThreadPoolExecutor(max_workers=1)
-    monkeypatch.setattr(grounding_module, "_LABEL_POOL", pool)
+    monkeypatch.setattr(refs, "_LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
         nodes={"country/USA": {"label": "United States", "type": "Country"}}
     )
@@ -108,6 +111,82 @@ def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyP
 
     assert graph.first_label_read_saw_types_requested is True
     assert result[5][0][2].ref == "Country"
+
+
+def test_scope_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
+    """The types of a scope's members are requested while the label read is in flight."""
+    pool = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(refs, "_LABEL_POOL", pool)
+    graph = _TypesBeforeLabelsGraph(
+        nodes={"country/USA": {"label": "United States", "type": "Country"}}
+    )
+
+    labels, types = fetch_scope_members(["country/USA"], graph=graph)
+    pool.shutdown()
+
+    assert graph.first_label_read_saw_types_requested is True
+    assert (labels, types) == ({"country/USA": "United States"}, {"country/USA": "Country"})
+
+
+@pytest.mark.parametrize(
+    ("bound_unit", "reading", "named", "early"),
+    [
+        pytest.param(None, None, "country/USA", True, id="sure-to-build-a-spec"),
+        pytest.param(None, SimpleNamespace(table=None), "country/USA", True, id="reads-a-table"),
+        pytest.param(object(), None, "country/USA", False, id="a-bound-unit-can-refuse"),
+        pytest.param(
+            None, SimpleNamespace(table=object()), "country/USA", False, id="a-composite-can-fail"
+        ),
+        pytest.param(None, None, "country/GHA", False, id="grounding-reads-a-member"),
+    ],
+)
+def test_a_scope_is_read_beside_grounding_only_where_that_adds_no_request(
+    bound_unit, reading, named, early
+):
+    """An answer that can still refuse, or that names one of its scope's members, leaves the
+    scope read to the Spec's build."""
+    state = SimpleNamespace(bound_unit_outcome=bound_unit, reading=reading, elected_plan=None)
+    mat_result = SimpleNamespace(
+        scope_member_dcids=["country/GHA", "country/KEN"], coverage_form=None
+    )
+
+    members = phase_answer._scope_beside_grounding(
+        state, mat_result, {named: "DevelopmentFinanceRecipient"}
+    )
+
+    assert members == (["country/GHA", "country/KEN"] if early else [])
+
+
+def test_a_failed_early_scope_read_leaves_the_read_to_the_specs_build():
+    class _Failing(FakeGraph):
+        def node_types_batch(self, dcids):
+            raise GraphInfraError("simulated 503", upstream_status=503)
+
+    assert phase_answer._early_scope_names(["country/USA"], graph=_Failing(nodes={})) is None
+
+
+def test_an_early_scope_read_past_its_deadline_raises():
+    class _Late(FakeGraph):
+        def node_types_batch(self, dcids):
+            raise GraphDeadlineFailure("deadline exceeded")
+
+    with pytest.raises(GraphDeadlineFailure):
+        phase_answer._early_scope_names(["country/USA"], graph=_Late(nodes={}))
+
+
+def test_a_read_still_queued_when_the_one_beside_it_fails_is_not_sent(monkeypatch):
+    release, sent = threading.Event(), threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(refs, "_LABEL_POOL", pool)
+        pool.submit(release.wait, 5)
+        with pytest.raises(GraphInfraError):
+            refs.side_by_side(sent.set, _raise_infra)
+        release.set()
+    assert not sent.is_set()
+
+
+def _raise_infra() -> None:
+    raise GraphInfraError("simulated 503", upstream_status=503)
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
@@ -372,7 +451,7 @@ def test_constraint_value_absent_from_recalled_arcs_stays_when_a_served_member_a
     """#1059: a bound value no label names and no recalled arc carries stays bound under
     its dcid when a member the answer serves asserts it, since materialise narrowed to
     those members. A member materialise read but does not serve is no evidence."""
-    monkeypatch.setattr(grounding_module, "get_index", lambda: _FakeCodeIndex({}))
+    monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(
         axis="what",
@@ -426,7 +505,7 @@ def test_constraint_value_uses_index_label_when_graph_omits_it(monkeypatch):
     test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid pins for
     an index-less dcid."""
     monkeypatch.setattr(
-        grounding_module, "get_index", lambda: _FakeCodeIndex({_PROVISIONAL_SCHEME: "Grant"})
+        grounding, "get_index", lambda: _FakeCodeIndex({_PROVISIONAL_SCHEME: "Grant"})
     )
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
@@ -451,7 +530,7 @@ def test_constraint_value_index_miss_still_echoes_dcid(monkeypatch):
     """The index fallback is scoped to dcids the index actually carries: a
     dcid it doesn't know still falls back to the dcid echo, unchanged from
     test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid."""
-    monkeypatch.setattr(grounding_module, "get_index", lambda: _FakeCodeIndex({}))
+    monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(

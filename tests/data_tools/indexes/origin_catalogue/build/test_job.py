@@ -2944,6 +2944,7 @@ def test_main_doubles_lone_reads_for_the_backends_its_settings_name(
 
     assert options["https://mixer/core/api"]["duplicate_lone_node_reads"] is ours
     assert options["https://un/core/api"]["duplicate_lone_node_reads"] is un
+    assert options["https://un/core/api"]["type_arc_chunk_size"] == 50
 
 
 def test_main_publishes_under_the_local_dir(tmp_path, monkeypatch, capsys):

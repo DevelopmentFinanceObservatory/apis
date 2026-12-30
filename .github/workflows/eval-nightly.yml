@@ -28,7 +28,10 @@ name: Eval nightly
 # Alerting is off unless the repository variable EVAL_NIGHTLY_ALERT is 'true'.
 # With it off, an unmarked failure (1) or an infrastructure loss (3) is a
 # warning and the job passes. With it on, either fails the job, and an unmarked
-# failure opens one issue, or updates its body when it is already open.
+# failure opens one issue, or updates its body when it is already open. A run
+# that ends as 1 or 3 without a run record judged no case, as when the
+# service, its v2 routes or RECORDS_PRINCIPAL is missing before the first
+# question, and it fails the job whether or not alerting is on.
 #
 # Every request to the service carries a Cloud Run ID token the eval reader
 # account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
@@ -297,7 +300,14 @@ jobs:
           uv run python -m search.eval.sync --nightly "$SEARCH_API_URL" --tier "$TIER" \
             --api-version "$EVAL_API_VERSION" \
             --summary "$summary" --records "$RUNNER_TEMP/eval-records" || rc=$?
-          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          recorded=false
+          if compgen -G "$RUNNER_TEMP/eval-records/apis-search/*/manifest.json" > /dev/null; then
+            recorded=true
+          fi
+          # An unhandled error exits 1 too, so the exit code alone does not show a judged run.
+          if [ "$recorded" = true ] && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then
+            echo "judged=true" >> "$GITHUB_OUTPUT"
+          fi
           if [ -f "$summary" ]; then
             cat "$summary" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -306,6 +316,10 @@ jobs:
             1|3) ;;
             *) echo "::error::The nightly eval crashed with exit code $rc."; exit "$rc" ;;
           esac
+          if [ "$recorded" != true ]; then
+            echo "::error::The nightly eval exited $rc without a run record, so it judged no case; see the log above."
+            exit 1
+          fi
           if [ "$ALERT" != "true" ]; then
             echo "::warning::The nightly eval exited $rc; alerting is off (vars.EVAL_NIGHTLY_ALERT)."
             exit 0
@@ -405,10 +419,11 @@ jobs:
           path: ${{ runner.temp }}/nightly-trend.json
           key: nightly-trend-${{ steps.tier.outputs.tier }}-${{ env.NIGHTLY_TREND_FORMAT }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Only a run that judged (0 or 1) stands for its fingerprint. Each run saves
-      # under its own key, and the restore step reads the newest.
+      # Only a run that judged (0 or 1, with a run record) stands for its
+      # fingerprint. Each run saves under its own key, and the restore step reads
+      # the newest.
       - name: Save the fingerprint of a judged run
-        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.decide.outputs.written == 'true' && (steps.eval.outputs.code == '0' || steps.eval.outputs.code == '1') }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.decide.outputs.written == 'true' && steps.eval.outputs.judged == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-fingerprint.json
