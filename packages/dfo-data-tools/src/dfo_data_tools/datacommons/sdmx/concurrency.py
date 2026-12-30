@@ -9,6 +9,7 @@ from typing import Any
 
 from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.request_tally import carrying_tally
 from dfo_data_tools.datacommons.sdmx.response import rescale_worker_byte_cap_error
 from dfo_data_tools.datacommons.sdmx.slots import claiming, current_claim
 from dfo_data_tools.platform.telemetry.timings import carrying_timings
@@ -234,7 +235,9 @@ class ConcurrentChunkRead:
             if self.guard.stopped.is_set() or (wake_when is not None and wake_when()):
                 lease.release()
                 return None
-            future = self.pool.submit(self._run_worker, carrying_timings(partial(worker, lease)))
+            future = self.pool.submit(
+                self._run_worker, carrying_tally(carrying_timings(partial(worker, lease)))
+            )
             with self._lock:
                 self._futures.add(future)
             # Close admission before the released permit can wake another coordinator.

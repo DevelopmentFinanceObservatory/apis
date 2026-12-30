@@ -18,6 +18,7 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError, SdmxHttpError
+from dfo_data_tools.datacommons.sdmx.request_tally import tallying_requests
 from dfo_data_tools.datacommons.sdmx.results import parse_availability_json
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
@@ -130,8 +131,8 @@ def test_three_chunk_union_equals_a_single_requests_result(keyed_concurrent_tran
 
 
 def test_every_chunk_request_counts_on_the_callers_timings(keyed_concurrent_transport):
-    """Chunk reads run on the client's own threads, which carry the caller's timings, so the
-    call's `sdmx_requests` count holds every request sent."""
+    """Chunk reads run on the client's own threads, which carry the caller's timings and
+    request tally, so both count every request sent, and the tally times them."""
     bodies = {
         variable: _body({"financingProvider": ["p1"]}) for variable in (_VAR_A, _VAR_B, _VAR_C)
     }
@@ -139,10 +140,13 @@ def test_every_chunk_request_counts_on_the_callers_timings(keyed_concurrent_tran
     client = _client(transport, url_budget_bytes=_BUDGET_ONE_PER_CHUNK)
     timings = PhaseTimings()
 
-    with collecting(timings):
+    with collecting(timings), tallying_requests() as tally:
         client.availability(variables=[_VAR_A, _VAR_B, _VAR_C], component="financingProvider")
 
     assert len(transport.requests) == 3
+    requests, ms = tally.totals()
+    assert requests == 3
+    assert ms > 0
     assert "sdmx_requests=3" in timings.as_log_field().split()
 
 
