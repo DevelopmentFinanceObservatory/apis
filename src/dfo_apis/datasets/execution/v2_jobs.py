@@ -2092,12 +2092,13 @@ def step_refused_problem(
 ) -> dict[str, object]:
     """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
     code is the cause of a `derive_step_invalid`, or gives the code of a size ceiling
-    (`derive_step_problem`). Its detail is in the words of `definition`, the `lines` of its inputs and the `labels` of what it names
-    (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
-    the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
-    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
-    starts (`PeriodReversed`) has a cause of its own and the step and its years as `params`. A sum
-    that leaves out every member (`none_left`) has the cause of a step that reads no rows. A build
+    (`derive_step_problem`). Its detail is in the words of `definition`, the `lines` of its
+    inputs and the `labels` of what it names (`step_refusals.step_refusal_detail`), with the
+    inputs whose amounts are `at_one_date`. Where the definition says how to divide the totals
+    of a ratio whose years a step adds, `next` stores the definition that does
+    (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
+    (`PeriodReversed`) has a cause of its own and the step and its years as `params`. A sum that
+    leaves out every member (`none_left`) has the cause of a step that reads no rows. A build
     meets no other invalid argument."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
