@@ -627,14 +627,9 @@ def _with_stated_warnings(
     return dataclasses.replace(region, warnings=(*region.warnings, *added)) if added else region
 
 
-def _rewrite_pointer(exc: EngineInputError, index: int) -> EngineInputError:
-    """Map a promote refusal to this entry's `/input/entries/{index}/...` pointer.
-
-    Pointer-less or unrecognised pointers pass through unchanged.
-    """
-    pointer = exc.pointer
-    if pointer is None or not pointer.startswith("/input"):
-        return exc
+def _rewrite_pointer(exc: EngineInputError, pointer: str, index: int) -> EngineInputError:
+    """Map a promote refusal at `pointer`, under `/input`, to this entry's
+    `/input/entries/{index}/...` pointer."""
     new_pointer = f"/input/entries/{index}" + pointer.removeprefix("/input")
     return EngineInputError(
         str(exc),
@@ -1061,7 +1056,9 @@ async def handle(
                 full_read_deadline=full_read_deadline,
             )
         except EngineInputError as exc:
-            raise _rewrite_pointer(exc, index) from exc
+            if exc.pointer is None or not exc.pointer.startswith("/input"):
+                raise
+            raise _rewrite_pointer(exc, exc.pointer, index) from exc
         return _Promoted(
             served=served,
             read=read,

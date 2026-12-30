@@ -15,7 +15,12 @@ from dfo_apis.search.binding.binders.base import Binder, BindRequest
 from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
-from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.models.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
+)
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevResponse
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -124,6 +129,19 @@ def test_a_resubmit_frees_its_state(states: _States) -> None:
     assert _left(states) == []
 
 
+async def _error_text(*args: Any, **kwargs: Any) -> str | None:
+    """The code of the refusal `resolve_async` raises, or the text of its error. Caught inside
+    the event loop, as the route catches it: the frame of `asyncio.run` keeps the task it ran,
+    and a task that ended in an error keeps the error's frames."""
+    try:
+        await resolve_async(*args, **kwargs)
+    except EngineInputError as exc:
+        return exc.code
+    except GraphInfraError as exc:
+        return str(exc)
+    return None
+
+
 @pytest.mark.parametrize(
     ("place", "facets", "code"),
     [
@@ -146,19 +164,49 @@ def test_a_refused_resubmit_frees_its_state(
     entry = gdp_entry(place, "GDP")
     identity = entry.identity.model_copy(update={"facets": facets})
     refused = entry.model_copy(update={"identity": identity})
-
-    # Caught inside the event loop, as the route catches it: the frame of `asyncio.run` keeps
-    # the task it ran, and a task that ended in the refusal keeps the refusal's frames.
-    async def refusal_code(*args: Any, **kwargs: Any) -> str | None:
-        try:
-            await resolve_async(*args, **kwargs)
-        except EngineInputError as exc:
-            return exc.code
-        return None
-
-    monkeypatch.setattr(_harness, "resolve_async", refusal_code)
+    monkeypatch.setattr(_harness, "resolve_async", _error_text)
     request = ResolveRequest(input=DatasetResubmitInput(entries=[refused]))
     assert offline_resolve(request) == code
+    assert states
+    assert _left(states) == []
+
+
+@pytest.mark.parametrize("candidates", [False, True], ids=["identity", "candidates"])
+def test_a_refusal_naming_no_field_frees_its_state(
+    states: _States, monkeypatch: pytest.MonkeyPatch, candidates: bool
+) -> None:
+    """It leaves each entry as it was raised, since it has no pointer to rewrite."""
+
+    def _phase_refused(state: _PromoteState) -> NoReturn:
+        raise EngineInputError("the members share no shape", code="request_invalid")
+
+    monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
+    monkeypatch.setattr(_harness, "resolve_async", _error_text)
+    entry = gdp_entry(_INDIA, "GDP")
+    if candidates:
+        others = [gdp_entry(place, "GDP").identity for place in (_INDIA, "country/KEN")]
+        entry = ResubmitCandidatesEntry(
+            variable_text="GDP",
+            ordering="intent_rank",
+            truncated=False,
+            candidates=[ResubmitCandidate(identity=identity) for identity in others],
+        )
+    request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
+    assert offline_resolve(request) == "request_invalid"
+    assert states
+    assert _left(states) == []
+
+
+def test_a_search_that_fails_frees_its_states(
+    states: _States, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FailingBinder(GeminiBinder):
+        async def bind(self, request: BindRequest, *, llm: SupportsLLM) -> NoReturn:
+            raise GraphInfraError("lost")
+
+    monkeypatch.setattr(_harness, "resolve_async", _error_text)
+    request = make_request("population and birth rate in Ethiopia")
+    assert offline_resolve(request, binder=FailingBinder()) == "lost"
     assert states
     assert _left(states) == []
 

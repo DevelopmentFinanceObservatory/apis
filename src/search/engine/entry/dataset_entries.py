@@ -80,13 +80,10 @@ _CANDIDATE_FIELDS = ("/input/identity", "/input/entity_groups")
 
 
 def _rewrite_candidate_pointer(
-    exc: EngineInputError, *, index: int, candidate_index: int
+    exc: EngineInputError, pointer: str, *, index: int, candidate_index: int
 ) -> EngineInputError:
-    """Point a refusal at the posted candidate's identity or entity groups, or at the candidate
-    itself for a pointer outside them. Leave pointer-less refusals unchanged."""
-    pointer = exc.pointer
-    if pointer is None:
-        return exc
+    """Point a refusal at `pointer` to the posted candidate's identity or entity groups, or to
+    the candidate itself for a pointer outside them."""
     prefix = f"/input/entries/{index}/candidates/{candidate_index}"
     if any(pointer == field or pointer.startswith(f"{field}/") for field in _CANDIDATE_FIELDS):
         new_pointer = prefix + pointer.removeprefix("/input")
@@ -419,8 +416,10 @@ async def resolve_candidates_entry(
             try:
                 return await asyncio.to_thread(_promote, candidate)
             except EngineInputError as exc:
+                if exc.pointer is None:
+                    raise
                 raise _rewrite_candidate_pointer(
-                    exc, index=index, candidate_index=candidate_index
+                    exc, exc.pointer, index=index, candidate_index=candidate_index
                 ) from exc
 
     promoted = await gather_cancelling_siblings(
