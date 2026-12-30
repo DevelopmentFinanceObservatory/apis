@@ -67,7 +67,7 @@ def _card(made_on, read=None, settled=False):
     )
 
 
-def _made_on_a_calculation(made_on):
+def _made_on_a_calculation(made_on, *, recorded=True):
     """`SavedOn` of a live card made on a v1 calculation of these rows, as its state holds them."""
     stream, version = made_on
     frame = chart._read_frame(stream, version=version, datasets=None, enrichment=None)
@@ -77,7 +77,24 @@ def _made_on_a_calculation(made_on):
         "legacy_payload": {"provenance": {"inputs": [pair]}},
         ORIGINAL_VALUES: json.loads(json.dumps(original_values(frame))),
     }
-    return saved_on(state, datasets=None, open_file=None, code_index=lambda: None)
+    if not recorded:
+        del state[ORIGINAL_VALUES]
+    card = saved_on(state, datasets=None, open_file=None, code_index=lambda: None)
+
+    def unrecorded():
+        raise OriginalUnread(card.frame, "is not recorded")
+
+    return (
+        card
+        if recorded
+        else SimpleNamespace(
+            frame=card.frame,
+            values=None,
+            settled=False,
+            version=unrecorded,
+            codes_by_label=card.codes_by_label,
+        )
+    )
 
 
 class _Expired(FakeFrameStore):
@@ -195,7 +212,7 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
     def gone():
         raise OriginalUnread(FrameRef(made_on[1].dataset_id, made_on[1].version_id), "is gone")
 
-    def draw(settled):
+    def draw(settled, card=None):
         stream, version = shown_on
         return chart.draw_chart(
             stream,
@@ -203,16 +220,19 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
             kind=kind,
             intent=intent,
             stored_selection=True,
-            saved_on=_card(made_on, read=gone, settled=settled),
+            saved_on=card or _card(made_on, read=gone, settled=settled),
         )
 
     with pytest.raises(OriginalUnread):
         draw(settled=False)
+    # A calculation whose values were never recorded.
+    calculation = _made_on_a_calculation(made_on, recorded=False)
     if drawn is None:
         assert expected is None
         with pytest.raises(SelectionRejected):
             draw(settled=True)
         return
+    assert draw(settled=False, card=calculation) == draw(settled=True)
     reply = draw(settled=True).at_revision(component_id="comp_" + "3" * 26, revision=1)
     payload = reply.public()["resolved_payload"]
     assert (payload["component"], payload["provenance"]["warnings"]) == expected

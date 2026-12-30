@@ -735,8 +735,8 @@ class _Mapper:
 
     def follows_calculations(self, source: _Source) -> bool:
         """Whether `source` is a live share, whose saved cards can keep the calculation they were
-        made on. Where it shows a calculation, all it shows is compared first, so a share that
-        stays on v1 leaves no card mapped without an intent.
+        made on. Where it shows a calculation, all that its head shows is compared before a card
+        is stored, since a card stored without an intent is of no use to a share that stays on v1.
 
         Raises:
             MappingDeferred: `/v2` does not draw a card as v1 shows it now.
@@ -759,7 +759,9 @@ class _Mapper:
             )
             if version := self.saved_version(saved, keep_calculation=True):
                 self.selection(record, kind, [(saved, version)])
-            self.slot_drawing(_slot_id(source, slot), record, kind, served)
+            target = self.slot_source(_slot_id(source, slot), source.head, served)
+            if not target.includes(source.head):
+                self.slot_drawing(target.old_id, record, kind, served)
         return True
 
     def read_layout(
@@ -1240,7 +1242,8 @@ class _Mapper:
         the component draws now."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one(
-                "SELECT c.id, r.revision, c.drawn_on FROM presentation.v2_component_map m "
+                "SELECT c.id, r.revision, c.drawn_on, "
+                f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
                 "WHERE m.old_id = %s AND m.kind = %s "
@@ -1297,8 +1300,12 @@ class _Mapper:
                 state[key] = stored[key]
         if intent is not None:
             state["select"] = {"intent": intent}
-        if live and _calculated(_own_frame(record)) and (values := self.originals(record)):
-            state[ORIGINAL_VALUES] = values
+        if live and _calculated(_own_frame(record)):
+            # V1's frame can be gone when a slot is mapped again.
+            kept = self.stored_drawing(source.old_id, "slot", card_id, card_revision)
+            values = (kept and kept["original_values"]) or self.originals(record)
+            if values:
+                state[ORIGINAL_VALUES] = values
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}
