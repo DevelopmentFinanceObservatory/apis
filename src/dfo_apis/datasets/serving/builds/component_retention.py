@@ -617,6 +617,42 @@ def moving_components(
     return SlotMoves(moving=found_slots) if scheduled else SlotMoves(unscheduled=found_slots)
 
 
+def awaited_moves(
+    tx: Transaction, component_ids: Collection[str], *, versions: Collection[str]
+) -> set[str]:
+    """Those of the live `component_ids`, drawn on one of the withdrawn `versions`, that the
+    component pass can move (`moving_components`) and whose pass job has not failed since the
+    withdrawal. The job may not be queued yet: a takedown queues it after it withdraws. Nothing is
+    written."""
+    moving = moving_components(tx, component_ids, versions=versions, job="plan").moving
+    if not moving:
+        return set()
+    withdrawn_at = {
+        each.version_id: each.withdrawn_at
+        for each in v2_versions.withdrawals_of(tx, sorted(versions))
+    }
+    awaited: set[str] = set()
+    for row in tx.fetch_all(
+        "SELECT s.component_id, s.dataset_id, s.drawn_on, d.latest_version AS head "
+        "FROM datasets.component_live_subscription s "
+        "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id WHERE s.component_id = ANY(%s)",
+        (sorted(moving),),
+    ):
+        failed = tx.fetch_one(
+            "SELECT 1 FROM datasets.operation WHERE dataset = %s AND fingerprint = %s "
+            "AND updated_at > %s::timestamptz GROUP BY dataset "
+            "HAVING bool_or(state = 'failed') AND NOT bool_or(state IN ('pending', 'running'))",
+            (
+                row["dataset_id"],
+                pass_fingerprint(cast(str, row["head"]), kind="component_pass"),
+                withdrawn_at.get(cast(str, row["drawn_on"])),
+            ),
+        )
+        if failed is None:
+            awaited.add(cast(str, row["component_id"]))
+    return awaited
+
+
 def waiting_components(tx: Transaction, versions: Collection[str]) -> list[str]:
     """The live components drawn on a version withdrawn before, in a dataset whose head is one of
     the `versions` a takedown withdraws. The component pass cannot move them there any more, so
@@ -672,7 +708,7 @@ def _finish_reservation(
         return Settlement("settled"), None
 
     versions = cast(list[str], row["versions"])
-    withdrawals = v2_versions.withdrawals_of(tx, versions)
+    withdrawals = v2_versions.withdrawals_of(tx, sorted(versions))
     cited = cast(list[str], row["cited_versions"])
     if withdrawals and (page_roots is None or cited or row.get("live_dataset_id")):
         return Settlement("withdrawn", withdrawals[0]), None

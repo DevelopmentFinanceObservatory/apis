@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_analysis_engine.spec.recipe import normal_form, normal_form_hash
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components import write as write_module
@@ -1914,6 +1914,26 @@ def _page_items(presentation, share):
         )["items"]
 
 
+def _give_latest(store, latest):
+    """Give the dataset the latest version that the word `latest` stands for."""
+    if latest == "behind-api":
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+                "schema_version, immutable_body, recorded_at) "
+                "VALUES (%s, 'spec', %s, 1, '{}', now())",
+                (_DATASET, _DERIVED),
+            )
+            tx.execute(
+                "INSERT INTO datasets.subject_head VALUES (%s, %s, now(), now(), '{}')",
+                (_DATASET, _DERIVED),
+            )
+        return
+    _latest(store, _OTHER if latest == "withdrawn" else _DERIVED)
+    if latest == "expired":
+        _expire(store, _DERIVED)
+
+
 def _take_down(store, version, *, blocked):
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
@@ -1926,14 +1946,29 @@ def _take_down(store, version, *, blocked):
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-@pytest.mark.parametrize("refreshes", ["sound", "blocked", "no-sound-version"])
-@pytest.mark.parametrize("saved_again", [False, True], ids=["", "saved-again"])
-@pytest.mark.parametrize("before", ["first-move", "made-closed", "slot-closed", "slot-open"])
+@pytest.mark.parametrize("latest", ["sound", "expired", "behind-api", "blocked", "withdrawn"])
+@pytest.mark.parametrize(
+    ("before", "saved_again"),
+    [
+        ("first-move", False),
+        ("made-closed", False),
+        ("made-closed", True),
+        ("slot-closed", False),
+        ("slot-closed", True),
+        ("slot-open", False),
+        ("slot-open", True),
+        ("page-closed", True),
+        ("page-open", True),
+        ("page-emptied", True),
+    ],
+)
 def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
-    presentation, store, copies, monkeypatch, before, saved_again, refreshes
+    presentation, store, copies, monkeypatch, before, saved_again, latest
 ):
     """V1 shows the card on the version taken down. The share did not move `before`, or its move
-    stopped at the page with the slot stored closed, or open and closed since, or left open."""
+    stopped at the page with the slot stored closed, or open and closed since, or left open, or
+    the share has a page, whose slot can be empty since. The dataset has a sound version on `/v2`, one that expired, one behind
+    `/api` alone, a sound one with a block, or a withdrawn one."""
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
 
@@ -1945,10 +1980,16 @@ def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
         return slot
 
     first = stop_at_the_page() if before.startswith("slot") else None
-    _take_down(store, _OTHER, blocked=refreshes == "blocked")
+    if before.startswith("page"):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+        first = mapping.mapped_component_id(presentation, "liveOneA:1")
+    if before == "page-emptied":
+        _share(presentation, "liveOneA", revision=2, card_revision=None)
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    _take_down(store, _OTHER, blocked=latest == "blocked")
     if before == "made-closed":
         first = stop_at_the_page()
-    elif before == "slot-closed":
+    elif before.endswith("closed"):
         assert withdraw_component(
             presentation=presentation,
             datasets=store,
@@ -1956,12 +1997,12 @@ def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
             cause=f"takedown:{_OTHER}",
             by="operator",
         )
-    if refreshes != "no-sound-version":
-        _latest(store, _DERIVED)
+    _give_latest(store, latest)
     if saved_again:
-        _share(presentation, "liveOneA", revision=2, version=_OTHER)
+        revision = 3 if before == "page-emptied" else 2
+        _share(presentation, "liveOneA", revision=revision, version=_OTHER)
 
-    if refreshes != "sound":
+    if latest in {"blocked", "withdrawn"}:
         [moved] = _map(presentation, store, copies, after="cmp_z").outcomes
         assert (moved.result, moved.code) == ("mapped", "frame_gone")
         [closed] = _page_items(presentation, "liveOneA")
@@ -1970,8 +2011,10 @@ def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
     for _ in range(2):
         [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
         assert (waiting.result, waiting.code) == ("deferred", "version_unavailable")
-    if before == "slot-open":
+    if before.endswith("open"):
         assert writer_fixtures._component(presentation, first)["withdrawn_at"] is None
+    if latest == "expired":
+        _expire(store, _DERIVED, back=True)
     _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
     assert _map(presentation, store, copies, after="cmp_z").deferred == 0
     [slot] = _page_items(presentation, "liveOneA")
@@ -1982,9 +2025,36 @@ def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_withdrawn_calculation_that_v1_cannot_refresh_is_closed_on_its_page(
+    presentation, store, copies, monkeypatch, stopped
+):
+    saved = _calculation(store, "1")
+    _prove(store)
+    _latest(store, _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    if stopped:
+        with _stopping_at_the_page(monkeypatch):
+            assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    for version in (_INPUT, _OTHER):
+        _take_down(store, version, blocked=False)
+    [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
+    assert waiting.result == "deferred"
+    with store.transaction() as tx:
+        dataset_blocks.set_blocks(tx, [(_DATASET, _OTHER)], set_by="operator", names={_DATASET: []})
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    [slot] = _page_items(presentation, "liveOneA")
+    assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is not None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("failed", [False, True])
 @pytest.mark.parametrize("on_page", [False, True])
 def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stays_where_it_moves(
-    presentation, store, copies, monkeypatch, on_page
+    presentation, store, copies, monkeypatch, on_page, failed
 ):
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     _card_revision(presentation, 1, _OTHER)
@@ -2002,14 +2072,20 @@ def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stay
         [outcome] = _map(presentation, store, copies, after="cmp_z", **options).outcomes
         return outcome.result, outcome.code
 
-    def queued():
-        with store.transaction() as tx:
-            return len(tx.fetch_all("SELECT 1 FROM datasets.operation WHERE state = 'pending'"))
+    def differs(_record, *, frame, version, **_):
+        assert (frame.content_version, version.version_id) == (_DERIVED, _DERIVED)
+        raise mapping.MappingDeferred("values_differ", "the drawings differ")
 
-    assert run(dry_run=True) == ("deferred", "version_unavailable")
-    assert queued() == 0
-    assert run() == run() == ("deferred", "version_unavailable")
-    assert queued() == 1
+    # The takedown queues the pass job after it withdraws the version.
+    assert run(dry_run=True) == run() == ("deferred", "version_unavailable")
+    with store.transaction() as tx:
+        component_retention.moving_components(tx, [slot], versions=[_OTHER], job="add")
+    assert run() == ("deferred", "version_unavailable")
+    if failed:
+        with store.transaction() as tx:
+            tx.execute("UPDATE datasets.operation SET state = 'failed', updated_at = now()")
+        assert run() == ("mapped", "frame_gone")
+        return
     assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
 
     # The pass moves the slot, and v1 cannot refresh its own card while the dataset is blocked.
@@ -2017,7 +2093,8 @@ def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stay
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s", (_DERIVED, slot)
         )
-    assert run()[0] == "mapped"
+    assert run(dry_run=True, check=differs) == ("deferred", "values_differ")
+    assert run(dry_run=True) == run() == ("mapped", None)
     component = writer_fixtures._component(presentation, slot)
     assert (component["drawn_on"], component["withdrawn_at"]) == (_DERIVED, None)
     assert _page_items(presentation, "liveOneA") == [slot]
