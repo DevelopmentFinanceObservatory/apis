@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.datasets.serving.builds.later_files import write_xlsx
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.stores.database.stored_facts import BuildFacts
@@ -135,7 +136,9 @@ def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
         }
     )
     basis = NativeBasis("constant", 2015, "USD", unnamed=dollars)
-    enrichment = CsvEnrichment(fields={}, code_index=None, price_basis=lambda _stat_var: basis)
+    enrichment = CsvEnrichment(
+        fields={}, code_index=None, units=VersionUnits(basis_of=lambda _stat_var: basis)
+    )
 
     rows = pq.read_table(io.BytesIO(_stored(table, enrichment)["data"])).to_pylist()
 
@@ -180,7 +183,9 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
             "p1": {"label": "OECD DAC2a"},
         },
         code_index=None,
-        price_basis=lambda stat_var: NativeBasis("current") if stat_var == "dcid:SV_A" else None,
+        units=VersionUnits(
+            basis_of=lambda variable: NativeBasis("current") if variable == "dcid:SV_A" else None
+        ),
     )
     stored = _stored(table, enrichment)
     named = pq.read_table(io.BytesIO(stored["data"]))
@@ -278,7 +283,9 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     assert served == page_rows(
         table,
         CsvEnrichment(
-            fields=fields, code_index=None, price_basis=lambda _stat_var: NativeBasis("current")
+            fields=fields,
+            code_index=None,
+            units=VersionUnits(basis_of=lambda _stat_var: NativeBasis("current")),
         ),
     )
     assert {row["unit_label"] for row in served} == {"Current US dollars"}

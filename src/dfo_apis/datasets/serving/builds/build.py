@@ -94,6 +94,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     Described,
     describe_build,
     frame_refs,
+    frame_units,
     preview_rows,
     read_build_fields,
     read_entity_fields,
@@ -119,6 +120,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.version_units import built_units
 from dfo_apis.datasets.serving.builds.wrong_figures import (
     FiguresKnownWrong,
     WrongYears,
@@ -565,6 +567,9 @@ def _build_version(
     prices = native_prices(
         job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
+    units = built_units(
+        frame_units(result.frame_chunks), fields=fields, basis_of=prices.named_basis()
+    )
     try:
         with phase("write_files"):
             files = write_version_files(
@@ -574,9 +579,7 @@ def _build_version(
                 attempt=job.attempt_count,
                 objects=services.objects,
                 grant=grant,
-                enrichment=CsvEnrichment(
-                    fields=fields, code_index=deps.code_index, price_basis=prices.named_basis()
-                ),
+                enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index, units=units),
                 progress=progress,
             )
     except ObjectNameTaken:
@@ -617,6 +620,7 @@ def _build_version(
         files=files,
         release=release.release_id,
         prices=prices,
+        units=units,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )

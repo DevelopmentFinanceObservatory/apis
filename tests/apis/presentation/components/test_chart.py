@@ -19,6 +19,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     priced_unit,
     stored_amounts,
 )
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
@@ -816,9 +817,9 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
         def lookup(self, refs, *, deadline):
             return {ref: {"label": names[ref]} for ref in refs if ref in names}
 
-    def named(price_basis=None, **drawing):
+    def named(units=None, **drawing):
         stream, version = source((_ETH, "2020", 10), unit=unit)
-        view = frame_view(stream, version=version, enrichment=Labels(), price_basis=price_basis)
+        view = frame_view(stream, version=version, enrichment=Labels(), units=units)
         [text] = next(one["values"] for one in view["dimensions"] if one["name"] == "unit")
         stream.seek(0)
         intent = {"select": {"unit": text}}
@@ -828,7 +829,7 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
             kind="table",
             intent=intent,
             enrichment=Labels(),
-            price_basis=price_basis,
+            units=units,
             **drawing,
         )
         public = chart.at_revision(component_id=_COMPONENT, revision=1).public()
@@ -836,7 +837,9 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
         return view["labels"].get(text), row["dimensions"]["unit"]
 
     told = NativePrices(prices=frozenset({prices}))
-    read = named(told.basis_of, priced_unit=partial(priced_unit, prices=told))
+    read = named(
+        VersionUnits(basis_of=told.basis_of), priced_unit=partial(priced_unit, prices=told)
+    )
     assert read == (label, label)
     # The check of a saved card against v1 passes no basis and compares the graph's name.
     if isinstance(unit, str):

@@ -897,8 +897,7 @@ class DerivedBuild:
                 enrichment=CsvEnrichment(
                     fields=named.row_fields,
                     code_index=self.deps.code_index,
-                    price_basis=named.prices.named_basis(),
-                    quotient_prices=named.prices.one,
+                    units=named.units,
                     amounts=None if named.share is None else named.share.values,
                 ),
                 progress=self.progress,
@@ -924,7 +923,7 @@ class DerivedBuild:
     ) -> dict[str, object]:
         """The facts of the version, with the cautions `stated`. `left_out` are the group totals its
         inputs were read without, `one_year` its `one_year_members`, and `settled` says that no check of it is left open."""
-        source, prices = self.source, named.prices
+        source = self.source
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
         sentence = None
@@ -949,8 +948,7 @@ class DerivedBuild:
             files=files,
             release=self.release.release_id,
             continuing=made.continuing,
-            price_basis=prices.named_basis(),
-            quotient_prices=prices.one,
+            units=named.units,
             warnings=[each.warning for each in stated],
             party_totals_left_out=left_out,
             one_year_members=one_year,
@@ -963,6 +961,7 @@ class DerivedBuild:
                 declared=declared_digest(declared),
                 check=AmountsCheck.after(stored, settled=settled).stated,
                 amounts=stored_amounts(made.known.stored_prices),
+                units=tuple(named.units.stored.values()),
                 variables=named.variables,
                 names=named.names,
                 years_reported=source.years_reported,

@@ -153,6 +153,18 @@ class AmountsFacts(_Member):
     stated: StatedFacts | None = None
 
 
+class UnitFacts(_Member):
+    """The words for a `unit` of the rows of the variable `stat_var`, as the build made them from the
+    names it read: the `label`, `None` for a unit with none, and the words of both `sides` of a
+    quotient whose label names them. `unit` is the text that a file gives the cell, `None` for an
+    empty one."""
+
+    stat_var: str
+    unit: str | None = None
+    label: str | None = None
+    sides: tuple[str, str] | None = None
+
+
 class FindingKind(StrEnum):
     """What a finding is. A kind that has the name of a warning code is that of every warning with
     the code, whichever build or check states it."""
@@ -246,15 +258,19 @@ class LeftOutFacts(_Member):
 
 
 class BuildFacts(_Member):
-    """What a build records and no route serves. A base version records its `rules`, `declared` and
-    `amounts` alone.
+    """What a build records and no route serves. A base version records its `rules`, `declared`,
+    `amounts` and `units` alone.
 
     - `rules`: the `BUILD_RULES` the version was made under, 0 for an import of a v1 version.
     - `declared`: the digest of what the declared tables of prices, wrong figures and exclusions had
       for the series under the version (`series_prices.declared_digest`).
     - `check`: how the check of its amounts ended.
-    - `amounts`: what is known of the native units of money of its rows. A reader names the units by
-      it, and a calculation over the version starts from it (`frame_facts`).
+    - `amounts`: what is known of the native units of money of its rows. A calculation over the
+      version starts from it (`frame_facts`).
+    - `units`: the words for the unit of each variable of its rows, which every reader prints
+      (`version_units.version_units`). `None` where the build stored none. A quotient that names a
+      variable of a calculation, or one of `names`, has no entry, since a chart and a file can call
+      that variable otherwise.
     - `variables`: every variable of a calculation's rows, by id.
     - `names`: the label of each id that the rows and their units have and a calculation wrote, and
       of each other variable or code that the version calls otherwise than the graph, by id
@@ -273,6 +289,7 @@ class BuildFacts(_Member):
     declared: str = ""
     check: CheckFacts | None = None
     amounts: AmountsFacts | None = None
+    units: tuple[UnitFacts, ...] | None = None
     variables: Mapping[str, VariableFacts] = {}
     names: Mapping[str, str] = {}
     years_reported: Mapping[str, YearsReported] = {}
@@ -428,12 +445,12 @@ class Statement:
 
 
 def bound_facts(facts: Mapping[str, object]) -> BuildFacts:
-    """What the build with the stored `facts` recorded of its rows and files, which name their units
-    by it. The members of its `Statement` and the `names` are left blank. The files of a version
-    have the `names` as its first build worded them."""
+    """What the build with the stored `facts` recorded of its rows and files. The members of its
+    `Statement`, the `names` and the `units` are left blank. The files of a version have the `names`
+    and the `units` as its first build worded them."""
     blank = BuildFacts()
     return build_facts(facts).model_copy(
-        update={name: getattr(blank, name) for name in (*_OF_THE_STATEMENT, "names")}
+        update={name: getattr(blank, name) for name in (*_OF_THE_STATEMENT, "names", "units")}
     )
 
 
@@ -494,6 +511,7 @@ __all__ = [
     "StatedFacts",
     "Statement",
     "StoredFactsError",
+    "UnitFacts",
     "VariableFacts",
     "YearRuns",
     "YearsReported",
