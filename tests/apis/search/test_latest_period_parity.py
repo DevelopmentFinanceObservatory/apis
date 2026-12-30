@@ -843,6 +843,9 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
     stated = spec.resolved.headline
     assert stated is not None and (stated.year, stated.series) == (2023, 5)
     assert stated.recent_years[0].year == 2023
+    # The read found 2024 empty, so no count of it stands beside the year served.
+    assert stated.recent_parties is not None
+    assert [counted.year for counted in stated.recent_parties] == [2023, 2022]
 
     buffering = World._options
 
@@ -876,7 +879,9 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         (event,) = world_module.run_to_completion(trailing())
 
     assert isinstance(event, ObservationsEvent)
-    assert event.headline == stated
+    # The counts beside the year reach only `/v2`, which reads the buffered answer.
+    assert event.headline is not None
+    assert event.headline.model_dump() == stated.model_dump()
 
 
 def _minted_by_stat_var(
