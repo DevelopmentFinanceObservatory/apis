@@ -72,7 +72,26 @@ def current_thread_is_owned_by(executor: Executor) -> bool:
     return getattr(_worker_owner, "executor", None) is executor
 
 
-class SaturationTrackingExecutor(ThreadPoolExecutor):
+class _RunsOrRefuses(ThreadPoolExecutor):
+    """Thread pool whose `submit` raises only for work that will not run.
+
+    `ThreadPoolExecutor.submit` queues the work before it starts a thread for it, so when the
+    process can start none, it raises and leaves the work to any worker the pool has.
+    """
+
+    @override
+    def _adjust_thread_count(self) -> None:
+        try:
+            super()._adjust_thread_count()
+        except RuntimeError:
+            if self._threads:
+                return  # A worker takes the work when it is free.
+            # `submit` has the pool's lock and there is no worker, so this is its own work.
+            self._work_queue.get_nowait()
+            raise
+
+
+class SaturationTrackingExecutor(_RunsOrRefuses):
     """Thread pool that logs a WARNING when its workers are all busy, so further work queues.
 
     The platform installs one as the loop's default executor (`dfo-io`), which every
@@ -143,7 +162,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
             )
 
 
-class ContextCarryingExecutor(ThreadPoolExecutor):
+class ContextCarryingExecutor(_RunsOrRefuses):
     """Thread pool whose every `submit` runs under a copy of the submitter's context.
 
     For pools that only ever run a request's work, so request-scoped state such as the

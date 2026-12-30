@@ -172,6 +172,41 @@ def test_run_refuses_after_shutdown_and_releases_the_permit() -> None:
     assert done == ["done"]
 
 
+@pytest.mark.parametrize("worker", [True, False], ids=["a-worker-busy", "no-worker"])
+def test_a_job_whose_thread_cannot_start_runs_once_or_is_refused_for_good(
+    monkeypatch: pytest.MonkeyPatch, worker: bool
+) -> None:
+    """The pool's busy worker runs it later, under its permit. Without one it is refused, and
+    a worker that starts afterwards does not find it."""
+    class_executor = build_class_executor(2, "exemplar")
+    pool = class_executor.executor
+    ran: list[str] = []
+    finish = threading.Event()
+
+    def no_thread(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    if worker:
+        pool.submit(finish.wait, 5)
+    seat = class_executor.take_seat(CallerClass.studio)
+    assert seat is not None
+    with monkeypatch.context() as patched:
+        patched.setattr(threading.Thread, "start", no_thread)
+        if worker:
+            job = class_executor.submit_seated(seat, lambda: ran.append("job"), refuse=_Refused)
+            assert not class_executor.semaphore.has_leaving(1)
+            finish.set()
+            job.result(timeout=5)
+        else:
+            with pytest.raises(_Refused):
+                class_executor.submit_seated(seat, lambda: ran.append("job"), refuse=_Refused)
+    pool.submit(ran.append, "next").result(timeout=5)
+
+    assert ran == (["job", "next"] if worker else ["next"])
+    assert _free_permits(class_executor, 2) == 2
+    pool.shutdown()
+
+
 def test_run_calls_on_done_when_the_job_ends_after_its_caller_stopped_waiting() -> None:
     """A caller that stops waiting leaves `on_done` to the job's end, and a caller refused a
     permit has it called at once."""
