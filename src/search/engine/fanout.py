@@ -466,7 +466,7 @@ async def run_parts(
     try:
         if (remaining := policy.deadline - time.monotonic()) > 0:
             await asyncio.wait(tasks, timeout=remaining)
-            # A loop held past the deadline can find every leg finished. What follows runs to
+            # A loop blocked past the deadline can find every leg finished. What follows runs to
             # the same deadline, so the answer is still a timed-out one.
             timed_out = (
                 not all(task.done() for task in tasks) or time.monotonic() >= policy.deadline
@@ -481,7 +481,7 @@ async def run_parts(
             if not task.done():
                 task.cancel()
         answered = await asyncio.gather(*tasks, return_exceptions=True)
-        # A failed task holds its error, whose traceback refers to the leg's states.
+        # A failed task keeps its error, whose traceback refers to the leg's states.
         task = None
         tasks.clear()
 
@@ -494,7 +494,7 @@ async def run_parts(
             raised.clear()
             failures.clear()
             answered.clear()
-    # Late failures hold tracebacks too.
+    # Late failures keep tracebacks too.
     failures.clear()
     answered = [region if done else None for region, done in zip(answered, in_time, strict=True)]
 
