@@ -1,0 +1,1 @@
+{"tool": "describe", "arguments": {}, "text": "error", "text_length": 5, "http": [{"method": "GET", "path": "/v2", "status": 200, "code": null}], "structuredContent": {}}

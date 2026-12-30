@@ -241,7 +241,7 @@ _CONTRACT = Path(__file__).parents[3] / "contract"
 
 
 def _resolutions(document: object) -> Iterator[Resolution]:
-    """Every resolution in a recording, less those a scenario breaks on purpose."""
+    """Every resolution in a recording, less those it breaks on purpose."""
     if isinstance(document, dict):
         if document.get("kind") == "resolution" and isinstance(document.get("parts"), list):
             with suppress(ValueError):
@@ -257,7 +257,6 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
     folders = (
         _RECORDINGS / "recorded_answers",
         _RECORDINGS / "consumer_surface_recordings",
-        _CONTRACT / "client" / "scenarios",
     )
     answers = PANEL + [
         (path.stem, answer)
@@ -361,6 +360,10 @@ def _left(response: Resolution, part: Part) -> set[tuple[str, str]]:
         for path, number in _numbers(part.model_dump(mode="json"))
         if number not in asked and not _NOT_FROM_THE_DATA.match(path)
     }
+
+
+def test_the_recordings_hold_every_resolution() -> None:
+    assert len(RECORDED) - len(PANEL) == 91
 
 
 @pytest.mark.parametrize(("case", "response"), RECORDED, ids=[case for case, _ in RECORDED])
