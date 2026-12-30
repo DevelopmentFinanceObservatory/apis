@@ -14,11 +14,10 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
-
-import dfo_apis.datasets.doors.worker.app  # noqa: F401 (defines every refusal of a build)
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
 
+import dfo_apis.datasets.doors.worker.app  # noqa: F401 (defines every refusal of a build)
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_apis.datasets.execution.definition import classify_definition_exception
