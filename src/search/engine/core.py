@@ -346,8 +346,9 @@ def _log_resolve(
 
     The request counts and the process fields cover every pipeline run the answer took
     (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for a restored search's edits
-    and for each reading of an ambiguous name. `total_ms`, `by_step` and `parts_by_step` are
-    the first run's.
+    and for each reading of an ambiguous name. Every other field read from the engine is the
+    first run's: the cache and memo fields, the timing, `outcome`, the part lists,
+    `llm_usage` and `degraded_leg`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
     `graph_request_ms` sums each one's milliseconds from sending to its response headers.
@@ -371,7 +372,9 @@ def _log_resolve(
     though other work may be. Both leave out the route's work before and after the engine's
     (`process_use.ProcessUse`).
 
-    The SDMX and process fields are null when the pipeline never started.
+    The SDMX and process fields are null when the pipeline never started, except on route 4 of
+    `/v2`, whose measurement opens before the engine's set-up: a failure there logs the counts
+    as 0.
 
     `instance_id` names the server process, a random id drawn when it starts, the same as on
     its `request_metrics` lines (`request_metrics.INSTANCE_ID`).
