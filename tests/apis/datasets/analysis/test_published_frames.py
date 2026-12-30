@@ -19,12 +19,12 @@ import rfc8785
 from dfo_frame_grammar import frame_sha256
 
 from dfo_apis.datasets.analysis.published import (
-    PUBLISH_MAX_ROWS,
     PublishBytesDiverge,
     PublishFrameInvalid,
     PublishLineageDiverge,
     PublishRecordMissing,
 )
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
 )
@@ -989,15 +989,14 @@ def test_ceiling_at_exactly_the_configured_row_count_succeeds(deps: _Deps) -> No
     assert result.created is True
 
 
-def _build_client(deps: _Deps, *, ceiling: int = PUBLISH_MAX_ROWS):
+def _build_client(deps: _Deps):
     return make_client_for_door(
         publisher_door(
             fake_deps_cell(
                 artifact_store=deps.artifact_store,
                 snapshot_reader=deps.snapshot_reader,
                 version_writer=deps.version_writer,
-            ),
-            ceiling=ceiling,
+            )
         )
     )
 
@@ -1066,14 +1065,14 @@ def test_http_revoked_pair_maps_to_snapshot_revoked_410() -> None:
     assert response_body["retryable"] is False
 
 
-def test_http_over_ceiling_maps_to_over_ceiling_422() -> None:
-    deps = _Deps()
-    client = _build_client(deps, ceiling=1)
-    response = client.post(PUBLISH_PATH, json=_publish_body(rows=_distinct_grain_rows(2)))
-    assert response.status_code == 422, response.text
-    body = response.json()
-    assert body["code"] == "over_ceiling"
-    assert body["retryable"] is False
+def test_a_frame_past_the_ceiling_is_classified_too_many_rows_422() -> None:
+    with pytest.raises(OverCeilingError) as refused:
+        _Deps().publish(rows=_distinct_grain_rows(2), ceiling=1)
+
+    problem = classify_definition_exception(refused.value)
+
+    assert problem is not None
+    assert (problem.code, problem.status, problem.retryable) == ("too_many_rows", 422, False)
 
 
 def test_http_missing_version_row_after_write_maps_to_internal_error_500() -> None:

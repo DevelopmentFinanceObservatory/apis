@@ -15,7 +15,7 @@ consumers inherit this default."""
 
 
 def check_ceiling(coverage: Coverage, *, ceiling: int = DEFAULT_SYNC_CEILING_ROWS) -> None:
-    """Raises `OverCeilingError` (422, `over_ceiling`) when rows exceed `ceiling`. It returns
+    """Raises `OverCeilingError` (422, `too_many_rows`) when rows exceed `ceiling`. It returns
     normally when rows are within the limit. `Coverage` supplies dimension counts for error
     detail."""
     if coverage.rows <= ceiling:

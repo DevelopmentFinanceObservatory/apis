@@ -142,6 +142,7 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
+from dfo_apis.datasets.serving.builds.version_units import FROM_CELLS
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes
@@ -895,7 +896,7 @@ def pinned_facts(
             span=statistics.figures.span,
         ),
         series=series,
-        unit=unit_facts(statistics.data, fields={}, price_basis=lambda _stat_var: None),
+        unit=unit_facts(statistics.data, fields={}, units=FROM_CELLS),
         citation=citation_facts(manifest),
         files=files_facts(files),
         dimensions=dimension_facts(manifest),

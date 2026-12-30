@@ -45,7 +45,6 @@ files as they are.
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import io
 import itertools
@@ -64,7 +63,8 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
+from dfo_apis.datasets.serving.builds.native_units import served_unit_text
+from dfo_apis.datasets.serving.builds.version_units import FROM_CELLS, VersionUnits
 from dfo_apis.stores.artifacts.named import NamedObjects, ObjectNameTaken
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
@@ -83,14 +83,12 @@ from dfo_data_tools.materialise.output.formats import (
     write_parquet,
 )
 from dfo_data_tools.materialise.output.pivot import parse_column_tokens
-from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.reshape import (
     MEASUREMENT_METHOD_COLUMN,
     SUPPORTED_ENRICHMENTS,
     Table,
     fill_lookup_columns,
 )
-from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -133,17 +131,14 @@ types, aid types, donor and recipient codes), so its codes are `oecd-dac`."""
 class CsvEnrichment:
     """What the enrichment columns read: the graph fields of each node the frame names
     (`facts.read_entity_fields`), the code index, whose code rows give a code's
-    publisher code and whose party rows give a party's kind, and what is known of the native units
-    of a `StatVar` beyond the cell (`price_basis.version_price_basis`), which completes a
-    unit's label as the facts' `series` state it, and those of the native sides of a quotient of
-    money (`price_basis.quotient_prices`). With no code index a code is a
-    node's ISO3 code alone and no party has a kind. `amounts` has the `AMOUNT_COLUMNS` of a share,
-    one row for each row of the frame."""
+    publisher code and whose party rows give a party's kind, and the words for the units of the
+    rows (`version_units.VersionUnits`), which are composed where the build stored none. With no
+    code index a code is a node's ISO3 code alone and no party has a kind. `amounts` has the
+    `AMOUNT_COLUMNS` of a share, one row for each row of the frame."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
-    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None
-    quotient_prices: PriceBasis | None = None
+    units: VersionUnits = FROM_CELLS
     amounts: pa.Table | None = None
 
 
@@ -161,21 +156,6 @@ def standard_code(ref: str, enrichment: CsvEnrichment) -> tuple[str, CodeSystem]
         return row.code, CODE_SYSTEMS.get(row.code_system, "oecd-dac")
     iso3 = enrichment.fields.get(ref, {}).get("iso3")
     return None if not iso3 else (iso3, ISO3_SYSTEM)
-
-
-_PREFIXED_STAT_VAR = f'"stat_var":"{STAT_VAR_REF_PREFIX}'
-
-
-def served_unit_text(cell: UnitCell | None) -> str | None:
-    """The text a served file and a JSON row give a `unit` cell: a unit ref as it is, and a
-    converted or composed unit as its JCS (`unit_cell_text`), with the `stat_var` of a composed
-    unit's side the bare dcid. The JCS has no whitespace and escapes every quote inside a string,
-    so `"stat_var":"dcid:` occurs only where a `stat_var` member starts."""
-    if cell is None:
-        return None
-    if isinstance(cell, str):
-        return cell
-    return unit_cell_text(cell).replace(_PREFIXED_STAT_VAR, '"stat_var":"')
 
 
 def served_ids(table: pa.Table) -> pa.Table:
@@ -307,10 +287,9 @@ class _FacetLabels:
 
     def __init__(self, enrichment: CsvEnrichment) -> None:
         self._fields = enrichment.fields
-        self._quotient_prices = enrichment.quotient_prices
-        self._price_basis = functools.cache(enrichment.price_basis)
+        self._units = enrichment.units
         # Keyed by the cell's served text, since a converted or composed cell is a mapping.
-        self._unit_labels: dict[tuple[str | None, NativeBasis | None], str | None] = {}
+        self._unit_labels: dict[tuple[str, str | None], str | None] = {}
 
     def served(self, table: Table) -> Table:
         """`table`, a slice with its role columns filled, with the label column of each facet it
@@ -327,11 +306,11 @@ class _FacetLabels:
                     unit = cast("UnitCell | None", cell)
                     text = served_unit_text(unit)
                     cells[at[column]] = text
-                    # The basis is keyed by the frame's own cell, which has the prefix.
-                    basis = self._price_basis(f"{STAT_VAR_REF_PREFIX}{cells[at[STAT_VAR_COLUMN]]}")
-                    if (text, basis) not in self._unit_labels:
-                        self._unit_labels[text, basis] = self._unit_label(unit, basis)
-                    cells.append(self._unit_labels[text, basis])
+                    variable = str(cells[at[STAT_VAR_COLUMN]])
+                    if (variable, text) not in self._unit_labels:
+                        words = self._units.words(variable, unit, self._name)
+                        self._unit_labels[variable, text] = None if words is None else words.label
+                    cells.append(self._unit_labels[variable, text])
                 else:
                     cells.append(self._name(cell))
             rows.append(tuple(cells))
@@ -344,11 +323,6 @@ class _FacetLabels:
         """The graph name of the node `ref`, `None` for one named only by its id."""
         name = self._fields.get(ref, {}).get(LABEL_FIELD) if isinstance(ref, str) else None
         return None if name == ref else name
-
-    def _unit_label(self, unit: UnitCell | None, basis: NativeBasis | None) -> str | None:
-        """The label of a `unit` cell (`unit_words`)."""
-        words = unit_words(unit, basis, self._name, quotient_prices=self._quotient_prices)
-        return None if words is None else words.label
 
 
 @dataclass(frozen=True)

@@ -33,9 +33,9 @@ SNAPSHOT_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 
 class SpecNotFound(Refusal):
-    """The path id is unregistered. It maps to shared `spec_not_found`, 404."""
+    """The path id is unregistered. It maps to `dataset_unknown`, 404."""
 
-    code = "spec_not_found"
+    code = "dataset_unknown"
 
     def __init__(self, *, id: str) -> None:
         self.id = id

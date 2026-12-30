@@ -440,14 +440,14 @@ def test_a_randomly_drawn_crs_frame_folds_as_the_whole_table_does(
     ("cap", "code"),
     [
         pytest.param(300, "rollup_not_summable", id="at-the-ceiling"),
-        pytest.param(299, "over_ceiling", id="past-it-on-the-last-slice"),
+        pytest.param(299, "too_many_rows", id="past-it-on-the-last-slice"),
     ],
 )
 def test_a_frame_past_the_fold_ceiling_on_its_last_slice_refuses_the_ceiling_first(
     cap: int, code: str
 ):
     """The fold codes each slice as it arrives and checks nothing until the last, so a frame
-    that crosses the ceiling on its last slice refuses `over_ceiling`, though every slice
+    that crosses the ceiling on its last slice refuses `too_many_rows`, though every slice
     before it holds cells that miss a purpose, which refuse `missing_members` at the
     ceiling."""
     with pytest.raises(MaterialisationError) as refused:
@@ -469,13 +469,13 @@ def test_a_frame_past_the_fold_ceiling_on_its_last_slice_refuses_the_ceiling_fir
 @pytest.mark.parametrize(
     ("cap", "code"),
     [
-        pytest.param(3, "over_ceiling", id="past-the-ceiling"),
+        pytest.param(3, "too_many_rows", id="past-the-ceiling"),
         pytest.param(4, "schema_violation", id="at-the-ceiling"),
     ],
 )
 def test_a_malformed_slice_before_the_crossing_slice_refuses_the_ceiling_first(cap: int, code: str):
     """A slice the grammar refuses stops the coding, and the slices are read to their
-    end, so a frame past the fold ceiling refuses `over_ceiling` though its second slice holds
+    end, so a frame past the fold ceiling refuses `too_many_rows` though its second slice holds
     `measurementMethod` in another type. Within the ceiling that slice's refusal is raised."""
     rows = [
         (
@@ -554,7 +554,7 @@ def test_a_slice_lacking_a_splice_cell_column_refuses_the_ceiling_first(
 ):
     """A spliced collapse notes each slice's cells as the slice is coded, so a frame whose
     slices lack a column of the splice's cells stops the coding at its first, and a frame past
-    the fold ceiling refuses `over_ceiling` before that slice's `KeyError`."""
+    the fold ceiling refuses `too_many_rows` before that slice's `KeyError`."""
     rows = [
         (
             f"dcid:SV_{purpose}_110_10",

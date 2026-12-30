@@ -70,12 +70,12 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
 from dfo_apis.datasets.serving.builds.publication import (
     copy_to_pinned,
     fenced_withdrawal,
     log_orphaned_pinned,
 )
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     fail_live_file_jobs,
@@ -286,8 +286,7 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
             deadline=time.monotonic() + NAMES_READ_SECONDS,
         ),
         code_index=writer.code_index,
-        price_basis=version_price_basis(version),
-        quotient_prices=quotient_prices(version),
+        units=version_units(version),
     )
     run = f"names-{uuid.uuid4().hex}"
     with writer.store.transaction() as tx:
