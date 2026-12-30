@@ -875,7 +875,7 @@ def _search(
 def _replacement_note(
     run: _Run, reference: VersionReference, left_public: Set[VersionReference]
 ) -> dict[str, object]:
-    """What the line of a version says when closing it would withdraw the replacement."""
+    """The field for the line of a version whose closing would withdraw the replacement."""
     if reference not in left_public:
         return {}
     said = (

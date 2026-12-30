@@ -399,8 +399,8 @@ def lift(
     """Lift every block of the dataset under each of its ids and the ids `also`, those of v1 versions that group or cut
     another included, since they have the dataset's id, and every block a derived dataset got from
     the takedown of one of its versions (`Withdrawal.inherited_from`). The block of a derived version
-    that an operator named too stays, with the rows it was named for. Return the dataset's own lifted
-    blocks and the derived ones, each oldest first."""
+    that an operator named too stays, with the rows it was named for. Return the lifted blocks of
+    the dataset and the derived ones, each oldest first."""
     returning = (
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
         f"lift_reason = %s WHERE lifted_at IS NULL AND {{}} RETURNING {_COLUMNS}"
