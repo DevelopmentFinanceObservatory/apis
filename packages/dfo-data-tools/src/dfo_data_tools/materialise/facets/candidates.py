@@ -889,12 +889,23 @@ class _BreadthReads:
                 for sv in breadth.stat_vars
             ]
 
+    def end(self) -> None:
+        """Forgets the pending breadths, each of which holds this object and the catalogue it was
+        probed under, so that both are freed with the request. One still held by a probe reads
+        as before."""
+        with self._lock:
+            self._pending.clear()
+
+    def unread(self) -> BreadthUnread:
+        """What a breadth that could not be read counts as under this binding."""
+        return BreadthUnread.UNREAD if self._refuse_unread else BreadthUnread.FALLBACK
+
     def _outcome(self, found: Mapping[str, int] | BreadthUnread | None) -> ReadBreadth:
         if isinstance(found, Mapping):
             return found
-        if not self._refuse_unread:
-            return BreadthUnread.FALLBACK
-        return BreadthUnread.DEFECT if found is BreadthUnread.DEFECT else BreadthUnread.UNREAD
+        if self._refuse_unread and found is BreadthUnread.DEFECT:
+            return found
+        return self.unread()
 
 
 @final
@@ -944,16 +955,19 @@ def joined_breadth(breadths: Sequence[VariableBreadth]) -> VariableBreadth:
     """Several variables' whole breadths summed, as a group's tie reads them
     (`group_facets.group_variable_breadth`): a `BreadthUnread` when any is one, `DEFECT`
     ahead of `UNREAD` ahead of `FALLBACK`. One `PendingBreadth` over every variable when each
-    is pending under one binding and admission, so the group reads them together and only on a tie; the sum
-    when each is read; and None otherwise, so a member without one leaves the tie to the
-    unit's name."""
+    is pending under one binding and admission, so the group reads them together and only on a
+    tie; what the binding makes of a failed read when their admissions differ, since those count
+    different facets; the sum when each is read; and None otherwise, so a member without one
+    leaves the tie to the unit's name."""
     for unread in BreadthUnread:
         if any(breadth is unread for breadth in breadths):
             return unread
     if not breadths:
         return None
     pending = [b for b in breadths if isinstance(b, PendingBreadth)]
-    if len(pending) == len(breadths) and len({(id(b.reads), b.under) for b in pending}) == 1:
+    if len(pending) == len(breadths) and len({id(b.reads) for b in pending}) == 1:
+        if len({b.under for b in pending}) > 1:
+            return pending[0].reads.unread()
         return replace(
             pending[0], stat_vars=tuple(chain.from_iterable(b.stat_vars for b in pending))
         )
@@ -992,17 +1006,16 @@ def bound_variable_breadth(
     an election that needs it falls to the unit's name and calls `on_fallback` in the context
     it ranks in. An election the breadth would not have decided reads nothing and does
     neither."""
+    reads = None if reader is None else _BreadthReads(reader, refuse_unread=refuse_unread)
     token = VARIABLE_BREADTH.set(
-        _BreadthBinding(
-            reads=_BreadthReads(reader, refuse_unread=refuse_unread), on_fallback=on_fallback
-        )
-        if reader is not None
-        else None
+        None if reads is None else _BreadthBinding(reads=reads, on_fallback=on_fallback)
     )
     try:
         yield
     finally:
         VARIABLE_BREADTH.reset(token)
+        if reads is not None:
+            reads.end()
 
 
 def read_variable_breadths(

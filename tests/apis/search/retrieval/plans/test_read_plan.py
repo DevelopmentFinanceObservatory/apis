@@ -4,7 +4,9 @@ reads, and coverage follows that plan."""
 from __future__ import annotations
 
 import functools
+import gc
 import itertools
+import weakref
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
@@ -2532,7 +2534,11 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
         unit_held_reads,
     )
     from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
-    from dfo_data_tools.materialise.facets.candidates import joined_breadth, read_variable_breadths
+    from dfo_data_tools.materialise.facets.candidates import (
+        BreadthUnread,
+        joined_breadth,
+        read_variable_breadths,
+    )
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     eur = Facet(
@@ -2578,11 +2584,35 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
             kept = read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"]
         again = elected()
         later = (kept.known(), kept.resolve(), joined_breadth([kept, kept]).known())
+        whole_breadth = read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"]
+        mixed = joined_breadth([kept, whole_breadth])
 
     assert (whole, narrow, again) == ({"fUSD"}, {"fEUR"}, {"fUSD"})
     # What was probed under the narrower catalogue keeps its counts once that has ended.
     assert later == ({"fUSD": 3, "fEUR": 25}, {"fUSD": 3, "fEUR": 25}, {"fUSD": 6, "fEUR": 50})
+    assert mixed is BreadthUnread.FALLBACK
     assert reads == 2
+
+
+def test_a_breadth_s_catalogue_is_freed_with_its_request() -> None:
+    """A replaced catalogue is hundreds of megabytes, and the serving process collects rarely."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.materialise.facets.candidates import read_variable_breadths
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    catalogue = FakeCatalogue()
+    held = weakref.ref(catalogue)
+    gc.disable()
+    try:
+        with (
+            bound_catalogue(catalogue),
+            bound_variable_breadth(lambda stat_vars, *, deadline: {}, refuse_unread=False),
+        ):
+            read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"].resolve()
+        del catalogue
+        assert held() is None
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize(

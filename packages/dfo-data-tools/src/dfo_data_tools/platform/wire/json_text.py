@@ -5,9 +5,10 @@ pair alone, such as `"\\ud800"`, has no UTF-8 form, so an HTTP client or a respo
 string raises too. The zero character, `"\\u0000"`, has one, and only the store refuses it. `loads`
 refuses both where the text is parsed, with the place the text stands at.
 
-A request body, a page token and a cursor are each parsed through `loads`. FastAPI parses the
+Every body of `/v2`, a page token and a cursor are each parsed through `loads`. FastAPI parses the
 body of a route that declares a model itself, so such a route takes
 `dfo_data_tools.platform.web.json_body.CheckedBodyRoute` as its route class, or a subclass of it.
+A route without that class, as some of `/api` are, does not refuse such text.
 """
 
 from __future__ import annotations
