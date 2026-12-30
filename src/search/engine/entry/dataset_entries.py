@@ -89,13 +89,7 @@ def _rewrite_candidate_pointer(
         new_pointer = prefix + pointer.removeprefix("/input")
     else:
         new_pointer = prefix
-    return EngineInputError(
-        str(exc),
-        code=exc.code,
-        status=exc.status,
-        pointer=new_pointer,
-        alternatives=exc.alternatives,
-    )
+    return exc.at_pointer(new_pointer)
 
 
 def _merge_timing_by_step(regions: list[RegionResult]) -> dict[str, int]:
