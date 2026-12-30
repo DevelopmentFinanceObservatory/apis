@@ -6436,6 +6436,8 @@ def test_a_head_withdrawn_or_locked_after_the_plan_is_not_marked(
             _mark_stale(rig, before, apply=3)
         while_held = (_stale_at(base) is not None, _stale_at(ranked))
     finally:
+        # A close alone doesn't wait for the server to release the lock.
+        held.rollback()
         held.close()
     line = json.loads(capsys.readouterr().out)
     again = _mark_stale(rig, before, apply=3)
