@@ -475,6 +475,9 @@ async def run_parts(
             )
         if timed_out:
             _log_unfinished_legs(tasks, phases)
+        # What a leg does while it is cancelled below changes nothing: it was cut.
+        in_time = [task.done() for task in tasks]
+        raised = failures[:1]
     finally:
         for task in tasks:
             if not task.done():
@@ -484,14 +487,18 @@ async def run_parts(
         task = None
         tasks.clear()
 
-    if failures:
+    if raised:
         try:
-            raise failures[0]
+            raise raised[0]
         finally:
             # The failure's traceback refers to this frame, which would keep the legs'
             # states until a garbage collection.
+            raised.clear()
             failures.clear()
             answered.clear()
+    # Late failures hold tracebacks too.
+    failures.clear()
+    answered = [region if done else None for region, done in zip(answered, in_time, strict=True)]
 
     # A leg cancelled from inside answers as one the deadline cut.
     timed_out = timed_out or not all(isinstance(region, RegionResult) for region in answered)

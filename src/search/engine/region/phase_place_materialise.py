@@ -3616,8 +3616,7 @@ async def _nearest_real_for(
     (`_relaxed_from`), and each suggestion is read over that place (`SuggestionRead.place`):
     the preview binds the places the suggestion's statistical variables settle on. If the shape in play lacks the
     suggestion's scope warning, include that warning stamped with the suggestion's
-    `spec_id`. Fetch observations for survivors
-    only on the buffered path. Return ``None`` when no relaxation finds data.
+    `spec_id`. Fetch observations for survivors. Return ``None`` when no relaxation finds data.
 
     The probe runs under `nearest_real_budget_s` from here
     (`degraded_reads.fail_open_reads`), so a slow or stalled graph has the no-data answer

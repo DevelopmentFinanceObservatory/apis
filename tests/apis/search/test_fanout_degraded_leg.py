@@ -304,3 +304,28 @@ def test_deadline_backfill_sets_timed_out_and_leaves_degraded_leg_false():
         out = asyncio.run(_fan_out(deadline_s=0.05))
     assert out.timed_out is True
     assert any_degraded(out.regions) is False
+
+
+@pytest.mark.parametrize("ending", ["infra error", "application error", "region"])
+def test_what_a_leg_does_while_it_is_cut_changes_nothing(ending: str):
+    """A leg the deadline cut answers `timed_out`, whatever it raises or returns afterwards."""
+
+    async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
+        if kwargs["variable_index"] == 0:
+            return _no_data_region(variable)
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            if ending == "infra error":
+                raise GraphInfraError("raised while cut") from None
+            if ending == "application error":
+                raise ValueError("raised while cut") from None
+        return _no_data_region(variable)
+
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out(deadline_s=0.2))
+    assert out.timed_out is True
+    assert [region.no_data_reason for region in out.regions] == [
+        "variable_not_resolved",
+        "timed_out",
+    ]

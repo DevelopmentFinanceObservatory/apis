@@ -205,9 +205,8 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     "Kenya census" names no population count. The binder can elect that count as the closest
     measure, and the entry door chooses between the Kenya Census catalogue and the part's
     answer (`region.result.read_as_catalogue`).
-    Buffered `frame` and `shape` events wait for the part's final result
-    (`fanout._run_one_variable`), which records whether the words name a measure it
-    rests on (`elected_measure_unnamed`).
+    The part's final result records whether the words name a measure it rests on
+    (`elected_measure_unnamed`).
     """
     state.pre_election = snapshot = state.fork()
     await read_held_families(state.capped_shapes)
@@ -2302,7 +2301,7 @@ def _settle_role_bindings(
     is served from is named under the bindings and those slots (`_served`)."""
     # Force measure axes left open after query matches and declared defaults. Run after draft
     # repair, which judges realizability against a capped recall sample.
-    # Keep dropped axes for slot metadata and the elected partition for the sentence event.
+    # Keep dropped axes for slot metadata and the elected partition for the answer.
     # The final Spec derives its measure from served rows, which can differ from this vote.
     election = elect_measure_family(
         shape,

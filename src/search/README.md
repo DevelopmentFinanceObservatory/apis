@@ -72,7 +72,7 @@ The eval case model, the checks that score a response against it, and the paired
 
 The search surface mounts under `/api/search`.
 
-Every response, success or refusal, includes `x-dfo-trace-id`, `x-dfo-commit`, and a `Server-Timing` header including `total`. `diagnostics.trace_id` and `diagnostics.engine_build` in a success body match the header pair, and `diagnostics.timing_ms.total` matches `Server-Timing`'s `total`, except on a streamed response, where headers go out before the stream and the terminal `done` event's `elapsed_ms` includes the total instead.
+Every response, success or refusal, includes `x-dfo-trace-id`, `x-dfo-commit`, and a `Server-Timing` header including `total`. `diagnostics.trace_id` and `diagnostics.engine_build` in a success body match the header pair, and `diagnostics.timing_ms.total` matches `Server-Timing`'s `total`.
 
 ### `POST /api/search/resolve`
 
@@ -373,7 +373,7 @@ just test tests/apis/search/
 
 Tests cover:
 
-- Direct pipeline execution and event stream validation
+- Direct pipeline execution and the order of a run's events
 - Facet compatibility and refusal classification
 - Near-neighbour candidate score disambiguation
 - Options door resolution and surface generation
