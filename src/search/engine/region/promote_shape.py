@@ -398,7 +398,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         # take further reads, so only an answer that counts its options, inside a block that
         # counts bound options (`AnswerProfile.counts_bound_options`), asks for them.
         counts_options = answer_profile.current().counts_bound_options and (
-            state.include_option_coverage or state.stream_slot_options
+            state.include_option_coverage
         )
         bound_axes = [
             identity_slot.property

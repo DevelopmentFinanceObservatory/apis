@@ -77,7 +77,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.events import ObservationsEvent
 from search.engine.region import (
     candidates,
     phase_answer,
@@ -97,7 +96,6 @@ from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
     build_materialise_double,
-    offline_events,
     offline_resolve,
     walk_arcs,
 )
@@ -410,20 +408,23 @@ def test_a_resubmit_counts_no_agency_or_spanning_series_for_an_open_destination(
 
 
 def _preview(identity: BaseIdentity) -> list[tuple[str, str, float]]:
-    """Each series of the streamed preview of `identity` as (stat var, destination, 2021 value)."""
+    """Each series of the preview of `identity` as (stat var, destination, 2021 value)."""
     materialise_graph, materialise_sdmx = materialise()
-    events = offline_events(
+    response = offline_resolve(
         resubmit_request(identity, observations=True),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
-        stream_slot_options=True,
     )
-    (event,) = [e for e in events if isinstance(e, ObservationsEvent)]
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    observations = part.spec.resolved.observations
+    assert observations is not None
     read: list[tuple[str, str, float]] = []
-    for series in event.observations.series:
+    for series in observations.series:
         value = next(p.value for p in series.points if p.date == "2021")
         assert value is not None
         destination = next(e.ref for e in series.entities if e.role == "destination")

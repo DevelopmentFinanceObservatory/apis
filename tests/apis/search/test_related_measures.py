@@ -878,7 +878,6 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
         unit_text="US dollars",
         llm=SetPlusAltBindLLM(),
         also_plausible_svs=[_UNIT_GATE_ALT],
-        stream_observations=True,
         nodes=nodes,
     )
 

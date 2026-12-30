@@ -1584,8 +1584,8 @@ def test_a_withdrawn_party_reading_reports_the_usage_of_its_un_pass(
     assert usage["input_tokens"] == sum(llm.calls.values())
 
 
-def _stream(query: str, variable: str) -> list[dict]:
-    """The events `query` streams, less their timings."""
+def _events(query: str, variable: str) -> list[dict]:
+    """The events of `query`, less their timings."""
 
     def scrubbed(node: object) -> object:
         if isinstance(node, dict):
@@ -1607,31 +1607,26 @@ def _stream(query: str, variable: str) -> list[dict]:
 _UNTIMED = frozenset({"ms", "elapsed_ms", "timing_ms", "trace_id"})
 
 
-def test_a_withdrawn_party_reading_streams_none_of_its_events(
+def test_a_withdrawn_party_reading_leaves_no_trace_in_the_events(
     monkeypatch: pytest.MonkeyPatch, party_coverage: None
 ):
     """ "Multilateral education aid to Kenya" is read with the party first and withdrawn: the
-    CRS reads the sector DAC2a does not. Its stream is the stream of the question read
+    CRS reads the sector DAC2a does not. Its events are those of the question read
     without party words, event for event."""
     query = "multilateral education aid to Kenya"
-    streamed = _stream(query, "multilateral education aid")
+    streamed = _events(query, "multilateral education aid")
     with monkeypatch.context() as patched:
         patched.setattr(pipeline_module, "stated_party_words", lambda state: ())
-        assert streamed == _stream(query, "multilateral education aid")
+        assert streamed == _events(query, "multilateral education aid")
 
 
-def test_a_party_reading_that_stands_streams_its_events_in_order(party_coverage: None):
-    """ "Multilateral ODA to Kenya" answers with the party bound, and streams the held events
-    of that reading: its shape, then the sentence of the Spec the reply holds."""
-    streamed = _stream("multilateral ODA to Kenya", "multilateral ODA")
+def test_a_party_reading_that_stands_answers_with_the_party_bound(party_coverage: None):
+    """ "Multilateral ODA to Kenya" answers with the party bound."""
+    streamed = _events("multilateral ODA to Kenya", "multilateral ODA")
 
     (reply,) = [event["response"] for event in streamed if event["kind"] == "response"]
     (spec,) = [part["spec"] for part in reply["parts"]]
     assert spec["definition"]["identity"]["entities"]["origin"] == [_MULTILATERALS]
-    kinds = [event["kind"] for event in streamed if event.get("variable_index") == 0]
-    (sentence,) = [event for event in streamed if event["kind"] == "sentence"]
-    assert sentence["spec_id"] == spec["spec_id"]
-    assert kinds.index("shape") < kinds.index("sentence")
     assert streamed[-2]["kind"] == "response"
 
 

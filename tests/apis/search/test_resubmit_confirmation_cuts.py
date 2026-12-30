@@ -109,6 +109,5 @@ def test_confirmation_cut_reaches_done(monkeypatch, read, posted, parts, stream)
     events = offline_events(
         ResolveRequest(input=DatasetResubmitInput(entries=entries)),
         graph=graph,
-        stream_slot_options=stream,
     )
     assert [event.degraded_leg for event in events if isinstance(event, DoneEvent)] == [True]

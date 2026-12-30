@@ -4,9 +4,6 @@ from typing import Literal
 
 from pydantic import (
     Field,
-    SerializationInfo,
-    SerializerFunctionWrapHandler,
-    model_serializer,
 )
 from pydantic.json_schema import SkipJsonSchema
 
@@ -79,8 +76,7 @@ class SlotOption(StrictModel):
             "unbound and every other binding kept. An option this answer would serve "
             "nothing for is omitted from the menu, except the slot's current value. None "
             "where the option is not counted: on entity_options, facet_options and the "
-            "options door; on a bound slot whose family needs graph reads to count, "
-            "where a trailing slot_options event can supply it; on every option of an answer "
+            "options door; on a bound slot whose family needs graph reads to count; on every option of an answer "
             "that covers the countries with data because the check of its other places did not "
             "finish; on an option whose StatVars the index leaves undecided; on an option "
             "whose own facet groups tie, which only a graph read settles; and on an option "
@@ -126,25 +122,6 @@ class SlotOption(StrictModel):
             "the index does not list, and on every other option"
         ),
     )
-
-    @model_serializer(mode="wrap")
-    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Unannotated on purpose. Pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema, and `dict[str, Any]` reads as an open object.
-        # coverage=null includes two different meanings depending on surface, and a
-        # bare field value can't distinguish them -- so the serialisation context
-        # has to. On the SSE trailing slot_options/entity_options events, the
-        # published event schema promises "coverage=null (honest, not omitted)"
-        # for an option the probe couldn't confirm. Re-add it there when a parent's
-        # exclude_none stripped it. On the buffered body, coverage is frequently
-        # never probed at all (include_option_coverage=false) -- emitting null
-        # there would read as "we probed and found nothing", a semantic lie, and
-        # contradicts the buffered {ref, label} item shape -- so leave it omitted.
-        # serialize_sse (events.py) is the only caller that passes this context.
-        data = handler(self)
-        if "coverage" not in data and info.context and info.context.get("surface") == "sse":
-            data["coverage"] = None
-        return data
 
 
 class SlotOptions(StrictModel):
@@ -208,10 +185,8 @@ class EntityOptions(StrictModel):
             "in SentenceToken.entity_refs. None means this role axis is open -- "
             "no entity is bound on it, and `options` is this axis's own "
             "candidate member set rather than a set the current binding could "
-            "be swapped among. An open role axis omits this key entirely on both "
-            "the buffered body and the SSE entity_options event, rather than "
-            "emitting null -- the opposite of SlotOption.coverage's own "
-            "explicit-null convention on that same SSE channel"
+            "be swapped among. An open role axis omits this key entirely, rather than "
+            "emitting null"
         ),
     )
     role: RoleAxis = Field(

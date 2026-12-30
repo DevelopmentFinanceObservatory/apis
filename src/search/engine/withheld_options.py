@@ -22,7 +22,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
-from typing import Final, Literal, Self
+from typing import Literal, Self
 
 from dfo_apis.search.families.dataset_content import (
     SUBJECT_MEMBERS,
@@ -54,19 +54,16 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
 from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one
 
-type Menu = SlotOptions | EntityOptions | SlotOptionsEvent | EntityOptionsEvent | PlaceOptionsEvent
+type Menu = SlotOptions | EntityOptions
 
 type OptionAxis = tuple[Literal["slot", "side"], str]
 """What a pick of a menu's option binds: a constraint slot's property, or an engine role."""
 
 type _Key = tuple[str, str, str, str]
 """An option: its Spec's id, its kind, what it binds and the value or option id."""
-
-MENU_EVENTS: Final = (SlotOptionsEvent, EntityOptionsEvent, PlaceOptionsEvent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,10 +464,9 @@ def _ref(option: SlotOption) -> str:
 
 
 def _menu_axis(menu: Menu) -> OptionAxis:
-    if isinstance(menu, SlotOptions | SlotOptionsEvent):
+    if isinstance(menu, SlotOptions):
         return "slot", menu.key.property.ref if menu.key.property is not None else ""
-    role = "observationAbout" if isinstance(menu, PlaceOptionsEvent) else menu.role
-    return "side", role or ""
+    return "side", menu.role or ""
 
 
 def _total_windows(identity: BaseIdentity, year: int) -> list[IdentityWindow]:
@@ -554,4 +550,4 @@ def _switches(
             yield partial(_compiled, scope, base, {**move, choice.axis: option})
 
 
-__all__ = ["MENU_EVENTS", "Content", "OptionAxis", "Picks", "states_figures"]
+__all__ = ["Content", "OptionAxis", "Picks", "states_figures"]

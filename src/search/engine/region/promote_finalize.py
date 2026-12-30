@@ -1,4 +1,4 @@
-"""Finalise the definite result, including option relaunches and observations."""
+"""Finalise the definite result, including its options and observations."""
 
 from __future__ import annotations
 
@@ -47,14 +47,12 @@ from search.engine.region.promote_ground import (
     read_whole_total_warnings,
     unit_refusal_input_error,
 )
-from search.engine.region.promote_relaunch import PromoteRelaunch, bind_relaunches
 from search.engine.region.promote_results import _no_data_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.related_read import joined_related, stating_related
 from search.engine.region.result import RegionResult, answered_roles
 from search.engine.region.scope import scope_unsettled, stated_menus
-from search.engine.region.state import EngineOptions, _elected_stat_vars
-from search.engine.region.un_system import member_labels
+from search.engine.region.state import _elected_stat_vars
 from search.engine.region.unshown_reads import shows_preview
 
 
@@ -82,7 +80,7 @@ def _preview_read(
     *,
     unit_request: IdentityUnitRequest | None,
 ) -> PreviewRead:
-    """What the resubmitted answer's preview reads, buffered or streamed. Declared roles are
+    """What the resubmitted answer's preview reads. Declared roles are
     read from the resolved arcs, because flagged carriers omit `member_facts`."""
     bulk = bulk_scope_for(state.place, mat_result, sdmx=state.sdmx)
     return PreviewRead(
@@ -117,19 +115,13 @@ def _preview_reader(state: _PromoteState, read: PreviewRead) -> PreviewReader:
 def _fetch_finalize_observations(
     state: _PromoteState, read: PreviewRead, spec: Spec
 ) -> tuple[SpecObservations, Warning | None] | None:
-    """Fetch the preview when streamed or included observations are requested and the answer
-    `spec` shows it (`unshown_reads.shows_preview`).
+    """Fetch the preview when observations are requested and the answer `spec` shows it
+    (`unshown_reads.shows_preview`).
 
-    Return the fetch with its warning, or None when no preview is read. A streamed
-    request reads it for the immediate response's facets. The relaunch sends the points."""
-    state.fetched_obs = None
-    if not (state.stream_observations or state.include_observations):
+    Return the fetch with its warning, or None when no preview is read."""
+    if not state.include_observations or not shows_preview(read, spec):
         return None
-    if not shows_preview(read, spec):
-        return None
-    _fetch = _preview_reader(state, read).observations()
-    state.fetched_obs = _fetch[0]
-    return _fetch
+    return _preview_reader(state, read).observations()
 
 
 def _bound_unit_refusal(
@@ -191,8 +183,7 @@ def _enrich_finalize_options(
     resubmit_warnings: tuple[Warning, ...],
 ) -> tuple[Spec, tuple[Warning, ...]]:
     """Probe option coverage and build facet options only after both phases confirm a
-    definite result. A streamed request with option coverage reads facet options in its
-    trailing probe instead.
+    definite result.
 
     Always record an `options` timing entry. Entity options return raw counts without coverage
     probes when labels are disabled."""
@@ -221,24 +212,23 @@ def _enrich_finalize_options(
         spec = state.spec = spec.model_copy(
             update={"resolved": spec.resolved.model_copy(update={"slot_options": _stated})}
         )
-    if not state.stream_slot_options:
-        _facet_options, _facet_coverage_warn = _maybe_build_facet_options(
-            _promote_facet_probe(state, mat_result),
-            graph=state.graph,
-            coverage=state.coverage.index,
-            deadline=state.deadline,
+    _facet_options, _facet_coverage_warn = _maybe_build_facet_options(
+        _promote_facet_probe(state, mat_result),
+        graph=state.graph,
+        coverage=state.coverage.index,
+        deadline=state.deadline,
+    )
+    if _facet_coverage_warn is not None:
+        resubmit_warnings = (
+            *resubmit_warnings,
+            _facet_coverage_warn.model_copy(update={"spec_id": spec.spec_id}),
         )
-        if _facet_coverage_warn is not None:
-            resubmit_warnings = (
-                *resubmit_warnings,
-                _facet_coverage_warn.model_copy(update={"spec_id": spec.spec_id}),
-            )
-        spec = state.spec = spec.model_copy(
-            update={"resolved": spec.resolved.model_copy(update={"facet_options": _facet_options})}
-        )
+    spec = state.spec = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"facet_options": _facet_options})}
+    )
     if state.role_axis_facts:
         # Reusing role-axis facts from grounding avoids a materialise read.
-        _entity_options_raw, _entity_options, _entity_warn = _build_and_enrich_entity_options(
+        _entity_options, _entity_warn = _build_and_enrich_entity_options(
             state.shape_draft,
             state.place.roles.resolved_entities,
             state.entities,
@@ -250,7 +240,6 @@ def _enrich_finalize_options(
             role_axis_facts=state.role_axis_facts,
             place_dcids=state.flat_probe_entities,
         )
-        state.entity_options_raw = _entity_options_raw
         if _entity_warn is not None:
             resubmit_warnings = (
                 *resubmit_warnings,
@@ -261,7 +250,6 @@ def _enrich_finalize_options(
                 "resolved": spec.resolved.model_copy(update={"entity_options": _entity_options})
             }
         )
-    # Timing covers inline enrichment and excludes the trailing SSE probe.
     state.timing["options"] = now_ms() - _opts_t0
     return spec, resubmit_warnings
 
@@ -272,44 +260,16 @@ def _attach_finalize_observations(
     fetched_obs: SpecObservations | None,
     resubmit_warnings: tuple[Warning, ...],
 ) -> tuple[Spec, tuple[Warning, ...]]:
-    """Attach the requested preview. Streamed points arrive in the trailing event.
-
-    Return the updated Spec and warnings."""
-    if fetched_obs is not None and (state.stream_observations or state.include_observations):
-        # Fetch warnings precede refusal. Streamed points arrive in the trailing event.
+    """Attach the fetched preview, if any. Return the updated Spec and warnings."""
+    if fetched_obs is not None:
         _resubmit_warnings_list = list(resubmit_warnings)
-        spec = state.spec = _attach_observations(
-            spec,
-            (fetched_obs, None),
-            _resubmit_warnings_list,
-            include_points=state.include_observations and not state.stream_observations,
-        )
+        spec = state.spec = _attach_observations(spec, (fetched_obs, None), _resubmit_warnings_list)
         resubmit_warnings = tuple(_resubmit_warnings_list)
     return spec, resubmit_warnings
 
 
-def _promote_relaunch(
-    state: _PromoteState, mat_result: Materialised, spec: Spec
-) -> PromoteRelaunch:
-    """The facts the definite answer's options probes read, apart from the request's clients.
-    Built after options are enriched, since the slot-options probe includes the raw entity
-    options finalisation fills."""
-    return PromoteRelaunch(
-        shape_draft=state.shape_draft,
-        bindings=state.bindings,
-        entities=state.place.roles.resolved_entities,
-        open_axes=state.place.roles.open_axes,
-        date_request=state.date_request,
-        place_dcids=state.flat_probe_entities,
-        entity_options=state.entity_options_raw,
-        facet_probe=_promote_facet_probe(state, mat_result),
-        facets_pinned=bool(state.inp.identity.facets),
-        variable_labels=member_labels((spec,)),
-    )
-
-
 def _phase_finalize(state: _PromoteState) -> RegionResult:
-    """Build relaunches, resolve the preview and option coverage, and return the definite result.
+    """Resolve the preview and option coverage, and return the definite result.
 
     A narrowed plan that serves nothing returns `no_observations` first, with the
     `year_unavailable` fact a range's gap in the plan's candidates gives
@@ -365,9 +325,7 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
             *read_whole_total_warnings(state, spec),
         )
 
-    relaunch_t0 = now_ms()
-    relaunch = _promote_relaunch(state, mat_result, spec)
-    region = RegionResult(
+    return RegionResult(
         variable_text=state.variable_text,
         status="definite",
         specs=(spec,),
@@ -375,7 +333,6 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
         warnings=resubmit_warnings,
         timing_by_step=dict(state.timing),
         facet_probe=_promote_facet_probe(state, mat_result),
-        promote_relaunch=relaunch,
         preview_read=preview_read,
         observation_entities=state.obs_entities,
         facet_filter=state.facet_filter,
@@ -392,24 +349,3 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
         member_population=mat_result.population,
         answered_roles=answered_roles(state.shape_draft),
     )
-    bound = bind_relaunches(
-        region,
-        identity_version=state.identity_version,
-        graph=state.graph,
-        sdmx=state.sdmx,
-        coverage=state.coverage,
-        options=EngineOptions(
-            include_option_coverage=state.include_option_coverage,
-            stream_slot_options=state.stream_slot_options,
-            include_observations=state.include_observations,
-            stream_observations=state.stream_observations,
-            materialise_graph=state.materialise_graph,
-            materialise_sdmx=state.materialise_sdmx,
-            rate_cache=state.rate_cache,
-            population_memo=state.population_memo,
-            place_options_pool=state.place_options_pool,
-            deadline=state.deadline,
-        ),
-    )
-    state.timing["finalize_relaunch"] = now_ms() - relaunch_t0
-    return bound

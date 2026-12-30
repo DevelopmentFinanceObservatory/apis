@@ -80,7 +80,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
     invariant_bindings,
     prepare_member_views,
     reports_overlapping_accounts,
-    shared_pins,
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioClass, RatioTwins, ratio_twins
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import mirrored_arcs
@@ -1026,17 +1025,6 @@ def _unelected_ratio_class(shape: ShapeDraft, ratio: RatioTwins, query: FamilyQu
             + ", ".join(ratio_class.denominator for ratio_class in matching)
         )
     return matching[0] if matching else ratio.base
-
-
-def shape_pins(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str, str]:
-    """The code-system values every dataset `shape`'s part may answer from pins alike
-    (`shape_part_datasets`): each property every such dataset's index rows of the
-    five-tuple include with the same one value (`CodeIndex.dataset_pins`), mapped to it. A
-    part that names a dataset reads that dataset's pins."""
-    index = index or get_index()
-    return shared_pins(
-        index, shape_part_datasets(shape, index), as_member_five_tuple(shape_five_tuple(shape))
-    )
 
 
 def shape_invariants(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str, str]:

@@ -637,8 +637,7 @@ def definite_departures(
 ) -> list[Departure]:
     """The `departures` of a definite part answering with `spec`: the facts
     `_definite_departure_facts` reads off it, its `raised` facts and its reading's match,
-    stated (`part_departures`) under its heading and byline. A streamed part's list once its
-    observations are read is built here too (`enrichment.late_departures`)."""
+    stated (`part_departures`) under its heading and byline."""
     heading = _heading(spec)
     return part_departures(
         _definite_departure_facts(

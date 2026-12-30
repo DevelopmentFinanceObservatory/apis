@@ -1,12 +1,8 @@
-"""Tests response assembly, echo handling, candidate ordering, and same-shape merges.
-Fake tasks check enrichment retargets merged specs and preserves untouched tasks.
-"""
+"""Tests response assembly, echo handling, candidate ordering, and same-shape merges."""
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
-import time
 
 import pytest
 
@@ -22,32 +18,17 @@ from dfo_apis.search.models.response import (
     CandidatesPart,
     NoDataPart,
 )
-from dfo_apis.search.models.spec.coverage import (
-    CoverageBare,
-)
-from dfo_apis.search.models.spec.options import (
-    SlotOptions,
-)
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
-    SlotKey,
-    TimeWindow,
-)
-from dfo_apis.search.models.terms.statvar import (
-    StatVar,
 )
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import conjoin
 from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
-from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.envelope import now_ms
-from search.engine.events import SlotOptionsEvent
-from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.result import (
     AmbiguousEntity,
     AmbiguousEntityCandidate,
@@ -55,10 +36,7 @@ from search.engine.region.result import (
     RoleNotAdmittedEntity,
 )
 from search.engine.same_shape import collapse_same_shape
-from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
-from tests.apis.search.support._builders import constraint_value_slot as _value_slot
-from tests.apis.search.support._builders import gref as _gr
 from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 
 pytestmark = pytest.mark.usefixtures(
@@ -732,303 +710,11 @@ def test_collapse_same_shape_propagates_enum_value_kind():
         )
 
 
-# ---------------------------------------------------------------------------
-# A merge creates a new spec id, so reconciliation cancels stale probes and launches one
-# for the merged region. Untouched regions keep their task; fake probes use asyncio Tasks.
-# ---------------------------------------------------------------------------
-
-_PROBE_KEY = SlotKey(axis="what", property=_gr("constraintProp"), label="constraintProp")
-
-
-def _fake_slot_options_event(
-    spec_id: str,
-) -> tuple[tuple[SlotOptionsEvent, ...], tuple[Warning, ...]]:
-    return (SlotOptionsEvent(spec_id=spec_id, key=_PROBE_KEY, options=[], truncated=False),), ()
-
-
-async def _probe_coro(spec_id: str) -> tuple[tuple[SlotOptionsEvent, ...], tuple[Warning, ...]]:
-    return _fake_slot_options_event(spec_id)
-
-
-def _make_relaunch(call_log: list[str], tag: str):
-    """Return a closure that logs its target spec id and emits an event for it."""
-
-    def _relaunch(
-        spec_id: str, slot_options: list[SlotOptions], facet_probe: FacetProbe | None = None
-    ) -> asyncio.Task:
-        call_log.append(f"{tag}:{spec_id}")
-        return asyncio.create_task(_probe_coro(spec_id))
-
-    return _relaunch
-
-
-def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_id():
-    """A merged region gets a probe keyed to its new spec id.
-    An untouched region keeps its task.
-    """
-
-    async def _body():
-        call_log: list[str] = []
-
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-        spec_c = _spec(ECON_SHAPE, "any", sv_dcid="sv_c")
-
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        task_c = asyncio.create_task(_probe_coro(spec_c.spec_id))
-        await asyncio.gather(task_a, task_b, task_c)
-
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-        r_c = dataclasses.replace(
-            region_result(spec_c, "var C", earliest_index=2),
-            slot_options_task=task_c,
-            slot_options_relaunch=_make_relaunch(call_log, "c"),
-        )
-
-        _response, effective = combine_regions(
-            [r_a, r_b, r_c],
-            identity_version="spec1",
-            query="var A and var B and var C",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        # Sanity: A/B actually collapsed into one merged region distinct from both.
-        effective_spec_ids = {r.spec.spec_id for r in effective if r.status == "definite"}
-        assert spec_a.spec_id not in effective_spec_ids
-        assert spec_b.spec_id not in effective_spec_ids
-        assert spec_c.spec_id in effective_spec_ids
-
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b, r_c], effective)
-
-        assert set(stale_tasks) == {task_a, task_b}
-        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
-
-        survivor_c = next(r for r in streaming_regions if r.spec.spec_id == spec_c.spec_id)
-        assert survivor_c.slot_options_task is task_c
-        assert not any(entry.startswith("c:") for entry in call_log), (
-            "an untouched region's probe must never be relaunched"
-        )
-
-        merged = next(
-            r
-            for r in streaming_regions
-            if r.spec.spec_id not in {spec_a.spec_id, spec_b.spec_id, spec_c.spec_id}
-        )
-        assert merged.slot_options_task not in (None, task_a, task_b)
-        events, warns = await merged.slot_options_task
-        assert warns == ()
-        assert len(events) == 1
-        assert events[0].spec_id == merged.spec.spec_id, (
-            "relaunched enrichment must be keyed to the MERGED spec's own spec_id, "
-            "never a stale pre-merge one"
-        )
-        assert f"a:{merged.spec.spec_id}" in call_log or f"b:{merged.spec.spec_id}" in call_log
-
-    asyncio.run(_body())
-
-
-def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_response():
-    """Every streamed options event must name a spec in the final response."""
-
-    async def _body():
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        await asyncio.gather(task_a, task_b)
-
-        call_log: list[str] = []
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-
-        response, effective = combine_regions(
-            [r_a, r_b],
-            identity_version="spec1",
-            query="var A and var B",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
-        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
-
-        response_spec_ids = {part.spec.spec_id for part in response.parts}
-
-        warnings_out: list[Warning] = []
-        events = [
-            ev
-            async for ev in _stream_slot_options(
-                streaming_regions,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=warnings_out,
-                late_departures_out=[],
-                incomplete_out=[],
-                response=None,
-                answered=(),
-            )
-        ]
-        assert events, "expected the merged region's relaunched probe to yield an event"
-        for ev in events:
-            assert isinstance(ev, SlotOptionsEvent)
-            assert ev.spec_id in response_spec_ids, (
-                f"slot_options event spec_id {ev.spec_id!r} is absent from the "
-                f"response's specs {response_spec_ids!r} -- undeliverable enrichment"
-            )
-
-    asyncio.run(_body())
-
-
-def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_parts():
-    """Different windows keep both specs visible, so their original probes remain valid."""
-
-    async def _body():
-        call_log: list[str] = []
-        spec_a = build_spec(
-            identity_version="spec1",
-            composite=None,
-            open_roles=(),
-            measure_elected_properties=frozenset(),
-            shape=PERSON_SHAPE,
-            slots=[_value_slot("constraintProp", "ValA")],
-            stat_vars=[
-                StatVar(
-                    ref=_gr("sv_a"),
-                    shape_id=PERSON_SHAPE.shape_id,
-                    slot_values=[],
-                    constraint_properties=[],
-                )
-            ],
-            entities=[],
-            coverage=CoverageBare(has_data=True),
-            requested_window=TimeWindow(start_year=2015, end_year=2020),
-        )
-        spec_b = build_spec(
-            identity_version="spec1",
-            composite=None,
-            open_roles=(),
-            measure_elected_properties=frozenset(),
-            shape=PERSON_SHAPE,
-            slots=[_value_slot("constraintProp", "ValB")],
-            stat_vars=[
-                StatVar(
-                    ref=_gr("sv_b"),
-                    shape_id=PERSON_SHAPE.shape_id,
-                    slot_values=[],
-                    constraint_properties=[],
-                )
-            ],
-            entities=[],
-            coverage=CoverageBare(has_data=True),
-            requested_window=TimeWindow(start_year=2018, end_year=2020),
-        )
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        await asyncio.gather(task_a, task_b)
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-
-        response, effective = combine_regions(
-            [r_a, r_b],
-            identity_version="spec1",
-            query="var A and var B",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
-
-        assert effective == [r_a, r_b]
-        assert streaming_regions == [r_a, r_b]
-        assert effective[0] is r_a
-        assert effective[1] is r_b
-        assert streaming_regions[0] is r_a
-        assert streaming_regions[1] is r_b
-        assert stale_tasks == []
-        assert call_log == []
-
-        response_spec_ids = {part.spec.spec_id for part in response.parts}
-        warnings_out: list[Warning] = []
-        events = [
-            event
-            async for event in _stream_slot_options(
-                streaming_regions,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=warnings_out,
-                late_departures_out=[],
-                incomplete_out=[],
-                response=None,
-                answered=(),
-            )
-        ]
-        assert {event.spec_id for event in events} == response_spec_ids
-
-    asyncio.run(_body())
-
-
-def test_stale_slot_options_task_cancelled_before_it_runs():
-    """Cancelling before the event loop steps a task prevents its coroutine body from running."""
-
-    async def _body():
-        call_log: list[str] = []
-
-        async def _tracked_probe(spec_id: str):
-            call_log.append(spec_id)
-            return _fake_slot_options_event(spec_id)
-
-        task = asyncio.create_task(_tracked_probe("never-should-run"))
-        # No await in between task creation and cancellation: the loop has not
-        # yet had a chance to schedule this task's first step.
-        await cancel_and_await(task)
-
-        assert task.cancelled()
-        assert call_log == [], (
-            "a task cancelled before the loop ever scheduled it must never "
-            "execute its body — the probe function must not have been called"
-        )
-
-    asyncio.run(_body())
-
-
-def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
+def test_each_part_of_a_fold_states_its_own_departures(monkeypatch):
     """Two parts of one shape fold into one merged Spec ("aid for health and education").
-    Its streamed read, a resubmit of the merged identity, used projected rates, so `done`
-    carries a late list for each part, named by `part_index`. Each list is the part's
-    shipped list plus `modelled_values`. The folded part's list lacks the dropped-filter
-    departure that part 0 raised, and holds the closest-match mark of its own doubt."""
-    import json
+    Its preview, a resubmit of the merged identity, used projected rates, so each part
+    states `modelled_values`. The folded part lacks the dropped-filter departure that part
+    0 raised, and holds the closest-match mark of its own doubt."""
     from typing import Any, cast
 
     from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
@@ -1043,7 +729,6 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_apis.search.retrieval.units.departures import warning_key
     from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-    from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer
     from search.engine.region.composite_answer import ComponentReads
 
@@ -1072,16 +757,13 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
             truncated=False,
         )
 
-    async def _read(spec_id: str):
-        return (ObservationsEvent(spec_id=spec_id, observations=_projected(spec_id)),), ()
-
-    def _relaunch(spec_id: str) -> asyncio.Task:
-        return asyncio.create_task(_read(spec_id))
+    def _previewed(value: str) -> Spec:
+        spec = _spec(PERSON_SHAPE, value)
+        observed = spec.resolved.model_copy(update={"observations": _projected(spec.spec_id)})
+        return spec.model_copy(update={"resolved": observed})
 
     def _resubmit(*, inp: Any, **_clients: object) -> RegionResult:
-        spec = _spec(PERSON_SHAPE, "merged")
-        observed = spec.resolved.model_copy(update={"observations": _projected("merged")})
-        return region_result(spec.model_copy(update={"resolved": observed}), "merged")
+        return region_result(_previewed("merged"), "merged")
 
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", _resubmit)
     reads = ComponentReads(
@@ -1096,65 +778,30 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         catalogue=current_catalogue(),
     )
 
-    async def _body():
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-        regions = [
-            dataclasses.replace(
-                region_result(spec_a, "health", earliest_index=0),
-                warnings=(dropped,),
-                departure_facts={warning_key(dropped): dropped_fact},
-                observations_relaunch=_relaunch,
-            ),
-            dataclasses.replace(
-                region_result(spec_b, "education", earliest_index=1),
-                observations_relaunch=_relaunch,
-                closest_only=True,
-            ),
-        ]
-        response, effective = combine_regions(
-            regions, identity_version="spec1", **_assemble_kwargs(regions[0], preview_reads=reads)
-        )
-        late: list = []
-        # The merged preview's task is request-owned (`composite_answer.IdentityPreview`).
-        async with scoped_concurrency():
-            streaming, stale = _reconcile_after_collapse(regions, effective)
-            await asyncio.gather(*(cancel_and_await(t) for t in stale), return_exceptions=True)
-            async for _event in _stream_slot_options(
-                streaming,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=[],
-                late_departures_out=late,
-                incomplete_out=[],
-                response=response,
-                answered=regions,
-            ):
-                pass
-        return response, late
-
-    response, late = asyncio.run(_body())
+    regions = [
+        dataclasses.replace(
+            region_result(_previewed("ValA"), "health", earliest_index=0),
+            warnings=(dropped,),
+            departure_facts={warning_key(dropped): dropped_fact},
+        ),
+        dataclasses.replace(
+            region_result(_previewed("ValB"), "education", earliest_index=1),
+            closest_only=True,
+        ),
+    ]
+    response, _effective = combine_regions(
+        regions,
+        identity_version="spec1",
+        **_assemble_kwargs(regions[0], preview_reads=reads, include_observations=True),
+    )
     first, folded = response.parts
     assert first.spec.spec_id == folded.spec.spec_id, "the two parts must fold"
     assert [w.code for w in folded.warnings] == [BINDING_FOLDED]
 
-    done = DoneEvent(
-        elapsed_ms=1,
-        degraded_leg=False,
-        trace_id="t",
-        telemetry=DoneTelemetry(),
-        late_departures=late,
-    )
-    frame = json.loads(serialize_sse(done).split("data: ", 1)[1])
-    modelled = {"code": "modelled_values", "text": "Some of these values are modelled estimates."}
-    by_index = {entry["part_index"]: entry for entry in frame["late_departures"]}
-    assert sorted(by_index) == [0, 1]
-    for index, part in enumerate(response.parts):
-        shipped = [d.model_dump(mode="json", exclude_none=True) for d in part.departures]
-        assert by_index[index]["spec_id"] == part.spec.spec_id
-        assert sorted(by_index[index]["departures"], key=lambda d: d["code"]) == sorted(
-            [*shipped, modelled], key=lambda d: d["code"]
-        )
+    for part in response.parts:
+        assert [d.text for d in part.departures if d.code == "modelled_values"] == [
+            "Some of these values are modelled estimates."
+        ]
     assert "measure_not_applied" in {d.code for d in first.departures}
-    assert "measure_not_applied" not in {d["code"] for d in by_index[1]["departures"]}
-    assert "closest_match" in {d["code"] for d in by_index[1]["departures"]}
+    assert "measure_not_applied" not in {d.code for d in folded.departures}
+    assert "closest_match" in {d.code for d in folded.departures}
