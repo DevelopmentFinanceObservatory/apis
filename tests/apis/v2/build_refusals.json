@@ -409,6 +409,25 @@
   "source_down": true,
   "stored_action": "retry"
  },
+ "IdentityCollision": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "The build failed.",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://docs.developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal identity_collision: identity collision at 'spec_1': byte-different content already held at this id"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
  "IdentityError": {
   "body": {
    "action": "fix",

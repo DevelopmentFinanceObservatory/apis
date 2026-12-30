@@ -32,6 +32,7 @@ _EARLIER = {
     "capability_unavailable": ("request_invalid", 400, "fix"),
     "collection_probe_ceiling": ("scope_too_broad", 422, "fix"),
     "definition_not_reproducible": ("role_signature_incompatible", 422, "fix"),
+    "excel_illegal_character": ("request_invalid", 400, "fix"),
     "excel_limit": ("too_many_rows", 422, "fix"),
     "frame_too_large": ("too_many_rows", 422, "fix"),
     "members_not_held": ("member_not_resolvable", 422, "fix"),

@@ -44,7 +44,7 @@ stay with the parties. A bundle's CSV writes the totals as a second data file
 out. Parquet, pivot output and the frame layout keep every row.
 
 `groupby` and `pivot` read across chunks. Other reshapes stream rows to the writer. A recognised but
-disabled enrichment token raises `request_invalid`. Unknown tokens raise `column_unknown`.
+disabled enrichment token raises `capability_unavailable`. Unknown tokens raise `column_unknown`.
 
 Every mint also streams the version's canonical frame to the store
 (`render_and_store_canonical_frame`), an unsigned internal rendering on the version record that

@@ -13,13 +13,14 @@ registry has wrong.
 from __future__ import annotations
 
 from dfo_apis.datasets.wire.refusals.conversion import classify_conversion_exception
-from dfo_apis.stores.specs.errors import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, MixedGrainError
 from dfo_data_tools.platform.wire.problem import ProblemSpec, classify_refusal
 
 # The refusals that log a line whatever their status, with the condition the line names.
 _LOGGED_AS: dict[type[BaseException], str] = {
     MembersNotHeldError: "members_not_held",
+    IdentityCollision: "identity_collision",
     IdentityQuarantined: "identity_quarantined",
 }
 

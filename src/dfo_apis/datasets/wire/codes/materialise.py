@@ -401,11 +401,11 @@ class RoleSignatureIncompatible(Refusal):
 
 class CapabilityUnavailable(Refusal):
     """The request uses a disabled format, reshape, or conversion capability. It maps to
-    `request_invalid`. `pointer` identifies a disabled enrichment field. `groupby`
+    `capability_unavailable`. `pointer` identifies a disabled enrichment field. `groupby`
     leaves it unset because the option is a boolean.
     """
 
-    code = "request_invalid"
+    code = "capability_unavailable"
 
     def __init__(self, *, detail: str, pointer: str | None = None) -> None:
         self.detail = detail

@@ -298,7 +298,7 @@ refuses `upstream_error` (retryable). When every facet at the places of
 a subject-only member is withheld by the origin catalogue, it
 refuses `excluded_by_registry`. Every subject-only member is checked, in
 one read for the members that share a list of places, and a check that
-fails refuses `upstream_error` (retryable), or `timeout` when the
+fails refuses `upstream_error` (retryable), or `deadline_exceeded` when the
 request's deadline ends it, so an empty result is stored only when the
 check completed. The UN front door refuses a few countries
 on every read, so for a request that binds no entity a place it refused

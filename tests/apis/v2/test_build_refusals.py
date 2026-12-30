@@ -2,18 +2,20 @@
 action the failed job stores, and the line the worker logs.
 
 `build_refusals.json` holds the expected values, and `python -m tests.apis.v2.test_build_refusals`
-writes them again from the code. Its diff is a change of what a client reads. The list
-leaves out `SeveralMembers`, for which no registry endpoint of a build has a status."""
+writes them again from the code. Its diff is a change of what a client reads. `_NO_V2_CODE` has the
+refusals whose code `/v2` does not have, which no build raises."""
 
 from __future__ import annotations
 
 import json
 import logging
 import pathlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
+
+import dfo_apis.datasets.doors.worker.app  # noqa: F401 (defines every refusal of a build)
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
 
@@ -47,7 +49,11 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import (
+    IdentityCollision,
+    IdentityQuarantined,
+    SpecRegistryUnavailable,
+)
 from dfo_apis.v2.builds import refusal_problem
 from dfo_apis.v2.codes import error_body
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -90,6 +96,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     VariableBreadthUnreadError,
 )
 from dfo_data_tools.platform.wire.codes import V2_ENDPOINT, problem_statuses
+from dfo_data_tools.platform.wire.problem import Refusal
 
 _GOLDEN = pathlib.Path(__file__).with_name("build_refusals.json")
 _FIVE = FiveTuple(
@@ -141,6 +148,7 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
     ),
     # The definition and its members.
     "IdentityError": lambda: IdentityError("schema_violation", "no such axis"),
+    "IdentityCollision": lambda: IdentityCollision(subject_id="spec_1"),
     "IdentityQuarantined": lambda: IdentityQuarantined(subject_id="spec_1", id_kind="spec"),
     "SpecNotFound": lambda: SpecNotFound(id="spec_1"),
     "SpecNotExportable": lambda: SpecNotExportable(spec_id="spec_1", detail="No StatVar."),
@@ -259,6 +267,50 @@ def test_a_refusal_states_a_code_with_one_v2_problem_status(name: str) -> None:
     spec = classify_definition_exception(CASES[name]())
     assert spec is not None
     assert problem_statuses(spec.code).get(V2_ENDPOINT) == {spec.status}
+
+
+_NO_V2_CODE = {
+    # A build reads no pivot, no choice of columns and no option of a request for a file.
+    "CapabilityUnavailable",
+    "ColumnNotDroppableError",
+    "ColumnUnknownError",
+    "PivotNotHomogeneousError",
+    "PivotNotUniqueError",
+    "PivotOverCellCapError",
+    "PivotOverColumnCapError",
+    # `later_files.xlsx_refused` answers for the first, and the writer strips the characters.
+    "ExcelIllegalCharacterError",
+    "ExcelLimitError",
+    # `classify_conversion_exception` gives it the code of a build. Search answers its own.
+    "RateTableInvalidError",
+    # What a saved chart's analysis raises of a version that was taken down. `/v2` reads the
+    # withdrawal of a version before its rows.
+    "BuildBlocked",
+    "NamedRowsRead",
+    "PinnedRootRevoked",
+    "SnapshotRevoked",
+    # Of an id that a caller sends with a definition, or that only a saved chart names.
+    "SpecIdMismatch",
+    "SpecNotFound",
+}
+
+
+def _refusals(base: type[Refusal] = Refusal) -> Iterator[type[Refusal]]:
+    for each in base.__subclasses__():
+        yield each
+        yield from _refusals(each)
+
+
+def test_every_refusal_but_those_no_build_answers_states_a_v2_code() -> None:
+    without = {
+        each.__name__
+        for each in _refusals()
+        if isinstance(code := getattr(each, "code", None), str)
+        and not each.__module__.startswith(("tests.", "dfo_apis.search."))
+        and V2_ENDPOINT not in (statuses := problem_statuses(code))
+        and "datasets.mint" in statuses
+    }
+    assert without == _NO_V2_CODE
 
 
 if __name__ == "__main__":
