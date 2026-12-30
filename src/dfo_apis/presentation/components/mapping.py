@@ -589,6 +589,8 @@ class _Source:
     off_page: bool = False
     """Whether it is a slot whose component no page shows, left by a move that stopped before it
     stored the page. V1 can have refreshed since, so it is compared and stored again."""
+    replaces: str | None = None
+    """The withdrawn component of a slot that gets a new one."""
 
     @property
     def mapped_revision(self) -> int:
@@ -950,11 +952,11 @@ class _Mapper:
         if (
             source.current is not None
             and source.current["authority"] == "v1"
-            and revision > source.mapped_revision
             and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
+            and (revision > source.mapped_revision or not self.page_has(old_slot, revision))
             and (frame is None or self.available({self.followed(frame).version_id}))
         ):
-            return _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
+            return replace(source, current=None, replaces=source.mapped_id)
         if (
             source.current is not None
             and source.current["authority"] == "v1"
@@ -964,10 +966,15 @@ class _Mapper:
             return replace(source, off_page=True)
         return source
 
+    def page_has(self, old_slot: str, revision: int) -> bool:
+        with self.presentation.transaction() as tx:
+            return v2_components.page_has_revision(tx, old_slot, revision)
+
     def on_page(self, slot: _Source) -> bool:
         """Whether any revision of the share's page shows the slot's component with the card it
-        has now. Slots and pages take the share's revision numbers. Between two live revisions the
-        page shows the saved cards, and the slot stays on the earlier one."""
+        has now, and the slot has held that card since. Slots and pages take the share's revision
+        numbers. Between two live revisions the page shows the saved cards, and the slot stays on
+        the earlier one."""
         with self.presentation.transaction() as tx:
             row = tx.fetch_one(
                 """
@@ -983,6 +990,13 @@ class _Mapper:
                 WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s
                   AND shown.editing_state->'legacy_component_id' = held.editing_state->'legacy_component_id'
                   AND shown.editing_state->'legacy_revision' = held.editing_state->'legacy_revision'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM presentation.v2_component_revision other
+                      WHERE other.component_id = c.id AND other.revision > shown.revision
+                        AND (other.editing_state->'legacy_component_id',
+                             other.editing_state->'legacy_revision')
+                          IS DISTINCT FROM (held.editing_state->'legacy_component_id',
+                                            held.editing_state->'legacy_revision'))
                 LIMIT 1
                 """,
                 (slot.old_id.split(":", 1)[0], slot.mapped_id),
@@ -1564,6 +1578,8 @@ class _Mapper:
                     source.deleted_at.isoformat() if source.deleted_at else None,
                     # A run that stopped can leave a pending write that draws an earlier version.
                     drawn,
+                    # A replacement can draw the version that the withdrawn component was made on.
+                    *([source.replaces] if source.replaces else []),
                 ],
                 separators=(",", ":"),
             ),

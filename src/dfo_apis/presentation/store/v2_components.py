@@ -421,6 +421,18 @@ def can_replace_withdrawn_slot(cause: object) -> bool:
     return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
 
 
+def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
+    """Whether the page of the v1 share that `old_slot` belongs to has stored the share's
+    `revision`. A run that stopped between the two leaves the slot ahead of its page, and a
+    drawing of that same revision can still replace the slot once it is withdrawn."""
+    row = tx.fetch_one(
+        "SELECT 1 FROM presentation.v2_component_map "
+        "WHERE old_id = %s AND kind = 'share' AND legacy_revision >= %s",
+        (old_slot.split(":", 1)[0], revision),
+    )
+    return row is not None
+
+
 STILL_DRAWS = """(
     c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id
     OR NOT EXISTS (

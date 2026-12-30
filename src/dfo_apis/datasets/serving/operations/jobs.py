@@ -1830,16 +1830,18 @@ def failed_lately(
     within: timedelta,
     longest: timedelta,
 ) -> bool:
-    """Whether the last build of the key failed, less than `within` ago. Each earlier failure in a
-    row doubles the time, up to `longest`. A job that a queue cap stopped says nothing about the
-    build and is not counted."""
+    """Whether the last build of the key whose job names no caller failed, less than `within` ago.
+    Each earlier such failure in a row doubles the time, up to `longest`, and any build that did
+    not fail starts the count again. A failed build that names a caller is not counted, since
+    callers can ask many times in one outage, nor is a job that a queue cap stopped, which says
+    nothing about the build."""
     row = tx.fetch_one(
         """
         WITH build AS (
             SELECT state, created_at, updated_at FROM datasets.operation
             WHERE dataset = %s AND fingerprint = %s
-                AND (state <> 'failed' OR problem IS NULL
-                    OR NOT problem::jsonb = ANY(%s::text[]::jsonb[]))
+                AND (state <> 'failed' OR (caller IS NULL AND (problem IS NULL
+                    OR NOT problem::jsonb = ANY(%s::text[]::jsonb[]))))
         )
         SELECT count(*) AS failures, extract(epoch FROM now() - max(updated_at)) AS age FROM build
         WHERE created_at > coalesce(
