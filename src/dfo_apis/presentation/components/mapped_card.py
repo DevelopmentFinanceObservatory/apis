@@ -6,7 +6,6 @@ import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
-from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
@@ -30,14 +29,13 @@ from dfo_data_tools.assembler.core.ports import (
     FrameUnavailable,
     RevisionRecord,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.reads.live import LiveFrames
     from dfo_apis.stores.database.store import DatasetStore
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup, NamesByServer
 
 CARD_KINDS: Mapping[str, str] = {
     "line_chart": "line",
@@ -67,6 +65,7 @@ type DeferralCode = Literal[
     "too_many_items",
     "slot_not_shown",
     "frame_unmapped",
+    "calculation_unbuilt",
     "frame_gone",
     "intent_unsupported",
     "drawing_refused",
@@ -272,6 +271,11 @@ def _visible(item: object) -> str:
     return json.dumps(strip(item), sort_keys=True)
 
 
+type Originals = Callable[[RevisionRecord], Mapping[str, object] | None]
+"""Gives the `saved_on.original_values` of a card made on a v1 calculation, and `None` for any other
+card and for a frame that is gone. Raises `MappingDeferred` for one that did not answer."""
+
+
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
     `frame`, v1's name for the same data, and returns what the two state differently."""
@@ -287,43 +291,20 @@ class CardCheck(Protocol):
     ) -> frozenset[StatedDifference]: ...
 
 
-class _LabelsUnread(Exception):
-    """The graph did not answer a label read."""
-
-
-class _RequiredLabels:
-    """An `EnrichmentLookup` whose failed read raises `_LabelsUnread`. A chart otherwise falls
-    back to bare ids, which would read as a card whose labels differ. After one failure, each
-    later read of the run fails at once."""
-
-    def __init__(self, enrichment: EnrichmentLookup) -> None:
-        self._enrichment = enrichment
-        self._failure: str | None = None
-
-    def lookup(
-        self, refs: Iterable[str], *, deadline: float | None = None
-    ) -> Mapping[str, Mapping[str, str]]:
-        from dfo_apis.presentation.components.component_pass import LABEL_READ_MAX_SECONDS
-
-        if self._failure is None:
-            try:
-                return self._enrichment.lookup(refs, deadline=monotonic() + LABEL_READ_MAX_SECONDS)
-            except (GraphReadError, GraphCapExceededError) as exc:
-                self._failure = f"the graph did not answer: {type(exc).__name__}"
-        raise _LabelsUnread(self._failure)
-
-
 @dataclass(frozen=True, slots=True)
 class _Live:
     frames: LiveFrames
-    labels: _RequiredLabels
+    labels: NamesByServer
     code_index: CodeIndex | None
 
 
 class LiveCardCheck:
     """A `CardCheck` over the live stores. The first card opens the frame readers and binds the
     served graph release and the origin catalogue, so a run that maps nothing opens neither.
-    Leaving the `with` block releases them."""
+    Leaving the `with` block releases them.
+
+    A card whose label read fails is deferred as `labels_unread`, since its drawing with bare ids
+    would read as one whose labels differ. The next cards go on (`NamesByServer`)."""
 
     def __init__(self, datasets: DatasetStore) -> None:
         self._datasets = datasets
@@ -338,13 +319,14 @@ class LiveCardCheck:
         self._stack.close()
 
     def _open(self) -> _Live:
+        from dfo_apis.presentation.components.component_pass import LABEL_READ_MAX_SECONDS
         from dfo_apis.presentation.config import PresentationSettings
         from dfo_apis.presentation.reads.live import build_live_frame_store
         from dfo_apis.stores.database.provider import close_shared_pool
         from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
         from dfo_data_tools.indexes.binding.release import bound_served_release, current_views
         from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
-        from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+        from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup, NamesByServer
         from dfo_data_tools.release.serving.service import get_release_service
 
         if self._live is None:
@@ -355,9 +337,10 @@ class LiveCardCheck:
             )
             self._stack.callback(close_shared_pool)
             self._stack.callback(frames.graph.close)
-            self._live = _Live(
-                frames, _RequiredLabels(EnrichmentLookup(frames.graph)), current_views().code_index
+            labels = NamesByServer(
+                EnrichmentLookup(frames.graph), read_seconds=LABEL_READ_MAX_SECONDS
             )
+            self._live = _Live(frames, labels, current_views().code_index)
         return self._live
 
     def __call__(
@@ -369,6 +352,8 @@ class LiveCardCheck:
         frame: FrameRef,
         version: Version,
     ) -> frozenset[StatedDifference]:
+        from dfo_data_tools.materialise.reads.enrichment import NamesUnread
+
         live = self._open()
         try:
             drawn = self._drawn(record, kind=kind, intent=intent, version=version)
@@ -381,7 +366,7 @@ class LiveCardCheck:
                 difference = self._difference(
                     record, saved, unled, kind=kind, version=version, led=False
                 )
-        except _LabelsUnread as exc:
+        except NamesUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
         if difference is not None:
             code, place = difference
@@ -389,6 +374,23 @@ class LiveCardCheck:
                 code, f"{_named(record)} draws differently on {version.version_id} at {place}"
             )
         return stated_differences(saved, drawn)
+
+    def originals(self, record: RevisionRecord) -> Mapping[str, object] | None:
+        """The `Originals` over the live frame store."""
+        from dfo_apis.presentation.components.saved_on import original_values
+
+        frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
+        if frame is None or not frame["spec_id"].startswith("ops_"):
+            return None
+        try:
+            loaded = self._open().frames.frame_store.load(frame_ref=FrameRef(**frame))
+        except FrameUnavailable as exc:
+            if exc.reason in TRANSIENT_FRAME_REASONS:
+                raise MappingDeferred(
+                    "frame_unread", f"v1 cannot read {frame['content_version']}"
+                ) from exc
+            return None
+        return original_values(loaded)
 
     def _difference(
         self,
@@ -464,8 +466,9 @@ class LiveCardCheck:
                     saved_on=SavedOn(
                         FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"])),
                         self._datasets,
-                        lambda tier, name: objects[tier].open_reader(name),
+                        lambda tier, name, size: objects[tier].open_reader(name, size=size),
                         lambda: live.code_index,
+                        values=self.originals(record),
                     ),
                 )
             served_rows(

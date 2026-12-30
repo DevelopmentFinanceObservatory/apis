@@ -41,7 +41,8 @@ import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
@@ -53,11 +54,11 @@ from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
     grouped_definition,
-    import_base,
     import_publishable,
+    import_under,
 )
 from dfo_apis.maintenance.identity_parts import REQUIRED_SOURCES
-from dfo_apis.stores.specs.definition import engine_definition
+from dfo_apis.stores.specs.definition import ROLES, engine_definition
 from dfo_apis.stores.specs.v2 import (
     Family,
     IdentityRules,
@@ -66,6 +67,7 @@ from dfo_apis.stores.specs.v2 import (
     canonicalize,
     prepare_definition,
 )
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _NEVER_PLACED = frozenset({"identity_quarantine", "collection_registry"})
 """The sources whose references are held whatever they name."""
@@ -124,36 +126,90 @@ def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:
     )
 
 
+@dataclass(frozen=True)
+class Trials:
+    """The rules a stored id must keep its bytes under, whatever a later release adds or renames.
+    Building rules reads every family, so one set serves all references of a snapshot
+    (`Trials.of`): each change is made to every family or name at once, and an import reads those
+    of its own shape alone."""
+
+    current: IdentityRules
+    """The snapshot's own rules."""
+    changed: tuple[IdentityRules, ...]
+    """`current`, then a later release where every family has one more property, and one with
+    another family for every five-tuple."""
+    renamed: IdentityRules
+    """The cutover rules with a later name for each name in `later`."""
+    later: Mapping[str, str]
+    """The later name of each shape value of the cutover families and of each role a definition of
+    the snapshot leaves open."""
+
+    @classmethod
+    def of(cls, snapshot: Snapshot) -> Self:
+        """Build the rules of `snapshot`."""
+        frozen, aliases = snapshot.taxonomy, snapshot.aliases
+        current = IdentityRules(
+            baseline=frozen, working=snapshot.working_taxonomy or frozen, aliases=aliases
+        )
+        expanded = Taxonomy(
+            families=tuple(
+                family.model_copy(update={"properties": family.properties | {"pilot/newProperty"}})
+                for family in frozen.families
+            )
+        )
+        rivals = tuple(
+            Family(
+                id=f"pilot/newFamily/{five_tuple}",
+                five_tuple=five_tuple,
+                properties=frozenset(),
+                datasets=frozenset(),
+            )
+            for five_tuple in sorted({family.five_tuple for family in frozen.families})
+        )
+        roles = {
+            aliases.get(role, role)
+            for ref in snapshot.references
+            for role in (ref.definition or {}).get("open_roles", ())
+        }
+        # A stored id names a party role by its public name.
+        opened = {ROLES.get(role_key_axis(role) or role, role) for role in roles}
+        shapes = {name for rival in rivals for name in rival.five_tuple.split("|") if name}
+        later = {name: f"pilot/later/{name}" for name in shapes | opened}
+        return cls(
+            current=current,
+            changed=(
+                current,
+                IdentityRules(baseline=frozen, working=expanded, aliases=aliases),
+                IdentityRules(
+                    baseline=frozen,
+                    working=Taxonomy(families=(*rivals, *frozen.families)),
+                    aliases=aliases,
+                ),
+            ),
+            renamed=IdentityRules(
+                baseline=frozen,
+                working=frozen,
+                aliases={**aliases, **{new: name for name, new in later.items()}},
+            ),
+            later=later,
+        )
+
+
 def rehearse(ref: Reference, snapshot: Snapshot) -> bytes:
     """Return the pilot's engine projection for callers inspecting slot placement."""
-    wire = json.loads(rehearse_public(ref, snapshot))
+    wire = json.loads(rehearse_public(ref, Trials.of(snapshot)))
     if "inputs" in wire:
         return identity.canonicalize(wire)
     return canonical(engine_definition(wire), snapshot.taxonomy, snapshot.aliases)
 
 
-def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
-    frozen, aliases = snapshot.taxonomy, snapshot.aliases
+def rehearse_public(ref: Reference, trials: Trials) -> bytes:
+    """The canonical bytes `ref` imports to, which every rule set of `trials` gives again."""
     if ref.source in _NEVER_PLACED:
         raise Held("placement_error")
-    expected = import_publishable(ref, frozen, aliases)
+    current, later = trials.current, trials.later
+    expected = import_publishable(ref, current.baseline, dict(current.aliases))
     stored = json.loads(expected)
-    family = next(f for f in frozen.families if f.id == stored["family"])
-    extra = Family(
-        id="pilot/newFamily",
-        five_tuple=family.five_tuple,
-        properties=frozenset(),
-        datasets=frozenset(),
-    )
-    expanded = Taxonomy(
-        families=tuple(
-            f.model_copy(update={"properties": f.properties | {"pilot/newProperty"}})
-            if f.id == family.id
-            else f
-            for f in frozen.families
-        )
-    )
-    renamed = dict(aliases)
     shape = stored["shape"]
     key = next(
         (
@@ -164,49 +220,26 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
         None,
     )
     if key:
-        renamed["pilot/later"] = shape[key]
-        later = {**stored, "shape": {**shape, key: "pilot/later"}}
-        if (
-            canonicalize(
-                later, rules=IdentityRules(baseline=frozen, working=frozen, aliases=renamed)
-            )
-            != expected
-        ):
+        reshaped = {**stored, "shape": {**shape, key: later[shape[key]]}}
+        if canonicalize(reshaped, rules=trials.renamed) != expected:
             raise ValueError("A node rename changed identity")
-    for i, role in enumerate(stored.get("open_roles", [])):
-        later_name = f"pilot/laterRole{i}"
-        renamed[later_name] = role
-        opened = list(stored["open_roles"])
-        opened[i] = later_name
-        rules = IdentityRules(baseline=frozen, working=frozen, aliases=renamed)
-        if canonicalize(dict(stored, open_roles=opened), rules=rules) != expected:
+    opened = stored.get("open_roles", [])
+    for i, role in enumerate(opened):
+        reopened = [*opened[:i], later[role], *opened[i + 1 :]]
+        if canonicalize({**stored, "open_roles": reopened}, rules=trials.renamed) != expected:
             raise ValueError("An open role rename changed identity")
-    for working, names in (
-        (snapshot.working_taxonomy or frozen, aliases),
-        (expanded, aliases),
-        (Taxonomy(families=(extra, *frozen.families)), aliases),
-        (frozen, renamed),
-    ):
-        if (
-            canonicalize(
-                stored, rules=IdentityRules(baseline=frozen, working=working, aliases=names)
-            )
-            != expected
-            or import_base(ref, frozen, working, names) != expected
-        ):
+    for rules in (*trials.changed, trials.renamed):
+        if canonicalize(stored, rules=rules) != expected or import_under(ref, rules) != expected:
             raise ValueError("Stored or re-imported identity changed")
     if ref.options.get("groupby") is not None:
         derived = grouped_definition(
-            identity.mint_spec_id(expected), ref.options["groupby"], aliases=aliases
-        )
-        rules = IdentityRules(
-            baseline=frozen, working=snapshot.working_taxonomy or frozen, aliases=aliases
+            identity.mint_spec_id(expected), ref.options["groupby"], aliases=current.aliases
         )
         try:
-            dataset_id, data = prepare_definition(derived, rules=rules)
+            dataset_id, data = prepare_definition(derived, rules=current)
         except identity.IdentityError as error:
             raise Held("placement_error") from error
-        if prepare_definition(json.loads(data), supplied_id=dataset_id, rules=rules)[1] != data:
+        if prepare_definition(json.loads(data), supplied_id=dataset_id, rules=current)[1] != data:
             raise ValueError("Stored derived identity changed")
         return data
     return expected
@@ -273,8 +306,7 @@ def grouped_line(counts: dict) -> str:
 
 
 def _asked(ref: Reference) -> str:
-    """All of `ref` that `rehearse_public` reads. A snapshot names one table in many places, and a
-    rehearsal builds the rules of every family several times."""
+    """All of `ref` that `rehearse_public` reads. A snapshot names one table in many places."""
     refused = ref.source in _NEVER_PLACED
     return json.dumps([ref.spec_id, ref.definition, ref.options, refused], sort_keys=True)
 
@@ -285,13 +317,14 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
     results = {}
     collisions = []
     rehearsed: dict[str, bytes | Held | identity.IdentityError] = {}
+    trials = Trials.of(snapshot)
     for ref in snapshot.references:
         if ref.options_unknown:
             results[ref.key] = {"status": "options_unknown"}
             continue
         if (asked := _asked(ref)) not in rehearsed:
             try:
-                rehearsed[asked] = rehearse_public(ref, snapshot)
+                rehearsed[asked] = rehearse_public(ref, trials)
             except (Held, identity.IdentityError) as error:
                 rehearsed[asked] = error
         match rehearsed[asked]:

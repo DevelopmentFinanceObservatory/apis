@@ -175,7 +175,7 @@ def test_v2_live_eval_is_on_demand_like_dev() -> None:
     from tests.ci.test_deploy_workflows import _triggers, _workflow
 
     request = _triggers(_workflow("eval-request.yml"))["pull_request"]
-    assert set(request["branches"]) == {"dev", "v2", "main"}
+    assert set(request["branches"]) == {"dev", "v2", "v2-both", "main"}
     assert request["types"] == ["labeled"]
     gate = _triggers(_workflow("eval-gate.yml"))
     branches = gate["pull_request"]["branches"]

@@ -77,7 +77,8 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 
 
 class CodeIndex:
-    """Read-only index. Lookup tables are built once in `__init__`."""
+    """Read-only index. Lookup tables are built once in `__init__`, apart from the counts
+    `value_counts` reads, which its first call builds."""
 
     __slots__ = (
         "__weakref__",
@@ -105,6 +106,7 @@ class CodeIndex:
         "_source_codes_by_dcid",
         "_statvars_by_dcid",
         "_units_by_source_code",
+        "_value_counts_by_system",
         "_whole_sets_by_phrase",
         "_words_by_code",
         "broad_readings",
@@ -515,6 +517,7 @@ class CodeIndex:
             dataset for members in self._members_by_source_code.values() for dataset in members
         )
         """The datasets (`dataset_of`) under which this index holds a series code."""
+        self._value_counts_by_system: Mapping[str, Mapping[str, int]] | None = None
 
     # --- Lookup ---
 
@@ -1197,14 +1200,21 @@ class CodeIndex:
 
     # --- Level-scoped menus ---
 
-    def value_counts(self, code_system: str) -> dict[str, int]:
-        """Counts `StatVar` rows by declared value in one linear scan."""
-        counts: dict[str, int] = defaultdict(int)
-        for row in self.statvars:
-            value = row.constraint_properties.get(code_system)
-            if value is not None:
-                counts[value] += 1
-        return dict(counts)
+    def value_counts(self, code_system: str) -> Mapping[str, int]:
+        """Counts `StatVar` rows by declared value, as a read-only view every caller shares.
+
+        The first call counts every code system in one scan of `statvars`. Two threads may
+        both make that scan, and either result serves, since the two are equal."""
+        by_system = self._value_counts_by_system
+        if by_system is None:
+            counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+            for row in self.statvars:
+                for prop, value in row.constraint_properties.items():
+                    if value is not None:
+                        counts[prop][value] += 1
+            by_system = {prop: MappingProxyType(dict(held)) for prop, held in counts.items()}
+            self._value_counts_by_system = by_system
+        return by_system.get(code_system, MappingProxyType({}))
 
     def level_scoped_options(
         self, code_system: str, bound_dcid: str | None

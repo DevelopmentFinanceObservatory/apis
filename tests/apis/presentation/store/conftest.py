@@ -94,6 +94,7 @@ class FakeTransaction:
         if sql in {
             "SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL",
             "SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL",
+            "SELECT 1 WHERE to_regclass('presentation.v2_component_share_code') IS NOT NULL",
             "SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL",
         }:
             return []

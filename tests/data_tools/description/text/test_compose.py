@@ -7,8 +7,10 @@ import datetime
 import json
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -54,6 +56,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
+from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import (
     BASIC_HEALTH,
@@ -289,6 +292,17 @@ def _party_kinds_description() -> dict[str, Any]:
     )
 
 
+@pytest.fixture
+def _api_links(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Links name the `/api` routes, as those in the kit's released vectors do."""
+    monkeypatch.setenv("DFO_EMIT_V2_PATHS", "false")
+    emits_v2_paths.cache_clear()
+    yield
+    monkeypatch.undo()
+    emits_v2_paths.cache_clear()
+
+
+@pytest.mark.usefixtures("_api_links")
 def test_the_kits_party_kinds_vector_is_the_composers_description() -> None:
     """The kit's accepted `party_kinds` vector is this composer's description, so the kit
     pins the shape dfo-apis serves."""
@@ -1054,9 +1068,11 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
         assert source["publisher"] is not None
         assert source["licence"] == f"{source['ref']} licence"
         assert source["series"] == series
-        assert source["documentation"] == f"/api/graph/documentation/{source['ref']}"
+        assert source["documentation"] == (
+            f"/v2/graph/node/detail?id={quote(source['ref'], safe='')}"
+        )
     assert [oda["ref"], gni["ref"]] == [ODA.id, GNI.id]
-    assert gni["description"] == f"/api/datasets/{GNI.id}/{GNI.content_version}/description"
+    assert gni["description"] == f"/v2/datasets/{GNI.id}/versions/{GNI.content_version}"
     assert served["cite"]["text"] == text
     assert [item["id"] for item in served["cite"]["inputs"]] == [ODA.id, GNI.id]
     assert not [gap for gap in served["gaps"] if gap.startswith("sources")]

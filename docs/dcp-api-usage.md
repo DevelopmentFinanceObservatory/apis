@@ -18,7 +18,7 @@ As the wire response streams in, `dfo_data_tools.datacommons.sdmx.client.SdmxCli
 
 ## Facet probing
 
-Route: `POST /v2/observation`, one batched call across a whole entity-scope group of subject-only members at once, naming every member's  `StatVar` crossed with every entity any member binds.
+Route: `POST /v2/observation`, one batched read across a whole entity-scope group of subject-only members at once, naming every member's  `StatVar` crossed with every entity any member binds.
 
 Fetching SDMX rows to learn which facets exist would pay for the whole frame merely to inspect its facet identity. The agent's `get_variable_metadata` route includes richer per-facet fields, but caps at ten variables by ten entities, too narrow for a group including more members. This deployment's graph does not populate its refresh-date fields for every source either. Of three sources checked live, two included a `lastDataRefreshDate`, one did not.
 
@@ -126,7 +126,7 @@ Peak Python heap for one rebuild is 127 MB at 100k and 266 MB at 250k, on top of
 | Definition | within the recheck interval |          0.02 |          0.10 | head        |                     0 / 0 |                    0 / 0 |
 | Options    | within the recheck interval |          0.02 |          0.09 | head        |                     0 / 0 |                    0 / 0 |
 
-A head past the recheck interval costs one graph read to compare the dependency fingerprint, and a head past the maximum age rebuilds. `scripts/bench_datasets.py` measures the head paths against a deployed service from the `Server-Timing` counts `sdmx_requests`, `graph_requests` and `db_transactions`.
+A head past the recheck interval costs one graph read to compare the dependency fingerprint, and a head past the maximum age rebuilds. A response's `Server-Timing` header counts its `sdmx_requests`, `graph_requests` and `db_transactions`.
 
 ## Limits outside this repository
 

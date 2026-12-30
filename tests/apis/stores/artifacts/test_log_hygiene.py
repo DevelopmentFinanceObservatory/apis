@@ -10,10 +10,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import google.auth
-import google.cloud.storage._signing as _signing
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from google.auth import iam
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import storage
 
@@ -83,10 +83,10 @@ def _fake_adc(monkeypatch):
 def test_signing_failure_with_leaked_signature_material_never_reaches_the_rendered_log(
     _fake_adc, monkeypatch, caplog
 ):
-    def _boom(*_args: object, **_kwargs: object) -> str:
+    def _boom(*_args: object, **_kwargs: object) -> bytes:
         raise RuntimeError(f"IAM signBlob call failed fetching {_LEAKED_SIGNED_URL}")
 
-    monkeypatch.setattr(_signing, "_sign_message", _boom)
+    monkeypatch.setattr(iam.Signer, "sign", _boom)
 
     gcs_client = storage.Client(credentials=AnonymousCredentials(), project="dev-fin-observatory")
     store = LiveArtifactStore(buckets=_BUCKETS, inventory=_NullInventory(), client=gcs_client)

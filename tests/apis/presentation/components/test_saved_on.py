@@ -3,6 +3,7 @@ the card draws, and refuses once the version the card was made on cannot be read
 
 from __future__ import annotations
 
+import json
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -10,7 +11,14 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.presentation.components import chart
-from dfo_apis.presentation.components.saved_on import OriginalBusy, OriginalUnread, SavedOn
+from dfo_apis.presentation.components.saved_on import (
+    ORIGINAL_VALUES,
+    OriginalBusy,
+    OriginalUnread,
+    SavedOn,
+    original_values,
+    saved_on,
+)
 from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -55,6 +63,37 @@ def _card(made_on, read=None, settled=False):
         codes_by_label=lambda frame: {},
         settled=settled,
         reads=reads,
+        values=None,
+    )
+
+
+def _made_on_a_calculation(made_on, *, recorded=True):
+    """`SavedOn` of a live card made on a v1 calculation of these rows, as its state holds them."""
+    stream, version = made_on
+    frame = chart._read_frame(stream, version=version, datasets=None, enrichment=None)
+    pair = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
+    state = {
+        "legacy_component_id": "cmp_card",
+        "legacy_payload": {"provenance": {"inputs": [pair]}},
+        ORIGINAL_VALUES: json.loads(json.dumps(original_values(frame))),
+    }
+    if not recorded:
+        del state[ORIGINAL_VALUES]
+    card = saved_on(state, datasets=None, open_file=None, code_index=lambda: None)
+
+    def unrecorded():
+        raise OriginalUnread(card.frame, "is not recorded")
+
+    return (
+        card
+        if recorded
+        else SimpleNamespace(
+            frame=card.frame,
+            values=None,
+            settled=False,
+            version=unrecorded,
+            codes_by_label=card.codes_by_label,
+        )
     )
 
 
@@ -127,10 +166,15 @@ def test_a_mapped_card_on_another_version_draws_as_v1_renders_it(
     assert (expected is None) == (drawn is None)
     card = _card(made_on)
 
-    def draw():
+    def draw(saved_on=card):
         stream, version = shown_on
         return chart.draw_chart(
-            stream, version=version, kind=kind, intent=intent, stored_selection=True, saved_on=card
+            stream,
+            version=version,
+            kind=kind,
+            intent=intent,
+            stored_selection=True,
+            saved_on=saved_on,
         )
 
     if expected is None:
@@ -145,7 +189,8 @@ def test_a_mapped_card_on_another_version_draws_as_v1_renders_it(
         assert {row["recipient"] for row in reply.rows} == drawn
         assert reply.public()["stored_intent"]["select"]["recipient"] == listed
         assert bool(expected[1]) == (reads == 1)
-    assert len(card.reads) == reads
+        assert draw(_made_on_a_calculation(made_on)) == draw()
+    assert len(card.reads) == reads * (1 if expected is None else 2)
 
 
 @pytest.mark.parametrize("kind", ["bar", "line", "table"])
@@ -167,7 +212,7 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
     def gone():
         raise OriginalUnread(FrameRef(made_on[1].dataset_id, made_on[1].version_id), "is gone")
 
-    def draw(settled):
+    def draw(settled, card=None):
         stream, version = shown_on
         return chart.draw_chart(
             stream,
@@ -175,16 +220,19 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
             kind=kind,
             intent=intent,
             stored_selection=True,
-            saved_on=_card(made_on, read=gone, settled=settled),
+            saved_on=card or _card(made_on, read=gone, settled=settled),
         )
 
     with pytest.raises(OriginalUnread):
         draw(settled=False)
+    # A calculation whose values were never recorded.
+    calculation = _made_on_a_calculation(made_on, recorded=False)
     if drawn is None:
         assert expected is None
         with pytest.raises(SelectionRejected):
             draw(settled=True)
         return
+    assert draw(settled=False, card=calculation) == draw(settled=True)
     reply = draw(settled=True).at_revision(component_id="comp_" + "3" * 26, revision=1)
     payload = reply.public()["resolved_payload"]
     assert (payload["component"], payload["provenance"]["warnings"]) == expected
@@ -278,7 +326,8 @@ def test_an_original_that_does_not_decode_refuses_only_a_card_that_needs_it(held
 def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected, settled):
     made_on = _on("a", _TWO)
 
-    def open_file(tier, name):
+    def open_file(tier, name, size):
+        assert size == made_on[1].files["parquet"].bytes
         raise raised
 
     frame = FrameRef(made_on[1].dataset_id, made_on[1].version_id)

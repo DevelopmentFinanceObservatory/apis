@@ -58,9 +58,6 @@ class SpentAnonymousShare:
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         pass
 
-    def count(self, caller: V2Caller, amount: int, **_: object) -> None:
-        pass
-
     def take(self, caller: V2Caller, parts: int, **_: object) -> date:
         return date(2026, 12, 14)
 

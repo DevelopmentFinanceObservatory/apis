@@ -14,7 +14,8 @@ position and omits payloads, identifiers, redirect URLs and exception messages.
 also holds "v2_datasets", the v2 dataset id of each entry in "datasets", in the same order,
 and no question of the fixed warm-up set. Those runs pace their requests to the anonymous
 limits of /v2.
-The default, ``--api v1``, is the report described above.
+``--api v2`` is the default. ``v1`` is the report described above, and it and ``both`` need a
+service that serves ``/api``.
 """
 
 from __future__ import annotations
@@ -674,7 +675,7 @@ async def main() -> int:
     parser.add_argument("--origin", required=True)
     parser.add_argument("--workload", required=True, type=Path)
     parser.add_argument("--scenario", required=True, choices=_SCENARIOS)
-    parser.add_argument("--api", default="v1", choices=_APIS)
+    parser.add_argument("--api", default="v2", choices=_APIS)
     parser.add_argument("--repeat", type=int, help="timed runs of each case, with v2 or both")
     args = parser.parse_args()
     if args.repeat is not None and (args.api == "v1" or args.repeat < 1):

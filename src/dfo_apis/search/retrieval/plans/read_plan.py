@@ -47,7 +47,7 @@ from dfo_apis.search.families.series.reading_coverage import (
     observed_years,
 )
 from dfo_apis.search.models.spec.observations import ServedLatest
-from dfo_apis.search.models.terms.grammar import TimeWindow, in_window
+from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
 from dfo_apis.search.reading.words.dates import read_window
@@ -74,6 +74,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     PlanYears,
     ServedDates,
     ServedYears,
+    dates_within,
     facet_dates,
     has_points,
     kept_dates,
@@ -270,7 +271,7 @@ def points_in_years(facet: Facet, years: PlanYears) -> int:
     if not has_points([facet], years):
         return 0
     if facet.dates and facet.dates_complete:
-        inside = (d for d in facet.dates if in_window(d, years))
+        inside = dates_within(facet.dates, years)
         return len(kept_points(facet, inside, include=years.opt_in))
     return facet.obs_count
 
@@ -655,7 +656,7 @@ def data_years(plan: ReadPlan | None) -> tuple[int, int] | None:
         return None
     if isinstance(plan, PairPlan):
         hull = served_dates_hull(
-            d for s in plan.served for f in s.group if (d := facet_dates(f, None))
+            d for s in plan.served for d in s.group_dates(None) if d is not None
         )
         if hull is None:
             return None
@@ -711,15 +712,16 @@ def serves_continuation(plan: ReadPlan | None) -> bool:
     )
     for s in plan.served:
         selection = plan.selections.get(s.stat_var, frozenset())
+        continuing = [f for f in s.group if f.facet_id not in selection]
+        if not continuing:
+            continue
         hull = served_dates_hull(
             d
             for f in s.candidates
             if f.facet_id in selection and (d := facet_dates(f, plan.election_years))
         )
         last = hull[1] if hull is not None else None
-        for f in s.group:
-            if f.facet_id in selection:
-                continue
+        for f in continuing:
             for window in windows:
                 dates = facet_dates(f, window)
                 if dates is not None and dates[1] is not None and _after_last(dates[1], last):

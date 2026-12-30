@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import contextlib
 import os
+import struct
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from typing import ClassVar, Protocol, Self, cast
 
 import pg8000
 import pg8000.core
 import pg8000.exceptions
+from pg8000.converters import make_params
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -219,6 +221,93 @@ def _keep_error_names_only(conn: DBAPIConnection) -> None:
     handlers[pg8000.core.ERROR_RESPONSE] = read_names
 
 
+def _message(code: bytes, body: bytes) -> bytes:
+    """One message to the server: its code, its length with the length's own four bytes, and
+    `body`."""
+    return code + struct.pack("!i", len(body) + 4) + body
+
+
+def _statement_messages(
+    statement: str, params: Sequence[str | None], oids: Sequence[int], *, encoding: str
+) -> bytes:
+    """The messages that run `statement` once: parse, describe, bind, execute and one sync.
+
+    `params` are the texts of the values, `None` for a null, and `oids` their types, -1 where
+    the server chooses. Raises before any byte exists to send when a text has no form in
+    `encoding`.
+    """
+    core = pg8000.core
+    parse = [core.NULL_BYTE, statement.encode(encoding), core.NULL_BYTE]
+    parse.append(struct.pack(f"!H{len(oids)}i", len(oids), *(max(oid, 0) for oid in oids)))
+    # An unnamed portal and statement, with every parameter and every result column as text.
+    bind = [core.NULL_BYTE, core.NULL_BYTE, struct.pack("!HH", 0, len(params))]
+    for param in params:
+        if param is None:
+            bind.append(struct.pack("!i", -1))
+        else:
+            value = param.encode(encoding)
+            bind += (struct.pack("!i", len(value)), value)
+    bind.append(struct.pack("!H", 0))
+    return b"".join(
+        (
+            _message(core.PARSE, b"".join(parse)),
+            _message(core.DESCRIBE, core.STATEMENT + core.NULL_BYTE),
+            _message(core.BIND, b"".join(bind)),
+            core.EXECUTE_MSG,
+            core.SYNC_MSG,
+        )
+    )
+
+
+def _run_statements_in_one_round_trip(conn: DBAPIConnection) -> None:
+    """Replace `execute_unnamed` on `conn`, which runs each statement with parameters, each
+    commit and each rollback, with one that waits for the server once.
+
+    The driver's own method waits after the parse, the describe and the execute. Here the statement
+    and its parameters are encoded first and sent in one write, so a statement that cannot be
+    encoded sends nothing. After an error the server skips to the sync, so the replies of one
+    statement always end at one ready message. A `stream`, which a COPY takes, goes to the
+    driver's own method.
+
+    The method and the attributes read here are private to the driver and test-pinned. A
+    connection without the method raises a connection error.
+    """
+    drivers_own = getattr(conn, "execute_unnamed", None)
+    if drivers_own is None:
+        raise DatasetStoreConnectionError(
+            "connection has no `execute_unnamed` to replace -- pg8000's contract broke"
+        )
+    core_conn = cast(pg8000.core.CoreConnection, conn)
+
+    def execute_unnamed(
+        statement: str,
+        vals: Iterable[object] = (),
+        oids: Sequence[int] = (),
+        stream: object | None = None,
+    ) -> pg8000.core.Context:
+        if stream is not None:
+            return drivers_own(statement, vals=vals, oids=oids, stream=stream)
+        messages = _statement_messages(
+            statement,
+            make_params(core_conn.py_types, vals),
+            oids,
+            encoding=core_conn._client_encoding,
+        )
+        sock = core_conn._sock
+        if sock is None or sock.closed:
+            raise pg8000.exceptions.InterfaceError("connection is closed")
+        try:
+            sock.write(messages)
+            sock.flush()
+        except OSError as exc:
+            raise pg8000.exceptions.InterfaceError("network error") from exc
+        context = pg8000.core.Context(statement)
+        core_conn.handle_messages(context)
+        return context
+
+    core_conn.execute_unnamed = execute_unnamed
+
+
 def connect(
     *,
     connector: object | None,
@@ -237,7 +326,8 @@ def connect(
     The connector path uses IAM when enabled. Plain TCP requires a password.
     Transport and authentication failures become `DatasetStoreConnectionError`, which names
     `store` and no host, database or user. An error the
-    server sends on the open connection states names and no values (`_keep_error_names_only`).
+    server sends on the open connection states names and no values (`_keep_error_names_only`),
+    and each statement takes one round trip (`_run_statements_in_one_round_trip`).
     """
     try:
         if connector is not None and instance_connection_name:
@@ -257,6 +347,7 @@ def connect(
             )
             bound_socket_io(conn, timeout=timeout)
             _keep_error_names_only(conn)
+            _run_statements_in_one_round_trip(conn)
             return conn
         if password is None:
             raise DatasetStoreConnectionError(
@@ -271,6 +362,7 @@ def connect(
             timeout=timeout,
         )
         _keep_error_names_only(conn)
+        _run_statements_in_one_round_trip(conn)
         return conn
     except DatasetStoreConnectionError:
         raise

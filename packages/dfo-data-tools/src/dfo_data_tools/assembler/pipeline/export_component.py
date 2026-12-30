@@ -17,9 +17,11 @@ non-string or empty one, raises `ComponentExportMismatch`.
 With a `target_frame`, the export is of the revision's intent rendered on that frame through
 `dfo_data_tools.assembler.pipeline.render.render_on_frame`. The shown pairs come from that rendering and the
 rows from the same frame, so they match by construction. The bundle identifies the target frame, is
-dated by that frame's retrieval date, and has no `dfo.reproducing_call`, because the route
-that serves it needs a credential a reader does not have. Its `links.version` is the stored
-revision's export.
+dated by that frame's retrieval date.
+
+A bundle's `links.version` is the stored revision's CSV export (`export_path`), left out for a
+card that has no `/v2` component. It has no `dfo.reproducing_call`, because no public route serves
+the bundle again.
 
 The file has a `series` column with the card's label for the row, then the frame's
 columns in frame order, with a `{column}_label` column after `stat_var`, each entity role, and
@@ -118,7 +120,6 @@ from dfo_data_tools.materialise.download.bundle import (
     ColumnDoc,
     ComponentExport,
     MemberProvenance,
-    ReproducingCall,
     SourceProvenance,
     assemble_component_bundle,
 )
@@ -235,8 +236,10 @@ class _ShownPoint:
 
 
 def export_path(*, component_id: str, revision: int) -> str:
-    """The export route's path, which is also the bundle's reproducing call."""
-    return f"/api/presentation/components/{component_id}/revisions/{revision}/data"
+    """The path that serves the revision's shown rows as CSV. The id of a card made on `/api`
+    answers a redirect to the card's `/v2` id, with the query kept, once the card is mapped to a
+    component, and a 404 before."""
+    return f"/v2/components/{component_id}?revision={revision}&format=csv"
 
 
 def export_component_data(
@@ -251,17 +254,18 @@ def export_component_data(
     target_frame: FrameRef | None = None,
     release_registry: ReleaseRegistry | None = None,
     untitled: bool = False,
+    linked: bool = True,
 ) -> ComponentExportFile:
     """Render the frame rows behind revision `revision` of `component_id`. A bundle links
-    under `site_url`, the public website origin without a trailing slash.
+    under `site_url`, the public website origin without a trailing slash. With `linked` false,
+    `export_path` answers 404 for the revision, and the bundle names no address of its own.
 
     With `target_frame`, the rows are those of the revision's intent rendered on that frame,
     under `release_registry`'s release, which is then required. The caller has already
     accepted `target_frame` as a stand-in for the stored frame, as for
     `dfo_data_tools.assembler.pipeline.render.render_component`, and the refusals that function raises for a
     stored intent that does not bind the frame, a note, or a newer release apply here too.
-    Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`, and a
-    bundle has no reproducing call. With `untitled`, that rendering leaves out the stored title
+    Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`. With `untitled`, that rendering leaves out the stored title
     (`dfo_data_tools.assembler.pipeline.stored_revision.without_title`), so the file and the
     bundle are named by the title built from the frame.
 
@@ -379,18 +383,15 @@ def export_component_data(
             ),
             lookup=None,
         ).entries
-        route = export_path(component_id=component_id, revision=revision)
-        # The render export route needs the live-refresh principal, so a bundle on a target
-        # frame names no call a reader could repeat.
-        reproducing_call = (
-            ReproducingCall(path=route, options={"format": format, "bundle": True})
-            if target_frame is None
+        address = (
+            f"{site_url}{export_path(component_id=component_id, revision=revision)}"
+            if linked
             else None
         )
         files = assemble_component_bundle(
             export=export,
             members=members,
-            reproducing_call=reproducing_call,
+            reproducing_call=None,
             context=BundleContext(
                 heading=title,
                 summary=summary_line(scans[:1], codes=codes),
@@ -398,7 +399,7 @@ def export_component_data(
                 version=tag,
                 prepared_at=prepared_at,
                 site_url=site_url,
-                links=BundleLinks(version=f"{site_url}{route}"),
+                links=BundleLinks(version=address),
                 warnings=card.warnings,
                 emit_v2_paths=emits_v2_paths(),
             ),

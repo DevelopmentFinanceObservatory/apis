@@ -296,15 +296,9 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
     describes: list[bool] = []
     real = described_module.describe_resolution
 
-    async def counted(stored, *, context, option_coverage=False, answer=False, budget=None):
+    async def counted(stored, *, option_coverage=False, **asked):
         describes.append(option_coverage)
-        return await real(
-            stored,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
+        return await real(stored, option_coverage=option_coverage, **asked)
 
     monkeypatch.setattr(described_module, "describe_resolution", counted)
     return Rig(graph, materialise_graph, cell, generation, llm, datasets, describes)
@@ -613,7 +607,7 @@ def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: 
     def refuse(*_: object, **__: object) -> None:
         raise exhausted
 
-    rig.ledger.count = refuse  # type: ignore[method-assign]
+    rig.ledger.take = refuse  # type: ignore[method-assign]
     describes = len(rig.describes)
     with rig.v2() as v2:
         refused = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
@@ -805,14 +799,8 @@ def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
     counted = described_module.describe_resolution
 
-    async def timed_out(definition, *, context, option_coverage=False, answer=False, budget=None):
-        resolution = await counted(
-            definition,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
+    async def timed_out(definition, **asked):
+        resolution = await counted(definition, **asked)
         diagnostics = resolution.diagnostics.model_copy(update={"timed_out": True})
         return resolution.model_copy(update={"diagnostics": diagnostics})
 
@@ -1149,14 +1137,8 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
-    async def uncounted(definition, *, context, option_coverage=False, answer=False, budget=None):
-        resolution = await counted(
-            definition,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
+    async def uncounted(definition, **asked):
+        resolution = await counted(definition, **asked)
         (part,) = resolution.parts
         menus = [
             menu.model_copy(
@@ -1255,14 +1237,8 @@ def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_o
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
-    async def unindexed(definition, *, context, option_coverage=False, answer=False, budget=None):
-        resolution = await counted(
-            definition,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
+    async def unindexed(definition, **asked):
+        resolution = await counted(definition, **asked)
         (part,) = resolution.parts
         menus = []
         for menu in part.spec.resolved.slot_options:
@@ -1347,14 +1323,8 @@ def converting(monkeypatch: pytest.MonkeyPatch) -> None:
     conversion tables, so its describes state none."""
     counted = described_module.describe_resolution
 
-    async def converted(definition, *, context, option_coverage=False, answer=False, budget=None):
-        resolution = await counted(
-            definition,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
+    async def converted(definition, **asked):
+        resolution = await counted(definition, **asked)
         (part,) = resolution.parts
         resolved = part.spec.resolved.model_copy(update={"unit_conversion": _CONVERSION})
         spec = part.spec.model_copy(update={"resolved": resolved})

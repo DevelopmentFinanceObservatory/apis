@@ -14,7 +14,7 @@ import dataclasses
 import hashlib
 import json
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -839,3 +839,27 @@ def _later(a: int | None, b: int | None) -> int | None:
 
 def _earlier(a: int | None, b: int | None) -> int | None:
     return b if a is None else a if b is None else min(a, b)
+
+
+def can_be_from(source: str | None, stated: Iterable[str], *, index: CodeIndex | None) -> bool:
+    """Whether rows that state the sources `stated` can be from `source`, each a bare dcid. The id
+    of a declared composite stands for the table of each of its components. A declared dataset and
+    the provenances it is made of are one source, since every row of them has the dataset's id;
+    without an `index` each of those stands for itself. A `None` for `source` is any source, and
+    rows that state none can be from any."""
+    if source is None or not (read := _datasets(stated, index)):
+        return True
+    return not read.isdisjoint(_datasets([source], index))
+
+
+def _datasets(refs: Iterable[str], index: CodeIndex | None) -> set[str]:
+    tables = {
+        table
+        for ref in refs
+        for table in (
+            [recipe.dataset for recipe in DECLARED_COMPOSITES[ref].components]
+            if ref in DECLARED_COMPOSITES
+            else [ref]
+        )
+    }
+    return tables if index is None else set(map(index.dataset_of, tables))
