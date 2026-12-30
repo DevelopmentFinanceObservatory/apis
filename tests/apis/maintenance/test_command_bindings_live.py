@@ -43,8 +43,6 @@ from dfo_data_tools.release.serving import service as release_service
 from tests.apis.maintenance.test_cited_frames_live import _ai_copy
 from tests.apis.maintenance.test_maintenance import job_env  # noqa: F401 (fixture)
 from tests.apis.maintenance.test_pin_migration_live import _OLD, _PRINCIPAL, _other_dataset, _pin
-from tests.apis.maintenance.test_warning_backfill import _OUT, _row, _warning
-from tests.apis.maintenance.test_warning_backfill_live import _insert
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -125,14 +123,7 @@ COMMANDS: dict[str, Run | str] = {
     "reconcile-slot-holds": Run(idle="no share is live"),
     "age-operations": Run(idle="no row is old enough"),
     "refresh-live-components": Run(idle="component writes are off, so it returns at once"),
-    "backfill-frame1": Run(idle="no version has a frame1 copy"),
-    "settle": Run(),
-    "rewrite-warnings": Run(idle="no warning is in the formats it rewrites"),
-    "backfill-descriptions": Run(),
-    "backfill-within-sets": Run("--apply", idle="no definition binds a set of codes"),
     "remint-card-descriptions": Run("--apply --all", idle="no card is saved"),
-    "backfill-frame-summed": Run(idle="no version is derived"),
-    "backfill-party-kind-coverage": Run(),
     "backfill-reporters-combined": Run(),
     "diff-recipes": Run("--report {tmp}/diff.jsonl", idle="no version has a recipe"),
     "record-recipe-golden": Run("--out {tmp}/golden", idle="no version has a recipe"),
@@ -143,8 +134,6 @@ COMMANDS: dict[str, Run | str] = {
     "list-frame-references": Run("--out {tmp}/frames.jsonl", idle="no card or share is saved"),
     "reference-gate": Run(idle="no card or share is saved"),
     "take-down-share": Run("abcd1234", idle="no share is saved"),
-    # Last, so no other command reads the row `_old_warning` writes for it.
-    "backfill-warnings": Run(exits=1, because="the graph refuses the read its row needs"),
 }
 
 
@@ -249,17 +238,6 @@ def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
     }
 
 
-def _old_warning() -> None:
-    """Write one version with the warning sentence `backfill-warnings` rewrites. With no such
-    row the command returns before it binds anything."""
-    pool = ConnectionPool(connect=connect_live, size=1)
-    try:
-        row = _row(_warning([_OUT]), zero=[_OUT], subject_id="spec_" + "6" * 32)
-        _insert(LiveDatasetStore(connections=pool), row)
-    finally:
-        pool.close_all()
-
-
 @pytest.fixture
 def seeded(
     live_database,  # noqa: F811
@@ -337,8 +315,6 @@ def test_each_command_binds_what_it_reads(seeded, monkeypatch: pytest.MonkeyPatc
     for command, run in COMMANDS.items():
         if isinstance(run, str):
             continue
-        if command == "backfill-warnings":
-            _old_warning()
         unbound.clear()
         argv = [*command.split(), *run.flags.format(**seeded).split()]
         try:

@@ -22,7 +22,7 @@ from pydantic import SecretStr
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import lift_block, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
-from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
+from dfo_apis.maintenance.card_descriptions import run_remint_card_descriptions
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
@@ -2019,9 +2019,7 @@ def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies
         frame_store=FakeFrameStore(),
         release_registry=BakedReleaseRegistry(),
         vocabulary_source=MagicMock(),
-        descriptions=MagicMock(),
         apply=True,
-        every=True,
     )
     assert failed == 0
     skipped, counts = map(json.loads, capsys.readouterr().out.splitlines())

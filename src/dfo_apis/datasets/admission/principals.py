@@ -52,7 +52,6 @@ logger = logging.getLogger(__name__)
 SERVICE_TOKEN_HEADER = "x-dfo-service-token"
 _COMPACT_JWT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
 _SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com")
-ACCOUNT_LABEL_PATTERN = f"account:{_SERVICE_ACCOUNT_EMAIL.pattern}"
 _MAX_SERVICE_TOKEN = 16_384
 _VERIFIER = LiveOidcVerifier()
 _VERIFICATION_THREADS = 4
@@ -370,7 +369,6 @@ def granted_route_class(check: Callable[[Request], Principal]) -> type[APIRoute]
 
 
 __all__ = [
-    "ACCOUNT_LABEL_PATTERN",
     "SERVICE_TOKEN_HEADER",
     "Grant",
     "ObserveServiceAccount",

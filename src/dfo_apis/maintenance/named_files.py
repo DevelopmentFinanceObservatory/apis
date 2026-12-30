@@ -59,7 +59,8 @@ from typing import cast
 
 from dfo_frame_grammar import Frame, FrameError
 from pyarrow import ArrowException
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError, DatasetsSettings
 from dfo_apis.datasets.serving.builds.facts import files_facts, frame_refs, read_build_fields
@@ -80,7 +81,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fail_live_file_jobs,
     insert_file_jobs,
 )
-from dfo_apis.maintenance.descriptions import WarningBackfillSettings
 from dfo_apis.maintenance.run_outcome import RunOutcome, summary_severity
 from dfo_apis.maintenance.served_release import bind_served_release
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -120,6 +120,17 @@ NAMES_READ_SECONDS = 60.0
 """How long the graph read of one version's names may take."""
 WRITTEN: tuple[FileFormat, ...] = ("data", "csv", "codes")
 """The files the run writes for a version. The canonical Parquet is the one it has."""
+
+
+class GraphReadSettings(BaseSettings):
+    """The graph token and SDMX timeout a build reads with, under the API's names.
+    `DatasetsBuildSettings` has both but also reads `DFO_PUBLIC_SITE_URL`, which the job does
+    not set."""
+
+    model_config = SettingsConfigDict(env_prefix="DATASETS_")
+
+    graph_token: str = ""
+    sdmx_timeout_seconds: int = Field(default=90, ge=1)
 
 
 class Left(StrEnum):
@@ -355,7 +366,7 @@ def write_names_command(*, dry_run: bool = False) -> int:
     `datasets_maintenance_failed` line, and for a version left under a reason outside
     `OUT_OF_SCOPE`."""
     try:
-        reads = WarningBackfillSettings()
+        reads = GraphReadSettings()
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task=TASK, error=failure_text(exc))

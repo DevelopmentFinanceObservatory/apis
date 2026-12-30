@@ -67,10 +67,12 @@ party-totals cut, which the pinned map cannot place), a version with no manifest
 revoked version, an old id with no `spec_v1` mapping and no identity version 2 registration,
 a pin whose holders are all gone (no `presentation.component` row) or that has none, a
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
-pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
+pinned frame1 document with no canonical frame (`frame1_only`), rows that do
 not give the old `cv_` under either rule or do not read as a canonical frame, a map row of
 the pair naming another target, an object under a kept file's name with other bytes, a version another keep is
-copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
+copying (`keep_in_flight`), and a keep that failed. The build that serves v1 and v2 has a
+`backfill-frame1` task, which gives a `frame1_only` pin a canonical frame. This build has no
+command for it, so convert such pins before that build is replaced. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 pin whose kept `cv_` would be a new version of a dataset with a block, one that stands or a lifted
 one (`dataset_ids.import_blocks`), is left as `dataset_blocked` with nothing written, since a
@@ -830,7 +832,11 @@ def pinned_frame(
     )
     if canonical is None:
         if any(is_frame1_rendering(link.rendering) for link in in_pinned):
-            raise PinSkipped(Outcome.FRAME1_ONLY, "the pinned frame is a frame1 document alone")
+            raise PinSkipped(
+                Outcome.FRAME1_ONLY,
+                "the pinned frame is a frame1 document alone. `backfill-frame1` in the build that "
+                "serves v1 and v2 converts it, and this build has no command for it",
+            )
         raise PinSkipped(Outcome.OBJECTS_MISSING, "no canonical frame is in the pinned bucket")
     try:
         data = pinned.read(canonical.object_name)

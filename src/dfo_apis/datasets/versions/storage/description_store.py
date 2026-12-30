@@ -12,7 +12,7 @@ and returns whether this call wrote it. Text is stripped of U+0000 before the in
 A stored row whose JSON fails to validate as a `DescriptionRecord` counts as no record:
 `read_description` logs it as `DESCRIPTION_RECORD_INVALID_MARKER` and returns `None`, so every
 reader takes its absent-record path, and `insert_description` replaces it, so any writer that
-builds the version's record, the `backfill-descriptions` task included, repairs it. A row whose
+builds the version's record repairs it. A row whose
 `schema_version` is above this image's (`dfo_data_tools.description.records.facts.SCHEMA_VERSION`) was written by a
 later image: it reads as no record here too, without the marker, and nothing here overwrites
 it, so a rollback keeps the later image's records, their basis and late fields included.

@@ -66,8 +66,8 @@ def frame_refusal(
     frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
 ) -> FrameRefusal | None:
     """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads
-    it: the one admission check the load, `dfo_apis.maintenance.cli`'s `backfill-frame1` and its
-    reference gate share. The defaults are the bounds the load runs with in production.
+    it: the one admission check the load and the reference gate of `dfo_apis.maintenance.cli`
+    share. The defaults are the bounds the load runs with in production.
 
     A frame1 document is refused when `size_bytes`, its recorded size, passes
     `frame1_max_bytes`, and has no row bound. A canonical frame is refused when it has more

@@ -668,8 +668,7 @@ def version_document(stored: StoredVersion) -> dict[str, object]:
     manifest without `artifacts`, `output_options`, `diagnostics` and `retention`, or a
     published frame's `op_spec_hash` (its subject id), `input_content_versions` and
     `continuations` (`FrameLineage.continuations`): its entries when it stores any, `null` while
-    they are unknown, on a version recorded before versions stored them until
-    `backfill-descriptions` fills them, and left out when none of its observation groups has a continuation. Either
+    they are unknown, on a version recorded before versions stored them, and left out when none of its observation groups has a continuation. Either
     adds `incomplete_after`, how complete the version's rows are, judged per source
     (`ManifestFacts.incomplete_after`, `FrameLineage.incomplete_after`), left out while unknown.
     Its `citation` is the served form, `licence*` members included. `version_body` stores the

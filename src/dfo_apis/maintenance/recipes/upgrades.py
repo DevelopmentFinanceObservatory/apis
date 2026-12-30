@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
-from dfo_apis.maintenance.frame1_backfill import configured_job_budget, job_budget_bytes
+from dfo_apis.maintenance.job_budget import configured_job_budget, job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import CaseOutcome, record_case
 from dfo_apis.maintenance.recipes.replay import ReplayOutcome, StoredRootSource, replay_recipe
 from dfo_apis.maintenance.upkeep import run_over_artifacts

@@ -16,8 +16,8 @@ object a card revision stores. A version recorded under several renderings, whic
 frame when their files were linked under it, is all of them. The frame refresh answers it while
 they make one frame from the head, and refreshes it as the plain rendering when that is one of
 them, else as the first of its minting options by `ordered_mintings`. The frame refresh
-(`dfo_apis.datasets.doors.minting.refresh`), the versions list (`dfo_apis.datasets.doors.stored.versions`) and the
-description backfill (`dfo_apis.maintenance.cli`) resolve a version's options here.
+(`dfo_apis.datasets.doors.minting.refresh`) and the versions list
+(`dfo_apis.datasets.doors.stored.versions`) resolve a version's options here.
 
 `serving_frames` is the one rule for which stored frames serve a version and how a render reads
 each, from the version record and the renderings linked under it, and `recorded_party_cut` the
@@ -210,19 +210,6 @@ def records_plain_file(renderings: Iterable[Mapping[str, object]]) -> bool:
         and not is_statistics_rendering(rendering)
         for rendering in renderings
     )
-
-
-def derived_version_sums(
-    trace: Mapping[str, object], renderings: Iterable[Mapping[str, object]]
-) -> bool:
-    """Whether a derived version with `trace`, linking files of `renderings`, is a collapse
-    that sums its definition's variables. A version whose trace names no party totals left out
-    is a collapse. One that names some is a cut, and a collapse of it when a file linked under
-    it records a groupby. A groupby that left the cut frame unchanged is recorded the same way
-    and reads as a collapse here."""
-    if TRACE_KEY not in trace:
-        return True
-    return any(minting.groupby is not None for minting in recorded_mintings(renderings))
 
 
 @dataclass(frozen=True)
@@ -528,7 +515,6 @@ __all__ = [
     "RenderingNotRecorded",
     "ServingFrame",
     "StoredRendering",
-    "derived_version_sums",
     "frame_options",
     "ordered_mintings",
     "own_frame_mode",

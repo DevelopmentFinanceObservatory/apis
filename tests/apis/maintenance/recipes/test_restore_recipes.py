@@ -15,7 +15,7 @@ import pytest
 
 from dfo_apis.datasets.analysis.recipes import normal_form
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
-from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance import references, render_ahead, upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.recipes import restore, upgrades
 from dfo_apis.maintenance.recipes.restore import (
@@ -429,12 +429,10 @@ def test_restore_recipes_exits_non_zero_when_it_refuses_a_row(
         return 1
 
     monkeypatch.setattr(restore, "run_restore_recipes", run)
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: None)
     monkeypatch.setattr(restore, "shared_pool", lambda: None)
     monkeypatch.setattr(references, "shared_pool", lambda: None)
     monkeypatch.setattr(render_ahead, "shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)

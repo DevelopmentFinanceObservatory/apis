@@ -176,8 +176,7 @@ class FrameLineage:
     `continuations` has the entries the publish derived from the versions the frame was
     computed from (`dfo_apis.datasets.wire.records.lineage_continuations`), each a
     `dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
-    continued groups, and `None` on a version recorded before versions stored them, until the
-    `backfill-descriptions` task fills it.
+    continued groups, and `None` on a version recorded before versions stored them.
 
     `incomplete_after` has the entries the publish derived from the same versions for
     the frame's rows (`dfo_apis.datasets.versions.manifests.lineage_incomplete`), each a

@@ -469,12 +469,10 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
         return 1
 
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", run)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
@@ -4224,12 +4222,10 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
         raise upgrades.AcceptRefused
 
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", refuse)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
@@ -4365,7 +4361,6 @@ def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
     def unreached() -> None:
         pytest.fail("a refused survey opens no pool")
 
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", unreached)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", unreached)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", unreached)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", unreached)

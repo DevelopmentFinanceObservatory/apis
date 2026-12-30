@@ -32,7 +32,7 @@ from dfo_apis.datasets.serving.builds.frame_record import V2Frame, resolve_frame
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.maintenance.frame1_backfill import card_load_frame1_max_bytes
+from dfo_apis.maintenance.job_budget import card_load_frame1_max_bytes
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool

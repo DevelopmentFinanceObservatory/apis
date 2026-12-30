@@ -279,9 +279,8 @@ _VERSION_LINK_LOCK_CLASS = 0x4446_4F4C  # "DFOL" packed into an int4
 
 
 def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str) -> None:
-    """Serialise this transaction with every other link write, pin reference write, coverage
-    fill (`fill_year_coverage`) and party-kind backfill
-    (`maintenance.run_backfill_party_kind_coverage`) for one version, until it ends.
+    """Serialise this transaction with every other link write, pin reference write and coverage
+    fill (`fill_year_coverage`) for one version, until it ends.
 
     Run the advisory lock in a separate statement before the guarded write. Under READ COMMITTED the next
     statement then takes its snapshot after the lock, so it sees every row a previous holder
@@ -709,8 +708,8 @@ def refresh_rebuilt_warnings(tx: Transaction, record: VersionRecord) -> None:
     `reporters_combined` warning or none, with the key of the overlap policy it was counted
     under (`VersionRecord.reporter_policy_key`), on its version, already on record, when the
     stored row's verdict was counted under another policy or under none: a collapse stored
-    before versions counted their reporters, which the backfill leaves, takes its verdict when
-    a mint renders it again. The verdict replaces the stored reporter warning in the
+    before versions counted their reporters, which `backfill-reporters-combined` leaves, takes
+    its verdict when a mint renders it again. The verdict replaces the stored reporter warning in the
     `warnings` column and in the `warnings` of `immutable_body` (`with_rebuilt_warnings`), and
     the stamp is written with it, so the two never disagree. The warning that the figures are not in
     the unit asked for (`UNIT_NOT_AS_STATED`) is replaced under any policy, since the build
@@ -723,7 +722,7 @@ def refresh_rebuilt_warnings(tx: Transaction, record: VersionRecord) -> None:
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
     # The row lock blocks every other writer of the warnings between this read and the
-    # write below: the format rewrite and the backfills do not take any link lock.
+    # write below, since the reporter verdict backfill takes no link lock.
     row = tx.fetch_one(
         "SELECT reporter_policy_key, warnings, immutable_body -> 'warnings' AS body_warnings "
         "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s "
@@ -755,8 +754,7 @@ def fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
     never counted (`year_coverage_counted`) and `record`'s was. The column and the `coverage`
     of `immutable_body` take it whole: the two describe one frame, so they differ only in
     the year members and the member nouns. The body's other keys are kept as they stand when
-    the row is written, so a concurrent writer of another key, such as the warning rewrite
-    (`warning_formats.rewrite_old_formats`), keeps its write.
+    the row is written, so a concurrent writer of another key keeps its write.
 
     The read and the write run under the version's link lock, so of two writers the second
     reads the first's coverage, finds it counted and writes nothing, and both read back one
@@ -1500,57 +1498,6 @@ class LiveVersionRecordWriter:
         stored = None if row is None else row["move_facts"]
         return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
-    def record_replacement_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        replaces: str,
-        frame_sha256: str | None = None,
-    ) -> None:
-        """Link `artifact` and copy every `artifact_reference` row the version has on the
-        `replaces` digest, live or removed, to it, in one transaction. A converted artefact then
-        counts as referenced exactly as the one it replaces, by `reconciliation.sweep` and by
-        anything else that reads references per digest. `frame_sha256`, when given, is set as
-        the version's frame hash in the same transaction if the version records none, so a
-        hash already recorded is kept. A rerun changes nothing."""
-        now = self._now()
-        failure: str | None = None
-        sqlstate: str | None = None
-        try:
-            with self._store.transaction() as tx:
-                insert_artifact(
-                    tx,
-                    subject_id=subject_id,
-                    content_version=content_version,
-                    artifact=artifact,
-                    now=now,
-                )
-                tx.execute(
-                    "INSERT INTO datasets.artifact_reference "
-                    "(principal, artifact_digest, subject_id, content_version, reference_kind, "
-                    "created_at, removed_at) "
-                    "SELECT principal, %s, subject_id, content_version, reference_kind, "
-                    "created_at, removed_at FROM datasets.artifact_reference "
-                    "WHERE artifact_digest = %s AND subject_id = %s AND content_version = %s "
-                    "ON CONFLICT (principal, artifact_digest, subject_id, content_version, "
-                    "reference_kind) DO NOTHING",
-                    (artifact.artifact_digest, replaces, subject_id, content_version),
-                )
-                if frame_sha256 is not None:
-                    tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
-        except ArtifactLinkMissing:
-            raise
-        except Exception as exc:
-            failure = (
-                f"recording replacement artifact subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
     def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
         """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its
         row, so the first link or mint to write a name dates it.
@@ -1587,25 +1534,6 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
-    def record_frame_sha256(
-        self, *, subject_id: str, content_version: str, frame_sha256: str
-    ) -> None:
-        """Set `frame_sha256` as the version's frame hash if it records none, so a hash already
-        recorded is kept and a rerun changes nothing."""
-        failure: str | None = None
-        sqlstate: str | None = None
-        try:
-            with self._store.transaction() as tx:
-                tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
-        except Exception as exc:
-            failure = (
-                f"recording the frame hash of subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
 
 _INSERT_RENDERING_NAMES_SQL = (
     "INSERT INTO datasets.rendering_name "
@@ -1624,10 +1552,3 @@ def _rendering_name_values(name: RenderingName) -> tuple[object, ...]:
         name.artifact_digest,
         name.enrichment_stamp,
     )
-
-
-_FILL_FRAME_SHA256_SQL = (
-    "UPDATE datasets.version_record SET frame_sha256 = %s "
-    "WHERE subject_id = %s AND content_version = %s AND frame_sha256 IS NULL"
-)
-"""Set a version's frame hash where it records none."""

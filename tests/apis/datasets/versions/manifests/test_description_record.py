@@ -35,8 +35,8 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
     bounded_text,
-    frame_figures,
     series_facts,
+    series_figures,
     series_slices,
     unit_from_cell,
 )
@@ -1299,7 +1299,7 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     whole.write(compute_series_statistics_table(frame))
     monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
 
-    figures = frame_figures(frame, lineage=lineage)
+    figures = series_figures(frame, continuing=continued_series_of_entries(lineage.continuations))
 
     assert figures == whole.finish().figures
     assert repr(figures) == repr(whole.finish().figures)
@@ -1371,7 +1371,7 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     with caplog.at_level("WARNING", logger=description_facts.logger.name):
         actual = [part.num_rows for part in series_slices(frame, rows=3)]
     warnings = [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records]
-    figures = frame_figures(frame, lineage=lineage)
+    figures = series_figures(frame, continuing=continued_series_of_entries(lineage.continuations))
 
     assert actual == sizes
     assert warnings == ([{"event": FIGURES_UNORDERED_EVENT, "rows": 9}] if warned else [])

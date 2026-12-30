@@ -108,8 +108,7 @@ def decode_frame(
     row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
     and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
     reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
-    canonical frames, and `dfo_apis.maintenance.frame1_backfill.run_backfill_frame1` gives such a version a
-    canonical frame when this load reads that frame. `_decoding` refuses what does not
+    canonical frames. `_decoding` refuses what does not
     decode."""
     with _decoding(location):
         if location.media_type == FRAME1_MEDIA_TYPE:

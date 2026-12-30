@@ -2,8 +2,8 @@
 
 A record has a version's facts and evidence, fixed when the version is made. Three builders
 cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
-and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`, and
-`published_frame_facts` through `frame_summary`.
+can log the `FIGURES_UNORDERED_EVENT` warning through `published_frame_facts`, which reads
+`frame_summary`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its observation-group statistics, and the code index.
@@ -14,8 +14,8 @@ and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `fra
   posted step records and the facts read from the published frame before it was freed
   (`published_frame_facts`), since publish stores no statistics artefact. `publish_record`
   builds the same record from the frame itself.
-- `backfill_record` builds the record of a version made before records existed, from its
-  stored facts, what its artefacts still contain, and today's code index.
+- `backfill_record` builds the record of a `datasets.v2_version` row that stores none, when it is
+  read, from its stored facts, the numbers of its rows, and today's code index.
 
 A builder states every field. A fact nothing recorded is `None`, and a count of nothing is 0.
 Labels are evidence read by the caller: `named_refs` lists the dcids a record's facts name, and
@@ -60,7 +60,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     YEARS_DIMENSION,
     bare,
     bounded_text,
-    frame_figures,
     frame_summary,
     period_count,
     resolved_variables,
@@ -557,7 +556,7 @@ def publish_record_of(
 
     Its inputs are the root versions its `retrieve` steps name, each with its id. Observation-group facts
     come from the frame's rows, counted from `facts` under the continuations `version`'s
-    lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
+    lineage stores (`SeriesSummary.counted`), as `series_figures` counts them from the frame.
     Each step that left data out for a gap gets a `coverage_gap` caveat pointing at it, which
     leaves out the party totals a ranking leaves out of a role it ranks when the data is
     counted to lack none of their members and each declares its group (`_left_out_gap`).
@@ -655,79 +654,32 @@ def backfill_record(
     version: StoredVersion,
     *,
     statistics: SeriesFigures | None,
-    frame: Frame | None,
     code_index: CodeIndex,
-    recorded_at: datetime.datetime,
     backfilled_at: datetime.datetime,
-    base: DescriptionRecord | None = None,
-    summed: bool = True,
 ) -> BackfilledRecord:
-    """The record of a version made before records existed, with basis `backfill`.
+    """The record of a `spec_` version that stores none, with basis `backfill`.
 
-    A `spec_` version's variable facts derive through today's code index, whose stamp the
-    record names, and its open roles' values come from `statistics`; without them each role
-    the trace declares and the definition leaves open is a dimension with unknown values. Its observation group, row, provider and year counts come from its stored facts, and
-    the counts available only in the statistics by observation group come from `statistics`, unknown without them. Its
-    steps and caveats are the mint's, read from the trace and from the stored warning codes
-    `WARNING_DESTINATIONS` routes to a step or caveat; a code whose fact cannot be stated is
-    left out and listed in `unstated_warnings` (see `stored_warning_facts`).
+    Its variable facts derive through today's code index, whose stamp the record names, and its
+    open roles' values come from `statistics`. Without them each role the trace declares and the
+    definition leaves open is a dimension with unknown values, and the counts available only in
+    the statistics by observation group are unknown. Its steps and caveats are the mint's, read
+    from the trace and from the stored warning codes `WARNING_DESTINATIONS` routes to a step or
+    caveat. A code whose fact cannot be stated is left out and listed in `unstated_warnings`
+    (see `stored_warning_facts`).
 
-    A multi-contributor collapse, a `spec_` version with `base_content_version` set, is derived
-    from `base`, its base version's record, as `collapsed_record` derives it at mint, with its
-    observation-group facts and the dimensions its `statistics`, else its stored output profile, say
-    its frame keeps.
-
-    An `ops_` version's inputs are its stored content versions with unknown ids, its composed
-    variables come from its stored lineage, its steps and what derives from them (caveats,
-    label evidence) are unknown, and its observation-group facts come from `frame`, counted under its
-    stored continuations, all unknown when `frame` is `None`.
-
-    Each label today's code index has for a dcid the record names is read on the backfill's
-    date.
-
-    Args:
-        version: the stored version.
-        statistics: a `spec_` version's statistics by observation group, from its observation-group statistics artefact or
-            its body's inline statistics. `None` when both are missing.
-        frame: an `ops_` version's stored frame. `None` when it is not readable.
-        code_index: today's code index.
-        recorded_at: when the version row was recorded, an `ops_` version's computed date.
-        backfilled_at: when the backfill runs.
-        base: a collapse's base version's record. `None` when `version` is no collapse.
-        summed: whether a collapse's frame sums the definition's variables
-            (`collapsed_record`).
+    Each label today's code index has for a dcid the record names is read on the date of
+    `backfilled_at`.
 
     Raises:
-        ValueError: a `spec_` version's stored facts state no observation-group count and `statistics`
-            is `None`, or `version` is a collapse and `base` is `None`.
+        ValueError: `version` has a published frame's lineage, or its stored facts state no
+            observation-group count and `statistics` is `None`.
     """
     facts = version.facts
-    unstated: list[str] = []
     if isinstance(facts, FrameLineage):
-        series = _UNKNOWN_SERIES
-        if frame is not None:
-            table = frame.table
-            series = series_facts(
-                frame_figures(frame, lineage=facts),
-                rows=table.num_rows,
-                periods=period_count(table),
-            )
-        record = _computed_record(
-            version, basis="backfill", steps=None, series=series, computed_at=recorded_at
-        )
-    else:
-        record, unstated = _backfilled_dataset_record(
-            version, facts, statistics=statistics, code_index=code_index
-        )
-        if version.base_content_version is not None:
-            if base is None:
-                raise ValueError("a collapse is backfilled from its base version's record")
-            record, unstated = (
-                _backfilled_collapse(
-                    record, facts, base=base, statistics=statistics, summed=summed
-                ),
-                [],
-            )
+        raise ValueError(f"{version.subject_id} has a published frame's lineage")
+    record, unstated = _backfilled_dataset_record(
+        version, facts, statistics=statistics, code_index=code_index
+    )
     labels = {ref: row.label for ref in named_refs(record) if (row := code_index.code_by_dcid(ref))}
     return BackfilledRecord(with_labels(record, labels, read=backfilled_at.date()), unstated)
 
@@ -785,30 +737,6 @@ def _backfilled_dataset_record(
         late_fields=[],
     )
     return record, unstated
-
-
-def _backfilled_collapse(
-    own: DescriptionRecord,
-    facts: ManifestFacts,
-    *,
-    base: DescriptionRecord,
-    statistics: SeriesFigures | None,
-    summed: bool,
-) -> DescriptionRecord:
-    """A collapse's backfilled record: derived from `base` with `own`'s observation-group facts and the
-    dimensions its `statistics`, else its stored output profile, say its frame keeps. Its sum
-    step states `reporters_summed`, and a `reporters_summed` caveat points at it, when the
-    stored warnings have that code, as the minted record does (`collapsed_record`)."""
-    record = _collapsed(
-        base,
-        facts,
-        content_version=own.content_version,
-        series=own.series,
-        columns=_collapse_columns(facts, statistics),
-        summed=summed,
-        reporters_summed=any(warning.get("code") == REPORTERS_SUMMED for warning in facts.warnings),
-    )
-    return record.model_copy(update={"basis": "backfill"})
 
 
 _UNKNOWN_SERIES = SeriesFacts(

@@ -306,8 +306,7 @@ CALLER_KEY_PREFIXES: Mapping[CallerKind, str] = MappingProxyType(
     }
 )
 """The key prefix of each `CallerKind`. A caller key is its prefix and `CALLER_KEY_DIGEST_LENGTH`
-lowercase hex digits, and a pin reference an open caller makes is keyed by it, so
-`datasets_api.maintenance` builds the principals `settle` leaves alone from this mapping."""
+lowercase hex digits, and a pin reference an open caller makes is keyed by it."""
 CALLER_KEY_DIGEST_LENGTH = 32
 """The number of lowercase hex digits after a caller key's prefix."""
 

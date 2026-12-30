@@ -53,7 +53,6 @@ from dfo_data_tools.indexes.source_facts.method_status import method_status_clas
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 
 __all__ = [
-    "frame_stat_vars",
     "stat_vars_frame",
 ]
 
@@ -118,21 +117,6 @@ def stat_vars_frame(
     if counts_recorded(trace):
         return None
     return servable_frame_location(locations, now=now)
-
-
-def frame_stat_vars(
-    location: StoredArtifactLocation, *, artifact_store: ArtifactStore, max_rows: int
-) -> list[str] | None:
-    """The statistical variables with rows in the stored frame at `location`, as an analysis read records
-    them (`VersionFacts.stored_stat_vars`): its distinct `stat_var` cells as sorted bare
-    dcids, a canonical frame read for that column alone. `None` when its bytes are gone.
-
-    Raises:
-        FoldPastCeiling: `rows`, for a canonical frame of more rows than `max_rows`, on its
-            Parquet row count before any cell is decoded.
-    """
-    cells = distinct_stat_vars(location, artifact_store=artifact_store, fold_max_rows=max_rows)
-    return None if cells is None else _bare_stat_vars(cells)
 
 
 class VersionFacts:

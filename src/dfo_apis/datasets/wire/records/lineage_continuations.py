@@ -3,8 +3,7 @@
 A computed (`ops_`) frame keeps its roots' method cells, so an observation group a root's source
 estimates continue reaches it as two methods. `derived_continuations` gives the version the
 fact that groups them back into one observation group, stored with its lineage
-(`dfo_apis.stores.dataset_records.snapshot.FrameLineage.continuations`) by a publish and by the
-`backfill-descriptions` task:
+(`dfo_apis.stores.dataset_records.snapshot.FrameLineage.continuations`) by a publish:
 
 - a dataset input gives what its trace records, scoped to the method and source of its
   observation groups (`dfo_data_tools.materialise.vocabulary.continued_series.continued_series_of_trace`).
