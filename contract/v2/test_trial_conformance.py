@@ -1164,12 +1164,14 @@ def test_a_foreign_origin_is_refused_before_the_credential_header():
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
 
 
-def test_only_a_route_that_reads_a_credential_refuses_an_api_key_header():
+def test_only_a_route_that_reads_a_credential_refuses_a_bad_api_key():
     name = world("R01")
     here, key = f"{base()}/{name}/v2/datasets/{R01['roles']}", {"X-API-Key": "k"}
     assert httpx.get(here, headers=key).status_code == 200
     refused = httpx.get(f"{here}/options", headers=key)
-    assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
+    assert (refused.status_code, refused.json()["code"]) == (401, "invalid_api_key")
+    both = httpx.get(f"{here}/options", headers={**key, "Authorization": "Bearer other"})
+    assert (both.status_code, both.json()["code"]) == (400, "request_invalid")
 
 
 def test_a_revise_cannot_change_kind():

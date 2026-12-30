@@ -80,10 +80,10 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bounds
 from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
-    MASK_WORD_BITS,
     RECIPIENT_COLUMN,
     VARIABLE_COLUMN,
     RoleNames,
@@ -932,18 +932,8 @@ def _cut_axis_years(
     if found is None:
         return dict(years)
     edit = LeftOutTotals(open_axes=party_totals.open_axes - {axis})
-    column = _COVERAGE_ROLE_FOR_AXIS[axis]
+    column = RECIPIENT_COLUMN if _COVERAGE_ROLE_FOR_AXIS[axis] == "recipient" else DONOR_COLUMN
     variable_at = pc.cast(found.rows.column(VARIABLE_COLUMN), pa.string()).to_pylist()
-    keys = list(
-        zip(
-            variable_at,
-            *(
-                pc.cast(found.rows.column(name), pa.string()).to_pylist()
-                for name in (RECIPIENT_COLUMN, DONOR_COLUMN)
-            ),
-            strict=True,
-        )
-    )
     masks = found.masks.copy()
     by_names: dict[RoleNames, list[int]] = {}
     for at, sv in enumerate(variable_at):
@@ -968,16 +958,12 @@ def _cut_axis_years(
         )
         masks[taken] = kept
     narrowed: dict[str, tuple[int, int]] = {}
-    epoch = coverage_index.horizon.epoch_year
-    for (_sv, recipient, donor), row in zip(keys, masks.tolist(), strict=True):
-        dcid = recipient if column == "recipient" else donor
-        bits = 0
-        for word, value in enumerate(row):
-            bits |= value << (MASK_WORD_BITS * word)
-        if not bits or dcid not in years:
+    keeps = masks.any(axis=1)
+    options = pc.cast(found.rows.column(column).filter(pa.array(keeps)), pa.string()).to_pylist()
+    bounds = (at.tolist() for at in year_bounds(masks[keeps], coverage_index.horizon))
+    for dcid, first, last in zip(options, *bounds, strict=True):
+        if dcid not in years:
             continue
-        first = epoch + (bits & -bits).bit_length() - 1
-        last = epoch + bits.bit_length() - 1
         found_first, found_last = narrowed.get(dcid, (first, last))
         narrowed[dcid] = (min(first, found_first), max(last, found_last))
     return narrowed
