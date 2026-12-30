@@ -750,21 +750,21 @@ class GroupRowStreamer:
                 ready[in_flight.pop(future)] = future
             return any(future.exception() is not None for future in finished)
 
+        # No local names a future: a failed chunk's error holds this frame through its
+        # traceback, so a reference back would keep the landed rows until a garbage collection.
         try:
             for head in range(len(chunks)):
                 while True:
                     failed = collect(wait(in_flight, timeout=0)[0]) or failed
                     dispatch_end = min(len(chunks), head + look_ahead)
                     while not failed and next_chunk < dispatch_end and len(in_flight) < max_workers:
-                        future = submit_with_context(
-                            pool, self._generate_one_chunk, chunks[next_chunk]
-                        )
-                        in_flight[future] = next_chunk
+                        in_flight[
+                            submit_with_context(pool, self._generate_one_chunk, chunks[next_chunk])
+                        ] = next_chunk
                         next_chunk += 1
                     if head in ready:
                         break
-                    completed, _ = wait(in_flight, return_when=FIRST_COMPLETED)
-                    failed = collect(completed) or failed
+                    failed = collect(wait(in_flight, return_when=FIRST_COMPLETED)[0]) or failed
                 pending_members.update(ready.pop(head).result())
                 while cursor < len(positions) and positions[cursor] in pending_members:
                     yield positions[cursor], pending_members.pop(positions[cursor])

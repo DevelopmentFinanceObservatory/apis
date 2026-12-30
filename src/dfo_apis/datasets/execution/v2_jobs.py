@@ -1839,8 +1839,11 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
     with ContextCarryingExecutor(
         max_workers=min(len(left), LEFT_DISPATCHES), thread_name_prefix="dispatch-left"
     ) as creates:
-        for created in [creates.submit(create, left_job) for left_job in left]:
-            created.result()
+        for left_job in left:
+            try:
+                creates.submit(create, left_job)
+            except RuntimeError:  # No thread can start, so this one creates it.
+                create(left_job)
 
 
 def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:

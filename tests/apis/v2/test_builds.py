@@ -410,3 +410,31 @@ def test_the_jobs_a_publication_left_are_dispatched_three_at_a_time_before_the_b
 
     assert beside_the_fourth == [False] * 3
     assert sorted(created) == ["bundle", "components", "pass"]
+
+
+@pytest.mark.parametrize("threads", [0, 1])
+def test_the_jobs_a_publication_left_are_dispatched_when_a_thread_cannot_start(
+    monkeypatch: pytest.MonkeyPatch, threads: int
+):
+    start = threading.Thread.start
+    started: list[str] = []
+    created: list[str] = []
+
+    def few_threads(thread: threading.Thread) -> None:
+        if len(started) == threads:
+            raise RuntimeError("can't start new thread")
+        started.append(thread.name)
+        start(thread)
+
+    published = SimpleNamespace(
+        file_jobs=[SimpleNamespace(id=kind, kind=kind) for kind in ("xlsx", "bundle")],
+        pass_job=SimpleNamespace(id="pass", kind="pass"),
+        component_pass_job=None,
+        job=SimpleNamespace(id="job"),
+    )
+    services = SimpleNamespace(dispatch=lambda job: created.append(job.id))
+    monkeypatch.setattr(threading.Thread, "start", few_threads)
+
+    _dispatch_left(cast(Any, published), services=cast(Any, services))
+
+    assert sorted(created) == ["bundle", "pass", "xlsx"]

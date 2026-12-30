@@ -767,7 +767,7 @@
 -    echo "Search API (reload) → http://localhost:{{PORT}}/api/search/healthz"
 +    echo "Search API (reload) → http://localhost:{{PORT}}/v2"
      echo "  graph: {{SEARCH_GRAPH_BASE}}"
-     uv run {{SYNC_ARGS}} \
+     exec uv run {{SYNC_ARGS}} \
 -        uvicorn --factory dfo_apis.app:create_app --reload --host 127.0.0.1 --port {{PORT}} \
 +        uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
          --log-config log-config.json
@@ -799,7 +799,7 @@
      fi
 -    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/api/search/healthz"
 +    echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/v2"
-     uv run {{SYNC_ARGS}} \
+     exec uv run {{SYNC_ARGS}} \
 -        uvicorn --factory dfo_apis.app:create_app --host 127.0.0.1 --port {{PORT}} \
 +        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
          --log-config log-config.json
@@ -2252,7 +2252,7 @@
      assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
 +    assert not card_answers(presentation, first.component_id, 1)
      path = _legacy(first.component_id, 1)
-     stale = client.get(path, headers=_FIRST_PARTY, follow_redirects=False)
+     # The mapping is behind the card's last revision, and each exact one is read from v1.
 @@ -4987,6 +4990,10 @@
 
 

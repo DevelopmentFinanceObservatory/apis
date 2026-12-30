@@ -3,7 +3,6 @@ release, resolvekit, and a memory limit no test reads from its machine."""
 
 import asyncio
 import contextlib
-import gc
 import importlib
 import importlib.util
 import os
@@ -375,8 +374,8 @@ def _fresh_heap() -> Iterator[None]:
 
 def _release_heap() -> None:
     if heap_module.freezers:
-        gc.unfreeze()
-    heap_module.freezers = 0
+        heap_module.freezers = 1
+        heap_module.unfreeze_heap()
     heap_module.due = False
     heap_module.last_freeze = 0.0
 

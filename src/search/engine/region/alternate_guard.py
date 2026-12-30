@@ -32,6 +32,7 @@ every caller judging several sets of alternates under them reuses one.
 
 from __future__ import annotations
 
+import copy
 import functools
 import re
 import weakref
@@ -540,7 +541,7 @@ class AlternateJudge:
         self.pins = pins
         self.elected = elected
         self._role_keys = role_keys
-        self._derive = derive
+        self.derive = derive
         self._members: dict[int, tuple[ShapeDraft, tuple[_Member, ...], bool]] = {}
         self._verdicts: dict[int, tuple[ShapeDraft, _Verdict]] = {}
         self._reading_properties = frozenset(
@@ -600,6 +601,16 @@ class AlternateJudge:
                 or (binding.kind == "unbound" and binding.evidence == "requested_all")
             )
         )
+
+    def deriving(
+        self, derive: Callable[[ShapeDraft], DerivedReading | str | None]
+    ) -> AlternateJudge:
+        """This judge with `derive` for its alternates' readings, sharing its members and
+        verdicts, so an alternate either has judged is not judged again. A part's state keeps
+        the judge, and `derive` reads that state, so only the caller holds the two together."""
+        judge = copy.copy(self)
+        judge.derive = derive
+        return judge
 
     def _serving_query(self, shape: ShapeDraft) -> FamilyQuery:
         """The family query `shape` is served under (`shape_query`): the leg's bindings on
@@ -729,7 +740,7 @@ class AlternateJudge:
         if shape_level is not None:
             return shape_level
         same_family = _family(alternate) == _family(self.elected)
-        reading = self._derive(alternate)
+        reading = self.derive(alternate)
         if isinstance(reading, str):
             return _Verdict(reading, ())
         if reading is None:

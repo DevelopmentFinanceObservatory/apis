@@ -1278,7 +1278,8 @@ def _guard_judge(state: ResolveState, *, elected_has_data: bool) -> AlternateJud
     the status rule reads as open (`state.open_measure_axes`). It judges each alternate's
     members on the reading a question electing it gives (`_derived_reading`). A judge this
     pass built for the same elected shape under equal pins is reused
-    (`state.alternate_judges`)."""
+    (`state.alternate_judges`). The state keeps each judge without its reading of this state
+    (`AlternateJudge.deriving`), so the state does not refer to itself."""
     pins = query_pins(
         state.variable,
         bindings=state.bindings,
@@ -1293,17 +1294,18 @@ def _guard_judge(state: ResolveState, *, elected_has_data: bool) -> AlternateJud
         quantity=state.quantity_requirement,
         open_axes=state.open_measure_axes,
     )
-    for judge in state.alternate_judges:
-        if judge.elected is state.shape_draft and judge.pins == pins:
-            return judge
-    judge = AlternateJudge(
-        pins,
-        state.shape_draft,
-        role_keys=_place_role_keys(state),
-        derive=lambda shape: _derived_reading(state, shape),
+    judge = next(
+        (
+            built
+            for built in state.alternate_judges
+            if built.elected is state.shape_draft and built.pins == pins
+        ),
+        None,
     )
-    state.alternate_judges.append(judge)
-    return judge
+    if judge is None:
+        judge = AlternateJudge(pins, state.shape_draft, role_keys=_place_role_keys(state))
+        state.alternate_judges.append(judge)
+    return judge.deriving(lambda shape: _derived_reading(state, shape))
 
 
 def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading | str | None:
@@ -3270,7 +3272,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
 
     # Classify terminal outcomes and append the answering result's warnings, after any
     # re-election, so they describe the shape in ``state.shape_draft``.
-    state.opposite_labels = memoised_labels(state.label_dcids)
+    state.opposite_labels = memoised_labels(state.label_reader())
     outcome = interpret_materialised(
         mat_result,
         boundary_roles=state.place.roles.roles,

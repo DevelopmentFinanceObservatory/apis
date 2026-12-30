@@ -326,6 +326,7 @@ def fail_open_reads(
                 error,
             )
             _note_cut_read(name)
+            _drop_traceback(exc)
             return
         logger.warning(
             "%s lost for %s: %s",
@@ -336,5 +337,13 @@ def fail_open_reads(
             and not isinstance(exc, TimeoutError | GraphDeadlineExceededError),
         )
         note_degraded_read(name)
+        _drop_traceback(exc)
     finally:
         _SCOPE.reset(token)
+
+
+def _drop_traceback(exc: BaseException) -> None:
+    """Free the frames a swallowed `exc` passed. `contextlib` keeps the error in the frame
+    that ends the block, and the traceback refers to that frame, so the two would keep every
+    caller's frame until a garbage collection."""
+    exc.__traceback__ = None
