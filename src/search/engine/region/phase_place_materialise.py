@@ -192,7 +192,6 @@ from search.engine.region.grounding import (
     membership_unverified_warning,
     memoised_labels,
 )
-from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     NoDataMaterialise,
     UnsupportedMaterialise,
@@ -888,7 +887,7 @@ async def _plan_status(state: ResolveState) -> StatusPlan:
     bindable = [(i, shape) for i, shape in bindable if i not in refused]
     twins = set(judge.twin_alternates(bindable))
     nominated = set(state.bind_result.also_plausible or ())
-    menu = await read_index(_status_menu, state, bindable, twins, nominated) if bindable else []
+    menu = _status_menu(state, bindable, twins, nominated) if bindable else []
     base_unmatched = state.named_denominator is not None and state.named_denominator.ref is None
     menu = _members_admitted(
         judge,

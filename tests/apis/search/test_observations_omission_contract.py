@@ -204,7 +204,7 @@ def test_a_preview_past_the_deadline_states_its_omission_through_the_real_pipeli
     monkeypatch.setattr(dispatch, "_build_observations", _late)
     materialise_graph, materialise_sdmx = _india_materialise_double()
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         response = asyncio.run(
             resolve_async(
                 ResolveRequest(

@@ -26,10 +26,9 @@ every dataset id it names (part datasets, candidates, alternatives, edit bases, 
 base links). It takes every one's definition row from the request's `naming.Named` map, which the
 projection and the described base fill. It writes the rows the request has not yet written
 before the event leaves. An id missing from the map is logged and fails the answer with `500
-internal_error`, and no event naming it is sent. The engine writes the durable answer
-memo when its run completes, before projection. A timed-out run is not memoised, and the
-memo stores the answer before its names are read, so a partial reading is not memoised
-either.
+internal_error`, and no event naming it is sent. The engine's response
+cache takes the answer when its run completes, before projection and before its names are
+read, so it holds neither a timed-out run nor a partial reading of the names.
 
 The stream sends every event as `event: <kind>` and one line of JSON, and a comment every
 `KEEPALIVE_S` seconds. A failure after `accepted` that would have made the buffered response
@@ -37,7 +36,7 @@ a non-2xx status is the `error` event, a problem, and ends the stream; a failure
 a problem response on either transport. A refusal of the question or a part stays inside the
 answer. The buffered body is the `result` event's data, or the problem with its status.
 
-The run is a task outside the request, so it writes its definition rows and the memo after a client
+The run is a task outside the request, so it writes its definition rows after a client
 disconnects. Every instance bounds two things apart from v1's streams and the version request's open
 waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
 answer keeps its permit until its run's events end, a run whose client has gone included, and until

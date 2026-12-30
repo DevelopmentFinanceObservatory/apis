@@ -56,7 +56,7 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request, request_day
+from dfo_apis.search.runtime.request_clock import request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
@@ -77,7 +77,6 @@ from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
-from dfo_data_tools.platform.memo import membership_day
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID, current_metrics
 from dfo_data_tools.platform.telemetry.trace import (
@@ -115,14 +114,13 @@ from search.engine.events import (
     RouteEvent,
 )
 from search.engine.process_use import ProcessUse, measuring_process_use
-from search.engine.region.index_reads import scheduling_index_reads
 from search.engine.resolve_trace import (
     TraceOutcome,
     await_resolve_trace,
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache_flow import CacheScope, mixer_verified
+from search.engine.response_cache_flow import CacheScope
 
 logger = logging.getLogger(__name__)
 
@@ -609,7 +607,6 @@ async def resolve_events(
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
-    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
@@ -691,7 +688,6 @@ async def resolve_events(
         checks = CatalogueSettings()
         async with scoped_concurrency():
             with (
-                scheduling_index_reads(shared_loop=shared_memo_loop),
                 held_family_memo(),
                 place_scope.waiting_once(),
                 keeping_request_facets(),
@@ -914,7 +910,6 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
-    injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
@@ -965,8 +960,6 @@ async def _resolve_pipeline_events(
     scope = CacheScope(
         response_cache,
         identity_version=identity_version,
-        injected_binder=injected_binder,
-        llm=llm,
         request=request,
         start_ms=start_ms,
         deadline=deadline,
@@ -984,13 +977,6 @@ async def _resolve_pipeline_events(
             include_skills and skills_index is not None and skills_index.may_omit_published_skills
         ),
         studio_routing=studio_routing,
-        # Only a durable memo reads the check, which may await a mixer poll.
-        mixer_verified=(
-            response_cache is not None
-            and response_cache.durable is not None
-            and inp.kind == "raw_text"
-            and await mixer_verified(generation)
-        ),
     )
 
     if inp.kind not in ("raw_text", "parsed"):
@@ -1010,13 +996,7 @@ async def _resolve_pipeline_events(
     # CacheScope.observe stores the answer and decides whether it is storable.
     # finally releases any unpublished lease if the request raises.
     lookup_ms: int | None = None
-    if scope.durable is not None:
-        scope.durable.scope["warn_index_drift"] = warn_index_drift
-        if include_skills:
-            scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
-    token = active_request.set(scope.durable)
     day_token = request_day.set(day)
-    clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
             # Key the first lookup by raw query string and the reader expected to read it. A
@@ -1076,9 +1056,7 @@ async def _resolve_pipeline_events(
                     )
                 yield ev
     finally:
-        membership_day.reset(clock_token)
         request_day.reset(day_token)
-        active_request.reset(token)
         record.cache = scope.outcome
         record.not_stored = scope.not_stored
         await scope.release()
@@ -1097,7 +1075,6 @@ async def resolve_async(
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
-    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
@@ -1134,7 +1111,6 @@ async def resolve_async(
         materialise_sdmx=materialise_sdmx,
         rate_cache=rate_cache,
         shared_skills_index=shared_skills_index,
-        shared_memo_loop=shared_memo_loop,
         response_cache=response_cache,
         generation=generation,
         binder=binder,

@@ -12,10 +12,9 @@ import dataclasses
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from dfo_apis.search.models.request import ParsedInput, RawTextInput
+from dfo_apis.search.models.request import RawTextInput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -120,17 +119,6 @@ async def _no_variables_response(
         yield ev
 
 
-def _reads_a_date(request: ParsedInput | None) -> bool:
-    """Whether `request` names a date or a forecast's target year, which are read against
-    today, so the shared memo stores its answer for the day only."""
-    return request is not None and any(
-        part.dates
-        or part.time_text
-        or any(operation.target_year is not None for operation in part.operations)
-        for part in request.parts
-    )
-
-
 async def handle(
     inp: RawTextInput,
     *,
@@ -179,10 +167,6 @@ async def handle(
         reader_note.reader, reader_note.fallback_reason = read.by.reader, read.fallback_reason
     if scope is not None:
         await scope.note_reader(read.by.reader)
-    if (memo := durable_memo.current()) is not None:
-        memo.dated = _reads_a_date(read.request)
-    if read.request is None:
-        durable_memo.note_sample_refused()
     route = parsed.studio_route(read.request) if read.request is not None else None
     if route is not None and route.mode == "offer":
         yield RouteEvent.of(route, trace_id=get_trace_id())

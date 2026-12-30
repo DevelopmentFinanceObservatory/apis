@@ -257,9 +257,9 @@
   },
   {
     "id": "I-33",
-    "statement": "Reuse an answer while its memo key remains valid. A fresh run may differ.",
+    "statement": "Reuse an answer while its cache key remains valid. A fresh run may differ.",
     "tests": [
-      "tests/apis/v2/answer/test_route.py::test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent"
+      "tests/apis/v2/answer/test_route.py::test_a_cache_hit_is_answered_while_the_anonymous_share_is_spent"
     ]
   },
   {

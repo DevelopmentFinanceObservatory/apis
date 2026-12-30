@@ -359,9 +359,8 @@ def test_single_named_place_stays_scalar_value_binding():
 # Sentence events preserve the multi-place binding.
 
 
-def test_sentence_event_carries_both_places():
-    """Count_Person's answer keeps both places in its where slot, the slots its part's
-    sentence event carries (`sentence_events.response_sentence_events`)."""
+def test_the_answer_keeps_both_places_in_its_where_slot():
+    """Count_Person's answer keeps both places in its where slot."""
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},

@@ -91,51 +91,6 @@ prompts and response schemas. Review a changed model contract and record a new
 bank before copying its `stages` object into that file. Keep the previous bank
 for rollback.
 
-## Check the durable memo
-
-Run both commands against the same full bank in separate processes.
-
-```sh
-DFO_V2_ANSWER_MEMO=false .venv/bin/python -m search.eval.bank_cli replay "$bank"
-DFO_V2_ANSWER_MEMO=true .venv/bin/python -m search.eval.bank_cli replay "$bank"
-```
-
-Both runs must match every recorded answer. The second runs the Search memo
-with an in-memory store so the network stays blocked. Each case starts with
-an empty store. When Search stores an answer, the runner repeats the request
-and checks every field against the first reply. A hit must report
-`extract_skipped: true` and zero model tokens. A memo fault, a different
-answer, or a run with no verified hits fails the check.
-
-Measure database latency separately. Apply migration `1000_memo.sql` on the
-isolated v2 clone and set `DFO_REQUEST_METRICS=true` and
-`DFO_V2_ANSWER_MEMO=true` on the API. Run the weekly sample across instances
-and read `scripts/step_one_weekly.sql` in the linked log dataset. Check the
-hit, miss, and fault counts and require a lookup p95 below 20 ms. Compare
-release changes with changes in content and the hit rate.
-
-Use pinned model names for the engine, decision model, binder, parser service and parser fallback.
-Search keys answers by the configured names and the reader that read the query.
-An answer on a fallback reading that the parsed door refuses is
-served and kept in the instance's own cache, and the memo does not store it.
-An injected client must expose its pin as `model_name` to participate. A new
-pin starts cold. A rollback can reuse unexpired entries for the old pin if
-the other inputs still match. Search skips durable reuse for explicit
-`latest` and `-latest` aliases. It does not track model identifiers in provider
-replies. If a provider changes behaviour under an unchanged name, change
-the pin or bump the answer version to invalidate those entries.
-
-The memo defaults to off. Switch it off to stop lookups and writes.
-The daily `age-operations` task deletes expired rows with the switch off.
-For the v2 rollback drill, prepare a reviewed push restoring the previous
-application while retaining the deploy caller, migration files and history.
-Switch off the memo, drain enabled instances and empty `datasets.memo`
-before reverting the cleanup task. Keep the table for roll-forward.
-For permanent removal, drop it in a new migration. Never delete applied
-migration records or drop the table during a temporary rollback.
-Use `datasets-maintenance admin purge --question TEXT` or
-`datasets-maintenance admin purge --dataset ID` to remove a wrong answer.
-Use a private shell for questions. The argument can appear in shell history.
 ## Parser and its fallback
 
 The bank records both raw_text readers. The `parser` stage keeps each `/parse`
@@ -253,24 +208,23 @@ belongs to v1.
 
 ```sh
 .venv/bin/python -m search.eval.bank_cli record "$bank" --api-version 2
-DFO_V2_ANSWER_MEMO=true .venv/bin/python -m search.eval.bank_cli replay "$bank" --api-version 2
+.venv/bin/python -m search.eval.bank_cli replay "$bank" --api-version 2
 ```
 
 For a pilot, add `--case-id std-01` to the recording and `--pilot` to the
-replay. The memo check compares cold and warm answers and verifies a hit.
-Keep the optional CI bank disabled until a complete native recording has
+replay. Keep the optional CI bank disabled until a complete native recording has
 passed replay and its archive and digest have been reviewed.
 
 ## Step 1 measurement window
 
-Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision with `MEMO_ENABLED` set to `false` or `true`. Both runs report latency and swaps. The enabled run requires at least one timed hit or miss. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.
+Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision. Each run reports latency and swaps. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.
 
 ```sh
 bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \
   --use_legacy_sql=false \
   --parameter="window_start:TIMESTAMP:$START_UTC" \
   --parameter="window_end:TIMESTAMP:$END_UTC" \
-  --parameter="memo_enabled:BOOL:$MEMO_ENABLED" --parameter="revision:STRING:$REVISION" < scripts/step_one_weekly.sql
+  --parameter="revision:STRING:$REVISION" < scripts/step_one_weekly.sql
 ```
 
 A missing release event is inconclusive. Confirm that at least one API process spans the controlled mixer change and observe its release swaps before assessing invalidation.

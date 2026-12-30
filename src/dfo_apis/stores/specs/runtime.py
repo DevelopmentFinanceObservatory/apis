@@ -335,17 +335,6 @@ def _check_roles(projection: dict) -> None:
             )
 
 
-@cache
-def rules_digest() -> str:
-    """Scope durable answers to the packaged taxonomy and node names."""
-    digest = hashlib.sha256()
-    for name in (*TAXONOMY_FILES, "aliases.json"):
-        digest.update(
-            hashlib.sha256((Path(__file__).with_name("taxonomy") / name).read_bytes()).digest()
-        )
-    return digest.hexdigest()
-
-
 def engine_bytes(document: Mapping[str, Any]) -> bytes:
     """Write the public canonical bytes of an engine-shaped version 2 identity."""
     rules = enabled_rules()

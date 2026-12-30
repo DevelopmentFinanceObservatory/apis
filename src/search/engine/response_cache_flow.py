@@ -32,21 +32,17 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
-from dfo_apis.search.runtime.clients.llm import LLM
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
-from dfo_apis.search.runtime.durable_memo import MemoRequest
 from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
-from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, ResponseEvent, RouteEvent
-from search.engine.memo_keys import memo_scope
 from search.engine.response_cache_keys import (
     from_entry,
     interpreted_key,
@@ -92,8 +88,7 @@ class _Final:
 
     @cached_property
     def encoded(self) -> tuple[bytes, int]:
-        """The entry's bytes and size, encoded once for both layers. The durable memo stores
-        these bytes."""
+        """The entry's bytes and size, encoded once for both layers."""
         return to_entry(self.response, row_identities=self.row_identities)
 
     @cached_property
@@ -107,22 +102,6 @@ class _Final:
     def fits(self) -> bool:
         """Whether the entry's plain size is within `MAX_PLAIN_ENTRY_BYTES`."""
         return self.encoded[1] <= MAX_PLAIN_ENTRY_BYTES
-
-
-# How long a durable memo check waits for a mixer poll when the last read is over one poll
-# interval old: the 1 s wait `GenerationProvider.refresh_if_stale` gives a stale stamp.
-MIXER_VERIFY_TIMEOUT_S = 1.0
-
-
-async def mixer_verified(generation: GenerationProvider) -> bool:
-    """Whether the live mixer serves the revision `generation`'s stamp names. A stamp that
-    follows the release names the bound release's revision, which the mixer a materialise
-    read reaches need not serve, so this awaits a fresh enough mixer read
-    (`GraphGeneration.verify_mixer_serves_release`). A polled stamp names the mixer read
-    itself."""
-    return not isinstance(
-        generation, GraphGeneration
-    ) or await generation.verify_mixer_serves_release(timeout_s=MIXER_VERIFY_TIMEOUT_S)
 
 
 def _folded(text: str) -> str:
@@ -187,13 +166,9 @@ class CacheScope:
     Layer 2 is published at the `ResponseEvent` and layer 1 at the `DoneEvent`. Cache clearing
     belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
-    stores its answer only when that reader read it (`note_reader`), and so does the durable
-    memo. Layer 2 keys a reading on the reader that made it (`lookup_interpreted`). A
-    fallback reading therefore never serves a request the parser reads, nor a parser reading
-    one the fallback reads.
-    `mixer_verified` is whether the live mixer serves the revision `generation`'s stamp names,
-    as the caller awaited it (`mixer_verified`) when it took the stamp. Without it a durable
-    memo admits nothing.
+    stores its answer only when that reader read it (`note_reader`). Layer 2 keys
+    a reading on the reader that made it (`lookup_interpreted`). A fallback reading therefore
+    never serves a request the parser reads, nor a parser reading one the fallback reads.
     `studio_routing` is whether the request routes to Studio (`studio_routing.routes`), and
     joins the scope, so routed and unrouted answers never serve each other.
     `skills_index_incomplete` is whether the request named skills and read them from an
@@ -219,11 +194,8 @@ class CacheScope:
         seam_default: bool,
         coverage: CoverageSnapshot,
         skills_index_incomplete: bool,
-        mixer_verified: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: bool = False,
-        llm: SupportsLLM | None = None,
-        injected_binder: bool = True,
     ) -> None:
         self._cache = cache
         self._skills_index_incomplete = skills_index_incomplete
@@ -231,32 +203,16 @@ class CacheScope:
         self._request_reads = request_reads
         self._start_ms = start_ms
         self._deadline = deadline
-        # The local cache captures the key and maximum age at entry.
-        # Durable resolves also check for a mixer change before sharing.
-        self._generation = generation
+        # Read once, so one stamp gives the key and the maximum age.
         self._stamp = generation.stamp()
         # The catalogues this request's scope bound, which every answer it computes reads.
         conversion = current_conversion_catalogue()
         origin = current_catalogue()
-        self._local = (
+        self.active = (
             cache is not None
-            and not (cache.durable is not None and cache.durable.offline)
             and config.settings().response_cache_enabled
             and request.input.kind in ("raw_text", "parsed")
         )
-        self.active = self._local
-        self.durable: MemoRequest | None = None
-        durable = cache.durable if cache is not None and request.input.kind == "raw_text" else None
-        engine_model = config.settings().engine_model
-        if durable is not None and llm is not None:
-            # Injected clients may serve a different pin from the process default.
-            pin = getattr(llm, "model_name", None)
-            if isinstance(pin, str) and pin.strip():
-                engine_model = pin
-            else:
-                self.active = self._local = False
-                durable = None
-        self._build_commit = build_commit
         # Read once, so the key and the stored bytes agree.
         self._row_identities = cache is not None and cache.row_identities
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
@@ -272,7 +228,7 @@ class CacheScope:
                 build_commit=build_commit,
                 binder=binder.name,
                 model=binder.model,
-                engine_model=engine_model,
+                engine_model=config.settings().engine_model,
                 move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,
@@ -286,37 +242,12 @@ class CacheScope:
                 profile=answer_profile.current(),
                 identity_version=identity_version,
             )
-            if self.active or durable is not None
+            if self.active
             else None
         )
-        if durable is not None and self._scope is not None and request.input.kind == "raw_text":
-            # Gemini binds with this same client. Its process default may be unused.
-            if not injected_binder and binder.name == "gemini":
-                self._scope["model"] = engine_model
-            if isinstance(llm, LLM):
-                self._scope["thinking_level"] = llm.sampling_identity()["thinking_level"]
-            self.durable = durable.start(
-                memo_scope(
-                    self._scope,
-                    route=request.input.studio_routing,
-                    identity_version=identity_version,
-                ),
-                query=request.input.query,
-                today=today,
-                mixer_verified=mixer_verified,
-            )
-            if self.durable is not None:
-                self.active = True
-                self._scope["durable"] = self.durable.scope
-            else:
-                # A local answer without a shared generation could survive a purge.
-                self.active = self._local = False
-        self._recovery_key: tuple[int, str] | None = None
         self._layer1_lease: Lease | None = None
         # The reader layer 1 was looked up under (`lookup_raw`).
         self._layer1_reader: str | None = None
-        # The reader that read the query (`note_reader`), None for a blank query.
-        self._read_by: str | None = None
         self._layer2_lease: Lease | None = None
         # Normalised texts covered by the layer-2 key, set during key construction.
         self._keyed_texts: frozenset[str] = frozenset()
@@ -325,7 +256,6 @@ class CacheScope:
         self._served_timed_out = False
         self._served_degraded_leg = False
         self._served_storable = True
-        self._catalogue_drift = False
         # The entry both layers publish and its verdict, taken once its bytes are final
         # (`_finalise`).
         self._final: _Final | None = None
@@ -353,7 +283,7 @@ class CacheScope:
         ended before its answer was final. None too for an answer that passed its checks and
         that this request could not store, such as one without a lease or one that ended
         before `done`."""
-        if not self._local or self._outcome != "miss" or self._final is None:
+        if not self.active or self._outcome != "miss" or self._final is None:
             return None
         return self._final.refused or ("size" if self._oversized else None)
 
@@ -379,9 +309,6 @@ class CacheScope:
                 )
             except TimeoutError:
                 return None, None  # this request's deadline is spent. Proceed unleased
-            # Another lookup may have observed a purge while we were parked.
-            if not self._can_share():
-                return None, None
             if awaited is not None:
                 self._served_timed_out = awaited.timed_out
                 self._served_degraded_leg = awaited.degraded_leg
@@ -399,45 +326,10 @@ class CacheScope:
 
         A hit restores the response. The first miss gets the leader lease
         (`_acquire`), which publishes only when that reader reads the query
-        (`note_reader`). The durable memo is looked up and stored under the same reader.
+        (`note_reader`).
         """
         self._layer1_reader = reader
-        if self.durable is not None:
-            self.durable.scope["reader"] = reader
-            value = await self.durable.load()
-            if self._generation.stamp().key != self._stamp.key or not await mixer_verified(
-                self._generation
-            ):
-                self.durable.failed = True
-                return None
-            assert self._scope is not None
-            if value is not None:
-                try:
-                    hit = self._hit(value, query=query)
-                except (ValueError, TypeError, IndexError, AssertionError):
-                    self._outcome = "miss"
-                    self.durable.invalid_answer()
-                    logger.warning("Invalid memo entry, resolving afresh")
-                else:
-                    self._outcome = "hit memo"
-                    hit.diagnostics.engine_build = self._build_commit
-                    return hit
-            if not self.durable.can_share:
-                return None
-            # While PostgreSQL is unreachable, identical requests may join the
-            # same flight. Its key is disjoint from every known purge generation.
-            self._scope["purge_generation"] = self.durable.local_generation
-            # Freeze the last observed generation before computing an outage answer.
-            # Only a later successful database read can select this integer key.
-            previous = self.durable.outage_generation
-            if self.durable.unavailable and previous is not None and self._local:
-                key = layer1_key(
-                    query=query,
-                    reader=reader,
-                    scope={**self._scope, "purge_generation": previous},
-                )
-                self._recovery_key = (previous, key)
-        if not self._local:
+        if not self.active:
             return None
         assert self._scope is not None
         value, self._layer1_lease = await self._acquire(
@@ -448,9 +340,7 @@ class CacheScope:
     async def note_reader(self, reader: str) -> None:
         """Record the reader that read the query. One other than the reader layer 1 was
         looked up under, such as the fallback after a parser call failed, abandons the
-        layer-1 lease and leaves the durable memo unwritten (`_publish`), so its answer is
-        never stored under another reader's key."""
-        self._read_by = reader
+        layer-1 lease, so its answer is never stored under another reader's key."""
         if self._layer1_lease is None or reader == self._layer1_reader:
             return
         assert self._cache is not None
@@ -461,7 +351,7 @@ class CacheScope:
             logger.exception("response cache abandon failed")
 
     def _hit(self, value: bytes, *, query: str) -> ResolveResponse:
-        """Restore a plain entry, as the durable memo stores it and as layer 1's decompresses.
+        """Restore a layer-1 entry, decompressed.
 
         A lookup expands and loads its entry in one step on the event loop, so the process
         holds one expanded entry at a time, however many hits arrive together."""
@@ -522,10 +412,10 @@ class CacheScope:
         stretches, so an answer whose model call read any other words of the query is not
         stored. The first miss owns the layer-2 lease (`_acquire`). A request under
         reduced cache layers looks up nothing here (`ResponseCache.reduced_layers`)."""
-        if not self._local:
+        if not self.active:
             return None
         assert self._cache is not None and self._scope is not None
-        if self._cache.reduced_layers or not self._can_share():
+        if self._cache.reduced_layers:
             return None
         self._keyed_texts = _held_texts(
             (
@@ -591,13 +481,6 @@ class CacheScope:
         it. Published timeout and degraded-leg status combine this run's and the leader's
         flags.
         """
-        if self.durable is not None and isinstance(event, ResponseEvent):
-            # The warning names the particular build, unlike the content key.
-            self._catalogue_drift = any(
-                w.code == "catalogue_index_drift" for w in event.response.diagnostics.warnings
-            )
-        if self.durable is not None and isinstance(event, DoneEvent):
-            self.note_health(timed_out=event.timed_out, degraded_leg=event.degraded_leg)
         if isinstance(event, ResponseEvent):
             self._final = self._finalise(event.response)
             await self._publish(layer=2, final=self._final)
@@ -644,52 +527,17 @@ class CacheScope:
             return replace(final, refused="degraded_leg")
         return replace(final, refused="read_cut") if self._request_reads.cut else final
 
-    def _can_share(self) -> bool:
-        """A flight cannot cross a purge or a change in database availability."""
-        if self.durable is None:
-            return True
-        assert self._scope is not None
-        return self.durable.can_share and self.durable.local_generation == self._scope.get(
-            "purge_generation"
-        )
-
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
         """Publish `final` to this request's lease on `layer`, if it has one.
 
         Cache errors are logged and never reach the pipeline. Both layers publish the one
-        entry and verdict (`_finalise`). Publishing layer 1 also stores the answer in the
-        durable memo, when the reader looked up is the one that read the query
-        (`note_reader`) and the run had no model sample refused
-        (`MemoRequest.sample_refused`). Such an answer is not stored on layer 2 either, where
-        a later request would take it without the mark. Followers waiting there still get it,
-        with the verdict that it is not storable. An answer whose plain size is over
+        entry and verdict (`_finalise`). An answer whose plain size is over
         `MAX_PLAIN_ENTRY_BYTES` reaches followers under its own verdict and is not stored.
-        Layer 2 abandons its lease when the answer used request text absent
-        from the key (`_unkeyed_words`). Entry lifetime comes from the generation stamp
+        Layer 2 abandons its lease when the answer used request text absent from the key
+        (`_unkeyed_words`). Entry lifetime comes from the generation stamp
         captured before lookup.
         """
-        if self.durable is not None and (
-            self._generation.stamp().key != self._stamp.key
-            or not await mixer_verified(self._generation)
-        ):
-            self.durable.failed = True
-            await self._abandon_leases()
-        answer = None
-        if layer == 1 and self.durable is not None:
-            if (
-                self._read_by is not None
-                and self._read_by == self._layer1_reader
-                and not self.durable.sample_refused
-                and final.refused is None
-                and not self._catalogue_drift
-                and not self._request_reads.cut
-                and not self._fallbacks.reasons
-                and not self._timed_out
-                and not self._degraded_leg
-            ):
-                answer = final.encoded[0]
-            await self.durable.publish(answer)
-        if not self._local:
+        if not self.active:
             return
         assert self._cache is not None
         lease = self._layer1_lease if layer == 1 else self._layer2_lease
@@ -697,28 +545,13 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
-            if not self._can_share():
-                await self._abandon_leases()
-                return
             if layer == 2 and self._unkeyed_words():
                 # The answer used text absent from the key. Followers rerun with their wording.
                 self._layer2_lease = None
                 await self._cache.abandon(lease)
                 return
             entry = final.compressed
-            if self._recovery_key is not None and answer is not None and final.fits:
-                assert self.durable is not None
-                generation, key = self._recovery_key
-                if self.durable.memo.last_generation == generation:
-                    await self._cache.retain_for_recovery(
-                        key, entry, len(entry), max_age_s=self._stamp.max_age_s
-                    )
             storable = final.refused is None
-            if self.durable is not None:
-                # Without a purge generation we can only serve current waiters.
-                storable = storable and not self.durable.unavailable
-                if layer == 2:
-                    storable = storable and not self.durable.sample_refused
             kept = await self._cache.publish(
                 lease,
                 entry,

@@ -56,7 +56,6 @@ from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, NoSpendScope, service_scope
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import _UniversalBindOutput
@@ -218,15 +217,12 @@ async def _isolated[T](call: Coroutine[Any, Any, T]) -> T:
     except NoSpendScope:
         call.close()
         raise
-    # A comparison model's revision is not an input to the served answer.
-    token = active_request.set(None)
     spend_token = SPEND_SCOPE.set(scope)
     try:
         with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
             return await call
     finally:
         SPEND_SCOPE.reset(spend_token)
-        active_request.reset(token)
 
 
 def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
