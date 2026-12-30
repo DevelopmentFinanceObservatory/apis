@@ -82,13 +82,7 @@ def _verify_request(
 ) -> Verification:
     return verify_analysis(
         body,
-        source=LiveRootSource(
-            deps=deps,
-            recipes=current.recipe_store,
-            render=False,
-            defer_renders=True,
-            settled={},
-        ),
+        source=LiveRootSource(deps=deps, recipes=current.recipe_store),
         stores=analysis_stores(current, deps=deps),
         bounds=analysis_bounds(current),
         charge=verification_charge(current, deps),

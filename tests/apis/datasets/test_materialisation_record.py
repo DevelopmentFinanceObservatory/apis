@@ -1,9 +1,9 @@
-"""Tests the materialisation record `serve_current` writes: one `datasets.materialisation` row
-per run, the same dependency fingerprint whichever entry point ran it, and a head that names
+"""Tests the materialisation record of a v1 build (`serve.serve_definition`): one `datasets.materialisation` row
+per run, the same dependency fingerprint whichever trigger ran it, and a head that names
 the run that produced it. `LiveHeadStore` inserts the row and moves the head in one
 transaction, so a head write that fails leaves no row behind.
 
-The materialiser, `serve_current` and the Postgres writers are real. The graph, SDMX and
+The materialiser, the record stages and the Postgres writers are real. The graph, SDMX and
 artifact store are fakes, and the store is `FakeVersionRecordDatasetStore`.
 """
 
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import timedelta
 from typing import cast
 
 import httpx
@@ -19,13 +18,11 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import build_identity_document, to_materialisation_request
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import MintOptions, Scope
-from dfo_apis.datasets.serving.heads.current import serve_current
-from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.serving.reads.frame_rendering import Trigger
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import Trigger
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -43,6 +40,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
 from tests.apis.datasets._single_statvar_doubles import _CSV_BODY, _coverage_service
 from tests.apis.datasets._statvar_feed import _FACET, _STAT_VAR, _STAT_VAR_REF
+from tests.apis.datasets._v1_records import RecordingDeps, record_build
 from tests.apis.datasets._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
@@ -82,15 +80,14 @@ def _graph_with_refresh_date() -> FakeMintGraphReader:
     )
 
 
-def _deps(version_store: FakeVersionRecordDatasetStore) -> DefinitionDeps:
+def _deps(version_store: FakeVersionRecordDatasetStore) -> RecordingDeps:
     store = FakeDatasetStore()
     graph = _graph_with_refresh_date()
-    return DefinitionDeps(
+    return RecordingDeps(
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         graph=graph,
         sdmx=_sdmx(),
-        # A rebuild of a rendering call renders from the stored frame it recorded.
         artifact_store=_InventoryRecordingArtifactStore(
             inventory=LiveArtifactInventory(store=version_store)
         ),
@@ -106,13 +103,10 @@ def _deps(version_store: FakeVersionRecordDatasetStore) -> DefinitionDeps:
         version_writer=LiveVersionRecordWriter(store=version_store),
         snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_store=LiveHeadStore(store=version_store),
-        # Every call probes and rebuilds, so each trigger materialises once.
-        head_recheck_interval=timedelta(0),
-        head_max_age=timedelta(0),
     )
 
 
-def _registered(deps: DefinitionDeps) -> tuple[StoredDefinition, MaterialisationRequest]:
+def _registered(deps: RecordingDeps) -> tuple[StoredDefinition, MaterialisationRequest]:
     """The stored definition a `statvar_set` mint of `_STAT_VAR_REF` registers, and its request
     (`kinds.statvar_set.mint_statvar_set`)."""
     scope = Scope.model_validate(
@@ -138,13 +132,7 @@ def _registered(deps: DefinitionDeps) -> tuple[StoredDefinition, Materialisation
     return stored, request
 
 
-_TRIGGERS: tuple[tuple[Trigger, MintOptions | None], ...] = (
-    ("mint", MintOptions(bundle=False)),
-    ("get", MintOptions(bundle=False)),
-    ("options", None),
-    ("refresh", MintOptions(bundle=False)),
-    ("worker", MintOptions(bundle=False)),
-)
+_TRIGGERS: tuple[Trigger, ...] = ("mint", "get", "options", "refresh", "worker")
 
 
 @pytest.fixture
@@ -172,19 +160,18 @@ def test_every_trigger_records_one_run_with_the_same_dependencies_and_the_head_n
     deps = _deps(version_store)
     stored, request = _registered(deps)
 
-    for trigger, options in _TRIGGERS:
-        serve_current(
+    for trigger in _TRIGGERS:
+        record_build(
             stored,
-            resolve_requests=lambda: [request],
-            options=options,
+            requests=[request],
             trigger=trigger,
             deps=deps,
             trace_id=f"trace-{trigger}",
         )
 
     rows = _materialisation_rows(version_store)
-    assert [row["trigger"] for row in rows] == [trigger for trigger, _ in _TRIGGERS]
-    assert [row["trace_id"] for row in rows] == [f"trace-{trigger}" for trigger, _ in _TRIGGERS]
+    assert [row["trigger"] for row in rows] == list(_TRIGGERS)
+    assert [row["trace_id"] for row in rows] == [f"trace-{trigger}" for trigger in _TRIGGERS]
     dependencies = rows[0]["dependencies"]
     assert all(row["dependencies"] == dependencies for row in rows)
     assert isinstance(dependencies, Mapping)
@@ -215,14 +202,7 @@ def test_a_new_manifest_trace_carries_the_run_generation_stamp_and_source_tokens
     deps = _deps(version_store)
     stored, request = _registered(deps)
 
-    manifest = serve_current(
-        stored,
-        resolve_requests=lambda: [request],
-        options=MintOptions(bundle=False),
-        trigger="mint",
-        deps=deps,
-        trace_id=None,
-    )
+    manifest = record_build(stored, requests=[request], trigger="mint", deps=deps).manifest
 
     (row,) = _materialisation_rows(version_store)
     assert manifest.trace["graph_revision"] == deps.graph.generation_stamp().token

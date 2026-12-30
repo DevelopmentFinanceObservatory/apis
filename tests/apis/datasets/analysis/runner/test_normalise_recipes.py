@@ -48,7 +48,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.models.recipe import recipe_body_bytes
-from dfo_apis.datasets.serving.heads.kinds.spec_id import served_identity
+from dfo_apis.datasets.serving.reads.served_definition import served_identity
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.recipes import restore, upgrades
 from dfo_apis.maintenance.recipes.restore import run_normalise_recipes
@@ -471,11 +471,9 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", run)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.presentation.store.provider.close_shared_pool", lambda: None)
@@ -4224,11 +4222,9 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", refuse)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.presentation.store.provider.close_shared_pool", lambda: None)
@@ -4363,7 +4359,6 @@ def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
 
     monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", unreached)
     monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", unreached)
-    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", unreached)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", unreached)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}", "--survey"]
 
@@ -4465,18 +4460,16 @@ def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
     capsys: pytest.CaptureFixture[str],
 ):
     """data-mcp's `get_data` records a scoped root's `dataset.spec_id` as the id the mint served
-    (`kinds.spec_id.served_identity`: the scope applied, then the code index's canonical form,
+    (the scope applied, then the code index's canonical form,
     which here binds two slots). That served definition is a fixed point of the recorded scope,
     so the run clears the scope and writes the row at version 2 under its stored hashes."""
     stores = Stores()
     posted = recompute_identity(_posted_aid_identity())
     scope = Scope.model_validate(_SCOPE)
-    served = served_identity(posted.identity, scope=scope, code_index=get_index())
+    scoped = recompute_identity(apply_scope_surgery(posted.identity, scope=scope))
+    served = served_identity(scoped.identity, code_index=get_index())
     assert served is not None
-    assert (
-        served.spec_id
-        != recompute_identity(apply_scope_surgery(posted.identity, scope=scope)).spec_id
-    )
+    assert served.spec_id != scoped.spec_id
     old = _scoped_row(stores, registered=dict(served.identity), spec_id=served.spec_id)
 
     assert _run(stores) == 0

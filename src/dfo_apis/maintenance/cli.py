@@ -498,8 +498,7 @@ two buckets.
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
 run. A version whose working object has gone ends its `hold` rows. It then recovers v2 jobs
-(`dispatch.recover_jobs`) within one budget, `dispatch.RECOVER_JOBS_BUDGET` (two minutes), in
-this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs per queue whose lease lapsed or
+(`dispatch.recover_jobs`) in this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs per queue whose lease lapsed or
 whose task create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
 again under the same name. Second, up to as many queued jobs per queue left unclaimed for
 `jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first, and at most
@@ -516,15 +515,13 @@ otherwise each is a warning. A listing of one queue's jobs that the store cannot
 leaves that queue's jobs of that step to the next run, goes on one
 `datasets_job_listings_failed` `ERROR` line, and fails the run; the other queue's jobs are
 still recovered. Reads and joins never look a task up, so this run is what
-recovers a lost task. Each step has its own share of the budget, `dispatch.RECOVER_LOOKUPS_SHARE`
-for the second and `dispatch.RECOVER_FILE_JOBS_SHARE` for the third, and time a step leaves
-unspent passes to the next. A queue whose create or lookup times out gets no further call in that
-step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+recovers a lost task. A queue whose create or lookup
+times out, or that has `dispatch.QUEUE_FAILURES_MAX` calls fail or take longer than
+`dispatch.SLOW_CALL_SECONDS`, is not called again in that step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
-day) ago, and dispatches each. Once less than a second of the budget is left it starts no further
-call, counts the file jobs it did not dispatch as skipped, and leaves the rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+day) ago, and dispatches each. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
 left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
 `DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It then checks each withdrawal with no purge
@@ -564,13 +561,13 @@ dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
-(`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
+(`operations.store.fail_abandoned_operations`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
 `operation_retention_days`, then the refused sums analysis roots recorded
 (`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
 (`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
-older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
+older than `head_store.FILE_READ_RETENTION`
 (`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
 the four counts. When failing the abandoned rows or deleting the rows, the refusals or the reads
 fails, it writes the line with that count null, writes a `datasets_maintenance_failed` line
@@ -1066,27 +1063,10 @@ nothing. An id that is not a share id gets one `presentation_share_take_down_ref
 line and exits 1 without opening the store. It reads the Presentation store's runtime database
 settings.
 
-`render-ahead` runs daily from the maintenance Job's schedule, and by hand after a deploy or a
-graph release that changes the code index or `versions.RENDER_FORMAT`, either of which leaves
-every recorded groupby sum and party-totals cut behind (`render_ahead`). For each dataset whose links an analysis root read
-within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, read latest first, it renders from the
-dataset's head the renderings read in that window that the head does not record under the
-serving stamp, at most `DATASETS_RENDER_AHEAD_PER_HEAD` per dataset and
-`DATASETS_RENDER_AHEAD_MAX` in all, starting none after `RENDER_AHEAD_BUDGET`. It writes one
-`datasets_render_ahead_run` line with the counts and exits 1 when a render failed or the store
-is unreachable. A second run renders nothing. A dataset whose head moves during the run is
-passed over. It builds the worker's dependencies (`operations.worker_app`), so it runs only
-where the worker's rendering settings are set: `DFO_PUBLIC_SITE_URL` and
-`DFO_SITE_DATASET_LINKS`, which enter every rendition token, `DATASETS_GRAPH_BASE_URL`,
-`DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL`, the served graph release and
-`ORIGIN_CATALOGUE_URI`, beside the buckets and the database. The maintenance Job includes them
-and the worker's 6 GiB.
-
 Each task builds only what it uses from the environment the Job sets, so none reads a setting
-of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions` and
-`render-ahead` are the exceptions: the first loads frames as the Presentation service does, and
-its execution passes the service's graph and catalogue settings, and the second renders as the
-worker does.
+of the API surfaces, such as `DFO_PUBLIC_SITE_URL`. `remint-card-descriptions`
+is the exception: it loads frames as the Presentation service does, and its execution passes the
+service's graph and catalogue settings.
 """
 
 from __future__ import annotations
@@ -1129,7 +1109,6 @@ from dfo_apis.maintenance.references import (
     reference_gate,
     take_down_share,
 )
-from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.reporter_verdicts import backfill_reporters_combined
 from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
@@ -1744,10 +1723,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="restore a row though it changed since the run",
     )
     restore.set_defaults(run=restore_recipes)
-    tasks.add_parser(
-        "render-ahead",
-        help="render from each dataset's head the sums and cuts analysis roots read recently",
-    ).set_defaults(run=render_ahead_command)
     references = tasks.add_parser(
         "list-frame-references",
         help=(

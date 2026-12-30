@@ -14,7 +14,7 @@ import os
 import threading
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO, override
 
@@ -174,8 +174,6 @@ def build_deps(
         code_index=get_index(),
         rate_cache=RateTableCache(),
         coverage=coverage(years),
-        head_recheck_interval=timedelta(0),
-        head_max_age=timedelta(0),
     )
 
 

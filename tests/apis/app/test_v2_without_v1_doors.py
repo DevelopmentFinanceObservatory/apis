@@ -210,7 +210,6 @@ def _install_surfaces(
             cell.set(None)
 
     monkeypatch.setattr(datasets, "open_deps", open_deps)
-    monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     allowance = Ledger()
     present = presentation.presentation_surface

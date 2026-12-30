@@ -33,7 +33,6 @@ from dfo_apis.v2.runtime import RuntimeCell
 from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import saved_frame_replacement_problem
 from dfo_apis.v2.work import page_handler
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 STORED_DOWNLOAD_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/download"
 STORED_FILE_PATH = (
@@ -93,7 +92,7 @@ def _resolve(runtime, *, dataset_id: str, version_id: str, digest: str | None) -
                 next(iter(files), None),
             )
 
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             result = read_saved_file(
                 tx,

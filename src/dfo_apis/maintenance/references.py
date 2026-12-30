@@ -644,7 +644,7 @@ def reference_citers(
       `CITED_FRAMES_HOLDER`.
     - A slot whose served frame is not the frame its card revision records also cites the
       recorded frame, under the card's `component` holder: a read draws it `stale` when the
-      served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
+      served frame cannot be drawn (`slots._serve_live`), and the share's write pinned it for
       the component."""
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder

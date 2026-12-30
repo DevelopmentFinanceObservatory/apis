@@ -29,7 +29,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.execution import v2_jobs
-from dfo_apis.datasets.execution.definition import resolve_spec_requests
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
@@ -40,8 +39,6 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.heads.kinds import spec_id
-from dfo_apis.datasets.serving.heads.kinds.spec_id import WindowOverCap
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -53,16 +50,14 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
-    ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
-from dfo_apis.datasets.serving.reads import other_amounts
+from dfo_apis.datasets.serving.reads import other_amounts, served_definition
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.served_definition import rehydrate_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
-from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
-from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.models.terms.scope_window import WindowTooLong
+from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable, ExcludedByRegistry
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -794,9 +789,9 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     assert stored is not None
     assert recorded["identity"] == legacy_build_definition(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
-    # The v1 doors still refuse the version 2 id.
+    # The version 1 member resolution refuses the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
-        resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
+        rehydrate_stored(stored, deps=rig.deps)
 
 
 def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
@@ -1241,27 +1236,24 @@ def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
 
 @dataclass
 class _SlowEnqueue:
-    """A Cloud Tasks create that takes `seconds`, or times out at the timeout it is given."""
+    """A Cloud Tasks create that takes a while. `calls` counts the creates and `running` those
+    still running."""
 
-    seconds: float
-    timeouts: list[float]
+    calls: int = 0
     running: int = 0
 
 
 def _slow_enqueue(
     monkeypatch: pytest.MonkeyPatch, tasks: FakeTaskClient, seconds: float
 ) -> _SlowEnqueue:
-    slow = _SlowEnqueue(seconds=seconds, timeouts=[])
+    slow = _SlowEnqueue()
     enqueue = tasks.enqueue
 
     def slowed(**kwargs):
-        timeout = kwargs.get("timeout", seconds)
-        slow.timeouts.append(timeout)
+        slow.calls += 1
         slow.running += 1
         try:
-            time.sleep(min(seconds, timeout))
-            if timeout < seconds:
-                raise TimeoutError("the task create timed out")
+            time.sleep(seconds)
             return enqueue(**kwargs)
         finally:
             slow.running -= 1
@@ -1274,7 +1266,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     store, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
     """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
-    the recovery runs once under the full Cloud Tasks budget and has ended when the route
+    the recovery runs once and has ended when the route
     answers, which, past the wait, claims none."""
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
@@ -1295,9 +1287,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in read.headers
     assert running == 0
-    # One create, given what is left of the recovery's Cloud Tasks budget, well past the wait.
-    [timeout] = slow.timeouts
-    assert ENQUEUE_TIMEOUT_SECONDS - 1 < timeout <= ENQUEUE_TIMEOUT_SECONDS
+    assert slow.calls == 1
     # The route 8 dispatch, then the recovery's create of the same submission.
     assert enqueued == [(job["id"], 0), (job["id"], 0)]
 
@@ -2228,7 +2218,7 @@ def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
     stored = rig.deps.spec_reader.read_definition(served)
     assert stored is not None
     canonical = recompute_identity(stored.identity)
-    monkeypatch.setattr(spec_id, "served_identity", lambda *_, **__: canonical)
+    monkeypatch.setattr(served_definition, "served_identity", lambda *_, **__: canonical)
     if case != "bound-by-the-build":
         _sql(
             "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
@@ -3267,22 +3257,11 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     ("exc", "status", "code", "pointer"),
     [
         pytest.param(
-            WindowOverCap(
-                pointer="/input/scope/window",
-                start_year=1960,
-                end_year=2060,
-                too_long=WindowTooLong(
-                    read=TimeWindow(start_year=1960, end_year=2060),
-                    years=101,
-                    cap=80,
-                    first_year=1960,
-                    last_year=2087,
-                ),
-            ),
+            CapabilityUnavailable(detail="no unit", pointer="/input/definition"),
             400,
             "request_invalid",
-            "/input/scope/window",
-            id="window",
+            "/input/definition",
+            id="request-invalid",
         ),
         pytest.param(
             GraphDeadlineExceededError("deadline"), 504, "deadline_exceeded", None, id="graph"

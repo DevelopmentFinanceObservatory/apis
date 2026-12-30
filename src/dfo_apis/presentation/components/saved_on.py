@@ -24,7 +24,6 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
 from dfo_data_tools.assembler.core.frame_view import dimension_columns, hashable_cell
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.store import Tier
@@ -117,7 +116,7 @@ class SavedOn:
         from dfo_apis.presentation.reads.withdrawn import draws_withdrawn
 
         pair = (self.frame.spec_id, self.frame.content_version)
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        with self.datasets.transaction() as tx:
             found = equivalent_frame_versions(tx, [pair]).get(pair)
             version = v2_versions.get_version(tx, found[1]) if found is not None else None
             if version is None:

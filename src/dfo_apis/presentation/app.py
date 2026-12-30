@@ -16,16 +16,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
 
 from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.serving.operations.jobs import Job
-
-if TYPE_CHECKING:
-    from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
@@ -63,7 +59,6 @@ def presentation_surface(
     share_store: ShareStore | None = None,
     allowances: SharedAllowanceLedger | None = None,
     caller_settings: CallerSettings | None = None,
-    newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     dataset_store: DatasetStore | None = None,
     check_frame: FrameCheck | None = None,
@@ -76,9 +71,7 @@ def presentation_surface(
     opens with a share store given or with no `revision_store` given, and builds whichever of
     the three is left out. `snapshot_reader` reads the version records history entries take
     their retention from. `vocabulary_source` gives the words cards' descriptions are composed
-    from, and defaults to a `LiveVocabularySource` over the code index. `newest_frames` answers
-    a live share slot's check for newer data (`dfo_apis.presentation.reads.newest_frames`). With
-    none, every live slot serves its card's frame and states it stale. `dispatch_pass`
+    from, and defaults to a `LiveVocabularySource` over the code index. `dispatch_pass`
     dispatches the pass job a share write's settle inserts. Without one the job waits for the
     `recover` task. `dataset_store` is where a v2 answer's share reads its datasets
     (`dfo_apis.presentation.shares.search_parts`), the built frame store's when left out with no
@@ -106,7 +99,6 @@ def presentation_surface(
             revision_store=revision_store,
             frame_store=frame_store,
             snapshot_reader=snapshot_reader,
-            newest=newest_frames,
             dispatch_pass=dispatch_pass,
             vocabulary_source=vocabulary_source,
             allowances=allowances,

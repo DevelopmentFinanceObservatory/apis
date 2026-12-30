@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SMOKE_COUNTS = {
     "requests": 9,
     "operations_finished": 2,
-    "operations_of_other_trees": 1,
     "operations_polled": 2,
     "shares_written": 1,
     "shares_read": 2,

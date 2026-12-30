@@ -78,7 +78,7 @@ def without_withdrawn_titles(
     drawings = [each for each in components if _title(each) and may_come_from_card(each)]
     if not pages and not drawings:
         return list(components)
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         shares = _titled_shares(tx, pages)
         mapped = legacy_cards(tx, drawings)
         cards = {
@@ -105,7 +105,7 @@ def without_withdrawn_titles(
     # Read after the payloads, which can take long, so that a withdrawal meanwhile counts.
     withheld: set[FrameRef] = set()
     if copied:
-        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        with datasets.transaction() as tx:
             withheld = withheld_frames(tx, set(copied.values()))
     return [
         _untitled(each)
@@ -263,25 +263,25 @@ def _without_title(
         return set()
 
     def slots(share_ids: Set[str]) -> dict[str, SlotCards]:
-        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        with presentation.transaction() as tx:
             return slot_cards(tx, share_ids)
 
     def drawn(cards: Sequence[CardRevision]) -> dict[CardRevision, set[VersionReference]]:
-        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        with presentation.transaction() as tx:
             return card_versions(tx, cards)
 
     def served(
         numbers: Mapping[str, Set[int]],
     ) -> dict[str, dict[int, set[VersionReference]]]:
-        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        with presentation.transaction() as tx:
             return slot_versions(tx, numbers)
 
     def removed(components: Set[str]) -> set[str]:
-        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        with presentation.transaction() as tx:
             return removed_by_operator(tx, components)
 
     def withdrawn(references: Set[VersionReference]) -> set[VersionReference]:
-        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        with datasets.transaction() as tx:
             return withdrawn_among(tx, references)
 
     readings = _readings(presentation, list(shares.values()))

@@ -21,7 +21,6 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
 from dfo_apis.stores.database.connection import ConnectionSettings
-from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
@@ -41,7 +40,7 @@ from dfo_data_tools.platform.runtime.config import (
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.
-DEFAULT_OPERATION_DEADLINE_SECONDS = 36_000
+DEFAULT_OPERATION_DEADLINE_SECONDS = 33_000
 DEFAULT_MATERIALISE_WAIT_SECONDS = 30
 _MIB = 2**20
 # The work threads Studio keeps when the outside seats are unset, and the most of the outside
@@ -73,13 +72,11 @@ ARROW_FOLD_BYTES_PER_ROW = 600
 # 2,000,000 rows.
 ARROW_FOLD_BYTES_PER_GROUP = 800
 # Bytes a row of a version's frame-layout Parquet file is allowed when the operations worker's
-# one-holder ledger is sized to have a move facts refill, which has the file whole beside the
-# stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
-# size, so a refill whose recorded file passes it may price past the ledger, which settles the
-# link's facts as none (`operations.move_facts_refill`). The render's frame file of a CRS-like
+# one-holder ledger is sized for a file whole beside the stored frame and a fold of it
+# (`file_fold_bytes_bound`). The render's frame file of a CRS-like
 # frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
-REFILL_FILE_BYTES_PER_ROW = 100
+FILE_BYTES_PER_ROW = 100
 # Peak bytes `dfo_data_tools.materialise.output.formats.read_frame1` uses per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
@@ -115,9 +112,9 @@ def stored_render_bytes(
     )
 
 
-def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
-    """The most bytes a move facts refill of a version of `rows` recorded rows prices
-    (`pricing.facts_refill`) when its file has at most `REFILL_FILE_BYTES_PER_ROW` a row: the
+def file_fold_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
+    """The bytes of one holder that has a stored frame of `rows` recorded rows, a fold of it and
+    a file of the version at `FILE_BYTES_PER_ROW` a row: the
     stored frame's read, a render's share of `rows` or a frame1 document's decode within
     `frame1_max_bytes`, whichever is larger, the summed read's fold of at most `fold_max_rows`
     rows kept one group a row, and the file."""
@@ -127,7 +124,7 @@ def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) 
     )
     folded = min(rows, fold_max_rows)
     fold = folded * (ARROW_FOLD_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_GROUP)
-    return frame + fold + rows * REFILL_FILE_BYTES_PER_ROW
+    return frame + fold + rows * FILE_BYTES_PER_ROW
 
 
 def stored_render_rows_fitting(
@@ -174,12 +171,12 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
 # fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
 # maintenance job have one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
 # repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits the larger of a
-# render of 2,000,000 rows that folds them all to one group a row and a move facts refill of
-# such a version (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
-# and 2,000,000 folded rows at 1,400, 3,071 MiB. The refill is the larger, 3,341 MiB: the stored
+# render of 2,000,000 rows that folds them all to one group a row and one that has a
+# file of such a version beside its frame and fold (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
+# and 2,000,000 folded rows at 1,400, 3,071 MiB. The second is the larger, 3,341 MiB: the stored
 # frame's read at the 480 MiB a frame1 decode within the cap uses, above the render's 401 MiB
 # share, 2,000,000 folded rows at 1,400 and a file of 2,000,000 rows at
-# `REFILL_FILE_BYTES_PER_ROW` (`refill_bytes_bound`). The worker idles at about 1,190 MiB on dev,
+# `FILE_BYTES_PER_ROW` (`file_fold_bytes_bound`). The worker idles at about 1,190 MiB on dev,
 # the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,531 MiB
 # of the instance's 6,144. At 3,000,000 rows the ledger is 4,845 MiB, 6,035 MiB with the idle
 # process; past 3,068,663 rows the two pass 6 GiB.
@@ -390,10 +387,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     async_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
-    # Read executor threads: snapshot, observations, operations polls, members, pin, register,
-    # recipe, and head hits. A same-sized semaphore refuses retryable 503 when full.
-    read_max_concurrency: int = Field(default=8, ge=1)
-
     # Work executor threads: mints, rebuilds, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
@@ -492,28 +485,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
-    # Analysis executor threads (`dfo_apis.datasets.analysis.runner`): recipe trees the runner
-    # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
-    # frames, computes and stores under one ledger reservation priced from its roots' records
-    # and its verbs (`pricing.analysis`), refused past its caller's class cap. A
-    # verification leaves one thread free and reserves as the outside class without waiting, so
-    # settings that set `verify_principal` refuse to load with fewer than 2 threads.
-    analysis_max_concurrency: int = Field(default=2, ge=1)
-
-    # Analysis keying threads (`dfo_apis.datasets.analysis.runner`): a run's roots resolved, its key
-    # taken and its stored answer read, before it takes an analysis thread. A request waits up to
-    # 5 seconds for one, four requests to a thread, so a burst of stored answers queues here and
-    # meets no 503 of a busy analysis executor. A warm key reads a few rows, and a cold one can serve a root's
-    # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
-    analysis_key_max_concurrency: int = Field(default=4, ge=1)
-
-    # Stale heads one settle job rebuilds inline, the first the request names once every head
-    # is judged. Every other stale head is submitted as an operation before they start, and
-    # the request answers 202 naming them. At 1 a request settling several stale heads does
-    # the inline work of one definition GET of a stale head, so the settle jobs at the default
-    # concurrency have at most 2 inline rebuilds. At 0 every rebuild is submitted.
-    analysis_settle_inline_rebuilds: int = Field(default=1, ge=0)
-
     # The maximum nodes in one tree, steps and roots, after each derived root is expanded into
     # its stored recipe.
     analysis_max_nodes: int = Field(default=64, ge=1)
@@ -560,46 +531,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # since a retry walks again.
     member_read_seconds: float = Field(default=60, gt=0)
 
-    # Seconds before the next GET probes facet currency again. Default 900s keeps probes below
-    # upstream weekly-to-monthly release cadence.
-    head_recheck_seconds: int = Field(default=900, ge=1)
-
-    # Maximum head age before rebuilding. Catches count- and date-invariant value corrections.
-    head_max_age_seconds: int = Field(default=86_400, ge=1)
-
-    # Maximum age of a head keyed on an import (`dfo_data_tools.materialise.run.dependencies.run_imported_data`),
-    # which serves while the bound graph release includes that import and rebuilds once it
-    # includes another. Bounds a Spanner edit without an import and a catalogue change
-    # outside any import.
-    head_imported_data_max_age_seconds: int = Field(default=604_800, ge=1)
-
-    # Maximum age of a head `GET /api/datasets/{id}` serves at once past the recheck window,
-    # counted from its last materialisation, while a head check runs on the worker
-    # (`current.serve_stored_head`). An older head takes the checked path in the request.
-    # Always greater than `head_max_age_seconds` and `head_imported_data_max_age_seconds`, so
-    # the worker makes the rebuild of a head past either limit. The default is twice the
-    # imported-data age, since a head check that only confirms a head leaves `materialised_at`
-    # alone, and an import-keyed head would otherwise pass both limits together.
-    head_serve_stale_max_age_seconds: int = Field(default=1_209_600, ge=1)
-
-    # How long an analysis root's read of a groupby sum or party-totals cut keeps that
-    # rendering in the render ahead of a new head (`dfo_apis.datasets.serving.heads.render_ahead`): a rendering read
-    # within it is rendered from the new head before a reader asks, and one read earlier is not.
-    render_ahead_read_window_seconds: int = Field(default=1_209_600, ge=1)
-
-    # The most renderings one render ahead makes from one head: the worker's after an operation
-    # that materialised a version, and `datasets-maintenance render-ahead` per dataset, latest
-    # read first. 0 renders nothing ahead.
-    render_ahead_per_head: int = Field(default=16, ge=0)
-
-    # The most renderings one `datasets-maintenance render-ahead` run makes across datasets.
-    render_ahead_max: int = Field(default=200, ge=0)
-
-    # How long before a read working-tier file's retention ends the read queues its renewal
-    # (`dfo_apis.datasets.serving.operations.renewal`): a read root rendering's frame and file, a stored
-    # analysis answer's frame file, and a file download. 0 renews nothing ahead.
-    renew_margin_seconds: int = Field(default=604_800, ge=0)
-
     # New pinned copies the pin door, the share routes and components without an account make per UTC day
     # (`dfo_apis.datasets.admission.retention_admission`), a budget spent as an limit is
     # (`dfo_apis.datasets.admission.allowance`). A repin of an already pinned artefact and a serving-frame copy
@@ -628,22 +559,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # header.
     graph_token: str = Field(default="")
 
-    # The queue's `max_attempts`, which `infra` sets from the queue's `max_attempts` local
-    # (3). The worker marks the operation failed on its final transient attempt. It caps the
-    # runs of one submission across the queue's retries and the worker's retry tasks.
-    operation_max_attempts: int = Field(default=3, ge=1)
-
-    # How long after a submission's first run failed transiently and released its row the
-    # worker schedules the operation's next run, as a new task (`operations.worker_app`). A
-    # crashed run releases nothing and waits for the queue's backoff instead.
-    operation_retry_delay_seconds: int = Field(default=60, ge=1)
-
-    # The same delay after any later run of the submission fails, so its runs span an outage of
-    # several minutes. It stays below the queue's 1,680-second backoff, so the retry task runs
-    # before the queue would have redelivered.
-    operation_retry_later_delay_seconds: int = Field(default=900, ge=1)
-
-    # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
+    # Maximum live pending and running builds. `LiveJobStore` refuses a new worker build at it.
     operation_backlog_max: int = Field(default=20, ge=1)
 
     # Whether background builds have a separate queue, read from the task client's
@@ -663,7 +579,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # from the queue's locals as
     #   attempts x (ceil(backlog_max / dispatch_concurrency) x dispatch_deadline
     #     + dispatch_deadline) + (attempts - 1) x backoff + margin
-    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 1,680 + 240 = 36,000 s.
+    # = 3 x (ceil(20 / 4) x 1,800 + 1,800) + 2 x 180 + 240 = 33,000 s, and sets 36,000 s where
+    # the queue still waits 1,680 s between deliveries.
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
     # The website bundles link to, read from `DFO_PUBLIC_SITE_URL` (required) and
@@ -673,37 +590,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
     # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_data_tools.platform.runtime.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
-
-    @model_validator(mode="after")
-    def _check_head_recheck_before_max_age(self) -> DatasetsBuildSettings:
-        """Require the probe interval to be shorter than the maximum head age."""
-        if self.head_recheck_seconds >= self.head_max_age_seconds:
-            raise ValueError(
-                "DATASETS_HEAD_RECHECK_SECONDS must be < DATASETS_HEAD_MAX_AGE_SECONDS "
-                f"({self.head_max_age_seconds}), got {self.head_recheck_seconds}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
-        """Require two analysis threads when `verify` is granted, since a verification leaves
-        one free and could never run with one."""
-        verification_enabled = (
-            bool(self.verify_principal)
-            if self.principal_source is PrincipalSource.SECRET
-            else bool(self.service_token_audience and self.principal_accounts.get(Grant.verify))
-        )
-        if verification_enabled and self.analysis_max_concurrency < 2:
-            source = (
-                "VERIFY_PRINCIPAL"
-                if self.principal_source is PrincipalSource.SECRET
-                else "the verify service-account grant"
-            )
-            raise ValueError(
-                f"DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when {source} is set, "
-                f"since a verification leaves one free, got {self.analysis_max_concurrency}"
-            )
-        return self
 
     @model_validator(mode="after")
     def _check_class_caps_cover_a_build(self) -> DatasetsBuildSettings:
@@ -799,17 +685,16 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
         """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
         the operations worker's and a maintenance run's: the largest charge such a process
         prices: a build, the flat charge, a render of a stored frame of `async_max_rows` rows
-        that folds up to `one_holder_fold_max_rows` of them, or a move facts refill of such a
-        version whose file has at most `REFILL_FILE_BYTES_PER_ROW` a row
-        (`refill_bytes_bound`), so every render and every such refill up to `async_max_rows`
-        rows fits it.
+        that folds up to `one_holder_fold_max_rows` of them, or that render with a frame1
+        decode and a file at `FILE_BYTES_PER_ROW` a row beside it (`file_fold_bytes_bound`), so
+        every render up to `async_max_rows` rows fits it.
 
         Raises:
             WorkerFoldBelowAsyncRows: `worker_groupby_fold_max_rows` is set below
                 `async_max_rows`."""
         fold_max_rows = self.one_holder_fold_max_rows()
         render = stored_render_bytes(self.async_max_rows, folds=True, fold_max_rows=fold_max_rows)
-        refill = refill_bytes_bound(
+        with_file = file_fold_bytes_bound(
             self.async_max_rows,
             fold_max_rows=fold_max_rows,
             frame1_max_bytes=self.frame1_decode_max_bytes,
@@ -818,7 +703,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
             self.materialise_build_charge_bytes,
             self.materialise_flat_charge_bytes,
             render,
-            refill,
+            with_file,
         )
 
     @property
@@ -854,38 +739,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
             raise ValueError(
                 "DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY must be <= the outside work seats "
                 f"({self.work_outside_seats}), got {self.work_background_seats}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_serve_stale_past_max_age(self) -> DatasetsBuildSettings:
-        """Require the serve-stale ceiling to exceed the maximum head age, the imported-data
-        maximum age and the recheck interval."""
-        floor = max(
-            self.head_max_age_seconds,
-            self.head_imported_data_max_age_seconds,
-            self.head_recheck_seconds,
-        )
-        if self.head_serve_stale_max_age_seconds <= floor:
-            raise ValueError(
-                "DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS must be > "
-                f"DATASETS_HEAD_MAX_AGE_SECONDS ({self.head_max_age_seconds}), "
-                "DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS "
-                f"({self.head_imported_data_max_age_seconds}) and "
-                f"DATASETS_HEAD_RECHECK_SECONDS ({self.head_recheck_seconds}), got "
-                f"{self.head_serve_stale_max_age_seconds}"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_renew_margin_inside_retention(self) -> DatasetsBuildSettings:
-        """Require the renewal margin to be shorter than working-tier retention, so a file is
-        not renewed at every read from the moment it is written."""
-        retention = int(WORKING_TIER_RETENTION.total_seconds())
-        if self.renew_margin_seconds >= retention:
-            raise ValueError(
-                f"DATASETS_RENEW_MARGIN_SECONDS must be < working-tier retention ({retention}), "
-                f"got {self.renew_margin_seconds}"
             )
         return self
 

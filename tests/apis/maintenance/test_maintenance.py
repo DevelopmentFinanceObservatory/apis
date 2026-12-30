@@ -31,12 +31,10 @@ from dfo_apis.datasets.runtime.config import (
     WorkerFoldBelowAsyncRows,
 )
 from dfo_apis.datasets.serving.builds.expiry import PinnedDeletes
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import (
     capped_place_lists,
     job_budget,
-    render_ahead,
     upkeep,
 )
 from dfo_apis.maintenance import cli as maintenance
@@ -340,17 +338,20 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
                     "'sha256:m', 'recipient', 'facet_homogeneity', %s)",
                     (options_sha256, now - age),
                 )
-        store = LiveOperationStore(store=fake, now=lambda: now)
-
         upkeep.run_age_operations(store=fake, deadline=deadline, now=lambda: now)
 
-        stored = {id: store.get(id) for id, *_ in rows}
         with fake.transaction() as tx:
+            stored = {
+                row["id"]: row
+                for row in tx.fetch_all(
+                    "SELECT id, state, refusal_code, retryable FROM datasets.operation"
+                )
+            }
             refusals = tx.fetch_all("SELECT options_sha256 FROM datasets.version_sum_refusal")
     finally:
         fake.close()
 
-    assert {id: operation.state for id, operation in stored.items() if operation is not None} == {
+    assert {id: row["state"] for id, row in stored.items()} == {
         "op_fresh": "done",
         "op_abandoned": "failed",
         "op_queued": "pending",
@@ -360,8 +361,7 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
     }
     for id in ("op_abandoned", "op_lease_ended_final"):
         failed = stored[id]
-        assert failed is not None
-        assert (failed.refusal_code, failed.retryable) == ("internal_error", True)
+        assert (failed["refusal_code"], failed["retryable"]) == ("internal_error", True)
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     aged = [line for line in lines if line["event"] == "datasets_operations_aged"]
     assert [(line["failed_abandoned_operations"], line["deleted_operations"]) for line in aged] == [
@@ -396,7 +396,7 @@ _JOB_ENV = {
     "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned-bucket",
     "DATASET_STORE_INSTANCE_CONNECTION_NAME": "project:region:instance",
     "DATASET_STORE_RUNTIME_DB_USER": "runtime@project.iam",
-    "DATASETS_OPERATION_DEADLINE_SECONDS": "36000",
+    "DATASETS_OPERATION_DEADLINE_SECONDS": "33000",
     "DATASETS_SDMX_BASE_URL": "http://sdmx.test",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
 }
@@ -420,15 +420,12 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     closed: list[bool] = []
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
     # The v2 retention and the memo and daily count cleanups run on the same store; their SQL
     # is covered against Postgres (`test_expiry_live`, `test_answer_memo_live`,
@@ -473,15 +470,12 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
 
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
@@ -551,17 +545,13 @@ def test_sweep_runs_from_the_job_environment_alone(monkeypatch, capsys):
 
     monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(restore, "shared_pool", lambda: object())
     monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "LiveArtifactStore", _artifact_store)
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _artifact_store)
     try:
         assert maintenance.main(["sweep"]) == 0
@@ -645,7 +635,7 @@ def test_take_down_share_refuses_an_id_that_is_not_a_share_id_before_opening_a_s
 
 @pytest.mark.parametrize(
     ("task", "output"),
-    [("render-ahead", None), ("diff-recipes", "--report"), ("record-recipe-golden", "--out")],
+    [("diff-recipes", "--report"), ("record-recipe-golden", "--out")],
 )
 @pytest.mark.parametrize(
     ("env", "memory_limit", "refusal", "carried"),
@@ -671,7 +661,7 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     tmp_path,
     capsys,
     task: str,
-    output: str | None,
+    output: str,
     env: dict[str, str],
     memory_limit: int | None,
     refusal: type[Exception],
@@ -700,15 +690,11 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
         raise AssertionError("opened before the check")
 
     monkeypatch.setattr(job_budget, "check_one_holder", recording)
-    monkeypatch.setattr(render_ahead, "check_one_holder", recording)
     monkeypatch.setattr(restore, "shared_pool", unopened)
     monkeypatch.setattr(maintenance_references, "shared_pool", unopened)
-    monkeypatch.setattr(render_ahead, "shared_pool", unopened)
     monkeypatch.setattr(upkeep, "shared_pool", unopened)
-    monkeypatch.setattr(render_ahead, "get_release_service", unopened)
 
-    argv = [task] if output is None else [task, output, str(tmp_path / "out")]
-    assert maintenance.main(argv) == 1
+    assert maintenance.main([task, output, str(tmp_path / "out")]) == 1
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line["severity"], line["task"]) for line in lines] == [

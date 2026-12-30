@@ -371,7 +371,7 @@ def test_a_mint_of_the_partial_year_counts_it_against_the_year_before(
     rig = _Rig(version_store, indexed={_ELECTED_AID: indexed}, live={_ELECTED_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A_NODE)):
-        minted, _ = rig.mint(window)
+        minted = rig.mint(window)
 
     assert minted.coverage.window is not None
     assert (minted.coverage.window["start_year"], minted.coverage.window["end_year"]) == (

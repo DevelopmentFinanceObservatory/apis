@@ -39,7 +39,6 @@ from dfo_apis.v2.component_edits import (
 from dfo_apis.v2.component_page import EDITING_MEMBERS, item_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 
 def _item_missing() -> ProblemError:
@@ -125,7 +124,7 @@ def new_items(
             "request_invalid", detail="Only a page can contain items.", pointer="/items"
         )
     named = {item if isinstance(item, str) else item.get("from") for item in listed} - {None}
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         found = visible_members(tx, caller, named, page_id=None)
     # A copy has no v1 card to lose its title with, so it takes none that may not be shown.
     shown = {
@@ -393,7 +392,7 @@ def fixed_items(
     edits that fix the live ones on the version they draw, and those versions, which the page must
     keep. An item whose source already has its version does not need an edit, and is kept as a saved
     drawing is."""
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         live = [(item.id, item.revision) for item in refs if item.revision is None]
         originals = {each.id: each for each in component_revisions(tx, live).values()}
         closed = closed_with_card(tx, list(originals.values()))

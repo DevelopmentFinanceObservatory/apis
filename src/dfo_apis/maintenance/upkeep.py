@@ -86,7 +86,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
     failed_lately,
     rebuild_mode,
 )
-from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
     OperationBacklogFull,
@@ -100,6 +99,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     build_live_task_client,
 )
 from dfo_apis.datasets.versions.storage.head_store import (
+    FILE_READ_RETENTION,
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )
@@ -326,8 +326,8 @@ def run_recover(
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
     `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
     dispatch was lost, ask the queues about the jobs left unclaimed, and restart the failed
-    file jobs that may run again and insert the file jobs a live version lacks, within one
-    budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
+    file jobs that may run again and insert the file jobs a live version lacks
+    (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
     (`repair_slots`). It finishes the account deletions that were cut off
     (`accounts.finish_deletions`). Then it checks the objects of withdrawn
@@ -544,7 +544,6 @@ def run_recover(
         undispatched_jobs=jobs.undispatched,
         retried_file_jobs=jobs.retried,
         inserted_file_jobs=jobs.inserted,
-        skipped_file_jobs=jobs.skipped,
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
@@ -568,7 +567,6 @@ def run_recover(
         timed_out_task_lookups=jobs.timed_out_lookups,
         unasked_jobs=jobs.unasked,
         failed_job_listings=list(jobs.failed_listings),
-        job_recovery_cut_short=jobs.cut_short,
         failed_steps=list(failed_steps),
     )
     return (

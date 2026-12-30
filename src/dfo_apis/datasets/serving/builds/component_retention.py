@@ -34,7 +34,6 @@ from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import HoldCharge, Withdrawal
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 type SettlementState = Literal["settled", "refunded", "withdrawn"]
 type Spend = Callable[[Transaction], HoldCharge | None]
@@ -115,7 +114,7 @@ class Settlement:
 
 def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
     """Check that sources exist and are available without writing a `hold` row."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         inputs = v2_versions.input_closure(tx, versions)
         v2_versions.lock_input_versions(tx, inputs)
@@ -128,13 +127,11 @@ def reserve(
     *,
     write: Write,
     spend: Spend | None = None,
-    deadline: float | None = None,
 ) -> None:
     """Charge and record every planned `hold` row, then copy and keep its versions.
 
     Retry the same intent after an unfinished keep. After cancellation the same
-    intent can neither charge nor write another `hold` row. Every connection borrow, the keeps'
-    included, ends by `deadline`, a `time.monotonic` instant, when one is given.
+    intent can neither charge nor write another `hold` row.
 
     `spend` pays for each new pinned copy (`keeping.keep`). A version it refuses is left out,
     with the inputs that only that version needs, and the write goes on with the others. A
@@ -142,7 +139,7 @@ def reserve(
     `keep_existing` write of a component that keeps its drawing pays nothing, since the version
     it lets go paid.
     """
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         component = _lock_component(tx, write.component_id)
         row = _lock_settlement(tx, write.component_id, write.intent_key)
         if component["withdrawn_at"] is not None:
@@ -190,14 +187,13 @@ def reserve(
                 holder=keeping.Holder("component_attempt", write.intent_key),
                 spend=spend,
                 before_hold=partial(_require_active_reservation, write=write),
-                deadline=deadline,
             )
         except (keeping.VersionExpired, keeping.VersionUnknown):
-            if not _is_spare_input(store, write=write, version_id=version_id, deadline=deadline):
+            if not _is_spare_input(store, write=write, version_id=version_id):
                 raise
-            left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
+            left_out |= _leave_out(store, write=write, version_id=version_id)
         except _PINS_SPENT:
-            left_out |= _leave_out(store, write=write, version_id=version_id, deadline=deadline)
+            left_out |= _leave_out(store, write=write, version_id=version_id)
 
 
 def settle(
@@ -209,7 +205,6 @@ def settle(
     page_roots: tuple[str, ...] | None = None,
     checked: bool = True,
     release: bool = False,
-    deadline: float | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
@@ -217,11 +212,10 @@ def settle(
     outcome checks for takedowns before updating the newest drawn state or citing.
     A page keeps the inputs reachable from its surviving frame references. An unchecked write
     (`Write.checked`) settles without reading its versions and leaves the draw, its `hold` rows
-    and the live subscription as they are. With `release` it lets the `hold` rows go. The
-    connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
+    and the live subscription as they are. With `release` it lets the `hold` rows go.
     """
     total = None
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         component = _lock_component(tx, component_id)
         row = _lock_settlement(tx, component_id, intent_key)
         holds = _hold_rows(tx, component_id)
@@ -285,7 +279,7 @@ def reconcile_page_holds(
     store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
 ) -> None:
     """Release settled page inputs that only served a now-withdrawn frame."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         component = _lock_component(tx, component_id)
         if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
             return
@@ -305,12 +299,9 @@ def reconcile_page_holds(
         _release_unneeded(tx, component_id, holds)
 
 
-def release_withdrawn(
-    store: DatasetStore, *, component_id: str, state_seq: int, deadline: float | None = None
-) -> None:
-    """Permanently stop new `hold` rows and release existing ones, including pending attempts,
-    the connection borrow ending by `deadline` when one is given."""
-    with store.transaction(deadline=deadline) as tx:
+def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
+    """Permanently stop new `hold` rows and release existing ones, including pending attempts."""
+    with store.transaction() as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
@@ -320,7 +311,7 @@ def release_withdrawn(
 
 def forget_caller(store: DatasetStore, caller_key: str) -> None:
     """Remove a deleted caller's daily counts and stored charge keys."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         tx.execute(
             """
             WITH affected AS (
@@ -389,25 +380,21 @@ def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]
     return versions, v2_versions.saved_frames(tx, write.versions).holds
 
 
-def _is_spare_input(
-    store: DatasetStore, *, write: Write, version_id: str, deadline: float | None
-) -> bool:
+def _is_spare_input(store: DatasetStore, *, write: Write, version_id: str) -> bool:
     """Whether the write can go without a version that can no longer be copied, as it can without
     an input of a saved source."""
     if write.moving:
         # A guest move starts a new attempt that excludes the version.
         return False
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         _require_active_reservation(tx, write=write)
         return version_id not in _required_versions(tx, write)
 
 
-def _leave_out(
-    store: DatasetStore, *, write: Write, version_id: str, deadline: float | None
-) -> set[str]:
+def _leave_out(store: DatasetStore, *, write: Write, version_id: str) -> set[str]:
     """Take `version_id` out of the versions the reservation keeps, and with a source the inputs
     that no other kept source needs. Return the versions left out."""
-    with store.transaction(deadline=deadline) as tx:
+    with store.transaction() as tx:
         _require_active_reservation(tx, write=write)
         row = _lock_settlement(tx, write.component_id, write.intent_key)
         assert row is not None

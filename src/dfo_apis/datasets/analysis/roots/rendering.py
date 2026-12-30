@@ -13,7 +13,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_kinds
-from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile, logger
+from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile
 from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
 from dfo_apis.datasets.models.manifest import (
@@ -22,7 +22,6 @@ from dfo_apis.datasets.models.manifest import (
     MoveFactsModel,
     WarningModel,
 )
-from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.datasets.wire.warnings import REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
@@ -31,26 +30,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-
-
-def log_rendered_anew(root: ResolvedRoot, rendered: ResolvedRoot) -> None:
-    """Log one `datasets_analysis_root_rendered_anew` line: a root resolved from records
-    rendered another frame than the one it was keyed on."""
-    logger.warning(
-        "analysis root rendered another frame spec_id=%s content_version=%s",
-        root.dataset.spec_id,
-        root.dataset.content_version,
-        extra={
-            JSON_FIELDS_ATTR: {
-                "event": "datasets_analysis_root_rendered_anew",
-                "spec_id": root.dataset.spec_id,
-                "content_version": root.dataset.content_version,
-                "keyed": root.frame.content_version,
-                "rendered": rendered.frame.content_version,
-            }
-        },
-    )
 
 
 def summed_count(
@@ -161,21 +140,16 @@ def resolved_root(
     rows: int,
     source: object,
     base_content_version: str | None = None,
-    stamp: str | None = None,
     move_facts: MoveFactsModel | None = None,
-    facts_unread: bool = False,
     groups: int | None = None,
     reporters_summed: bool = False,
     trace: Mapping[str, Any] | None = None,
     identity: Mapping[str, object] | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
-    `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
-    (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
+    `frame_ref_for` and `artifact`'s enrichment stamp, read through `source`, rendered from the dataset version
     `base_content_version`. It includes the move facts of `artifact`, else `move_facts`, the
-    version's (`carried_facts`). Including none, its facts are unread when `artifact`'s link may
-    yet be refilled (`refill_due`), else as `facts_unread` says of the links `move_facts` came
-    from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`recorded_groups`). It
+    version's (`carried_facts`). It bounds `groups` groups (`recorded_groups`). It
     includes `reporters_summed` when its version warns that its sum added the rows of several
     reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
     version's `trace` names (`trace_datasets`), over the parties its `identity` covers
@@ -184,8 +158,7 @@ def resolved_root(
         artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
     )
     columns = tuple(options.get("columns") or ())
-    if artifact is not None:
-        stamp = artifact.enrichment_stamp
+    stamp = artifact.enrichment_stamp if artifact is not None else None
     frame = frame_ref_for(
         spec_id=spec_id,
         content_version=content_version,
@@ -213,8 +186,6 @@ def resolved_root(
         source=source,
         base_content_version=base_content_version,
         carried=carried,
-        facts_unread=carried is None
-        and (refill_due(artifact) if artifact is not None else facts_unread),
         groups=groups,
         reporters_summed=reporters_summed,
         datasets=None if trace is None else trace_datasets(trace),

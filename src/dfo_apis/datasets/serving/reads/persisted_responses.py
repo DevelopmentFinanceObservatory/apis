@@ -22,8 +22,6 @@ from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.render.renditions import incomplete_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
-from dfo_apis.datasets.serving.operations.task_client import NullTaskClient, TaskClient
 from dfo_apis.datasets.versions.manifests.manifest import healed_citation, persisted_manifest
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys
 from dfo_apis.datasets.wire.records.versions import (
@@ -138,10 +136,6 @@ class ServeDeps:
     # Supplies queue-wait and pivot-cell caps plus capability limits embedded in manifests. The
     # application passes it explicitly. The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
-    # Where a render that left a file's move facts unread queues their refill
-    # (`operations.move_facts_refill`). The defaults queue nothing.
-    operation_store: OperationStore = field(default_factory=NullOperationStore)
-    task_client: TaskClient = field(default_factory=NullTaskClient)
 
 
 def persisted_state(

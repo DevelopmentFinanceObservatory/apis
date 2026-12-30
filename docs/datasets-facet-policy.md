@@ -438,14 +438,7 @@ the period of the facet that wins the ranking above, annual or not, and a
 group the period serving the most members. No axis lets a caller ask for a
 cadence.
 
-A stored dataset head containing two cadences rebuilds at its next source
-refresh, which its dependency fingerprint compares past the recheck interval
-(`DATASETS_HEAD_RECHECK_SECONDS`, default 900), at the next import for a
-head keyed on one, or at the maximum-age rebuild
-(`DATASETS_HEAD_MAX_AGE_SECONDS`, default 86,400, or
-`DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS`, default 604,800, for a head
-keyed on an import). Presentation
-frames recompute their structural view on load, so the assembler refuses a
+Presentation frames recompute their structural view on load, so the assembler refuses a
 stored mixed frame on its next read.
 
 ## What this policy does not cover

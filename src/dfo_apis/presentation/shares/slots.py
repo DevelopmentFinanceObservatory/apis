@@ -1,40 +1,26 @@
 """What a share's slot serves: its data on the right frame, and the history of frames served.
 
-A snapshot slot serves the frame its share revision records for the card. A live slot serves the
-newest data its card's intent can be drawn on. It asks `NewestFrames.newest` for the frame of
-the card's recorded frame and keeps the answer as the slot's `SlotCheck`
-(`dfo_apis.presentation.store.shares`), which the reads before its `next_check_at` serve. One read claims
-a due check and runs it while the others serve the last check's answer. A `pending`
-check is due again after the retry time the refresh or the run gave, between one second and
-`FRESHNESS_WINDOW`. Every other check is due after `FRESHNESS_WINDOW`. A check states the rows:
-
-- `current`: the frame the check found, which is the card's frame until its data moves;
-- `pending`: newer data is building as a queued operation, and the slot serves the frame of its
-  last check until a check after the retry time finds it built. A read during the slot's first
-  check states it too, on the card's frame with no check time;
-- `stale`: the check failed, the card cannot be drawn on the newer frame, its derived frame's
-  recipe is one no run replays (`NewestUnreplayable`), or no Datasets surface answers in this
-  app; the slot serves the frame of its last check, or the card's frame
-  when the newer one cannot be drawn.
-
-A snapshot slot states `current`, since its rows are the share's for good.
+A snapshot slot serves the frame its share revision records for the card, `current`, since its
+rows are the share's for good.
 
 A live slot whose card draws a v2 version, while `DFO_V2_LIVE_SLOT_PASS` is on
-(`share_holds.slot_pass_keeps`), runs no check at read time: the slot pass moves it
-(`dfo_apis.presentation.shares.slot_pass`). A read serves its stored check as it stands, or the
-card's frame `pending` before the pass or the share's write stored one (`kept_slot_check`), and
-records nothing. When the check's frame cannot be drawn, the read serves the card's frame
-`stale`.
+(`share_holds.slot_pass_keeps`), serves the check the slot pass stored for it
+(`dfo_apis.presentation.shares.slot_pass`), or the card's frame `pending` before the pass or the
+share's write stored one, and records nothing. The pass moves the slot to newer data, so no read
+asks for any.
+
+Any other live slot, one whose card still draws a v1 version among them, moves to no newer data.
+It serves the frame its last check recorded, or the card's frame when none is stored, `stale`,
+until the share is converted.
 
 `serve_on_slot_frame` makes that choice for both of a slot's reads, its data and its card, so
-the two serve one frame. It draws the read on the frame the check chose, and when that fails on
-a newer frame it serves an earlier one `stale`: the last good frame until the failure's wait
-when a later read may pass, and the card's frame until the next check otherwise.
+the two serve one frame. When a live slot's frame cannot be drawn, the read serves the card's
+frame `stale`.
 
 A read may name a frame instead (`named_frame`), and with it the card it was given the frame
 for, its component id and revision. It serves the slot's card on that frame when the slot's
 history has an entry of that card on it, the card is the one the read names, and the frame's
-retention remains valid. It skips the newer-data check and does not add a history record. It states `current` while that
+retention remains valid. It does not add a history record. It states `current` while that
 entry is the slot's newest and `stale` once the slot has shown something since. A frame the
 slot's current card, its component id and revision, never recorded raises `FrameNotServed`, and
 so does a named card the slot does not contain, even when a replacement card was served on the
@@ -46,12 +32,12 @@ the one the components door's data route serves), on the served frame as a targe
 not the frame the card revision is stored on. `format=json` turns the unbundled Parquet export
 into a JSON document of rows, and `csv`, `xlsx` and `parquet` serve the export's bytes, as a
 bundle when asked. An `xlsx` refusal of a cell's characters is the request's, so it answers as
-it is and leaves the slot's check alone. The card (`serve_slot_card`) is the components door's read
+it is, on no other frame. The card (`serve_slot_card`) is the components door's read
 of the card revision, drawn on the served frame (`dfo_data_tools.assembler.pipeline.render.render_component`) when it
 is not the frame the revision is stored on, with that frame's retention and the freshness
 beside it, and the frame it is drawn on as `frame`. A note draws no frame, so its card is its
-stored read, `current`, with `frame` null. Every read of a slot's frame records the frame it
-served in `served_frame` with the card revision's recorded rendering.
+stored read, `current`, with `frame` null. A read of a slot the pass does not keep records the
+frame it served in `served_frame` with the card revision's recorded rendering.
 
 The history lists those records newest first, a page at a time, each with the retention of its
 frame counted from when DFO stored it (`dfo_apis.presentation.reads.retention.stated_retention`, read once per distinct
@@ -73,22 +59,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
 import pyarrow.parquet as pq
 
-from dfo_apis.datasets.execution.newest import classify_newest_exception, resolve_endpoint
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
-from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps
-from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
 from dfo_apis.presentation.reads import retention as frame_retentions
-from dfo_apis.presentation.reads.newest_frames import (
-    FRESHNESS_WINDOW,
-    NewestPending,
-    NewestUnreplayable,
-)
 from dfo_apis.presentation.reads.retention import frame_standing, stated_retention
 from dfo_apis.presentation.store.shares import (
     Freshness,
@@ -107,7 +85,6 @@ from dfo_apis.presentation.wire.drawing_refusal import (
 from dfo_apis.presentation.wire.reply import serialize_read_reply
 from dfo_apis.presentation.wire.stored_intent import replaying_stored_intent
 from dfo_data_tools.assembler.core.ports import (
-    FRAME_UNAVAILABLE_OUTCOME,
     FrameRef,
     FrameUnavailable,
     RevisionRecord,
@@ -123,8 +100,6 @@ from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revisi
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.job_output import key_digest
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.shares.operations import SharesDeps
@@ -145,7 +120,7 @@ __all__ = [
     "history_cursor",
     "history_document",
     "history_position",
-    "kept_slot_check",
+    "live_slot_check",
     "named_frame",
     "serve_on_slot_frame",
     "serve_slot",
@@ -171,18 +146,6 @@ HISTORY_PAGE_MAX = 500
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
 _MAX_ENTRY_ID = 2**63 - 1
-
-_MIN_RETRY_S = 1.0
-"""The least a pending check waits, whatever retry time it was given."""
-
-_TRANSIENT_WAIT_S = 30.0
-"""How long a slot holds its last good frame after a transient failure: the wait of a
-`FrameUnavailable` that names none, and the least wait of any other retryable failure."""
-
-# How long a claimed check blocks other reads before any may claim it again. It is twice the
-# bound on one request, so a claim outlives the read that runs its check, and one whose reader
-# died frees the slot after that time.
-_CLAIM_TTL = timedelta(seconds=2 * PRESENTATION_COMPONENTS_TIMEOUT_SECONDS)
 
 
 class ShareSlotEmpty(Exception):
@@ -252,22 +215,6 @@ class RetentionUnavailable(Exception):
 
     def __init__(self) -> None:
         super().__init__("this deployment cannot read frame retention; retry")
-
-
-class SlotCheckMoving(Exception):
-    """A live slot's check moved off the frame a read drew on twice during that read, so the
-    read has no frame both the check and the slot's history name. Maps to retryable 503
-    `service_unavailable` with `Retry-After` of `RETRY_AFTER_S`."""
-
-    RETRY_AFTER_S = 1
-
-    def __init__(self, *, share_id: str, slot: int) -> None:
-        self.share_id = share_id
-        self.slot = slot
-        self.headers = MappingProxyType({"Retry-After": str(self.RETRY_AFTER_S)})
-        super().__init__(
-            f"share {share_id!r} slot {slot} moved to newer data during the read; retry"
-        )
 
 
 @dataclass(frozen=True)
@@ -378,7 +325,7 @@ class ShownRevision:
 
 
 def serving_frame(*, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps) -> FrameRef:
-    """The frame slot `slot` serves now, with no check: a live slot's last check, else the
+    """The frame slot `slot` serves now: a live slot's last check, else the
     frame its revision records. `card.frame` must be set."""
     assert card.frame is not None
     if share.mode == "live":
@@ -398,176 +345,70 @@ def serve_on_slot_frame[T](
     draw: Callable[[FrameRef], T],
 ) -> SlotServed[T]:
     """Draw `card`, shown in slot `slot` of `share`, with `draw` on the frame the slot serves
-    now, and record the frame served. A snapshot serves its recorded frame. A live slot serves
-    its check's frame (`_live_check`), stored once `draw` succeeds on it. When `draw` fails on a
-    frame other than the card's frame, the slot serves an earlier frame `stale`. A transient
-    failure (`_transient_wait`) keeps the last good frame, the one the slot served before this
-    check, or the card's original frame when that frame failed or the last good frame cannot
-    be drawn: it stores a check `stale` on it, due after the failure's wait, so the reads before it serve that frame without drawing
-    the failing one. Any other failure stores the slot `stale` on the card's frame until the
-    next check.
+    now: a snapshot's recorded frame, or the frame of a live slot's check (`live_slot_check`).
+    When `draw` fails on a live slot's frame other than the card's, the slot serves the card's
+    frame `stale`. Records the frame served, unless the slot pass keeps the slot, whose history
+    the pass writes.
     `card.frame` must be set and `record` must be the card revision. `draw` replays the card
     revision's stored intent, so a refusal of it leaves as `StoredIntentRefused`
     (`replaying_stored_intent`), since the share's reader cannot change the intent.
 
-    While the slot pass runs, a live slot read whose frame the slot's check has moved off by
-    the time it records (`ShareStore.record_served` with `follow_check`) reads the slot once
-    more by these rules, so the frame it answers on is the one the history's newest entry and
-    the check name. When the check moves off that read's frame too, it answers no frame.
-
     Raises:
-        SlotCheckMoving: The check moved off the frame of both reads.
         Any refusal of `draw` on the card's frame.
     """
     assert card.frame is not None
     draw = _replaying(draw)
-    served, recorded = _serve_on_slot_frame_once(
-        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
-    )
-    if recorded:
-        return served
-    served, recorded = _serve_on_slot_frame_once(
-        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
-    )
-    if not recorded:
-        raise SlotCheckMoving(share_id=share.id, slot=slot)
+    if share.mode == "snapshot":
+        kept = False
+        served = SlotServed(
+            drawn=draw(card.frame), frame=card.frame, freshness="current", checked_at=None
+        )
+    else:
+        check, kept = _live_slot_check(share=share, slot=slot, card=card, deps=deps)
+        served = _serve_live(check, share=share, slot=slot, card=card, draw=draw)
+    if not kept:
+        deps.share_store.record_served(
+            share_id=share.id,
+            revision=share.revision,
+            slot=slot,
+            card=card,
+            frame=served.frame,
+            rendering=record.frame_rendering,
+        )
     return served
 
 
-def _serve_on_slot_frame_once[T](
-    *,
-    share: ShareRecord,
-    slot: int,
-    card: ShareCard,
-    record: RevisionRecord,
-    deps: SharesDeps,
-    draw: Callable[[FrameRef], T],
-) -> tuple[SlotServed[T], bool]:
-    """One read of `serve_on_slot_frame`, and whether its record of the frame served was not
-    declined."""
-    assert card.frame is not None
-    if share.mode == "live" and (
-        kept := kept_slot_check(share=share, slot=slot, card=card, deps=deps)
-    ):
-        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw), True
-    if share.mode == "snapshot":
-        frame, freshness, checked_at = card.frame, "current", None
-        drawn = draw(frame)
-    else:
-        check, ran, last = _live_check(
-            share=share, slot=slot, card=card, rendering=record.frame_rendering, deps=deps
-        )
-        try:
-            drawn = draw(check.frame)
-        except ExcelIllegalCharacterError:
-            # The format refuses the rows, whatever frame they come from.
-            raise
-        except Exception as exc:
-            if check.frame == card.frame:
-                raise
-            refusal = drawing_refusal(exc)
-            failing, wait = check.frame, _transient_wait(exc, refusal)
-            # The newer frame does not fit the card's intent, or cannot be read. A permanent
-            # failure serves the card's frame, which its share pinned, until the next check;
-            # a transient one serves the last good frame until the failure's wait.
-            if wait is None:
-                check = replace(check, frame=card.frame, freshness="stale")
-            else:
-                now = deps.now()
-                check = SlotCheck(
-                    frame=last if last != failing else card.frame,
-                    freshness="stale",
-                    checked_at=now,
-                    next_check_at=now + timedelta(seconds=wait),
-                )
-            logger.warning(
-                "Share digest %s slot %s cannot draw %s on %s; serving %s%s",
-                key_digest("share", share.id),
-                slot,
-                key_digest("component", card.component_id),
-                failing,
-                check.frame,
-                "" if wait is None else f" for {wait:g} s",
-                exc_info=True,
-                extra={JSON_FIELDS_ATTR: refusal_fields(refusal)},
-            )
-            try:
-                drawn = draw(check.frame)
-            except ExcelIllegalCharacterError:
-                raise
-            except Exception:
-                if check.frame == card.frame:
-                    raise
-                # The last good frame cannot be drawn either; the card's frame, which its
-                # share pinned, serves in its place for the same wait.
-                logger.warning(
-                    "Share digest %s slot %s cannot draw %s on %s; serving its own frame",
-                    key_digest("share", share.id),
-                    slot,
-                    key_digest("component", card.component_id),
-                    check.frame,
-                    exc_info=True,
-                )
-                check = replace(check, frame=card.frame)
-                drawn = draw(card.frame)
-            ran = True
-        # A compare-and-set on the frame the check started from, so a check the slot pass or
-        # another read wrote meanwhile stands.
-        if ran and not deps.share_store.record_slot_check(
-            share_id=share.id, slot=slot, card=card, check=check, read=last
-        ):
-            logger.info(
-                "Share digest %s slot %s kept a check written during its read; this read's check "
-                "on %s was not stored",
-                key_digest("share", share.id),
-                slot,
-                check.frame,
-                extra={
-                    JSON_FIELDS_ATTR: {
-                        "share_digest": key_digest("share", share.id),
-                        "slot": slot,
-                        "slot_check": "declined",
-                    }
-                },
-            )
-        frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
-    recorded = deps.share_store.record_served(
-        share_id=share.id,
-        revision=share.revision,
-        slot=slot,
-        card=card,
-        frame=frame,
-        rendering=record.frame_rendering,
-        follow_check=share.mode == "live" and live_slot_pass_enabled(),
-    )
-    served = SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
-    return served, recorded
-
-
-def kept_slot_check(
+def live_slot_check(
     *, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps
-) -> SlotCheck | None:
-    """The check a live slot the slot pass keeps serves: its stored check, or `pending` on the
-    card's frame with no check time before one is stored. `None` for a slot the read-time check
-    serves, with the setting off, no slot pass deps, or a card frame that is no v2 version.
+) -> SlotCheck:
+    """The check a read of a live slot serves. For a slot the slot pass keeps
+    (`share_holds.slot_pass_keeps`), its stored check, or `pending` on the card's frame with no
+    check time before one is stored. For any other, whose data nothing moves, the frame and
+    check time of its last check, or the card's frame with no check time, `stale`.
     `card.frame` must be set."""
+    return _live_slot_check(share=share, slot=slot, card=card, deps=deps)[0]
+
+
+def _live_slot_check(
+    *, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps
+) -> tuple[SlotCheck, bool]:
+    """`live_slot_check`, and whether the slot pass keeps the slot."""
     assert card.frame is not None
     slots = deps.slot_pass
-    if slots is None or not slot_pass_keeps(
+    kept = slots is not None and slot_pass_keeps(
         slots.keeping.store,
         dataset_id=card.frame.spec_id,
         version_id=card.frame.content_version,
-    ):
-        return None
-    check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
-    if check is not None:
-        return check
-    return SlotCheck(
-        frame=card.frame, freshness="pending", checked_at=None, next_check_at=deps.now()
     )
+    check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
+    if check is None:
+        check = SlotCheck(
+            frame=card.frame, freshness="pending", checked_at=None, next_check_at=deps.now()
+        )
+    return check if kept else replace(check, freshness="stale"), kept
 
 
-def _serve_kept[T](
+def _serve_live[T](
     check: SlotCheck,
     *,
     share: ShareRecord,
@@ -575,8 +416,7 @@ def _serve_kept[T](
     card: ShareCard,
     draw: Callable[[FrameRef], T],
 ) -> SlotServed[T]:
-    """Draw `card` on the frame of `check`, the slot pass's, or on the card's frame `stale`
-    when that fails. Records nothing."""
+    """Draw `card` on the frame of `check`, or on the card's frame `stale` when that fails."""
     assert card.frame is not None
     try:
         return SlotServed(
@@ -933,138 +773,6 @@ def _replaying[T](draw: Callable[[FrameRef], T]) -> Callable[[FrameRef], T]:
             return draw(frame)
 
     return replayed
-
-
-def _transient_wait(exc: Exception, refusal: ProblemSpec | None) -> float | None:
-    """The seconds after which a later read may draw where `exc` refused with nothing done, or
-    `None` when it may not: a `FrameUnavailable` whose reason is transient
-    (`FrameOutcome.transient`) waits its `retry_after_s`, or `_TRANSIENT_WAIT_S` when it names
-    none, and any other failure whose `refusal` (`drawing_refusal`) is retryable waits its
-    `Retry-After`, at least `_TRANSIENT_WAIT_S` so a one-second header cannot drive a recheck
-    every second. Each wait is bounded by `_MIN_RETRY_S` and `FRESHNESS_WINDOW`."""
-    if isinstance(exc, FrameUnavailable):
-        if not FRAME_UNAVAILABLE_OUTCOME[exc.reason].transient:
-            return None
-        wait = exc.retry_after_s if exc.retry_after_s is not None else _TRANSIENT_WAIT_S
-    else:
-        if refusal is None or not refusal.retryable:
-            return None
-        header = (refusal.headers or {}).get("Retry-After", "")
-        wait = max(float(header) if header.isdigit() else 0.0, _TRANSIENT_WAIT_S)
-    return min(max(wait, _MIN_RETRY_S), FRESHNESS_WINDOW.total_seconds())
-
-
-def _newest_refusal_fields(exc: Exception) -> dict[str, str]:
-    """The log fields naming the refusal `exc` a newer-data check raised, as the Datasets route
-    that raises it classifies it (`dfo_apis.datasets.doors.computed.export_files.resolve_endpoint`): `code`, the
-    analysis refusal's code for a derived frame's run, such as `unit_not_present` or
-    `cross_frame_unit_mismatch`. Empty for a failure no Datasets route names, and for one
-    the classifier itself fails on, which is logged, so the slot still serves its last
-    frame."""
-    try:
-        endpoint = resolve_endpoint(exc)
-        if endpoint is None:
-            return {}
-        with bound_registry_endpoint(endpoint):
-            return refusal_fields(classify_newest_exception(exc))
-    except Exception:
-        logger.exception("Cannot classify why newer data was not read: %s", type(exc).__name__)
-        return {}
-
-
-def _live_check(
-    *,
-    share: ShareRecord,
-    slot: int,
-    card: ShareCard,
-    rendering: Mapping[str, object] | None,
-    deps: SharesDeps,
-) -> tuple[SlotCheck, bool, FrameRef]:
-    """The slot's check, run once none is stored and again once the last one is due
-    (`SlotCheck.next_check_at`), asking for the newest frame of the card's frame under
-    `rendering`, the one the card revision recorded. Of reads finding it due, the one whose claim succeeds runs it,
-    and the others serve what the last check recorded: its frame, freshness and check time, or
-    `pending` on the card's frame before the first check ends. A claim whose reader never
-    records its check expires after `_CLAIM_TTL`. Returns the check and whether this read ran
-    it, so the caller stores it once its draw succeeds, and the frame the slot served before it:
-    the prior check's frame, or the card's frame before the first check."""
-    assert card.frame is not None
-    store = deps.share_store
-    now = deps.now()
-    prior = store.slot_check(share_id=share.id, slot=slot, card=card)
-    if prior is not None and prior.next_check_at > now:
-        return prior, False, prior.frame
-    if not store.claim_slot_check(
-        share_id=share.id, slot=slot, card=card, now=now, claim_until=now + _CLAIM_TTL
-    ):
-        held = store.slot_check(share_id=share.id, slot=slot, card=card)
-        # A lost claim means another read stored or claimed the check, and nothing removes one.
-        assert held is not None
-        return held, False, held.frame
-    last = prior.frame if prior is not None else card.frame
-    check = ask_newest_frame(
-        card.frame,
-        rendering=rendering,
-        last=last,
-        now=now,
-        deps=deps,
-        label=f"{key_digest('share', share.id)} slot {slot}",
-    )
-    return check, True, last
-
-
-def ask_newest_frame(
-    frame: FrameRef,
-    *,
-    rendering: Mapping[str, object] | None,
-    last: FrameRef,
-    now: datetime,
-    deps: SharesDeps,
-    label: str,
-) -> SlotCheck:
-    """Ask for the newest frame standing for `frame` of `rendering`, serving `last` when none answers. The
-    check is due again after `FRESHNESS_WINDOW`, or after the retry time of a pending answer."""
-    due = now + FRESHNESS_WINDOW
-    if deps.newest is None:
-        logger.error(
-            "Share digest %s cannot check for newer data: no Datasets surface answers", label
-        )
-        return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
-    try:
-        answer = deps.newest.newest(frame, rendering=rendering)
-    except Exception as exc:
-        # Every refusal and failure of the refresh or the run leaves the slot on its last frame,
-        # which the reply states as stale, until the next check.
-        logger.warning(
-            "Share digest %s newer-data check of %s failed",
-            label,
-            frame,
-            exc_info=True,
-            extra={JSON_FIELDS_ATTR: _newest_refusal_fields(exc)},
-        )
-        return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
-    if isinstance(answer, NewestUnreplayable):
-        # A recipe no run replays is a stored state, not a failure, so its line has no
-        # traceback. `FRESHNESS_WINDOW` is the longest a slot waits for a check, which a frozen
-        # recipe, never cleared, and an unmigrated one, settled only by an operator's sweep,
-        # both take.
-        logger.info(
-            "Share digest %s keeps its last frame: the recipe of %s answers %s",
-            label,
-            frame,
-            answer.code,
-            extra={JSON_FIELDS_ATTR: {"code": answer.code}},
-        )
-        return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
-    if isinstance(answer, NewestPending):
-        retry = min(max(answer.retry_after_s, _MIN_RETRY_S), FRESHNESS_WINDOW.total_seconds())
-        return SlotCheck(
-            frame=last,
-            freshness="pending",
-            checked_at=now,
-            next_check_at=now + timedelta(seconds=retry),
-        )
-    return SlotCheck(frame=answer, freshness="current", checked_at=now, next_check_at=due)
 
 
 def _export(

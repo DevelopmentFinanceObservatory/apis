@@ -4,7 +4,6 @@ conversion, website imports, slot checks, served frames, and failure wrapping.""
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 import secrets
 from collections.abc import Callable, Iterator
@@ -289,50 +288,6 @@ def test_a_replace_refuses_a_share_that_became_a_snapshot_or_moved_since_it_was_
     assert store.read_share(share_id=frozen.id).revision == 2
 
 
-def test_a_slot_check_is_claimed_once_when_due_and_reset_by_another_card():
-    store = LiveShareStore(store=FakePresentationStore())
-    share = _create(store, _card("a"))
-    card = _card("a")
-    due = _AT + timedelta(seconds=30)
-    check = SlotCheck(frame=_NEWER, freshness="current", checked_at=_AT, next_check_at=due)
-    until = due + timedelta(minutes=1)
-
-    def claim(now):
-        return store.claim_slot_check(
-            share_id=share.id, slot=1, card=card, now=now, claim_until=until
-        )
-
-    store.set_slot_check(share_id=share.id, slot=1, card=card, check=check, read=None)
-    early = claim(due - timedelta(seconds=1))
-    first = claim(due)
-    second = claim(due)
-    expired = claim(until)
-
-    assert (early, first, second, expired) == (False, True, False, True)
-    # The claim moves only the due time; readers that lose it see the last check as it was.
-    assert store.slot_check(share_id=share.id, slot=1, card=card) == dataclasses.replace(
-        check, next_check_at=until
-    )
-    assert store.slot_check(share_id=share.id, slot=1, card=_card("a", revision=2)) is None
-
-
-def test_a_slots_first_check_is_claimed_once_as_pending_with_no_check_time():
-    store = LiveShareStore(store=FakePresentationStore())
-    share = _create(store, _card("a"))
-    card = _card("a")
-    until = _AT + timedelta(minutes=1)
-
-    claims = [
-        store.claim_slot_check(share_id=share.id, slot=1, card=card, now=_AT, claim_until=until)
-        for _ in range(2)
-    ]
-
-    assert claims == [True, False]
-    assert store.slot_check(share_id=share.id, slot=1, card=card) == SlotCheck(
-        frame=_FRAME, freshness="pending", checked_at=None, next_check_at=until
-    )
-
-
 def _timeline(
     store: LiveShareStore, share_id: str
 ) -> list[tuple[int, str | None, FrameRef | None]]:
@@ -483,12 +438,7 @@ def test_a_read_of_a_revision_a_later_write_has_moved_past_records_nothing(
     assert _timeline(store, share.id) == [(1, "cmp_a", _FRAME), written]
 
 
-@pytest.mark.parametrize(
-    ("follow_check", "newest"), [(True, _NEWER), (False, _FRAME)], ids=["follows", "does-not"]
-)
-def test_a_read_following_the_check_records_nothing_once_the_check_moved_off_its_frame(
-    follow_check: bool, newest: FrameRef
-):
+def test_a_read_records_the_frame_it_drew_after_the_check_moved_off_it():
     store = LiveShareStore(store=FakePresentationStore())
     card = _card("a")
     share = _create(store, card)
@@ -504,19 +454,12 @@ def test_a_read_following_the_check_records_nothing_once_the_check_moved_off_its
         read=None,
     )
 
-    # A read that drew the frame the check has moved off records after the move.
     store.record_served(
-        share_id=share.id,
-        revision=1,
-        slot=1,
-        card=card,
-        frame=_FRAME,
-        rendering=None,
-        follow_check=follow_check,
+        share_id=share.id, revision=1, slot=1, card=card, frame=_FRAME, rendering=None
     )
 
     [first, *_] = store.served_frames(share_id=share.id, limit=10).entries
-    assert first.frame == newest
+    assert first.frame == _FRAME
 
 
 def test_a_slot_read_locks_the_share_only_when_what_the_slot_shows_changes():

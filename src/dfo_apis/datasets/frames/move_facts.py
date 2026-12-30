@@ -25,8 +25,7 @@ enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed re
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
 false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
 when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
-`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
-facts from the stored frame and the file with no render (`operations.move_facts_refill`).
+`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and nothing reads its facts later.
 Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
 
 A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
@@ -157,7 +156,7 @@ MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
 
 UNCELLED = frozenset({"status"})
 """The columns no cell keeps (the frame-layout reader drops `status`), which a read of a file's
-row groups for its facts leaves out (`render.file_move_facts`)."""
+row groups for its facts leaves out."""
 
 _METHOD_COLUMN = "measurementMethod"
 
@@ -324,7 +323,7 @@ of the facts counts, and with them every column `_Columns` reads. A held value t
 a buffer of `MOVE_FACTS_MAX_CELLS` cells (about 11 MB). A CRS family over 150 recipients, 30
 donors, 20 years and a few hundred StatVars holds about 1,000. A file of more StatVars states
 no facts, and so does a read past `MOVE_FACTS_MAX_CELLS` cells whose columns hold more: its
-distinct values are those of the same bytes whatever a later read's time, so a refill would
+distinct values are those of the same bytes whatever a later read's time, so a later read would
 pass the budget again."""
 
 
@@ -602,8 +601,7 @@ class MoveFactsTap:
         `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
         `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
         want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
-        (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
-        may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
+        (`past_fold_ceiling`) or of an enrichment read that failed, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows:
             logger.info(
                 "%s subject_id=%s: the file has no rows",
@@ -640,7 +638,7 @@ class MoveFactsTap:
         if self._summed_read is not None and len(self._stat_vars) >= 2:
             if self._sum_deferred:
                 # The caller's reservation did not price the summed read's fold
-                # (`pricing.RenderAsk.sums_facts`), so the worker's refill reads it.
+                # (`pricing.RenderAsk.sums_facts`).
                 logger.info(
                     "%s subject_id=%s rows=%s: the render's reservation did not price the summed read",
                     MOVE_FACTS_SKIPPED_MARKER,
@@ -657,9 +655,7 @@ class MoveFactsTap:
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
             except OverCeilingError:
-                # Past the fold ceiling the process runs under, which the worker's refill
-                # reads under its larger one (`worker_groupby_fold_max_rows`). Past the
-                # worker's, no read of these bytes ends (`past_fold_ceiling`).
+                # Past the fold ceiling the process runs under.
                 self.past_fold_ceiling = True
                 return self._deferred()
             except TimeoutError:

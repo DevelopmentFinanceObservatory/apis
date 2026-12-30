@@ -16,14 +16,10 @@ any other write of such a revision, in the transaction that writes it. A canvas 
 A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
 serves and sets the share's mode to `snapshot`, so its slots keep those frames for good.
 
-A live slot's data read keeps one `SlotCheck` per slot and card revision: the frame the slot
-serves, its freshness, when the check ran and when the next one is due. `claim_slot_check`
-claims a due check in one statement, so of two reads finding it due only one runs the check. The
-claim moves only the due time, to when the claim expires, and leaves the frame, freshness and
-check time of the last check for the reads that lose it. A slot's first claim inserts its row as
-`pending` on the card's frame with no check time. The read that ran the check stores it with
-`record_slot_check`, a compare-and-set on the frame its check started from, so a check the slot
-pass wrote meanwhile stands.
+A live slot keeps one `SlotCheck` per slot and card revision: the frame the slot serves, its
+freshness, when it was checked and when the next check is due. The slot pass stores it for the
+slots it keeps, and reads those checks due by no time. A slot that still shows a v1 version keeps
+the check its last read stored before reads stopped checking for newer data.
 
 The slot pass (`dfo_apis.presentation.shares.slot_pass`) writes a slot's check through two
 conditional writes, each of which writes only while the stored check is on the frame the caller
@@ -491,31 +487,6 @@ class ShareStore(Protocol):
         """
         ...
 
-    def claim_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, now: datetime, claim_until: datetime
-    ) -> bool:
-        """Claim the check of `card`, which must draw a frame, in `slot` until `claim_until`
-        when it is due at `now`: move its next due time to `claim_until`, or insert it `pending`
-        on `card.frame` with no check time when none is stored. Returns whether it did, so the
-        caller runs the check.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
-
-    def record_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck, read: FrameRef
-    ) -> bool:
-        """Store `check`, a read-time check, as the latest check of `card` in `slot` while the
-        stored check is still on `read`, the frame the read's check started from. Returns
-        whether it did. A check the slot pass or another read wrote since stands.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
-
     def set_slot_check(
         self,
         *,
@@ -562,16 +533,10 @@ class ShareStore(Protocol):
         card: ShareCard,
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
-        follow_check: bool = False,
-    ) -> bool:
+    ) -> None:
         """Record that `slot` of the share at `revision` shows `frame` for `card` from now,
         unless the slot's newest entry already shows it or `revision` differs from the share's
-        latest. With `follow_check`, which the caller sets while the slot pass may move a
-        check, it also records nothing when the share is live and the slot's stored check for
-        `card` names another frame. That check is read under the share row lock `switch_slot_check`
-        takes, so a read that drew a frame the slot pass or another read has since moved the
-        check off records nothing. Returns `False` only in that case, so the caller can answer
-        on the check's frame instead.
+        latest.
 
         Raises:
             PresentationStoreUnavailable: The store failed.
@@ -858,47 +823,6 @@ class LiveShareStore:
             lambda tx: _slot_check(tx, share_id=share_id, slot=slot, card=card),
         )
 
-    def claim_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, now: datetime, claim_until: datetime
-    ) -> bool:
-        frame = card.frame
-        assert frame is not None
-
-        def write(tx: Transaction) -> bool:
-            row = tx.fetch_one(
-                "INSERT INTO presentation.share_slot_check AS held (share_id, slot, component_id, "
-                "component_revision, frame_spec_id, frame_content_version, freshness, "
-                "checked_at, next_check_at) VALUES (%s, %s, %s, %s, %s, %s, 'pending', NULL, %s) "
-                "ON CONFLICT (share_id, slot, component_id, component_revision) DO UPDATE SET "
-                "next_check_at = EXCLUDED.next_check_at WHERE held.next_check_at <= %s "
-                "RETURNING slot",
-                (
-                    share_id,
-                    slot,
-                    card.component_id,
-                    card.revision,
-                    frame.spec_id,
-                    frame.content_version,
-                    claim_until,
-                    now,
-                ),
-            )
-            return row is not None
-
-        return self._in_transaction(
-            f"claiming slot {slot} of share {key_digest('share', share_id)}", write
-        )
-
-    def record_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck, read: FrameRef
-    ) -> bool:
-        return self._in_transaction(
-            f"recording slot {slot} of share {key_digest('share', share_id)}",
-            lambda tx: _set_check(
-                tx, share_id=share_id, slot=slot, card=card, check=check, read=read
-            ),
-        )
-
     def set_slot_check(
         self,
         *,
@@ -969,11 +893,10 @@ class LiveShareStore:
         card: ShareCard,
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
-        follow_check: bool = False,
-    ) -> bool:
+    ) -> None:
         shown = (card.component_id, card.revision, frame.spec_id, frame.content_version)
 
-        def write(tx: Transaction) -> bool:
+        def write(tx: Transaction) -> None:
             newest = tx.fetch_one(
                 "SELECT component_id, component_revision, frame_spec_id, frame_content_version "
                 "FROM presentation.served_frame WHERE share_id = %s AND slot = %s "
@@ -981,36 +904,23 @@ class LiveShareStore:
                 (share_id, slot),
             )
             if newest is not None and tuple(newest[name] for name in _SHOWN_COLUMNS) == shown:
-                return True
-            if follow_check:
-                locked = tx.fetch_one(
-                    "SELECT mode, deleted_at FROM presentation.share WHERE id = %s "
-                    "FOR NO KEY UPDATE",
-                    (share_id,),
-                )
-            else:
-                tx.execute(
-                    "SELECT 1 FROM presentation.share WHERE id = %s FOR NO KEY UPDATE",
-                    (share_id,),
-                )
-                locked = None
+                return
+            tx.execute(
+                "SELECT 1 FROM presentation.share WHERE id = %s FOR NO KEY UPDATE",
+                (share_id,),
+            )
             latest = tx.fetch_one(
                 "SELECT revision, created_at FROM presentation.share_revision "
                 "WHERE share_id = %s ORDER BY revision DESC LIMIT 1",
                 (share_id,),
             )
             if latest is None or latest["revision"] != revision:
-                return True
-            if locked is not None and locked["mode"] == "live":
-                held = _slot_check(tx, share_id=share_id, slot=slot, card=card)
-                if held is not None and held.frame != frame:
-                    return False
+                return
             _record_shown(
                 tx, share_id=share_id, slot=slot, shown=shown, rendering=rendering, at=None
             )
-            return True
 
-        return self._in_transaction(
+        self._in_transaction(
             f"recording a frame share {key_digest('share', share_id)} served", write
         )
 
@@ -1532,8 +1442,8 @@ def _hold_check(
 ) -> None:
     """Store `check`, on the frame the slot's `hold` row was placed for
     (`ShareStore.replace_share`), as the check of `card` in `slot`, unless the slot serves that
-    frame already: its check names it, or it has none and its card draws it. A read-time check
-    stored meanwhile (`record_slot_check`, which takes no share row lock) is read again."""
+    frame already: its check names it, or it has none and its card draws it. A check
+    another writer stored meanwhile is read again."""
     for _ in range(_HOLD_CHECK_ATTEMPTS):
         stored = _slot_check(tx, share_id=share_id, slot=slot, card=card)
         if (stored.frame if stored is not None else card.frame) == check.frame:
@@ -1546,7 +1456,7 @@ def _hold_check(
     )
 
 
-# How many times a replace reads a slot's check again while read-time checks move it.
+# How many times a replace reads a slot's check again while other writers move it.
 _HOLD_CHECK_ATTEMPTS = 3
 
 

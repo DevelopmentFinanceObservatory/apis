@@ -10,12 +10,17 @@ Schema-qualify every dataset table as `datasets.<table>`.
 (`dfo_data_tools.platform.telemetry.timings.count`), so each request's timings line says how many
 transactions, and so how many pool borrows, that request made.
 
-A transaction given a `deadline` waits for a pooled connection at most as long as the deadline
+A transaction ends its waits by the request deadline bound around it
+(`request_deadline.bounded_deadline`), so a caller names none. A `deadline` it is given replaces the
+request's, earlier or later, and `deadline=None` lifts it, for the work a request must finish once
+its answer has timed out: settling a charge and renewing a lease. The deadline cuts the wait to
+open a transaction. A commit is never cut, `bound_io` apart.
+
+A transaction with a deadline waits for a pooled connection at most as long as the deadline
 leaves, and one whose deadline has passed does not wait, so no borrow keeps the caller's worker
 thread past its cut. Whatever wait the deadline ends, for a connection, a dial or a statement,
 the transaction raises `DeadlinePassed`. The configured borrow timeout raises plain
-`PoolTimeoutError`. A transaction given no deadline waits that timeout, whatever request deadline
-is bound.
+`PoolTimeoutError`. With no deadline, a transaction waits that timeout.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from typing import Protocol
+from typing import Final, Literal, Protocol
 
 from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
 from dfo_apis.stores.database.connection import bound_socket_io, store_is_unavailable
@@ -35,10 +40,15 @@ from dfo_apis.stores.database.errors import (
     DeadlinePassed,
     PoolTimeoutError,
 )
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import count
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 _QUERY_CANCELED = "57014"
+
+type RequestDeadline = Literal["request"]
+REQUEST_DEADLINE: Final[RequestDeadline] = "request"
+"""The deadline of a transaction whose caller names none: the one bound to the request, if any."""
 
 
 class Transaction(Protocol):
@@ -56,11 +66,13 @@ class Transaction(Protocol):
 
 
 class DatasetStore(Protocol):
-    def transaction(self, *, deadline: float | None = None) -> AbstractContextManager[Transaction]:
+    def transaction(
+        self, *, deadline: float | RequestDeadline | None = REQUEST_DEADLINE
+    ) -> AbstractContextManager[Transaction]:
         """Commit on clean exit. Roll back and re-raise on failure.
 
-        `deadline`, a `time.monotonic` instant, cuts the wait for a connection to the time it
-        leaves (module docstring).
+        The bound request deadline, or the `time.monotonic` instant `deadline` in its place, cuts
+        the wait for a connection to the time it leaves. `None` lifts it (module docstring).
 
         One transaction per store per thread. Nested calls raise
         `DatasetStoreError`. Other instances or threads may run concurrently.
@@ -166,14 +178,14 @@ class LiveDatasetStore:
         self,
         *,
         commit_guard: Callable[[], None] | None = None,
-        deadline: float | None = None,
+        deadline: float | RequestDeadline | None = REQUEST_DEADLINE,
         bound_io: bool = False,
     ) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread. The borrow waits
-        the configured timeout, cut to what `deadline`, a `time.monotonic` instant, leaves
-        (module docstring). With `bound_io`, `deadline` cuts the dial and each socket read and
-        write too, the commit included. It is for reads: a write whose commit the deadline cuts
-        may or may not have been stored.
+        the configured timeout, cut to what the request deadline leaves, or `deadline`, a
+        `time.monotonic` instant, when one is named (module docstring). With `bound_io`,
+        `deadline` cuts the dial and each socket read and write too, the commit included. It is
+        for reads: a write whose commit the deadline cuts may or may not have been stored.
 
         Raises:
             PoolTimeoutError: no connection freed up within the configured timeout.
@@ -189,6 +201,8 @@ class LiveDatasetStore:
                 "exits. Transactions are synchronous and must not span an "
                 "await -- async callers run them in worker threads"
             )
+        if isinstance(deadline, str):
+            deadline = bounded_deadline(None)
         borrow_timeout = self._borrow_timeout
         if deadline is not None:
             left = deadline - time.monotonic()

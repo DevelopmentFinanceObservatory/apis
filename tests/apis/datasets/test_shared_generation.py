@@ -20,7 +20,6 @@ from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import OperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import capped_place_lists
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
@@ -124,9 +123,7 @@ _STORES = (
     "version_writer",
     "head_store",
     "version_lister",
-    "operation_store",
     "recipe_store",
-    "export_store",
     "description_store",
     "reference_writer",
     "allowances",
@@ -241,7 +238,6 @@ def test_the_worker_builds_its_graph_client_on_the_shared_generation(
 
     app = build_worker_app(
         settings=DatasetsBuildSettings(),
-        operation_store=cast(OperationStore, object()),  # the lifespan never reads it
         worker_url="https://worker.example.org",
         worker_invoker_service_account="worker-invoker@example.iam.gserviceaccount.com",
         catalogue=fake_catalogue_service(),

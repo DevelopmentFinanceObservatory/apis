@@ -17,7 +17,6 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -49,25 +48,17 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RunWarningsRefused,
     run_warnings_breach,
 )
-from dfo_apis.datasets.doors.worker import runner as worker_module
-from dfo_apis.datasets.doors.worker.runner import OperationSuperseded, run_operation
 from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
 from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
-from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
-    UNTRACKED_LEASE,
-    LiveOperationStore,
-    OperationBacklogFull,
     delete_terminal_operations,
     fail_abandoned_operations,
-    live_at,
 )
-from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.served_definition import served_identity
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
@@ -125,7 +116,6 @@ from dfo_apis.stores.specs.registry import (
     LiveSpecRegistry,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.caller import Caller
@@ -158,19 +148,9 @@ _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 # database it names.
 _DSN = SERVER_DSN
 
-# The safe-default settings every `LiveOperationStore` below resolves for
-# itself when built with no explicit `settings=`.
+# The default settings the operation deadline comes from.
 _DEFAULT_SETTINGS = DatasetsBuildSettings()
 _OPERATION_DEADLINE = timedelta(seconds=_DEFAULT_SETTINGS.operation_deadline_seconds)
-
-
-# The backlog rule at the parameters `_live_params` gives.
-_LIVE = live_at("%s", "%s", "%s")
-
-
-def _live_params(now: datetime) -> tuple[datetime, datetime, datetime, datetime]:
-    """The parameters of `_LIVE` at `now` under the default operation deadline."""
-    return (now, now - UNTRACKED_LEASE, now - _OPERATION_DEADLINE, now - _OPERATION_DEADLINE)
 
 
 pytestmark = [
@@ -978,11 +958,10 @@ def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_s
         )
 
 
-def test_a_marked_read_lists_its_rendering_once_and_names_its_dataset_head(live_store):
+def test_a_marked_read_lists_its_rendering_once(live_store):
     """`mark_rendering_read` records a read on the head rows of the keyed links made from that
     head, and leaves a row that records a read since `unless_read_since`. `list_read_renderings`
-    lists each rendering read since the bound once, with its latest read, and
-    `render_ahead.heads_read_since` names the dataset's head."""
+    lists each rendering read since the bound once, with its latest read."""
     subject_id = f"spec:test-live-read-{uuid4().hex}"
     groupby = {"format": "parquet", "bundle": False, "groupby": {"by": ["time_period"]}}
     cut = {**groupby, "without_party_totals": True}
@@ -1064,7 +1043,6 @@ def test_a_marked_read_lists_its_rendering_once_and_names_its_dataset_head(live_
         json.dumps(groupby, sort_keys=True): {"cv_h1": read_at},
         json.dumps(cut, sort_keys=True): {},
     }
-    assert (subject_id, "cv_h1") in heads_read_since(live_store, read_since=started)
 
 
 def test_version_revocation_fk_rejects_an_unknown_version(live_store):
@@ -2185,9 +2163,11 @@ def test_live_head_store_reads_every_asked_specs_stored_head_in_one_transaction(
 
     monkeypatch.setattr(live_store, "transaction", counted)
 
-    reads = LiveHeadStore(store=live_store).read_stored_heads(
-        asked, served_id=functools.partial(served_spec_id, code_index=get_index())
-    )
+    def served_id(stored) -> str:
+        served = served_identity(stored.identity, code_index=get_index())
+        return stored.spec_id if served is None else served.spec_id
+
+    reads = LiveHeadStore(store=live_store).read_stored_heads(asked, served_id=served_id)
 
     assert transactions == 1
     summary = {
@@ -2271,253 +2251,6 @@ def test_live_head_store_two_racing_writers_agree_on_exactly_one_winner(live_sto
         head.dependencies
         == materialisation_record(subject_id=subject_id, content_version=winners[0]).dependencies
     )
-
-
-class _PausingTransaction:
-    """Pauses a transaction before its advisory lock, after the unlocked existence read."""
-
-    def __init__(self, inner, *, paused_at_lock: threading.Event, resume: threading.Event) -> None:
-        self._inner = inner
-        self._paused_at_lock = paused_at_lock
-        self._resume = resume
-
-    def execute(self, sql: str, params=()) -> None:
-        if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
-            self._paused_at_lock.set()
-            if not self._resume.wait(timeout=10):
-                raise TimeoutError("test never signalled resume")
-        self._inner.execute(sql, params)
-
-    def fetch_one(self, sql: str, params=()):
-        return self._inner.fetch_one(sql, params)
-
-    def fetch_all(self, sql: str, params=()):
-        return self._inner.fetch_all(sql, params)
-
-
-class _PausingDatasetStore:
-    """Wraps each real transaction in `_PausingTransaction`."""
-
-    def __init__(self, inner, *, paused_at_lock: threading.Event, resume: threading.Event) -> None:
-        self._inner = inner
-        self._paused_at_lock = paused_at_lock
-        self._resume = resume
-
-    @contextmanager
-    def transaction(self, *, deadline: float | None = None):
-        with self._inner.transaction() as tx:
-            yield _PausingTransaction(tx, paused_at_lock=self._paused_at_lock, resume=self._resume)
-
-
-def test_operation_store_create_or_get_reset_survives_a_concurrent_resubmit_race(live_store):
-    """A second connection resets a failed operation while the first waits for its backlog lock.
-
-    The paused call must read the committed `pending` row and avoid a false full-backlog result.
-    """
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    run_id = uuid4().hex
-    identity = {"input": {"spec_id": f"spec-test-live-operation-race-{run_id}"}}
-    options = {"format": "parquet"}
-    stamp = f"cov-test-live-operation-race-{run_id}"
-    estimate = Estimate(rows=1, requests=1)
-
-    with live_store.transaction() as tx:
-        baseline_row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation WHERE {_LIVE}",
-            _live_params(now),
-        )
-    baseline = baseline_row["n"] if baseline_row is not None else 0
-    backlog_max = baseline + 5
-
-    setup_store = LiveOperationStore(store=live_store, now=lambda: now, backlog_max=backlog_max)
-    # 4 filler pending rows plus the target, 5 total once the target is
-    # reset, lands the in-flight count exactly at backlog_max, the
-    # margin the reviewed race needs to turn into a spurious raise.
-    for i in range(4):
-        setup_store.create_or_get(
-            request_identity={
-                "input": {"spec_id": f"spec-test-live-operation-race-{run_id}-filler-{i}"}
-            },
-            options=options,
-            coverage_stamp=stamp,
-            origin_catalogue_build_id="fake-catalogue",
-            estimate=estimate,
-        )
-    target = setup_store.create_or_get(
-        request_identity=identity,
-        options=options,
-        coverage_stamp=stamp,
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=estimate,
-    )
-    setup_store.claim(target.id, submission_count=0, lease_seconds=60, final_delivery=False)
-    setup_store.fail(target.id, attempt=1, refusal_code="internal_error", retryable=True)
-
-    paused_at_lock = threading.Event()
-    resume = threading.Event()
-    loser_pool = _pool(size=1)
-    try:
-        loser_store = LiveOperationStore(
-            store=_PausingDatasetStore(
-                LiveDatasetStore(connections=loser_pool),
-                paused_at_lock=paused_at_lock,
-                resume=resume,
-            ),
-            now=lambda: now,
-            backlog_max=backlog_max,
-        )
-        errors: list[BaseException] = []
-        loser_op: dict[str, object] = {}
-
-        def _loser_call() -> None:
-            try:
-                loser_op["result"] = loser_store.create_or_get(
-                    request_identity=identity,
-                    options=options,
-                    coverage_stamp=stamp,
-                    origin_catalogue_build_id="fake-catalogue",
-                    estimate=estimate,
-                )
-            # surfaced on the main thread below
-            except BaseException as exc:
-                errors.append(exc)
-
-        loser_thread = threading.Thread(target=_loser_call)
-        loser_thread.start()
-        assert paused_at_lock.wait(timeout=5), "loser never reached its own advisory-lock statement"
-
-        winner_pool = _pool(size=1)
-        try:
-            winner_store = LiveOperationStore(
-                store=LiveDatasetStore(connections=winner_pool),
-                now=lambda: now,
-                backlog_max=backlog_max,
-            )
-            winner_op = winner_store.create_or_get(
-                request_identity=identity,
-                options=options,
-                coverage_stamp=stamp,
-                origin_catalogue_build_id="fake-catalogue",
-                estimate=estimate,
-            )
-        finally:
-            winner_pool.close_all()
-
-        assert winner_op.id == target.id
-        assert winner_op.state == "pending"
-        assert winner_op.submission_count == 1
-
-        resume.set()
-        loser_thread.join(timeout=10)
-
-        assert not any(isinstance(exc, OperationBacklogFull) for exc in errors), errors
-        assert not errors, errors
-        result = loser_op["result"]
-        assert result.id == target.id
-        assert result.state == "pending"
-        # The winner's own reset, seen and returned unchanged, not a
-        # second increment stacked on top of it.
-        assert result.submission_count == 1
-    finally:
-        loser_pool.close_all()
-
-
-class _InterleavingTransaction:
-    """Commits `before` and `after` on another connection around the first reset update."""
-
-    def __init__(self, inner, store: _InterleavingDatasetStore) -> None:
-        self._inner = inner
-        self._store = store
-
-    def _around_reset(self, sql: str, run):
-        hooks = self._store.pending_hooks
-        if hooks is None or not sql.startswith("UPDATE datasets.operation SET state = 'pending'"):
-            return run()
-        self._store.pending_hooks = None
-        before, after = hooks
-        before()
-        result = run()
-        after()
-        return result
-
-    def execute(self, sql: str, params=()) -> None:
-        self._around_reset(sql, lambda: self._inner.execute(sql, params))
-
-    def fetch_one(self, sql: str, params=()):
-        return self._around_reset(sql, lambda: self._inner.fetch_one(sql, params))
-
-    def fetch_all(self, sql: str, params=()):
-        return self._around_reset(sql, lambda: self._inner.fetch_all(sql, params))
-
-
-class _InterleavingDatasetStore:
-    """Wraps each real transaction in `_InterleavingTransaction`."""
-
-    def __init__(self, inner) -> None:
-        self._inner = inner
-        self.pending_hooks = None
-
-    @contextmanager
-    def transaction(self, *, deadline: float | None = None):
-        with self._inner.transaction() as tx:
-            yield _InterleavingTransaction(tx, self)
-
-
-def test_operation_store_create_or_get_decides_again_when_its_reset_matches_nothing(live_store):
-    """A redelivery claims the abandoned row after the locked read and commits, so the reset
-    re-checks the new version and matches nothing. The run completes before the call returns.
-    Under READ COMMITTED a final read would see `done`. The call resets the done row instead."""
-    now_box = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
-    run_id = uuid4().hex
-    subject_id = f"spec-test-live-operation-redecide-{run_id}"
-    identity = {"input": {"spec_id": subject_id}}
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    interleaving = _InterleavingDatasetStore(live_store)
-    store = LiveOperationStore(store=interleaving, now=lambda: now_box["t"], backlog_max=10_000)
-    # The redelivery commits on its own connection while the submission's transaction is open.
-    worker_pool = _pool(size=1)
-    worker = LiveOperationStore(
-        store=LiveDatasetStore(connections=worker_pool), now=lambda: now_box["t"]
-    )
-
-    try:
-
-        def _submit():
-            return store.create_or_get(
-                request_identity=identity,
-                options={"format": "parquet"},
-                coverage_stamp=f"cov-test-live-operation-redecide-{run_id}",
-                origin_catalogue_build_id="fake-catalogue",
-                estimate=Estimate(rows=1, requests=1),
-            )
-
-        first = _submit()
-        assert worker.claim(first.id, submission_count=0, lease_seconds=60, final_delivery=True)
-        now_box["t"] += timedelta(seconds=61)
-
-        def _redelivery_claims() -> None:
-            assert worker.claim(first.id, submission_count=0, lease_seconds=60, final_delivery=True)
-
-        def _redelivery_completes() -> None:
-            assert worker.complete(
-                first.id,
-                attempt=2,
-                subject_id=subject_id,
-                content_version="cv1",
-                confirmed_at=now_box["t"],
-                family=UNKNOWN_FAMILY,
-                basis=TEST_BASIS,
-            )
-
-        interleaving.pending_hooks = (_redelivery_claims, _redelivery_completes)
-
-        resubmitted = _submit()
-
-        assert interleaving.pending_hooks is None
-        assert (resubmitted.state, resubmitted.submission_count) == ("pending", 1)
-        assert worker.get(first.id) == resubmitted
-    finally:
-        worker_pool.close_all()
 
 
 def test_operation_insert_predating_submitted_at_still_succeeds(live_store):
@@ -2651,255 +2384,49 @@ def _wait_until_an_operation_update_is_blocked(
     raise AssertionError(f"no {statement} ever blocked on the held row")
 
 
-def _new_operation(store: LiveOperationStore, run_id: str, label: str):
-    return store.create_or_get(
-        request_identity={"input": {"spec_id": f"spec-test-live-fence-{run_id}-{label}"}},
-        options={"format": "parquet"},
-        coverage_stamp=f"cov-test-live-fence-{run_id}",
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=Estimate(rows=1, requests=1),
-    )
-
-
-# Wide enough that rows other live tests leave behind never fill it.
-_RACE_BACKLOG_MAX = 100_000
-
-
-def test_operation_store_stale_attempt_complete_is_refused_after_a_reclaim(live_store):
-    """Attempt 1's lease lapsed; attempt 2's reclaim holds the row lock,
-    uncommitted, when attempt 1's worker tries to complete. The complete
-    blocks on the lock, re-evaluates its `attempt_count` guard against the
-    committed reclaim, and matches nothing: attempt 2 keeps the row.
-    """
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "reclaim")
-    first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert first is not None
-
-    t1 = t0 + timedelta(seconds=31)
-    reclaim_pool = _pool(size=1)
-    stale_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=reclaim_pool))
-        reclaimer = LiveOperationStore(store=holder, now=lambda: t1)
-        stale_worker = LiveOperationStore(
-            store=LiveDatasetStore(connections=stale_pool), now=lambda: t1
+def _v1_operation(store, run_id: str, label: str, *, at: datetime) -> str:
+    """Write the pending row v1 wrote for an operation submitted at `at`, which has no `kind`."""
+    operation_id = f"op_test_live_{run_id}_{label}"
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.operation (id, request_identity, options, coverage_stamp, "
+            "state, estimate_rows, estimate_requests, created_at, updated_at, submitted_at) "
+            "VALUES (%s, '{}', '{}', 'cov', 'pending', 1, 1, %s, %s, %s)",
+            (operation_id, at, at, at),
         )
+    return operation_id
 
-        reclaim = _Call(
-            lambda: reclaimer.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
+
+def _v1_claim(
+    store,
+    operation_id: str,
+    *,
+    at: datetime,
+    lease_seconds: int = 30,
+    final_delivery: bool = False,
+) -> int:
+    """Take the row for its next attempt at `at` as v1's worker did, and return the attempt."""
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "UPDATE datasets.operation SET state = 'running', claimed_at = %s, updated_at = %s, "
+            "lease_seconds = %s, final_delivery = %s, attempt_count = attempt_count + 1 "
+            "WHERE id = %s RETURNING attempt_count",
+            (at, at, lease_seconds, final_delivery, operation_id),
         )
-        assert holder.held.wait(timeout=5), "the reclaim never reached its commit"
-        complete = _Call(
-            lambda: stale_worker.complete(
-                op.id,
-                attempt=first.attempt_count,
-                subject_id="spec-test-live-fence",
-                content_version="cv-never-written",
-                confirmed_at=_CONFIRMED_AT,
-                family=UNKNOWN_FAMILY,
-                basis=TEST_BASIS,
-            )
-        )
-        _wait_until_an_operation_update_is_blocked(live_store)
-        holder.release.set()
-
-        reclaimed = reclaim.join()
-        assert complete.join() is None
-    finally:
-        reclaim_pool.close_all()
-        stale_pool.close_all()
-
-    assert reclaimed is not None
-    assert reclaimed.attempt_count == first.attempt_count + 1
-    current = setup.get(op.id)
-    assert current is not None
-    assert current.state == "running"
-    assert current.attempt_count == first.attempt_count + 1
-    assert current.content_version is None
+    assert row is not None
+    return cast(int, row["attempt_count"])
 
 
-def test_operation_store_complete_keeps_the_runs_confirmed_instant(live_store):
-    """`complete` stores the instant the run confirmed the subject head, apart from the
-    completion's own `updated_at`, and `get` reads it back as that instant, equal to the
-    microsecond to the one the stored family was recorded at."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(operations, run_id, "confirmed")
-    claimed = operations.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert claimed is not None and claimed.confirmed_at is None
-    confirmed_at = t0 - timedelta(seconds=7, microseconds=250)
-    subject_id = f"spec-test-live-confirmed-{run_id}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
+def _operation_state(store, operation_id: str) -> str | None:
+    with store.transaction() as tx:
+        row = tx.fetch_one("SELECT state FROM datasets.operation WHERE id = %s", (operation_id,))
+    return None if row is None else cast(str, row["state"])
 
-    done = operations.complete(
-        op.id,
-        attempt=claimed.attempt_count,
-        subject_id=subject_id,
-        content_version="cv1",
-        confirmed_at=confirmed_at,
-        family=_STATED,
-        basis=TEST_BASIS,
+
+def _fail_abandoned(store, *, at: datetime) -> None:
+    fail_abandoned_operations(
+        store=store, deadline=_OPERATION_DEADLINE, kinds=JOB_KINDS, now=lambda: at
     )
-
-    assert done is not None
-    assert (done.confirmed_at, done.updated_at) == (confirmed_at, t0)
-    stored = operations.get(op.id)
-    assert stored is not None and stored.confirmed_at == confirmed_at
-    assert stored.family == RecordedFamily(
-        stated=_STATED, confirmed_at=stored.confirmed_at, basis=TEST_BASIS
-    )
-
-
-def test_operation_store_create_or_get_resets_a_done_row(live_store):
-    """The reset `UPDATE`'s `_RESETTABLE` admits a done row on PostgreSQL, so it returns to
-    pending under a new submission and its next claim takes a new attempt."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(operations, run_id, "done-reset")
-    claimed = operations.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert claimed is not None
-    subject_id = f"spec-test-live-done-reset-{run_id}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    assert operations.complete(
-        op.id,
-        attempt=claimed.attempt_count,
-        subject_id=subject_id,
-        content_version="cv1",
-        confirmed_at=t0,
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-    )
-
-    resubmitted = operations.create_or_get(
-        request_identity=op.request_identity,
-        options=op.options,
-        coverage_stamp=op.coverage_stamp,
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=op.estimate,
-    )
-
-    assert (resubmitted.id, resubmitted.state, resubmitted.submission_count) == (
-        op.id,
-        "pending",
-        1,
-    )
-    reclaimed = operations.claim(op.id, submission_count=1, lease_seconds=30, final_delivery=False)
-    assert reclaimed is not None
-    assert reclaimed.attempt_count == claimed.attempt_count + 1
-
-
-def test_operation_store_create_or_join_reports_only_the_call_that_wrote(live_store):
-    """`create_or_join` reports a write to the call whose insert or reset returned the row,
-    and a join to every later call, on a new row and on a done one. With `reset_done` false
-    a done row is joined as it stands."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    submission = {
-        "request_identity": {"input": {"spec_id": f"spec-test-live-join-{run_id}"}},
-        "options": {"format": "parquet"},
-        "coverage_stamp": f"cov-test-live-join-{run_id}",
-        "origin_catalogue_build_id": "fake-catalogue",
-        "estimate": Estimate(rows=1, requests=1),
-    }
-
-    inserted, inserted_wrote = operations.create_or_join(**submission)
-    joined, joined_wrote = operations.create_or_join(**submission)
-    claimed = operations.claim(
-        inserted.id, submission_count=0, lease_seconds=30, final_delivery=False
-    )
-    assert claimed is not None
-    subject_id = f"spec-test-live-join-{run_id}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    assert operations.complete(
-        inserted.id,
-        attempt=claimed.attempt_count,
-        subject_id=subject_id,
-        content_version="cv1",
-        confirmed_at=t0,
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-    )
-    kept, kept_wrote = operations.create_or_join(**submission, reset_done=False)
-    reset, reset_wrote = operations.create_or_join(**submission)
-    rejoined, rejoined_wrote = operations.create_or_join(**submission)
-
-    assert (inserted_wrote, joined_wrote, reset_wrote, rejoined_wrote) == (
-        True,
-        False,
-        True,
-        False,
-    )
-    assert [op.submission_count for op in (inserted, joined, reset, rejoined)] == [0, 0, 1, 1]
-    assert (kept.state, kept.submission_count, kept_wrote) == ("done", 0, False)
-
-
-def test_operation_store_with_no_clock_stamps_and_reads_on_the_databases(live_store):
-    """A store built with no `now` reads PostgreSQL's clock in each transaction: the new row's
-    stamps are that instant, a read carries its own, and no retry is claimable yet."""
-    run_id = uuid4().hex
-    operations = LiveOperationStore(store=live_store, backlog_max=_RACE_BACKLOG_MAX)
-
-    op, wrote = operations.create_or_join(
-        request_identity={"input": {"spec_id": f"spec-test-live-db-clock-{run_id}"}},
-        options={"format": "parquet"},
-        coverage_stamp=f"cov-test-live-db-clock-{run_id}",
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=Estimate(rows=1, requests=1),
-    )
-    read = operations.get(op.id)
-
-    assert wrote
-    assert op.read_at is not None and op.read_at.tzinfo is not None
-    assert op.submitted_at == op.updated_at == op.read_at
-    assert read is not None and read.read_at is not None and read.read_at >= op.read_at
-    assert (
-        operations.claim_dispatch_retry(
-            op.id, submission_count=0, retry_after=timedelta(seconds=30)
-        )
-        is None
-    )
-
-
-@pytest.mark.parametrize(
-    ("final_delivery", "reset"),
-    [pytest.param(False, False, id="later_delivery_due"), pytest.param(True, True, id="abandoned")],
-)
-def test_operation_store_keeping_done_rows_resets_only_an_abandoned_claim(
-    live_store, final_delivery: bool, reset: bool
-):
-    """With `reset_done` false, a claim whose lease ended while a later delivery is due is
-    joined, and one nothing will finish resets."""
-    run_id = uuid4().hex
-    clock = {"t": datetime(2026, 1, 1, tzinfo=UTC)}
-    operations = LiveOperationStore(
-        store=live_store, now=lambda: clock["t"], backlog_max=_RACE_BACKLOG_MAX
-    )
-    op = _new_operation(operations, run_id, "keep-done")
-    assert operations.mark_dispatched(op.id, submission_count=0)
-    assert operations.claim(
-        op.id, submission_count=0, lease_seconds=30, final_delivery=final_delivery
-    )
-    clock["t"] += timedelta(seconds=31)
-
-    joined, wrote = operations.create_or_join(
-        request_identity=op.request_identity,
-        options=op.options,
-        coverage_stamp=op.coverage_stamp,
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=op.estimate,
-        reset_done=False,
-    )
-
-    assert wrote is reset
-    assert (joined.state, joined.submission_count) == (("pending", 1) if reset else ("running", 0))
 
 
 @pytest.mark.parametrize("clock", ["injected", "database"])
@@ -2908,8 +2435,7 @@ def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_st
     the deadline fails, and a failed row older than the window is deleted."""
     run_id = uuid4().hex
     t0 = datetime.now(UTC) - timedelta(days=3)
-    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(operations, run_id, "ageing")
+    operation_id = _v1_operation(live_store, run_id, "ageing", at=t0)
     later = t0 + timedelta(days=2)
     if clock == "injected":
         failed = fail_abandoned_operations(
@@ -2925,7 +2451,7 @@ def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_st
         deleted = delete_terminal_operations(store=live_store, older_than=timedelta(0))
 
     assert failed >= 1 and deleted >= 1
-    assert operations.get(op.id) is None
+    assert _operation_state(live_store, operation_id) is None
 
 
 def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists(live_store):
@@ -2980,50 +2506,6 @@ def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists(li
     assert left == {f"job_{run_id}_kept_xlsx", f"job_{run_id}_kept_bundle"}
 
 
-def test_operation_store_create_or_join_reports_one_writer_of_two_racing_calls(live_store):
-    """Two connections released together create one new row: exactly one call is told it
-    wrote it."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    submission = {
-        "request_identity": {"input": {"spec_id": f"spec-test-live-join-race-{run_id}"}},
-        "options": {"format": "parquet"},
-        "coverage_stamp": f"cov-test-live-join-race-{run_id}",
-        "origin_catalogue_build_id": "fake-catalogue",
-        "estimate": Estimate(rows=1, requests=1),
-    }
-    start = threading.Barrier(2, timeout=10)
-    results: list[tuple[str, int, bool]] = []
-    errors: list[BaseException] = []
-
-    def create() -> None:
-        pool = _pool(size=1)
-        try:
-            operations = LiveOperationStore(
-                store=LiveDatasetStore(connections=pool),
-                now=lambda: t0,
-                backlog_max=_RACE_BACKLOG_MAX,
-            )
-            start.wait()
-            operation, wrote = operations.create_or_join(**submission)
-            results.append((operation.id, operation.submission_count, wrote))
-        except BaseException as exc:
-            errors.append(exc)
-        finally:
-            pool.close_all()
-
-    threads = [threading.Thread(target=create) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
-
-    assert errors == []
-    assert len(results) == 2
-    assert len({(operation_id, count) for operation_id, count, _wrote in results}) == 1
-    assert sorted(wrote for _id, _count, wrote in results) == [False, True]
-
-
 def _materialisation_count(live_store, subject_id: str) -> int:
     with live_store.transaction() as tx:
         row = tx.fetch_one(
@@ -3043,11 +2525,10 @@ def test_live_head_store_a_superseded_attempts_fenced_advance_writes_nothing(liv
     for content_version in ("cv0", "cv-stale", "cv-new"):
         _insert_version_record(live_store, subject_id=subject_id, content_version=content_version)
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operations = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(operations, run_id, "head")
-    first = operations.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert first is not None
-    first_fence = HeadFence(operation_id=op.id, attempt=first.attempt_count)
+    operation_id = _v1_operation(live_store, run_id, "head", at=t0)
+    first_fence = HeadFence(
+        operation_id=operation_id, attempt=_v1_claim(live_store, operation_id, at=t0)
+    )
     heads = LiveHeadStore(store=live_store)
     seeded = heads.advance_head(
         family=UNKNOWN_FAMILY,
@@ -3057,10 +2538,7 @@ def test_live_head_store_a_superseded_attempts_fenced_advance_writes_nothing(liv
         fence=first_fence,
     )
     assert seeded is not None
-    reclaimed = LiveOperationStore(store=live_store, now=lambda: t0 + timedelta(seconds=31)).claim(
-        op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-    )
-    assert reclaimed is not None
+    reclaimed = _v1_claim(live_store, operation_id, at=t0 + timedelta(seconds=31))
 
     with pytest.raises(HeadFenceLost):
         heads.advance_head(
@@ -3080,7 +2558,7 @@ def test_live_head_store_a_superseded_attempts_fenced_advance_writes_nothing(liv
         basis=TEST_BASIS,
         materialisation=materialisation_record(subject_id=subject_id, content_version="cv-new"),
         expected_materialisation_id=seeded.materialisation_id,
-        fence=HeadFence(operation_id=op.id, attempt=reclaimed.attempt_count),
+        fence=HeadFence(operation_id=operation_id, attempt=reclaimed),
     )
     assert advanced is not None
     assert heads.read_head(subject_id) == advanced
@@ -3097,24 +2575,17 @@ def test_live_head_store_a_fenced_advance_waits_on_an_uncommitted_reclaim_and_re
     subject_id = f"spec:test-live-head-fence-wait-{run_id}"
     _insert_version_record(live_store, subject_id=subject_id, content_version="cv-stale")
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "head-wait")
-    first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert first is not None
+    operation_id = _v1_operation(live_store, run_id, "head-wait", at=t0)
+    first = _v1_claim(live_store, operation_id, at=t0)
 
     t1 = t0 + timedelta(seconds=31)
     reclaim_pool = _pool(size=1)
     head_pool = _pool(size=1)
     try:
         holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=reclaim_pool))
-        reclaimer = LiveOperationStore(store=holder, now=lambda: t1)
         heads = LiveHeadStore(store=LiveDatasetStore(connections=head_pool))
 
-        reclaim = _Call(
-            lambda: reclaimer.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
+        reclaim = _Call(lambda: _v1_claim(holder, operation_id, at=t1))
         assert holder.held.wait(timeout=5), "the reclaim never reached its commit"
         advance = _Call(
             lambda: heads.advance_head(
@@ -3124,7 +2595,7 @@ def test_live_head_store_a_fenced_advance_waits_on_an_uncommitted_reclaim_and_re
                     subject_id=subject_id, content_version="cv-stale"
                 ),
                 expected_materialisation_id=None,
-                fence=HeadFence(operation_id=op.id, attempt=first.attempt_count),
+                fence=HeadFence(operation_id=operation_id, attempt=first),
             )
         )
         _wait_until_an_operation_update_is_blocked(
@@ -3139,8 +2610,7 @@ def test_live_head_store_a_fenced_advance_waits_on_an_uncommitted_reclaim_and_re
         reclaim_pool.close_all()
         head_pool.close_all()
 
-    assert reclaimed is not None
-    assert reclaimed.attempt_count == first.attempt_count + 1
+    assert reclaimed == first + 1
     assert LiveHeadStore(store=live_store).read_head(subject_id) is None
     assert _materialisation_count(live_store, subject_id) == 0
 
@@ -3153,10 +2623,8 @@ def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_s
     subject_id = f"spec:test-live-head-fence-claim-{run_id}"
     _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "head-claim")
-    first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert first is not None
+    operation_id = _v1_operation(live_store, run_id, "head-claim", at=t0)
+    first = _v1_claim(live_store, operation_id, at=t0)
 
     t1 = t0 + timedelta(seconds=31)
     head_pool = _pool(size=1)
@@ -3167,9 +2635,7 @@ def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_s
             hold_when=lambda sql: sql.startswith("INSERT INTO datasets.subject_head"),
         )
         heads = LiveHeadStore(store=holder)
-        reclaimer = LiveOperationStore(
-            store=LiveDatasetStore(connections=reclaim_pool), now=lambda: t1
-        )
+        reclaimer = LiveDatasetStore(connections=reclaim_pool)
 
         advance = _Call(
             lambda: heads.advance_head(
@@ -3179,15 +2645,11 @@ def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_s
                     subject_id=subject_id, content_version="cv1"
                 ),
                 expected_materialisation_id=None,
-                fence=HeadFence(operation_id=op.id, attempt=first.attempt_count),
+                fence=HeadFence(operation_id=operation_id, attempt=first),
             )
         )
         assert holder.held.wait(timeout=5), "the advance never reached its commit"
-        reclaim = _Call(
-            lambda: reclaimer.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
+        reclaim = _Call(lambda: _v1_claim(reclaimer, operation_id, at=t1))
         _wait_until_an_operation_update_is_blocked(live_store)
         assert not reclaim.done()
         holder.release.set()
@@ -3200,339 +2662,33 @@ def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_s
 
     assert advanced is not None
     assert LiveHeadStore(store=live_store).read_head(subject_id) == advanced
-    assert reclaimed is not None
-    assert reclaimed.attempt_count == first.attempt_count + 1
-
-
-def test_operation_store_claim_with_an_old_submission_count_is_refused(live_store):
-    """A resubmit reset the row to submission 1. A delivery of submission
-    0's task, on its own connection, cannot claim it; submission 1's task
-    can."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "submission")
-    first = setup.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=False)
-    assert first is not None
-    setup.fail(op.id, attempt=first.attempt_count, refusal_code="internal_error", retryable=True)
-    reset = _new_operation(setup, run_id, "submission")
-    assert reset.id == op.id
-    assert reset.submission_count == 1
-
-    old_pool = _pool(size=1)
-    new_pool = _pool(size=1)
-    try:
-        old_delivery = LiveOperationStore(
-            store=LiveDatasetStore(connections=old_pool), now=lambda: t0
-        )
-        new_delivery = LiveOperationStore(
-            store=LiveDatasetStore(connections=new_pool), now=lambda: t0
-        )
-
-        assert (
-            old_delivery.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=False)
-            is None
-        )
-        claimed = new_delivery.claim(
-            op.id, submission_count=1, lease_seconds=60, final_delivery=False
-        )
-    finally:
-        old_pool.close_all()
-        new_pool.close_all()
-
-    assert claimed is not None
-    assert claimed.submission_count == 1
-    assert claimed.attempt_count == first.attempt_count + 1
-
-
-def _counts_in_the_backlog(live_store, operation_id: str, at: datetime) -> bool:
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation WHERE id = %s AND {_LIVE}",
-            (operation_id, *_live_params(at)),
-        )
-    return row is not None and row["n"] == 1
+    assert reclaimed == first + 1
 
 
 @pytest.mark.parametrize("final_delivery", [True, False], ids=["final", "delivery-due"])
-def test_operation_store_a_run_past_its_lease_leaves_the_backlog_once_no_delivery_is_due(
+def test_a_v1_run_past_its_lease_is_failed_once_no_delivery_is_due(
     live_store, final_delivery: bool
 ):
-    """The backlog counts a running row inside `claimed_at + lease_seconds`, the interval
-    arithmetic `make_interval` does in Postgres. Past the lease it counts the row only while a
-    later delivery is due, and `abandon` leaves that row until the operation deadline. Past the
-    deadline `claim` refuses it."""
+    """The ageing leaves a running row inside `claimed_at + lease_seconds`, the interval
+    arithmetic `make_interval` does in Postgres. Past the lease it fails the row at once when no
+    later delivery is due, else at the operation deadline."""
     run_id = uuid4().hex
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    now_box = {"t": t0}
-    store = LiveOperationStore(
-        store=live_store, now=lambda: now_box["t"], backlog_max=_RACE_BACKLOG_MAX
-    )
-    op = _new_operation(store, run_id, "backlog")
-    claimed = store.claim(
-        op.id, submission_count=0, lease_seconds=60, final_delivery=final_delivery
-    )
-    assert claimed is not None and claimed.final_delivery is final_delivery
+    operation_id = _v1_operation(live_store, run_id, "backlog", at=t0)
+    _v1_claim(live_store, operation_id, at=t0, lease_seconds=60, final_delivery=final_delivery)
 
-    assert _counts_in_the_backlog(live_store, op.id, t0 + timedelta(seconds=60))
-    past_lease = t0 + timedelta(seconds=61)
-    assert _counts_in_the_backlog(live_store, op.id, past_lease) is not final_delivery
-
-    now_box["t"] = past_lease
-    abandoned = store.abandon(op.id, attempt=1)
+    _fail_abandoned(live_store, at=t0 + timedelta(seconds=60))
+    assert _operation_state(live_store, operation_id) == "running"
+    _fail_abandoned(live_store, at=t0 + timedelta(seconds=61))
     if final_delivery:
-        assert abandoned is not None and abandoned.state == "failed"
+        assert _operation_state(live_store, operation_id) == "failed"
         return
-    assert abandoned is None
+    assert _operation_state(live_store, operation_id) == "running"
     at_deadline = t0 + _OPERATION_DEADLINE
-    assert _counts_in_the_backlog(live_store, op.id, at_deadline)
-    now_box["t"] = at_deadline + timedelta(seconds=1)
-    assert not _counts_in_the_backlog(live_store, op.id, now_box["t"])
-    assert store.claim(op.id, submission_count=0, lease_seconds=60, final_delivery=False) is None
-    abandoned = store.abandon(op.id, attempt=1)
-    assert abandoned is not None and abandoned.state == "failed"
-
-
-def test_operation_store_two_racing_deliveries_have_one_claim(live_store):
-    """A second delivery blocks on the first claim's row lock, re-evaluates against the
-    committed claim, and finds a live lease."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "deliveries")
-
-    first_pool = _pool(size=1)
-    second_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=first_pool))
-        first = LiveOperationStore(store=holder, now=lambda: t0)
-        second = LiveOperationStore(store=LiveDatasetStore(connections=second_pool), now=lambda: t0)
-
-        first_claim = _Call(
-            lambda: first.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
-        assert holder.held.wait(timeout=5), "the first claim never reached its commit"
-        second_claim = _Call(
-            lambda: second.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
-        _wait_until_an_operation_update_is_blocked(live_store)
-        holder.release.set()
-
-        won = first_claim.join()
-        assert second_claim.join() is None
-    finally:
-        first_pool.close_all()
-        second_pool.close_all()
-
-    assert won is not None and won.attempt_count == 1
-    assert setup.get(op.id).attempt_count == 1
-
-
-def test_operation_store_a_poll_abandon_racing_a_reclaim_leaves_the_reclaim(live_store):
-    """A delivery reclaims an ended lease while a poll abandons the same attempt. The abandon
-    blocks on the reclaim's row lock, re-evaluates its attempt guard, and matches nothing."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(setup, run_id, "abandon")
-    # A final delivery's ended lease is abandoned at once, so the poll's update matches the row
-    # it read and waits on the reclaim's lock.
-    first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=True)
-    assert first is not None
-
-    t1 = t0 + timedelta(seconds=31)
-    reclaim_pool = _pool(size=1)
-    poll_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=reclaim_pool))
-        reclaimer = LiveOperationStore(store=holder, now=lambda: t1)
-        poller = LiveOperationStore(store=LiveDatasetStore(connections=poll_pool), now=lambda: t1)
-
-        reclaim = _Call(
-            lambda: reclaimer.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
-        assert holder.held.wait(timeout=5), "the reclaim never reached its commit"
-        abandon = _Call(lambda: poller.abandon(op.id, attempt=first.attempt_count))
-        _wait_until_an_operation_update_is_blocked(live_store)
-        holder.release.set()
-
-        reclaimed = reclaim.join()
-        assert abandon.join() is None
-    finally:
-        reclaim_pool.close_all()
-        poll_pool.close_all()
-
-    assert reclaimed is not None
-    current = setup.get(op.id)
-    assert current is not None
-    assert (current.state, current.attempt_count, current.claimed_at) == ("running", 2, t1)
-
-
-def test_operation_store_records_one_dispatch_per_submission(live_store):
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    store = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _new_operation(store, run_id, "dispatch")
-    assert op.dispatched_at is None
-
-    marked = store.mark_dispatched(op.id, submission_count=0)
-
-    assert marked is not None and marked.dispatched_at == t0
-    assert store.mark_dispatched(op.id, submission_count=0) is None
-    assert store.mark_dispatched(op.id, submission_count=1) is None
-
-
-class _StubCoverageSnapshot:
-    stamp = "cov-test-live-execution"
-    index = object()
-
-
-class _StubCoverage:
-    def snapshot(self):
-        return _StubCoverageSnapshot()
-
-
-def _worker_deps() -> DefinitionDeps:
-    """Build minimal worker dependencies for the patched resolve and estimate calls."""
-    return DefinitionDeps(
-        registry=None,  # type: ignore[arg-type]
-        spec_reader=None,  # type: ignore[arg-type]
-        graph=None,  # type: ignore[arg-type]
-        sdmx=None,  # type: ignore[arg-type]
-        artifact_store=None,  # type: ignore[arg-type]
-        materialiser_build="test-build",
-        capability_version="dset_test",
-        ceiling=1_000_000,
-        member_concurrency=4,
-        enumerator=None,  # type: ignore[arg-type]
-        enrichment=None,  # type: ignore[arg-type]
-        code_index=None,  # type: ignore[arg-type]
-        rate_cache=None,  # type: ignore[arg-type]
-        coverage=_StubCoverage(),  # type: ignore[arg-type]
-        head_recheck_interval=timedelta(seconds=_DEFAULT_SETTINGS.head_recheck_seconds),
-        head_max_age=timedelta(seconds=_DEFAULT_SETTINGS.head_max_age_seconds),
-        # Built on a bare thread, where no release is bound; the run reads no move facts.
-        facts_coverage="test-coverage",
-    )
-
-
-def _subject_operation(store: LiveOperationStore, run_id: str):
-    return store.create_or_get(
-        request_identity={"subject_id": f"spec_test_live_exec_{run_id}"},
-        options={"format": "csv"},
-        coverage_stamp="cov-test-live-admission",
-        origin_catalogue_build_id="fake-catalogue",
-        estimate=Estimate(rows=200_000, requests=5),
-    )
-
-
-_PLAIN_DEFINITION = SimpleNamespace(identity={})
-"""A stored definition whose identity binds no composite, as the worker reads one."""
-
-
-def _must_not_serve(*_, **__):
-    raise AssertionError("an over-ceiling or superseded run must not materialise")
-
-
-def test_worker_fails_over_ceiling_when_the_execution_estimate_breaches_it(live_store, monkeypatch):
-    """An execution estimate above the row limit fails without serving data."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    store = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _subject_operation(store, run_id)
-    claimed = store.claim(op.id, submission_count=0, lease_seconds=600, final_delivery=False)
-    assert claimed is not None
-    over = Estimate(rows=DatasetsBuildSettings().async_max_rows + 1, requests=1)
-    monkeypatch.setattr(worker_module, "resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, []))
-    monkeypatch.setattr(
-        worker_module,
-        "sync_estimate",
-        lambda requests, *, index, member_concurrency, composite: over,
-    )
-    monkeypatch.setattr(worker_module, "serve_current", _must_not_serve)
-
-    run_operation(
-        operation=claimed,
-        deps=_worker_deps(),
-        operation_store=store,
-    )
-
-    stored = store.get(op.id)
-    assert stored is not None
-    assert stored.state == "failed"
-    assert stored.refusal_code == "over_ceiling"
-    assert stored.retryable is False
-    # The jsonb column returns the classified refusal the worker stored.
-    assert stored.refusal is not None
-    assert (stored.refusal.status, stored.refusal.code) == (422, "over_ceiling")
-    assert stored.refusal.ceiling_kind == "operation_rows"
-    assert stored.coverage_stamp == "cov-test-live-admission"
-    assert stored.estimate == over
-
-
-def test_worker_a_stale_attempt_cannot_fail_the_reclaimed_row_over_ceiling(live_store, monkeypatch):
-    """A reclaimed attempt cannot record an over-ceiling failure against the new lease."""
-    run_id = uuid4().hex
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    setup = LiveOperationStore(store=live_store, now=lambda: t0, backlog_max=_RACE_BACKLOG_MAX)
-    op = _subject_operation(setup, run_id)
-    first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
-    assert first is not None
-    over = Estimate(rows=DatasetsBuildSettings().async_max_rows + 1, requests=1)
-    monkeypatch.setattr(worker_module, "resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, []))
-    monkeypatch.setattr(
-        worker_module,
-        "sync_estimate",
-        lambda requests, *, index, member_concurrency, composite: over,
-    )
-    monkeypatch.setattr(worker_module, "serve_current", _must_not_serve)
-
-    t1 = t0 + timedelta(seconds=31)
-    reclaim_pool = _pool(size=1)
-    stale_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=reclaim_pool))
-        reclaimer = LiveOperationStore(store=holder, now=lambda: t1)
-        stale_store = LiveOperationStore(
-            store=LiveDatasetStore(connections=stale_pool), now=lambda: t1
-        )
-
-        reclaim = _Call(
-            lambda: reclaimer.claim(
-                op.id, submission_count=0, lease_seconds=1_500, final_delivery=False
-            )
-        )
-        assert holder.held.wait(timeout=5), "the reclaim never reached its commit"
-        stale_run = _Call(
-            lambda: run_operation(
-                operation=first,
-                deps=_worker_deps(),
-                operation_store=stale_store,
-            )
-        )
-        _wait_until_an_operation_update_is_blocked(live_store)
-        holder.release.set()
-
-        reclaimed = reclaim.join()
-        with pytest.raises(OperationSuperseded):
-            stale_run.join()
-    finally:
-        reclaim_pool.close_all()
-        stale_pool.close_all()
-
-    assert reclaimed is not None
-    current = setup.get(op.id)
-    assert current is not None
-    assert current.state == "running"
-    assert current.attempt_count == first.attempt_count + 1
-    assert current.refusal_code is None
-    assert current.estimate == op.estimate
+    _fail_abandoned(live_store, at=at_deadline)
+    assert _operation_state(live_store, operation_id) == "running"
+    _fail_abandoned(live_store, at=at_deadline + timedelta(seconds=1))
+    assert _operation_state(live_store, operation_id) == "failed"
 
 
 def test_artifact_reference_write_once_per_principal_and_the_pk_matches_decision_8(live_store):
@@ -4235,8 +3391,8 @@ def _scratch_database():
 
 def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
     """A run the image before 0024 claimed keeps renewing `updated_at` after the migration. The
-    new store neither abandons nor reclaims it while that heartbeat is fresh, and does both
-    once `updated_at` is `LEASE_SECONDS` old."""
+    ageing leaves it while that heartbeat is fresh, and fails it once `updated_at` is
+    `LEASE_SECONDS` old."""
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     substitutions = {
         "RUNTIME_DB_USER": "dataset-store-scratch-runtime",
@@ -4278,29 +3434,11 @@ def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
                     "WHERE id = 'op_in_flight'",
                     (heartbeat + timedelta(seconds=60), heartbeat),
                 )
-            now_box = {"t": heartbeat + timedelta(seconds=120)}
-            operations = LiveOperationStore(store=store, now=lambda: now_box["t"])
+            _fail_abandoned(store, at=heartbeat + timedelta(seconds=120))
+            assert _operation_state(store, "op_in_flight") == "running"
 
-            fresh = operations.get("op_in_flight")
-            assert fresh is not None and fresh.claimed_at is None
-            assert fresh.final_delivery is None
-            assert not fresh.abandoned(now_box["t"], deadline=_OPERATION_DEADLINE)
-            assert operations.abandon("op_in_flight", attempt=1) is None
-            assert (
-                operations.claim(
-                    "op_in_flight", submission_count=0, lease_seconds=60, final_delivery=False
-                )
-                is None
-            )
-
-            now_box["t"] = heartbeat + timedelta(seconds=LEASE_SECONDS + 1)
-            stale = operations.get("op_in_flight")
-            assert stale is not None
-            assert stale.abandoned(now_box["t"], deadline=_OPERATION_DEADLINE)
-            reclaimed = operations.claim(
-                "op_in_flight", submission_count=0, lease_seconds=60, final_delivery=False
-            )
-            assert reclaimed is not None and reclaimed.attempt_count == 2
+            _fail_abandoned(store, at=heartbeat + timedelta(seconds=LEASE_SECONDS + 1))
+            assert _operation_state(store, "op_in_flight") == "failed"
         finally:
             pool.close_all()
 
@@ -5122,7 +4260,7 @@ def test_a_version_revocation_wins_over_a_base_revocation_under_another_id(
     assert refused.value.reason == "own takedown"
 
 
-def test_0028_spec_alias_binds_a_posted_id_to_each_served_id_once():
+def test_0028_spec_alias_binds_a_posted_id_to_eachserved_id_once():
     """`register_served_definition` and `read_served_spec_ids` against the real table: one
     row per pair, newest binding first, both ids held to the registry by foreign key, and a
     quarantined served id refusing the read and a later resolution under the posted id."""

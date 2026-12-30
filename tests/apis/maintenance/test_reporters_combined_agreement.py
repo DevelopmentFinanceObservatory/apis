@@ -22,7 +22,6 @@ import pytest
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.render.renditions import stored_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
-from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message
 from dfo_apis.maintenance.reporter_verdicts import (
@@ -57,6 +56,7 @@ from tests.apis.datasets._groupby_doubles import (
     _ledger_spec,
 )
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._v1_records import RecordingDeps
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
 from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
@@ -88,7 +88,7 @@ class _RefusingReads(_InventoryRecordingArtifactStore):
 
 @dataclass(frozen=True)
 class _Rig:
-    deps: MintDeps
+    deps: RecordingDeps
     store: FakeVersionRecordDatasetStore
     artifacts: _RefusingReads
     declared: _Declared

@@ -385,6 +385,10 @@ def _stored_heads_in(
     return reads
 
 
+FILE_READ_RETENTION = timedelta(days=8)
+"""How long `datasets.file_read` keeps a file's last read. Only v1 wrote or read that table."""
+
+
 def delete_aged_file_reads(
     *,
     store: DatasetStore,
@@ -392,13 +396,10 @@ def delete_aged_file_reads(
     now: Callable[[], datetime] = utc_now,
     batch_size: int = 1_000,
 ) -> int:
-    """Delete the `datasets.file_read` rows whose last read is more than `older_than` ago, so
-    the table contains the reads a move facts sweep may still select
-    (`operations.move_facts_sweep.FILE_READ_RETENTION`). A later listing of the file writes
-    its row again (`LiveVersionLister.mark_files_read`). Each batch of at most `batch_size`
+    """Delete the `datasets.file_read` rows whose last read is more than `older_than` ago
+    (`FILE_READ_RETENTION`). Each batch of at most `batch_size`
     rows commits in its transaction, and the run stops at the first short batch. The delete
-    checks the read's age again on each row it locks, so a listing that writes a fresh read of
-    a selected row while the batch runs keeps it. Returns the number of rows deleted.
+    checks the read's age again on each row it locks. Returns the number of rows deleted.
 
     Raises:
         DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.

@@ -898,7 +898,7 @@ def test_a_share_sample_draws_live_shares_within_its_window_with_their_shown_slo
     assert [share.id for share in after] == [second]
 
 
-def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
+def test_a_slot_check_and_served_frames_round_trip(live_store):
     _apply()
     shares = LiveShareStore(store=live_store)
     card = _share_card("cmp_a")
@@ -917,7 +917,7 @@ def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
         check=SlotCheck(frame=stored, freshness="pending", checked_at=at, next_check_at=at),
         read=None,
     )
-    assert shares.record_slot_check(
+    assert shares.set_slot_check(
         share_id=share.id,
         slot=1,
         card=card,
@@ -929,20 +929,14 @@ def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
         ),
         read=stored,
     )
-    # A read whose check started from a frame the slot no longer has writes nothing.
-    assert not shares.record_slot_check(
+    # A check that started from a frame the slot no longer has writes nothing.
+    assert not shares.set_slot_check(
         share_id=share.id,
         slot=1,
         card=card,
         check=SlotCheck(frame=stored, freshness="stale", checked_at=at, next_check_at=at),
         read=stored,
     )
-    later = at + timedelta(seconds=30)
-    until = later + timedelta(minutes=15)
-    claims = [
-        shares.claim_slot_check(share_id=share.id, slot=1, card=card, now=now, claim_until=until)
-        for now in (at + timedelta(seconds=29), later, later)
-    ]
     for frame in (newer, newer, stored):
         shares.record_served(
             share_id=share.id,
@@ -958,18 +952,8 @@ def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
         share_id=share.id, revision=1, slot=1, card=card, frame=newer, rendering=None
     )
 
-    first_claims = [
-        shares.claim_slot_check(share_id=share.id, slot=2, card=card, now=at, claim_until=until)
-        for _ in range(2)
-    ]
-
-    assert claims == [False, True, False]
-    assert first_claims == [True, False]
     assert shares.slot_check(share_id=share.id, slot=1, card=card) == SlotCheck(
-        frame=newer, freshness="current", checked_at=at, next_check_at=until
-    )
-    assert shares.slot_check(share_id=share.id, slot=2, card=card) == SlotCheck(
-        frame=stored, freshness="pending", checked_at=None, next_check_at=until
+        frame=newer, freshness="current", checked_at=at, next_check_at=at + timedelta(seconds=30)
     )
     served = shares.served_frames(share_id=share.id, limit=10).entries
     assert [(entry.component_id, entry.frame, entry.rendering) for entry in served] == [

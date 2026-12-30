@@ -36,7 +36,7 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import latest_window_spans_years, refuse_mixed_latest_sum
-from dfo_apis.datasets.frames.party_totals import TRACE_KEY, PartyTotalsCut
+from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
@@ -80,12 +80,6 @@ def _recorded(rendering: Mapping[str, object]) -> MintingOptions | None:
     return MintingOptions(groupby=recorded, without_party_totals=without_party_totals)
 
 
-def records_unreadable_groupby(rendering: Mapping[str, object]) -> bool:
-    """Whether `rendering` records a groupby this build's grammar refuses, so its minting
-    options cannot be read."""
-    return rendering.get(_GROUPBY_KEY) is not None and _recorded(rendering) is None
-
-
 def recorded_mintings(renderings: Iterable[Mapping[str, object]]) -> list[MintingOptions]:
     """The minting options each of `renderings` records, in their order. A rendering whose
     groupby this build's grammar refuses counts as recording none."""
@@ -121,24 +115,6 @@ def _distinct(mintings: Iterable[MintingOptions]) -> tuple[MintingOptions, ...]:
 def recorded_minting(renderings: Iterable[Mapping[str, object]]) -> MintingOptions | None:
     """The minting options the first of `renderings` to record some records, or `None`."""
     return next(iter(recorded_mintings(renderings)), None)
-
-
-def head_mintings(version: HeadVersion, *, head_content_version: str) -> list[MintingOptions]:
-    """The minting options the files linked under `version` record as made from
-    `head_content_version`, by cases 2 and 3 of the frame refresh's rule
-    (`dfo_apis.datasets.doors.minting.refresh`): each link naming that head, and every link while `version`'s record identifies that head as its base and
-    every file of minting options linked under it records one minting. A file recording a
-    groupby this build's grammar refuses records a minting case 3 cannot read, so it keeps
-    case 3 from applying."""
-    links = version.links
-    every = recorded_mintings(link.rendering for link in links)
-    if (
-        version.base_content_version == head_content_version
-        and len(ordered_mintings(every)) == 1
-        and not any(records_unreadable_groupby(link.rendering) for link in links)
-    ):
-        return every
-    return recorded_mintings(link.rendering for link in links if head_content_version in link.heads)
 
 
 def mintings_rendered_under(
@@ -260,18 +236,6 @@ def own_frame_mode(
     if any(minting.groupby is None for minting in recorded_mintings(renderings)):
         return FrameMode.CUT
     return None
-
-
-def recorded_party_cut(version: StoredVersion) -> PartyTotalsCut:
-    """The party-totals cut derived `version`'s trace records (`TRACE_KEY`), which a render of
-    it from its base version's frame replays (`PartyTotalsCut.of_trace_entries`), so the cut
-    frame hashes to the version it minted whatever the code index and the cut's rule now
-    decide. A trace naming no totals records a cut that left nothing out."""
-    # Only a dataset version identifies a base.
-    assert isinstance(version.facts, ManifestFacts)
-    return PartyTotalsCut.of_trace_entries(
-        cast("list[Mapping[str, object]]", version.facts.trace.get(TRACE_KEY, []))
-    )
 
 
 class RenderingNotRecorded(Refusal):
@@ -520,9 +484,7 @@ __all__ = [
     "own_frame_mode",
     "recorded_minting",
     "recorded_mintings",
-    "recorded_party_cut",
     "records_plain_file",
-    "records_unreadable_groupby",
     "rendering_of",
     "serving_frames",
 ]

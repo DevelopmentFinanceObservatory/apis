@@ -36,7 +36,6 @@ from dfo_apis.v2.versions import (
     withdrawal_problem,
 )
 from dfo_apis.v2.work import page_handler
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
@@ -87,7 +86,7 @@ def cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime
 def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime | None]:
     if not _VERSION_ID.fullmatch(version_id):
         raise ProblemError("not_found", detail=f"No version {version_id}.")
-    with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+    with cell.get().store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal)

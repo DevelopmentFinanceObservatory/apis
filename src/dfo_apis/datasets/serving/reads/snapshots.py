@@ -12,9 +12,7 @@ name the path id, so a click honours the revocations the request did (`render.li
 stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
 its digest when the files state different ones and the manifest's shared `move_facts` is
 absent. A listed file with no read of its facts stored under the serving key, as after the code
-index or the release coverage moved the facts stamp, states none until an analysis root's
-read of the file offers its refill (`move_facts_refill.offer_served_refills`) and the worker
-stores them. Working artefacts expire 30 days
+index or the release coverage moved the facts stamp, states none. Working artefacts expire 30 days
 after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
 returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
 A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
@@ -263,40 +261,6 @@ def _narrow_to_rendering(
         if is_statistics_rendering(loc.rendering) and loc.rendering_key not in narrowed_keys
     )
     return narrowed
-
-
-def rendering_servable(
-    *,
-    subject_id: str,
-    content_version: str,
-    rendering_keys: tuple[str, ...],
-    snapshot_reader: SnapshotReader,
-    now: Clock,
-    settings: DatasetsBuildSettings,
-) -> bool:
-    """Whether a snapshot read of `(subject_id, content_version)` narrowed to `rendering_keys`
-    lists an artefact other than statistics.
-
-    It applies the selection `read_snapshot_manifest(rendering_keys=...)` lists from, under the
-    rendition `settings.site` gives (`servable_listable_locations`, then
-    `_narrow_to_rendering`), so the check and the read agree. It reads artefact locations only:
-    no spec or version lookup, no revocation check and no signing. A bundle linked only as
-    incomplete, a bundle of a superseded rendition and an expired working-tier artefact all
-    answer `False`.
-
-    Derive `rendering_keys` from the request's options with `render.artifact_rendering_keys`.
-    """
-    servable = servable_listable_locations(
-        snapshot_reader.read_artifact_locations(subject_id, content_version),
-        now=now(),
-        rendition=rendition_token(settings.site),
-        # `rendering_keys` are the current keys, so narrowing by them keeps only current links.
-        enrichment_digest=None,
-    )
-    return any(
-        not is_statistics_rendering(loc.rendering)
-        for loc in _narrow_to_rendering(servable, rendering_keys=rendering_keys)
-    )
 
 
 def read_snapshot_manifest(

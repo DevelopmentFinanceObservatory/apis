@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import IO, cast
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, derive_columns
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
@@ -19,7 +18,6 @@ from dfo_apis.datasets.frames.groupby import (
 )
 from dfo_apis.datasets.frames.move_facts import (
     MOVE_FACTS_SKIPPED_MARKER,
-    UNCELLED,
     MoveFactsTap,
     judged_digest,
 )
@@ -37,7 +35,6 @@ from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     CitationSource,
-    MoveFactsModel,
 )
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.bundle import (
@@ -77,7 +74,6 @@ from dfo_apis.datasets.render.reshape import (
     FrameMode,
     RenderReads,
     check_options_supported,
-    entity_roles,
     known_frame_rows,
     refuse_past_fold_ceiling,
     reshape_frame,
@@ -520,7 +516,7 @@ def render_and_store(
     when it sums, once its checks pass over a fresh pass of `frame_chunks`
     (`check_summed_read`), which builds none of the read's output, when `facts_sum_priced` says
     the caller's reservation has that read's fold (`pricing.render_with_facts`). Otherwise
-    the file defers its facts to the worker's refill. The facts are read by
+    the file states no facts. The facts are read by
     `move_facts_deadline(deadline)`, and skipped when it gives none. `partial_years` are the
     years the frame serves partly reported or projected (`move_facts.served_partial_years`),
     where its complete periods stop, `None` when the version states none.
@@ -824,8 +820,7 @@ def render_and_store(
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
             # Facts left unread for want of time, of a price that has the summed read
             # (`pricing.RenderAsk.sums_facts`), of a fold within the process's ceiling or
-            # of a graph read have no stamp, so nothing is stored and the render's caller
-            # queues the refill (`operations.move_facts_refill`). A file that cannot state
+            # of a graph read have no stamp, so nothing is stored. A file that cannot state
             # facts is a read of none.
             unread = tap.states_facts and (facts_deadline is None or tap.deferred)
             artifact = artifact.model_copy(
@@ -873,13 +868,13 @@ def move_facts_tap(
     applied_window: Mapping[str, object] | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
-    frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
+    frame `frame_chunks` passes over (`render_and_store`), with its
     `reading_budget_s` and `reading_deadline` (`MoveFactsTap`): the default
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
     summed read over a fresh pass of the frame (`check_summed_read`). The read runs only when
     `sum_priced` says the caller's reservation priced its fold. Otherwise a file of two or more
-    statistical variables defers its facts to the worker's refill (`MoveFactsTap.deferred`). A file of a
+    statistical variables states no facts (`MoveFactsTap.deferred`). A file of a
     `groupby` sum reads the arcs of the statistical variables its sum adds
     (`groupby.selected_contributors`). `member_coverage` reaches the summed read."""
     roles = version_roles if version_roles is not None else entity_columns
@@ -946,124 +941,13 @@ def move_facts_tap(
     )
 
 
-@dataclass(frozen=True)
-class FileMoveFacts:
-    """The move facts `file_move_facts` read of a file, whether they were left unread for want
-    of time, of a fold within the ceiling or of a graph read (`MoveFactsTap.deferred`), and
-    whether the summed read's fold passed the ceiling (`MoveFactsTap.past_fold_ceiling`)."""
-
-    facts: MoveFactsModel | None
-    deferred: bool
-    past_fold_ceiling: bool = False
-
-
-def file_move_facts(
-    data: bytes,
-    *,
-    frame: Frame,
-    frame_mode: FrameMode,
-    options: MintOptions,
-    code_index: CodeIndex,
-    enrichment: EnrichmentLookup,
-    resolved_stat_var_refs: Sequence[str],
-    provenance_refs: Sequence[str],
-    partial_years: Collection[int] | None,
-    subject_id: str,
-    identity: object,
-    stated_five_tuples: Mapping[str, FiveTuple],
-    version_roles: Sequence[str],
-    groupby_fold_max_rows: int,
-    deadline: float,
-    member_coverage: MemberCoverage | None = None,
-    applied_window: Mapping[str, object] | None = None,
-) -> FileMoveFacts:
-    """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
-    served by the stored frame `frame`, which has what `frame_mode` says of the version
-    (`recorded_rendering.serving_frames`), read with no render: its row groups go through the
-    tap the render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed
-    read runs over `frame`, less the party totals a cut version leaves out when `frame` is its
-    base version's, as `render_and_store` cuts them. The caller's reservation prices the
-    summed read's fold (`pricing.facts_refill`), so it runs whenever the file needs it
-    (`check_summed_read`). The default enrichment
-    the cells lack reads the graph only when the file's columns name a graph field
-    (`reads_graph_names`), as the render that wrote the file then read a name. The
-    facts end by `deadline`: the row groups are read with the columns the facts keep, every
-    one but those in `move_facts.UNCELLED`, and a deadline passed before a row group defers
-    them."""
-    # A collapse's kept code axes render as the decoded codes its mint wrote them as.
-    entity_columns = entity_roles(frame_entity_columns(frame.columns))
-    name_reads = RenderReads.for_render(
-        enrichment=enrichment,
-        parties=code_index.parties,
-        citations={},
-        family=None,
-        deadline=deadline,
-        code_index=code_index,
-    )
-    name_reads.read = reads_graph_names(options.columns, entity_columns=entity_columns)
-    parquet = pq.ParquetFile(pa.BufferReader(data))
-    schema = parquet.schema_arrow
-
-    def frame_chunks() -> Iterator[Frame]:
-        return iter((frame,))
-
-    chunks: Callable[[], Iterator[Frame]] = frame_chunks
-    rows: int | None = frame.table.num_rows
-    if options.without_party_totals and frame_mode is FrameMode.RAW:
-        party_cut = cut_party_totals(
-            frame_chunks,
-            roles=open_party_roles(identity, entity_columns),
-            parties=code_index.parties,
-        )
-        if party_cut.left_out:
-            cut = cut_frame(frame_chunks, party_cut, role_columns=entity_columns)
-            chunks, rows = cut.frame_chunks, cut.rows
-    tap = move_facts_tap(
-        options=options,
-        frame_chunks=chunks,
-        frame_rows=rows,
-        frame_mode=frame_mode,
-        code_index=code_index,
-        resolved_stat_var_refs=resolved_stat_var_refs,
-        provenance_refs=provenance_refs,
-        partial_years=partial_years,
-        subject_id=subject_id,
-        identity=identity,
-        stated_five_tuples=stated_five_tuples,
-        entity_columns=entity_columns,
-        version_roles=version_roles,
-        name_reads=name_reads,
-        groupby_fold_max_rows=groupby_fold_max_rows,
-        sum_priced=True,
-        member_coverage=member_coverage,
-        applied_window=applied_window,
-    )
-    columns = [name for name in schema.names if name not in UNCELLED]
-    for index in range(parquet.num_row_groups):
-        if monotonic() >= deadline:
-            logger.info(
-                "%s subject_id=%s: the deadline passed before row group %d of %d",
-                MOVE_FACTS_SKIPPED_MARKER,
-                subject_id,
-                index,
-                parquet.num_row_groups,
-            )
-            return FileMoveFacts(facts=None, deferred=True)
-        tap.add(parquet.read_row_group(index, columns=columns))
-    facts = tap.facts(deadline=deadline)
-    return FileMoveFacts(
-        facts=facts, deferred=tap.deferred, past_fold_ceiling=tap.past_fold_ceiling
-    )
-
-
 def reads_graph_names(columns: Sequence[str] | None, *, entity_columns: Sequence[str]) -> bool:
     """Whether a frame-layout file of the roles `entity_columns` requested with `columns`
     reads names from the graph: its columns, parsed as the render parses them
     (`parse_column_tokens`), request an enrichment field outside the code index's party fields
     (`PARTY_FIELDS`). A render of such a file with rows reads a separate name
     (`RenderReads.read`), so its move facts may read the graph fields of the default
-    enrichment its cells lack (`with_root_enrichment`). The refill reads the same flag from the
-    link's rendering (`file_move_facts`)."""
+    enrichment its cells lack (`with_root_enrichment`)."""
     if not columns:
         return False
     try:

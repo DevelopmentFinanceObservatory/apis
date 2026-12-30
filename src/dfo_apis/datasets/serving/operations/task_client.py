@@ -1,18 +1,10 @@
-"""Enqueues dataset operations through Cloud Tasks.
+"""Enqueues v2 jobs through Cloud Tasks.
 
 Tasks call the worker route with an OIDC token for `worker_url`. Their deterministic name and
 body include `operation_id` and `submission_count`. Enqueue recovery creates a task again under
 the same name, so `AlreadyExists` means an earlier create succeeded and counts as success. A
-retryable resubmit increments `submission_count` and gets a new name. The default 10-second
-enqueue timeout is a third of `dfo_apis.datasets.serving.operations.dispatch.ENQUEUE_RECOVERY_SECONDS`. A
-caller on a read path passes a shorter one (`dfo_apis.datasets.serving.operations.head_check`).
-
-The worker re-enqueues an operation whose run failed transiently (`RetryTaskClient`), scheduled
-the delay the worker route picks ahead (`dfo_apis.datasets.doors.worker.app`), under the name `{operation_id}-{submission_count}`
-plus `-retry{generation}`, where the generation is the failed claim's place in the submission
-(`Operation.submission_attempts`). Each generation names a new task, so a retry never collides
-with the submission's task or an earlier retry, and a repeated create of the same retry is
-an `AlreadyExists` no-op.
+new submission of a job increments `submission_count` and gets a new name. The default 10-second
+enqueue timeout is a third of `dfo_apis.datasets.serving.operations.dispatch.ENQUEUE_RECOVERY_SECONDS`.
 
 A live client has two queues: the default queue, and the background queue
 (`DFO_TASKS_BACKGROUND_QUEUE`), which dispatches one task at a time. `enqueue` takes the
@@ -30,16 +22,15 @@ A task includes the `traceparent` of the request that creates it, so the worker'
 its run share that request's Cloud Trace ID.
 
 The live client makes one attempt per call: it passes `retry=None` to `get_task` and
-`create_task`, so a call never outlasts the `timeout` its caller gave it, and the caller's next
+`create_task`, so a call never outlasts `ENQUEUE_TIMEOUT_SECONDS`, and the caller's next
 run is the retry. A call that runs past its timeout raises `TaskCallTimedOut`, which
-`dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery class.
+`dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery step.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import time
 from collections.abc import Callable
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -55,7 +46,7 @@ logger = logging.getLogger(__name__)
 _RUN_ROUTE_TEMPLATE = "{worker_url}/internal/datasets/operations/{operation_id}/run"
 
 # Cloud Tasks retries after its 1,800-second dispatch deadline, even if the worker may finish.
-# The worker claim's lease, `dfo_apis.datasets.doors.worker.runner.LEASE_SECONDS`, sits under it.
+# The worker claim's lease, `dfo_apis.datasets.serving.operations.jobs.JOB_LEASE_SECONDS`, sits under it.
 DISPATCH_DEADLINE_SECONDS = 1_800
 
 # Enqueue timeouts have an unknown outcome. Enqueue recovery may create the same task name again.
@@ -102,8 +93,8 @@ class TaskLookupDenied(Exception):
 
 
 class TaskCallTimedOut(Exception):
-    """Raised by `TaskClient.enqueue`, `TaskClient.exists` and `enqueue_retry` when the call ran
-    past its timeout, so its outcome is unknown. `queue` names the queue."""
+    """Raised by `TaskClient.enqueue` and `TaskClient.exists` when the call ran
+    past `ENQUEUE_TIMEOUT_SECONDS`, so its outcome is unknown. `queue` names the queue."""
 
     def __init__(self, *, queue: str) -> None:
         super().__init__(f"the Cloud Tasks call on queue {queue!r} timed out")
@@ -117,16 +108,15 @@ class TaskClient(Protocol):
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         """Enqueues a task for this operation submission on `queue`, waiting at most
-        `timeout` seconds for the create.
+        `ENQUEUE_TIMEOUT_SECONDS` for the create.
 
         The worker reads request data from the store.
 
         Raises:
-            TaskCallTimedOut: the create ran past `timeout`.
+            TaskCallTimedOut: the create ran past `ENQUEUE_TIMEOUT_SECONDS`.
             Whatever else the create raises.
         """
         ...
@@ -137,30 +127,14 @@ class TaskClient(Protocol):
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         """Whether the task `enqueue` names for this submission is still on `queue`.
 
         Raises:
             TaskLookupDenied: the queue refused the lookup to the caller's identity.
-            TaskCallTimedOut: the lookup ran past `timeout`.
+            TaskCallTimedOut: the lookup ran past `ENQUEUE_TIMEOUT_SECONDS`.
             Whatever else the lookup raises when the queue cannot answer.
         """
-        ...
-
-
-class RetryTaskClient(Protocol):
-    def enqueue_retry(
-        self,
-        *,
-        operation_id: str,
-        submission_count: int,
-        generation: int,
-        delay_seconds: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
-    ) -> None:
-        """Enqueues the `generation`th retry of this operation submission, scheduled
-        `delay_seconds` ahead, waiting at most `timeout` seconds for the create."""
         ...
 
 
@@ -172,7 +146,6 @@ class NullTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
@@ -183,20 +156,17 @@ class NullTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         raise NotImplementedError(f"NullTaskClient cannot look up operation {operation_id!r}")
 
 
 class FakeTaskClient:
-    """Records enqueues, the timeout and queue each was given, and can synchronously forward
+    """Records enqueues and the queue each was given, and can synchronously forward
     each task to a test worker. A task it enqueued exists (`exists`) until a test removes it
     from `queued` or a forward delivers it."""
 
     def __init__(self, *, on_enqueue: Callable[[str, int], None] | None = None) -> None:
         self.enqueued: list[tuple[str, int]] = []
-        self.retries: list[tuple[str, int, int, int]] = []
-        self.timeouts: list[float] = []
         self.queues: list[TaskQueue] = []
         self.queued: set[tuple[str, int, TaskQueue]] = set()
         self.lookups: list[tuple[str, int, TaskQueue]] = []
@@ -207,10 +177,8 @@ class FakeTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
-        self.timeouts.append(timeout)
         self.queues.append(queue)
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
@@ -224,31 +192,17 @@ class FakeTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         """Records the lookup and answers whether the task is in `queued`."""
         key = (operation_id, submission_count, queue)
         self.lookups.append(key)
         return key in self.queued
 
-    def enqueue_retry(
-        self,
-        *,
-        operation_id: str,
-        submission_count: int,
-        generation: int,
-        delay_seconds: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
-    ) -> None:
-        """Records `(operation_id, submission_count, generation, delay_seconds)`."""
-        self.timeouts.append(timeout)
-        self.retries.append((operation_id, submission_count, generation, delay_seconds))
-
 
 class LiveTaskClient:
     """Uses fully qualified Cloud Tasks queues: `queue` by default, and `background_queue`
     for `background` tasks, or `queue` again when it is `None`. `worker_url` is the token
-    audience and `worker_invoker_service_account` mints the token. Retries go to `queue`."""
+    audience and `worker_invoker_service_account` mints the token."""
 
     def __init__(
         self,
@@ -273,7 +227,6 @@ class LiveTaskClient:
         *,
         operation_id: str,
         submission_count: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
     ) -> None:
         self._create(
@@ -281,8 +234,6 @@ class LiveTaskClient:
             task_id=f"{operation_id}-{submission_count}",
             operation_id=operation_id,
             submission_count=submission_count,
-            schedule_at=None,
-            timeout=timeout,
         )
 
     def exists(
@@ -291,7 +242,6 @@ class LiveTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
         from google.api_core.exceptions import (
             DeadlineExceeded,
@@ -302,7 +252,9 @@ class LiveTaskClient:
 
         name = f"{self._queues[queue]}/tasks/{operation_id}-{submission_count}"
         try:
-            self._client.get_task(request={"name": name}, timeout=timeout, retry=None)
+            self._client.get_task(
+                request={"name": name}, timeout=ENQUEUE_TIMEOUT_SECONDS, retry=None
+            )
         except NotFound:
             return False
         except (PermissionDenied, Unauthenticated) as exc:
@@ -311,24 +263,6 @@ class LiveTaskClient:
             raise TaskCallTimedOut(queue=self._queues[queue]) from exc
         return True
 
-    def enqueue_retry(
-        self,
-        *,
-        operation_id: str,
-        submission_count: int,
-        generation: int,
-        delay_seconds: int,
-        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
-    ) -> None:
-        self._create(
-            queue=self._queues["default"],
-            task_id=f"{operation_id}-{submission_count}-retry{generation}",
-            operation_id=operation_id,
-            submission_count=submission_count,
-            schedule_at=time.time() + delay_seconds,
-            timeout=timeout,
-        )
-
     def _create(
         self,
         *,
@@ -336,11 +270,8 @@ class LiveTaskClient:
         task_id: str,
         operation_id: str,
         submission_count: int,
-        schedule_at: float | None,
-        timeout: float,
     ) -> None:
-        """Creates one task on `queue`, scheduled at the epoch second `schedule_at` or else
-        at once."""
+        """Creates one task on `queue`."""
         from google.api_core.exceptions import AlreadyExists, DeadlineExceeded
 
         task_name = f"{queue}/tasks/{task_id}"
@@ -362,11 +293,9 @@ class LiveTaskClient:
             },
             "dispatch_deadline": {"seconds": DISPATCH_DEADLINE_SECONDS},
         }
-        if schedule_at is not None:
-            task["schedule_time"] = {"seconds": int(schedule_at)}
         try:
             self._client.create_task(
-                request={"parent": queue, "task": task}, timeout=timeout, retry=None
+                request={"parent": queue, "task": task}, timeout=ENQUEUE_TIMEOUT_SECONDS, retry=None
             )
         except DeadlineExceeded as exc:
             raise TaskCallTimedOut(queue=queue) from exc
@@ -409,7 +338,6 @@ __all__ = [
     "FakeTaskClient",
     "LiveTaskClient",
     "NullTaskClient",
-    "RetryTaskClient",
     "TaskCallTimedOut",
     "TaskClient",
     "TaskClientSettings",

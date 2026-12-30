@@ -84,7 +84,7 @@ def test_a_frame_states_the_partial_year_held_back_whatever_its_window(
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A)):
-        minted, _ = rig.mint(window)
+        minted = rig.mint(window)
 
     assert minted.coverage.window is not None and minted.coverage.window["end_year"] == end_year
     assert _held_back(minted) == _run(served=False, share=share)
@@ -96,7 +96,7 @@ def test_a_frame_opting_in_to_the_partial_year_states_it_served(
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A)):
-        minted, _ = rig.mint(RequestedWindow(kind="all", include=frozenset({"partial"})))
+        minted = rig.mint(RequestedWindow(kind="all", include=frozenset({"partial"})))
 
     assert minted.coverage.window is not None and minted.coverage.window["end_year"] == 2025
     assert _held_back(minted) == _run(served=True, share=_VALUE_SHARE)
@@ -108,7 +108,7 @@ def test_a_frame_of_a_source_marking_no_partial_year_states_none(
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A, marked=False)):
-        minted, _ = rig.mint(RequestedWindow(kind="latest"))
+        minted = rig.mint(RequestedWindow(kind="latest"))
 
     assert _held_back(minted) == "absent"
 
@@ -129,7 +129,7 @@ def test_a_later_mint_of_the_same_version_states_its_current_runs(
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
     window = RequestedWindow(kind="range", start_year=2021, end_year=2024)
     with bound_catalogue(_source_as(_DAC2A)):
-        first, _ = rig.mint(window)
+        first = rig.mint(window)
     with version_store.transaction() as tx:
         row = tx.fetch_one("SELECT coverage FROM datasets.version_record")
         assert row is not None
@@ -140,16 +140,15 @@ def test_a_later_mint_of_the_same_version_states_its_current_runs(
 
     rig.clock.at += timedelta(hours=25)
     with bound_catalogue(_source_as(_DAC2A)):
-        stated, _ = rig.mint(window)
+        stated = rig.mint(window)
 
-    assert stated.trace["served_from"] == "materialise"
     assert stated.content_version == first.content_version
     assert _held_back(stated) == _run(served=False, share=_VALUE_SHARE)
     assert _stored_held_back(version_store) == _run(served=False, share=_VALUE_SHARE)
 
     rig.clock.at += timedelta(hours=25)
     with bound_catalogue(_source_as(_DAC2A, marked=False)):
-        completed, _ = rig.mint(window)
+        completed = rig.mint(window)
 
     assert completed.content_version == first.content_version
     assert _held_back(completed) == "absent"

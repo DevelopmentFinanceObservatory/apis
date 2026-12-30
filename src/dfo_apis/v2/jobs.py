@@ -21,12 +21,11 @@ out. The wait runs to one monotonic deadline taken as the request arrives, and t
 bounds the polls; admission, the first read's recovery and the body read after the wait have
 their own timeouts. Route 8's wait on a build that runs in this process also reads the row as the
 build ends, so it answers without waiting for the next poll. The first read recovers the job
-once, before the wait starts. The Cloud Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each job
-waiting on it, share one budget of the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`,
-`dispatch.CallBudget`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
+once, before the wait starts. A recovery makes at most one Cloud Tasks call, for the job or, when
+its settle fails the job, for the first job waiting on it, and that call waits at most the enqueue
+timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
 (`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
-`RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, under its own
-full budget, and waits for it at most the time left less the margin, so a recovery whose store
+`RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, and waits for it at most the time left less the margin, so a recovery whose store
 statements stall never carries the answer past the deadline. A row that falls due later in the
 wait is left to the client's next request, or to the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
 whether a task exists. Polls start only before the deadline, and one still reading at it leaves
@@ -71,7 +70,6 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, wait_slot
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
@@ -130,7 +128,7 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
         "href": version_href(job.dataset, job.result_version),
         "files": {},
     }
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         built = v2_versions.get_version(tx, job.result_version)
         if built is None:
             return result
@@ -187,8 +185,8 @@ def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
 
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, each of its
-    Cloud Tasks calls bounded by the enqueue timeout, or `None` for an id that names no
+    """The job row after its recovery (`claim_and_dispatch_job`), which runs once and makes at
+    most one Cloud Tasks call, bounded by the enqueue timeout, or `None` for an id that names no
     readable job (`_readable`)."""
     job = await blocking(_readable, runtime, job_id)
     if job is None:

@@ -9,21 +9,16 @@ from typing import override
 
 import pytest
 
-from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import (
     Deps,
     DepsCell,
-    build_analysis_executor,
-    build_analysis_key_executor,
-    build_executors,
     build_ledger,
+    build_work_executor,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter
 from dfo_apis.stores.database.clock import utc_now
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -44,24 +39,20 @@ class Unwired:
 
 
 def fake_deps(**overrides: object) -> Deps:
-    """A `Deps` of offline doubles. The head store, the operation store and the other writers
-    are the null implementations, the version writer and snapshot reader follow
-    `offline_version_pair`, the task client is a `FakeTaskClient` whose creates run inline (`InlineTaskCreates`), no keeping deps or v2 files are bound, and every other client or
+    """A `Deps` of offline doubles. The head store and the other writers are the null implementations, the version writer and snapshot reader follow
+    `offline_version_pair`, the task client is a `FakeTaskClient`, no keeping deps or v2 files are bound, and every other client or
     store is `Unwired` unless `overrides` names it. A `dfo_data_tools.indexes.code_index` override serves every read,
     and without one each read takes `get_index()`. No breadth reader is bound, `now` defaults to
-    `utc_now`, and the executors and semaphore follow `settings`."""
+    `utc_now`, and the work executor follows `settings`."""
     settings = overrides.pop("settings", None) or DatasetsBuildSettings.from_env()
     assert isinstance(settings, DatasetsBuildSettings)
-    read_executor, work_executor = build_executors(settings)
     given_index = overrides.pop("code_index", None)
     index_source = get_index if given_index is None else lambda: given_index
     graph = overrides.get("graph", Unwired("graph"))
     defaults: dict[str, object] = {
         "settings": settings,
         "head_store": NullHeadWriter(),
-        "operation_store": NullOperationStore(),
         "task_client": FakeTaskClient(),
-        "task_creates": InlineTaskCreates(),
         "coverage": get_coverage_service(),
         "rate_cache": RateTableCache(),
         "code_index_source": index_source,
@@ -70,11 +61,7 @@ def fake_deps(**overrides: object) -> Deps:
         "now": utc_now,
         "variable_breadth": None,
         "materialise_ledger": build_ledger(settings),
-        "rebuilds": RebuildFlights(),
-        "read_executor": read_executor,
-        "work_executor": work_executor,
-        "analysis_executor": build_analysis_executor(settings),
-        "analysis_key_executor": build_analysis_key_executor(settings),
+        "work_executor": build_work_executor(settings),
         "keeping": None,
         "v2_files": None,
     }
@@ -159,7 +146,7 @@ class ClosableLedger(ByteLedger):
     closed = False
 
     @override
-    def reserve(self, ask, *, caller, timeout, keep_waiting=None, lift=None, poll_seconds=0.1):
+    def reserve(self, ask, *, caller, timeout, keep_waiting=None, poll_seconds=0.1):
         if self.closed:
             return None
         return super().reserve(
@@ -167,7 +154,6 @@ class ClosableLedger(ByteLedger):
             caller=caller,
             timeout=timeout,
             keep_waiting=keep_waiting,
-            lift=lift,
             poll_seconds=poll_seconds,
         )
 

@@ -71,7 +71,11 @@ class AnswerMemo:
             _check_budget(deadline)
             with (
                 phase("pg_memo"),
-                store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx,
+                # A model call that several requests share stores its answer after the request
+                # that started it may have ended, and the memo has its own budget.
+                store.transaction(
+                    deadline=None, commit_guard=lambda: _check_budget(deadline)
+                ) as tx,
             ):
                 _check_budget(deadline)
                 # Take the lock before opening the read snapshot. Sequence changes

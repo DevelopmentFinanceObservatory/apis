@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -11,11 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
-from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, offered_creates
-from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
 from dfo_apis.presentation.app import presentation_surface
-from dfo_apis.presentation.reads.newest_frames import NewestPending
 from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.testing.fakes import (
@@ -82,90 +76,6 @@ def app(
 @pytest.fixture
 def client(app: FastAPI) -> Iterator[TestClient]:
     with TestClient(app, raise_server_exceptions=False) as test_client:
-        yield test_client
-
-
-BARE_SPEC_ID = "spec_" + "c" * 32
-"""A dataset id a bare `frame_ref` names, which `FakeNewestSpecs` resolves by default to the
-malaria frame under its own served id."""
-
-
-class FakeNewestSpecs:
-    """`NewestFrames` resolving bare dataset ids: `answer` is the frame every id resolves to, a
-    `NewestPending`, or an exception to raise. Records every id asked about."""
-
-    def __init__(self) -> None:
-        self.answer: FrameRef | NewestPending | Exception = malaria_ethiopia_frame_ref()
-        self.asked: list[str] = []
-        self.creates: SlowCreates | None = None
-
-    def newest(self, frame: FrameRef, *, rendering: object) -> FrameRef:
-        raise AssertionError("no live share slot is checked here")
-
-    def newest_of_spec(self, spec_id: str) -> FrameRef | NewestPending:
-        self.asked.append(spec_id)
-        if self.creates is not None:
-            self.creates.offer()
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
-
-
-class SlowCreates:
-    """Offers a task create, as a Spec root read whose file's move facts are unread offers its
-    refill queue (`move_facts_refill.offer_served_refills`), to a one-thread pool, recorded
-    for the door's join. The create outlasts the read that offered it, so it has run when the
-    door answers only if the door joined it."""
-
-    def __init__(self) -> None:
-        self.pool = TaskCreatePool(workers=1, capacity=4)
-        self.ran = threading.Event()
-
-    def offer(self) -> None:
-        def create() -> None:
-            time.sleep(REFILL_OFFER_JOIN_SECONDS / 2)
-            self.ran.set()
-
-        future = self.pool.offer(create)
-        offered = offered_creates()
-        assert future is not None
-        if offered is not None:
-            offered.add(future, timeout=REFILL_OFFER_JOIN_SECONDS)
-
-    def close(self) -> None:
-        self.pool.shutdown(ShutdownBudget(total_seconds=1.0))
-
-
-@pytest.fixture
-def slow_creates(newest_specs: FakeNewestSpecs) -> Iterator[SlowCreates]:
-    """`SlowCreates` offered by every bare id `newest_specs` resolves."""
-    newest_specs.creates = creates = SlowCreates()
-    try:
-        yield creates
-    finally:
-        creates.close()
-
-
-@pytest.fixture
-def newest_specs() -> FakeNewestSpecs:
-    return FakeNewestSpecs()
-
-
-@pytest.fixture
-def newest_client(
-    frame_store: FakeFrameStore,
-    revision_store: FakeRevisionStore,
-    release_registry: FakeReleaseRegistry,
-    newest_specs: FakeNewestSpecs,
-) -> Iterator[TestClient]:
-    """A client of a surface that resolves bare dataset ids through `newest_specs`."""
-    surface = presentation_surface(
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-        newest_frames=newest_specs,
-    )
-    with TestClient(create_app([surface]), raise_server_exceptions=False) as test_client:
         yield test_client
 
 

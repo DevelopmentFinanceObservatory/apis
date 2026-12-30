@@ -146,8 +146,7 @@ EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (
 )
 """Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
 for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
-linked under a key of one of them was written in an earlier format
-(`analysis_roots._holds_earlier_format`). Enter the old value here whenever `RENDER_FORMAT`
+linked under a key of one of them was written in an earlier format. Enter the old value here whenever `RENDER_FORMAT`
 changes."""
 
 
@@ -642,8 +641,7 @@ class HeadLink:
     `rendered_under` maps each of those heads whose row records it to the stamp
     (`rendering_stamp`) of the code index and render format the last write naming that head
     rendered the file under, and `read_at` each head whose row records it to the last time an
-    analysis root read the file as the rendering made from that head
-    (`render_ahead.READ_MARK_INTERVAL`)."""
+    analysis root read the file as the rendering made from that head."""
 
     rendering: Mapping[str, object]
     heads: frozenset[str] = frozenset()

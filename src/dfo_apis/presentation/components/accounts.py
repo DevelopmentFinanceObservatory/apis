@@ -20,7 +20,6 @@ from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
@@ -64,7 +63,7 @@ def move_guest(
     """Move a guest's components to the user. Retry to resume an interrupted move."""
     source = Owner(kind="guest", subject=guest)
     target = Owner(kind="user", subject=user)
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         v2_components.fence_subject(tx, source, moved_to=target)
     cancelled = cancel_subject_writes(
         presentation=presentation, datasets=datasets, owner=source, preserve_moves=True
@@ -91,7 +90,7 @@ def delete_account(
     """Fence the account, withdraw every component, and forget its daily counts. One component
     that fails leaves the others to go, and its error is raised after them, with the counts kept."""
     owner = Owner(kind="user", subject=user)
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         v2_components.fence_subject(tx, owner)
     cancelled = cancel_subject_writes(presentation=presentation, datasets=datasets, owner=owner)
     withdrawn = 0
@@ -109,7 +108,6 @@ def delete_account(
                     component_id=after,
                     cause="account_deleted",
                     by=user,
-                    deadline=bounded_deadline(None),
                 )
             except Exception as error:
                 failure = failure or error
@@ -141,7 +139,7 @@ def finish_deletions(
 def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str]:
     """The deleted accounts whose components, as `delete_account` selects them, are not all
     withdrawn and released."""
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         if (
             tx.fetch_one(
                 "SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL "
@@ -185,7 +183,7 @@ def _owned(
     include_pending_release: bool = False,
     include_moved_guests: bool = False,
 ) -> list[Row]:
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         return tx.fetch_all(
             """
             SELECT c.id FROM presentation.v2_component c
@@ -226,7 +224,7 @@ def _move_component(
 ) -> bool:
     abandoned: IntentAbandoned | None = None
     for _ in range(_MOVE_RETRIES):
-        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        with presentation.transaction() as tx:
             row = tx.fetch_one(
                 """
                 SELECT c.*, ARRAY(
@@ -284,7 +282,7 @@ def _transfer_component(
         except component_retention.ComponentWithdrawn:
             return False
         except keeping.VersionWithdrawn as exc:
-            with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            with datasets.transaction() as tx:
                 drawn_withdrawals = v2_versions.withdrawals_of(
                     tx, v2_versions.input_closure(tx, [drawn]) if drawn is not None else []
                 )
@@ -302,7 +300,6 @@ def _transfer_component(
                 expected_state_seq=edit.base_seq,
                 cause=f"takedown:{withdrawal.version_id}",
                 by=withdrawal.withdrawn_by,
-                deadline=bounded_deadline(None),
             ):
                 raise EditConflict(edit.component_id) from exc
             return False

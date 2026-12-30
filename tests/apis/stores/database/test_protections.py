@@ -40,7 +40,6 @@ _BY_MIGRATION = {
     "datasets/analysis/builds/build.py": {"has_version"},
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
-    "datasets/analysis/roots/recorded.py": {"read_version_state"},
     "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
     "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
@@ -85,11 +84,9 @@ _BY_MIGRATION = {
         "unpurged",
         "withdrawals_of",
     },
-    "datasets/serving/heads/render_ahead.py": {_QUERY},
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
     "datasets/serving/reads/persisted_responses.py": {"read_version_state"},
-    "datasets/serving/reads/stored_reads.py": {"read_version_state"},
     "presentation/components/accounts.py": {"a query", "fence_subject", "withdrawals_of"},
     "presentation/components/component_pass.py": {"get_withdrawal"},
     "presentation/components/mapping.py": {

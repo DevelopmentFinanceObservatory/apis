@@ -219,7 +219,7 @@ def _list(
     owner = component_owner(caller) if mine else None
     if mine and owner is None:
         raise ProblemError("unauthenticated", detail="The owner listing needs a visitor token.")
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         rows = list_components(
             tx, owner=owner, limit=page_size + 1, after=_cursor(page_token, owner)
         )
@@ -375,7 +375,7 @@ def _get(
     presentation_view: bool = False,
     access: ReadAccess | None = None,
 ) -> Response:
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         if _OLD_ID.fullmatch(component_id):
             canonical = current_alias(tx, component_id)
             coded = None
@@ -624,7 +624,7 @@ def _stored_share(
     shares = LiveShareStore(store=store)
 
     def withdrawn(references: Set[VersionReference]) -> Set[VersionReference]:
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             return withdrawn_among(tx, references)
 
     try:
@@ -677,7 +677,7 @@ def saved_drawing(
         or (component_id.startswith("cmp_") and _OLD_ID.fullmatch(component_id))
     ):
         raise missing()
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         selected, record = saved_card_record(tx, component_id, revision)
     if selected is None:
         _refuse_saved_frame(runtime, record, component_id)
@@ -692,7 +692,7 @@ def saved_drawing(
             _refuse_saved_frame(runtime, record, selected.id)
         raise missing()
     if selected.drawn_version is not None:
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             version = v2_versions.get_version(tx, selected.drawn_version)
         projection = stating_ranks(projection, holds_positions(version))
     tags = [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
@@ -712,7 +712,7 @@ def _refuse_saved_frame(
         or not isinstance(frame.get("content_version"), str)
     ):
         raise missing()
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         refusal = saved_frames.drawing_refusal(tx, (frame["spec_id"], frame["content_version"]))
     if refusal == "quarantined":
         raise missing()
@@ -853,7 +853,7 @@ def _sample(
     created_after: datetime | None,
     created_before: datetime | None,
 ) -> Response:
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         sampled = sample_components(
             tx,
             limit=limit,

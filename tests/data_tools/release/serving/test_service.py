@@ -40,7 +40,7 @@ from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.execution.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR
 from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.presentation.app import presentation_surface
@@ -81,8 +81,7 @@ from dfo_data_tools.release.serving.service import (
 from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
 from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
+from tests.apis.datasets.doors.worker.test_worker_app import _FakeJobStore, _job, _task_body
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import (
     build_test_release,
@@ -1492,9 +1491,7 @@ def _every_dependency_injected() -> dict[str, object]:
             "version_writer",
             "head_store",
             "version_lister",
-            "operation_store",
             "recipe_store",
-            "export_store",
             "description_store",
             "reference_writer",
             "allowances",
@@ -1507,54 +1504,52 @@ def _every_dependency_injected() -> dict[str, object]:
 
 @pytest.mark.usefixtures("_views_stubbed")
 class TestWorker:
-    def _store_reading_at_claim[T](
-        self, read: Callable[[], T]
-    ) -> tuple[LiveOperationStore, list[T]]:
-        """An operation store, and the list each claim appends `read()` to before it runs."""
+    def _store_reading_at_claim[T](self, read: Callable[[], T]) -> tuple[_FakeJobStore, list[T]]:
+        """A job store, and the list each claim appends `read()` to before it runs."""
         readings: list[T] = []
 
-        class ReadingStore(LiveOperationStore):
+        class ReadingStore(_FakeJobStore):
             def claim(self, *args, **kwargs):
                 readings.append(read())
                 return super().claim(*args, **kwargs)
 
-        return ReadingStore(store=FakeOperationDatasetStore()), readings
+        return ReadingStore(_job()), readings
 
     def _bound_release(
         self,
         release: ReleaseService,
         *,
         catalogue: CatalogueService | None = None,
-        operation_store: LiveOperationStore | None = None,
+        job_store: _FakeJobStore | None = None,
     ) -> list[str]:
-        if operation_store is None:
-            operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
-        operation_id = _submit(operation_store)
+        if job_store is None:
+            job_store = _FakeJobStore(_job())
         bound: list[str] = []
 
-        def run(*, operation, deps, operation_store, **_) -> None:
+        def run(*, job, job_store, **_) -> None:
             bound.append(current_release().release_id)
-            _complete_run(operation=operation, deps=deps, operation_store=operation_store)
+            job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
 
         app = build_worker_app(
-            operation_store=operation_store,
             deps=object(),  # never read: `run` stands in for the runner
             oidc_verifier=FakeOidcVerifier(),
             worker_url="https://worker.example.org",
             worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
-            run_in_thread=run,
+            job_store=job_store,
+            job_runners={"build": run},
+            build_services=object(),
             catalogue=catalogue if catalogue is not None else _catalogue_service(),
             release=release,
         )
         response = TestClient(app).post(
-            RUN_ROUTE_PATH.format(operation_id=operation_id),
+            RUN_ROUTE_PATH.format(operation_id=job_store.job.id),
             json=_task_body(),
             headers={"Authorization": "Bearer t"},
         )
         assert response.status_code == 200
         return bound
 
-    def test_an_operation_runs_on_the_release_served_when_it_is_delivered(
+    def test_a_job_runs_on_the_release_served_when_it_is_delivered(
         self, root: str, local_dir: Path
     ):
         build_test_release(root, tables=sample_tables())
@@ -1580,11 +1575,11 @@ class TestWorker:
             loader=lambda _uri: FakeCatalogue(build_id=next(builds)),
         )
         clock.now += _RECHECK
-        operation_store, served_at_claim = self._store_reading_at_claim(
+        job_store, served_at_claim = self._store_reading_at_claim(
             lambda: (service._served.release.release_id, catalogue.loaded_build_id())
         )
 
-        bound = self._bound_release(service, catalogue=catalogue, operation_store=operation_store)
+        bound = self._bound_release(service, catalogue=catalogue, job_store=job_store)
 
         assert served_at_claim == [(second.release_id, "fake-catalogue")]
         assert bound == [second.release_id]
@@ -1659,9 +1654,9 @@ class TestWorker:
         second = build_test_release(root, tables=_other_tables())
         clock.now += _RECHECK
 
-        operation_store, attempts_at_claim = self._store_reading_at_claim(lambda: list(attempts))
+        job_store, attempts_at_claim = self._store_reading_at_claim(lambda: list(attempts))
 
-        bound = self._bound_release(service, operation_store=operation_store)
+        bound = self._bound_release(service, job_store=job_store)
 
         assert attempts_at_claim == [[second.release_id]]
         assert bound == [first.release_id]

@@ -885,8 +885,7 @@ class ArtifactEntryModel(BaseModel):
     # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
     # beside no facts says the file states none under that key. No stamp says they are unread
     # under it. `move_facts_judged` is set on every file that states move facts whose version's
-    # judged record is known, read or not, so an unread file's refill reads under it
-    # (`operations.move_facts_refill`).
+    # judged record is known, read or not, so a reader can tell which key an unread file lacks.
     move_facts_stamp: str | None = Field(default=None, exclude=True)
     move_facts_judged: str | None = Field(default=None, exclude=True)
 

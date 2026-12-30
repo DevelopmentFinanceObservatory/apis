@@ -118,7 +118,6 @@ from dfo_data_tools.materialise.output.formats import (
     table_schema_for,
     write_excel,
 )
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 XLSX_FILE = "data.xlsx"
 BUNDLE_FILE = "bundle.zip"
@@ -483,7 +482,7 @@ def write_later_file(
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
     name = prefix + (XLSX_FILE if kind == "xlsx" else BUNDLE_FILE)
     version_inputs = sorted(set(version.inputs.values()))
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         grant = write_grants.register(
             tx, version.version_id, "working", [name], inputs=version_inputs
         )
@@ -510,7 +509,7 @@ def write_later_file(
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=version_inputs)
         if withdrawal is None:
             raise
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             raise FileRefused(
                 _withdrawal_problem(tx, withdrawal, version_id=version.version_id)
             ) from None
@@ -566,7 +565,7 @@ def record_later_file(
     assert version_id is not None
     copied = False
     while True:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             locked = v2_versions.lock_built(tx, version_id, token)
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
@@ -590,7 +589,7 @@ def record_later_file(
             raise ValueError(f"version {version_id} is kept and its {kind} needs the pinned copy")
         result = _copy_pinned(store, copies, version, file, job=job)
         if isinstance(result, v2_versions.Withdrawal):
-            with store.transaction(deadline=bounded_deadline(None)) as tx:
+            with store.transaction() as tx:
                 if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                     return False
                 problem = _withdrawal_problem(tx, result, version_id=version_id)
@@ -610,14 +609,14 @@ def _copy_pinned(
         ObjectNameTaken: The name is taken and neither the version nor an input is withdrawn.
     """
     inputs = sorted(set(version.inputs.values()))
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         grant = write_grants.register(
             tx, version.version_id, "pinned", [file.object_name], inputs=inputs
         )
     if isinstance(grant, v2_versions.Withdrawal):
         return grant
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             if not v2_versions.lock_pinned_copy(
                 tx, version, job_id=job.id, attempt=job.attempt_count
             ):

@@ -738,8 +738,7 @@ the engine's checks over at most 100,000 cells, the longest a growth run of 86 m
 
 8 s keeps the facts of a 2,000,000-row CRS-like frame in place: reading plus facts took 2.7 to
 7.4 s over three runs at that size (median 4.3 s), the slowest 7.4 s leaving an 8% margin. A
-shorter budget deferred such frames from about 1.2M rows, paying the time and then repeating the
-work in the worker's refill. The facts take 15 to 19% of a CRS-like mint, and the budget moves
+shorter budget deferred such frames from about 1.2M rows, paying the time for no facts. The facts take 15 to 19% of a CRS-like mint, and the budget moves
 no memory."""
 
 
@@ -864,8 +863,7 @@ def check_summed_read(
     when the frame has no row, or the groupby sums no `stat_var` and the frame's statistical variables
     with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
     does over the file's rows, else as a second pass of the frame counts them. It waits for
-    nothing: its caller's reservation prices its fold (`pricing.render_with_facts` where
-    `RenderAsk.sums_facts`, or the refill charge from `pricing.facts_refill`), and it ends by `deadline`: its fold stops
+    nothing: its caller's reservation prices its fold (`pricing.render_with_facts` where `RenderAsk.sums_facts`), and it ends by `deadline`: its fold stops
     within one slice or one stage of it. `member_coverage` dates an absent member of a dataset
     of reporting organisations as the render's sum dates it (`_reshape_groupby_collapse`).
 

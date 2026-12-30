@@ -17,10 +17,8 @@ from dfo_apis.presentation.store.store_errors import (
 from dfo_apis.presentation.wire.codes import retryable_for
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
 from dfo_apis.presentation.wire.refusals import (
-    NewestNotReady,
     binding_invalid_spec,
     frame_unavailable_spec,
-    newest_not_ready_spec,
     retry_mode,
 )
 from dfo_apis.presentation.wire.routes import (
@@ -116,8 +114,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
         )
     if isinstance(exc, FrameUnavailable):
         return frame_unavailable_spec(exc)
-    if isinstance(exc, NewestNotReady):
-        return newest_not_ready_spec(exc)
     if isinstance(exc, ResourceExhausted):
         return refused(
             "resource_exhausted",

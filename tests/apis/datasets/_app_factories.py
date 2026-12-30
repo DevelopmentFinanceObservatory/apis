@@ -1,5 +1,5 @@
 """Build datasets API apps and dependencies for tests.
-`make_app` uses the platform app factory; `mint_deps` supports unit tests that bypass HTTP.
+`make_app` uses the platform app factory; `recording_deps` builds what recording a v1 version takes.
 """
 
 from __future__ import annotations
@@ -13,16 +13,11 @@ from dfo_apis.datasets.admission.allowance import (
     allowance_limits,
 )
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.runner.runtime import RunningAnalyses
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
-from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, TaskClient
-from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
-from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.stores.database.clock import Clock
@@ -33,18 +28,18 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets._deps_doubles import Unwired, settings_with
 from tests.apis.datasets._snapshot_doubles import offline_version_pair
+from tests.apis.datasets._v1_records import RecordingDeps
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
 
 def offline_recipe_stores() -> dict[str, object]:
-    """Return `datasets_surface`'s `recipe_store`, `export_store`, `version_lister` and
+    """Return `datasets_surface`'s `recipe_store`, `version_lister` and
     `description_store` keywords over one empty SQLite-backed store, so the lifespan opens no
     pool.
     """
     store = FakeVersionRecordDatasetStore()
     return {
         "recipe_store": LiveRecipeStore(store=store),
-        "export_store": LiveExportStore(store=store),
         "version_lister": LiveVersionLister(store=store),
         "description_store": LiveDescriptionStore(store=store),
     }
@@ -80,7 +75,6 @@ def make_app(
     registry: SpecRegistry,
     settings: DatasetsBuildSettings | None = None,
     work_max_concurrency: int | None = None,
-    read_max_concurrency: int | None = None,
     materialise_builds: int | None = None,
     spec_reader: SpecReader | None = None,
     graph=None,
@@ -92,32 +86,26 @@ def make_app(
     reference_writer=None,
     allowances: AllowanceLedger | None = None,
     recipe_store=None,
-    export_store=None,
     version_lister=None,
     description_store=None,
     code_index=None,
     rate_cache: RateTableCache | None = None,
     coverage=None,
-    operation_store: OperationStore | None = None,
     task_client: TaskClient | None = None,
-    task_creates: TaskCreates | None = None,
     catalogue: CatalogueService | None = None,
     release=None,
     now: Clock | None = None,
     deps_cell: DepsCell | None = None,
-    running_analyses: RunningAnalyses | None = None,
 ) -> FastAPI:
     """Compose an app from injected dependencies, with offline stand-ins for the rest, so its
     lifespan builds no live client and opens no pool.
 
-    The head store, the operation store and other omitted writers are the null implementations,
+    The head store and other omitted writers are the null implementations,
     and the version writer and snapshot reader follow `offline_version_pair`. An omitted reader
     reads nothing until a write, and an omitted writer records what it writes into a fake
-    reader. `task_client` defaults to `FakeTaskClient`, and `task_creates` to the pool the
-    lifespan builds, which creates head checks' tasks after the read answers.
+    reader. `task_client` defaults to `FakeTaskClient`.
     `recipe_store` and `version_lister` default to `offline_recipe_stores()`. A recipe test
-    injects both over the store its version writer shares. `export_store` defaults to one over
-    the recipe store's store when both default, else over an empty SQLite-backed store. `description_store` defaults to one
+    injects both over the store its version writer shares. `description_store` defaults to one
     over an empty SQLite-backed store, and `allowances` to `offline_allowances` under the
     resolved settings. Every other omitted client is
     `Unwired`.
@@ -126,16 +114,12 @@ def make_app(
     settings are validated again (`settings_with`), so settings the service refuses are refused
     here too. `catalogue` replaces the process-wide catalogue service the request scope binds,
     and `release` the process-wide release service.
-    `deps_cell` and `running_analyses` are shared with a live share slot check (`dfo_apis.presentation.reads.newest_frames`) as `dfo_apis.app`
-    shares them.
+    `deps_cell` is shared with the Presentation surface as `dfo_apis.app` shares it.
     """
     resolved = settings if settings is not None else DatasetsBuildSettings.from_env()
     sizes = {
         name: value
-        for name, value in (
-            ("work_max_concurrency", work_max_concurrency),
-            ("read_max_concurrency", read_max_concurrency),
-        )
+        for name, value in (("work_max_concurrency", work_max_concurrency),)
         if value is not None
     }
     if materialise_builds is not None:
@@ -147,12 +131,6 @@ def make_app(
         if recipe_store is None and version_lister is None
         else {"recipe_store": recipe_store, "version_lister": version_lister}
     )
-    if export_store is not None or "export_store" not in recipe_stores:
-        recipe_stores["export_store"] = (
-            export_store
-            if export_store is not None
-            else LiveExportStore(store=FakeVersionRecordDatasetStore())
-        )
     if description_store is not None or "description_store" not in recipe_stores:
         recipe_stores["description_store"] = (
             description_store
@@ -170,7 +148,6 @@ def make_app(
         else Unwired("artifact_store"),
         **offline_version_pair(version_writer=version_writer, snapshot_reader=snapshot_reader),
         "head_writer": head_writer if head_writer is not None else NullHeadWriter(),
-        "operation_store": operation_store if operation_store is not None else NullOperationStore(),
         "reference_writer": (
             reference_writer if reference_writer is not None else Unwired("reference_writer")
         ),
@@ -182,12 +159,10 @@ def make_app(
         ("code_index", code_index),
         ("rate_cache", rate_cache),
         ("coverage", coverage),
-        ("task_creates", task_creates),
         ("catalogue", catalogue),
         ("release", release),
         ("now", now),
         ("deps_cell", deps_cell),
-        ("running_analyses", running_analyses),
     )
     kwargs.update((name, value) for name, value in optional if value is not None)
     return create_app([datasets_surface(**kwargs)], caller_settings=resolved.caller)
@@ -227,7 +202,7 @@ def close_open_clients() -> None:
         _running_clients[-1].__exit__(None, None, None)
 
 
-def mint_deps(
+def recording_deps(
     *,
     registry: SpecRegistry,
     spec_reader: SpecReader,
@@ -244,8 +219,8 @@ def mint_deps(
     code_index=None,
     rate_cache=None,
     coverage=None,
-) -> MintDeps:
-    """Build `MintDeps` for unit tests that bypass HTTP.
+) -> RecordingDeps:
+    """Build `RecordingDeps` for tests that record v1 versions (`_v1_records`).
 
     `enumerator` and `enrichment` wrap `graph`. Code index and coverage use shared services.
     Each call creates a rate cache and defaults to a null version writer. Coverage uses the recorded
@@ -258,7 +233,7 @@ def mint_deps(
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
     index = code_index if code_index is not None else get_index()
-    return MintDeps(
+    return RecordingDeps(
         registry=registry,
         spec_reader=spec_reader,
         sdmx=sdmx,

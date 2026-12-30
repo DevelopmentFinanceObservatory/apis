@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 
-from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -24,6 +23,7 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
+from tests.apis.datasets._v1_records import RecordingDeps
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
@@ -199,7 +199,7 @@ def _drop_base_frame(version_store, artifact_store, *, cut: dict[str, Any]) -> N
 class RecordedCutFamily:
     version_store: FakeVersionRecordDatasetStore
     artifact_store: _InventoryRecordingArtifactStore
-    deps: MintDeps
+    deps: RecordingDeps
 
     def mint_cut(self, by: list[str], *, output: dict[str, Any]) -> dict[str, Any]:
         spec_id = recompute_identity(_CUT_FAMILY_IDENTITY).spec_id

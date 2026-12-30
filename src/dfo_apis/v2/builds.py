@@ -263,7 +263,6 @@ from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
@@ -474,7 +473,6 @@ def _inline_build(runtime: DatasetsRuntime, run: InlineRun) -> None:
                     runtime.definition_deps(),
                     settings=runtime.settings,
                     deadline=deadline,
-                    work_deadline=deadline,
                 ),
                 services=runtime.build_services,
                 stop=InlineStop(
@@ -769,7 +767,7 @@ def _kept_through_outage(runtime: DatasetsRuntime, dataset_id: str) -> Version |
     """The latest version of `dataset_id`, its head recorded as kept, where only newer data are due
     (`staleness.lacks_only_newer_data`) and the version can be read. Runs under the request scope."""
     serving = ServingRelease.of(current_release())
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         v2_versions.lock_dataset(tx, dataset_id)
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
@@ -807,7 +805,7 @@ def _admitted_job(
     earlier try of the request was admitted at, `None` on its first, and `queue` is as `_job_for`
     takes it."""
     with runtime.request_scope():
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             refusal = build_refusal(tx, dataset_id)
             problem = (
                 standing_refusal(
@@ -875,7 +873,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             not stored.
     """
     try:
-        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction() as tx:
             row = definition_rows.read_definition_row(tx, dataset_id)
         if row is None:
             return None
@@ -896,7 +894,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
     except InputWithdrawn as withdrawn:
-        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction() as tx:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
@@ -937,7 +935,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             answers at the input's pointer.
     """
     try:
-        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction() as tx:
             stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
@@ -1017,7 +1015,7 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
         DatasetMoved: the id map has `dataset_id`.
     """
     try:
-        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction() as tx:
             found = _standing(tx, dataset_id)
     except PoolTimeoutError:
         raise _registry_unavailable() from None
@@ -1057,7 +1055,7 @@ def _stored_state(
         try:
             with (
                 phase("pg_version"),
-                runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+                runtime.store.transaction() as tx,
             ):
                 standing = _standing(tx, dataset_id)
                 judged = None if standing is None else _judged_use(tx, dataset_id, serving=serving)
@@ -1065,7 +1063,7 @@ def _stored_state(
                 _promoted(runtime.store, dataset_id)
                 with (
                     phase("pg_version"),
-                    runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+                    runtime.store.transaction() as tx,
                 ):
                     judged = _judged_use(tx, dataset_id, serving=serving)
         except PoolTimeoutError:
@@ -1103,7 +1101,7 @@ def _queue_repair(
         )
         if inserted and keeps_head:
             # Before the dispatch, since a build that moves the head ends this wait.
-            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            with runtime.store.transaction() as tx:
                 v2_versions.keep_head(tx, dataset_id=dataset_id)
         _dispatched(runtime, job, written=inserted)
     except Exception:
@@ -1121,7 +1119,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal, pointer="/rebuild")
@@ -1134,7 +1132,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     if named is not None and (
         named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
     ):
-        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)

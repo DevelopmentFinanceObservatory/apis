@@ -329,8 +329,7 @@ def stored_answered(
     (`record_stands`), else `None`. An answer whose check of what its sums count twice failed says
     so once it is `UNCHECKED_FOR` old (`Answered.recheck`). A record that does not stand, unread or
     read, is a miss, logged with its reason. A hit calls `on_hit` with the pair the body names and its
-    frame file's location, which the door hands to the renewal of a file near the end of its
-    working-tier retention (`operations.renewal.renew_if_expiring`). The read, the file check
+    frame file's location. The read, the file check
     and `on_hit` time under the `stored_answer` phase.
 
     Raises:
@@ -606,7 +605,7 @@ def _recorded_facts(
     last run to write under a stamp wins. Logs one `datasets_analysis_facts_record` line: `weak`,
     with `unread`, the roots with no facts whose file a later run may yet read
     (`ResolvedRoot.facts_unread`): a listed bare frame-layout Parquet file with no move facts
-    row under the serving key (`move_facts_refill.refill_due`), or a rendering's file with
+    row under the serving key, or a rendering's file with
     none (`recorded.RecordedRenderings.linked_facts`); `full` when there is none; and
     `unwritten` when the version links no such file, so the next request of the answer does not find a
     record and may compute again.

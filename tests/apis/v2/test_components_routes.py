@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.stores.database.store import REQUEST_DEADLINE, RequestDeadline
 from dfo_apis.v2.callers import address_caller, v2_caller
 from dfo_apis.v2.component_access import STATE_HEX
 from dfo_apis.v2.component_edits import request_key
@@ -39,6 +40,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
@@ -823,11 +825,11 @@ def legacy_card(monkeypatch):
 
     store = Store()
     active = []
-    deadlines: list[float | None] = []
+    deadlines: list[float | RequestDeadline | None] = []
 
     @contextmanager
-    def transaction(*, deadline: float | None = None):
-        deadlines.append(deadline)
+    def transaction(*, deadline: float | RequestDeadline | None = REQUEST_DEADLINE):
+        deadlines.append(bounded_deadline(None) if deadline == REQUEST_DEADLINE else deadline)
         active.append(True)
         try:
             yield store

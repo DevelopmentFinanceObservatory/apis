@@ -1,7 +1,6 @@
 """`build_and_publish`: builds a v2 version of a dataset from the build core and publishes it.
 
-The build starts below `heads.current.materialise_and_record`, at
-`serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
+The build starts at `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
 or artefact inventory row. It reads one graph release from start to end, the one bound to the
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
 as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat
@@ -174,7 +173,6 @@ from dfo_data_tools.materialise.vocabulary.continued_series import continued_ser
 from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warning
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.materialise.vocabulary.window import RecordedRead
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
@@ -499,7 +497,7 @@ def _build_version(
         progress.raise_if_cancelled()
     version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
     sources = version_sources(result.dependencies, release=release)
-    with services.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with services.store.transaction() as tx:
         named = withheld_rows.refusing(tx, read_at=read_at)
     read = refused_rows(
         (chunk.table for chunk in result.frame_chunks()),
@@ -526,7 +524,7 @@ def _build_version(
     inputs = sorted(set(_recorded_inputs(job).values()))
     build = takedown_causes.Build(read_at=read_at, knows_source=cut or bool(inputs))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
-    with services.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with services.store.transaction() as tx:
         withdrawn = takedown_causes.uncut_withdrawal(tx, uncut_versions, read_at=read_at)
         grant = withdrawn or write_grants.register(
             tx,

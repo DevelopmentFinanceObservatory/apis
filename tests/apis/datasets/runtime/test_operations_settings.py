@@ -7,7 +7,7 @@ from traceback import format_exception
 
 import pytest
 
-from dfo_apis.datasets.doors.worker.app import RetryQueueSettings, WorkerSettings
+from dfo_apis.datasets.doors.worker.app import TaskQueueSettings, WorkerSettings
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
 from dfo_apis.datasets.serving.operations.task_client import TaskClientSettings
 
@@ -62,10 +62,10 @@ def test_a_missing_setting_is_named_without_the_others_values(
     assert _TASK_CLIENT_ENV["DFO_TASKS_QUEUE"] not in "".join(format_exception(raised.value))
 
 
-@pytest.mark.parametrize("settings", [TaskClientSettings, WorkerSettings, RetryQueueSettings])
+@pytest.mark.parametrize("settings", [TaskClientSettings, WorkerSettings, TaskQueueSettings])
 @pytest.mark.parametrize("background_queue", ["projects/p/locations/l/queues/background", None])
 def test_the_background_queue_is_optional(
-    settings: type[TaskClientSettings | WorkerSettings | RetryQueueSettings],
+    settings: type[TaskClientSettings | WorkerSettings | TaskQueueSettings],
     background_queue: str | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

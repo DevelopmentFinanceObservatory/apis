@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -40,13 +40,12 @@ from dfo_apis.presentation.store.v2_component_reads import (
     SavedDrawing,
 )
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import (
     PinnedMapping,
     equivalent_frame_versions,
     pinned_versions_under,
 )
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, withdrawals_of
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
@@ -298,27 +297,8 @@ def _describer(
 
 
 @dataclass(frozen=True, slots=True)
-class RequestBoundStore:
-    """A wrapper of `store` whose transactions borrow within the bound request deadline
-    (`bounded_deadline`), or within the earlier `deadline` a caller names. The saved-card and
-    frame readers `LegacyFrames` reads through are shared with v1 and name no deadline, so the
-    `/v2` mount builds them over this store, and v1 keeps the plain one."""
-
-    store: DatasetStore
-
-    @property
-    def bounds(self) -> TransactionBounds:
-        """The bounds of `store`."""
-        return self.store.bounds
-
-    def transaction(self, *, deadline: float | None = None) -> AbstractContextManager[Transaction]:
-        return self.store.transaction(deadline=bounded_deadline(deadline))
-
-
-@dataclass(frozen=True, slots=True)
 class LegacyFrames:
-    """A compatibility reader that reproduces the saved card and exact frame. The `/v2` mount
-    builds its readers and `presentation` over `RequestBoundStore`."""
+    """A compatibility reader that reproduces the saved card and exact frame."""
 
     store: FrameStore
     presentation: DatasetStore
@@ -397,7 +377,7 @@ class LegacyFrames:
 def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, OriginGraphClient]:
     """Open the `/v2` component routes' reader of saved legacy cards, and return it with the graph
     client its frame store reads. The reader has a frame store over the datasets pool
-    (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`. Success
+    (`build_live_frame_store`) and `presentation`. Success
     registers one datasets pool borrow, which the caller releases with the graph client. The
     settings are read before the frame store is built, so a settings error opens neither the borrow
     nor the graph client."""
@@ -405,8 +385,8 @@ def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, Ori
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
     settings = PresentationSettings.from_env()
-    live = build_live_frame_store(settings=settings, allowances=None, wrap_store=RequestBoundStore)
-    frames = LegacyFrames(store=live.frame_store, presentation=RequestBoundStore(presentation))
+    live = build_live_frame_store(settings=settings, allowances=None)
+    frames = LegacyFrames(store=live.frame_store, presentation=presentation)
     return frames, live.graph
 
 
@@ -504,7 +484,7 @@ def read_drawings(
         return [Drawn() for _ in cards], None, {}
     from dfo_apis.datasets.analysis.builds.held_versions import hold_versions
 
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         history = equivalent_frame_versions(tx, sorted(frames)) if frames else {}
         mappings = pinned_versions_under(
             tx, {(frame.spec_id, frame.content_version) for frame in legacy.values()}
@@ -673,7 +653,6 @@ def attach_drawing(
                     manifest=chart_manifest(
                         version,
                         datasets=runtime.store,
-                        deadline=bounded_deadline(None),
                         held=None if reads is None else reads.held,
                     )
                 )
@@ -781,7 +760,7 @@ def mark_withdrawn_history(bodies: Sequence[dict[str, Any]], *, store: DatasetSt
     versions = sorted({entry["version"] for body in bodies for entry in body.get("history", ())})
     if not versions:
         return
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         withdrawals = withdrawals_of(tx, versions)
     for body in bodies:
         if "history" in body:

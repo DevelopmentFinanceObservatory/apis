@@ -1910,7 +1910,6 @@ def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue
     dispatched: list[Job] = []
     client = TestClient(
         worker_app.build_worker_app(
-            operation_store=cast(Any, object()),
             deps=deps,
             oidc_verifier=FakeOidcVerifier(),
             worker_url="https://worker.example.org",

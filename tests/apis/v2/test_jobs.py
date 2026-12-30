@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.store import OperationState
-from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.v2 import jobs
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -317,7 +317,7 @@ def _wait(
 
 def test_a_create_lost_inside_the_wait_is_dispatched_inside_it(monkeypatch: pytest.MonkeyPatch):
     """The job's first create failed as the wait started, so it falls due 30 s into a 60 s
-    wait, and the same wait dispatches it under the full enqueue timeout."""
+    wait, and the same wait dispatches it."""
     lost = _job("queued", dispatched_at=None)
 
     _, store, tasks, waited = _wait(monkeypatch, lost, seconds=60)
@@ -326,7 +326,6 @@ def test_a_create_lost_inside_the_wait_is_dispatched_inside_it(monkeypatch: pyte
     assert (claimed, marked) == ("claim_dispatch_retry", "mark_dispatched")
     assert ENQUEUE_RECOVERY_SECONDS < at < ENQUEUE_RECOVERY_SECONDS + 2 * jobs.POLL_SECONDS
     assert tasks.enqueued == [(lost.id, 1)]
-    assert tasks.timeouts == [pytest.approx(ENQUEUE_TIMEOUT_SECONDS, abs=0.5)]
     assert waited == pytest.approx(60)
 
 

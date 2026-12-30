@@ -194,7 +194,6 @@ from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Versi
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -398,7 +397,7 @@ def began_reading_at(store: DatasetStore, job: Job) -> datetime:
     this host's clock does not stand in for it, and a job with no claim reads the database's."""
     if job.claimed_at is not None:
         return job.claimed_at
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         return v2_versions.database_now(tx)
 
 
@@ -420,7 +419,7 @@ def copy_to_pinned(
         ObjectNameTaken: A name is taken and neither the version nor an input is withdrawn.
     """
     input_ids = sorted(set(inputs))
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         grant = write_grants.register(
             tx,
             version_id,
@@ -449,7 +448,7 @@ def fenced_withdrawal(
     """The withdrawal of `version_id`, else of the first of `inputs` by id, read after a
     create-only write found its name taken (`ObjectNameTaken`): a withdrawal means a takedown's
     tombstone took it. One that `build` may end (`takedown_causes.may_end`) does not count."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         own = v2_versions.get_withdrawal(tx, version_id)
         if own is not None and not (
             build is not None and takedown_causes.may_end(tx, version_id, build)
@@ -476,7 +475,7 @@ def _publish(
         _PinnedCopyNeeded: The `cv_` has a kept row to repair and `copied` is false, which rolls
             the transaction back.
     """
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -612,7 +611,7 @@ def sound_head(
     if job.mode != "latest":
         return None
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with store.transaction() as tx:
             head = _head_version(tx, job.dataset)
             if not head or v2_versions.get_withdrawal(tx, head[0]) is not None:
                 return None
@@ -661,7 +660,7 @@ def refuse_withdrawn(
     input_ids = sorted(set(inputs) - {version_id})
     own_ids = [] if version_id is None else [version_id]
     sound_ids = [] if sound is None else [sound.version_id]
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         if sound is not None:
             # No takedown commits and no row is named while the head is kept.
             v2_versions.lock_retention(tx)
@@ -857,7 +856,7 @@ def keep_after_failure(
     window."""
     if job.mode != "latest":
         return None
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return None

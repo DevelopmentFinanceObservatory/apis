@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -16,14 +15,13 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.admission.pricing import facts_refill, stored_render_charge
+from dfo_apis.datasets.admission.pricing import stored_render_charge
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
-    REFILL_FILE_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -34,7 +32,6 @@ from dfo_apis.datasets.runtime.config import (
     check_pool_covers_holders,
     refuse_ledger_past_memory,
 )
-from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -143,65 +140,6 @@ def test_datasets_graph_token_defaults_to_empty() -> None:
 def test_datasets_graph_token_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATASETS_GRAPH_TOKEN", "shh-secret")
     assert DatasetsBuildSettings().graph_token == "shh-secret"
-
-
-def test_head_recheck_at_or_past_max_age_fails_fast_naming_both_variables(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_RECHECK_SECONDS", "900")
-    monkeypatch.setenv("DATASETS_HEAD_MAX_AGE_SECONDS", "900")
-    with pytest.raises(
-        DatasetsConfigError,
-        match=r"DATASETS_HEAD_RECHECK_SECONDS.*DATASETS_HEAD_MAX_AGE_SECONDS",
-    ):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize(("margin", "refused"), [("2592000", True), ("2591999", False)])
-def test_a_renew_margin_at_or_past_working_retention_fails_fast_naming_it(
-    monkeypatch: pytest.MonkeyPatch, margin: str, refused: bool
-) -> None:
-    monkeypatch.setenv("DATASETS_RENEW_MARGIN_SECONDS", margin)
-    if refused:
-        with pytest.raises(DatasetsConfigError, match=r"DATASETS_RENEW_MARGIN_SECONDS"):
-            DatasetsBuildSettings.from_env()
-    else:
-        assert DatasetsBuildSettings.from_env().renew_margin_seconds == int(margin)
-
-
-@pytest.mark.parametrize(
-    ("ceiling", "named"),
-    [
-        ("86400", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("3600", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("604800", "DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS"),
-    ],
-)
-def test_serve_stale_ceiling_at_or_under_a_max_age_fails_fast_naming_the_variables(
-    monkeypatch: pytest.MonkeyPatch, ceiling: str, named: str
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS", ceiling)
-    with pytest.raises(
-        DatasetsConfigError,
-        match=rf"DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS.*{named}",
-    ):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize(("principal", "refused"), [("probe-secret", True), ("", False)])
-def test_a_verify_grant_with_one_analysis_thread_fails_fast_naming_the_variable(
-    monkeypatch: pytest.MonkeyPatch, principal: str, refused: bool
-) -> None:
-    """A verification leaves one analysis thread free, so with one it could never run."""
-    monkeypatch.setenv("VERIFY_PRINCIPAL", principal)
-    monkeypatch.setenv("DATASETS_ANALYSIS_MAX_CONCURRENCY", "1")
-    if not refused:
-        assert DatasetsBuildSettings.from_env().analysis_max_concurrency == 1
-        return
-    with pytest.raises(
-        DatasetsConfigError, match=r"DATASETS_ANALYSIS_MAX_CONCURRENCY.*VERIFY_PRINCIPAL"
-    ):
-        DatasetsBuildSettings.from_env()
 
 
 _MIB = 2**20
@@ -566,25 +504,6 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
-    # A move facts refill of a version of `async_max_rows` rows, its groups unbounded, its file
-    # at `REFILL_FILE_BYTES_PER_ROW` a row and its stored frame a frame1 document at the decode
-    # cap or a canonical frame, fits the same ledger as the background class it reserves as.
-    rows = worker.async_max_rows
-    copies = [
-        replace(_location(FRAME1_MEDIA_TYPE), size_bytes=worker.frame1_decode_max_bytes),
-        _location(CANONICAL_FRAME_MEDIA_TYPE),
-    ]
-    with admitting_as(CallerClass.background):
-        refill = facts_refill(
-            copies,
-            rows=rows,
-            file_bytes=rows * REFILL_FILE_BYTES_PER_ROW,
-            fold_max_rows=worker.groupby_fold_max_rows,
-            ledger=ledger,
-        )
-    reservation = ledger.try_reserve(refill.bytes, caller=CallerClass.background)
-    assert reservation is not None
-    reservation.release()
 
 
 _V1_UNLIMITED = "9223372036854771712\n"
@@ -726,7 +645,6 @@ def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_life
         snapshot_reader=FakeSnapshotReader(),
         version_writer=NullVersionRecordWriter(),
         head_writer=NullHeadWriter(),
-        operation_store=NullOperationStore(),
         reference_writer=FakeArtifactReferenceWriter(),
         artifact_store=FakeArtifactStore(),
         task_client=FakeTaskClient(),
@@ -798,7 +716,7 @@ def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
     ("variable", "env_name"),
     [
         ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
-        ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
+        ("DATASETS_OPERATION_BACKLOG_MAX", "DATASETS_OPERATION_BACKLOG_MAX"),
     ],
 )
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(

@@ -80,7 +80,6 @@ def create_app() -> FastAPI:
             rate_cache=rate_cache,
             task_client=task_client,
             deps_cell=datasets.cell,
-            running_analyses=datasets.running_analyses,
         ),
         build_presentation_surface(rate_cache, datasets=datasets),
     ]

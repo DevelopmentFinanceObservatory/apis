@@ -34,7 +34,7 @@ from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     read_canonical_frame,
 )
-from tests.apis.datasets._app_factories import mint_deps
+from tests.apis.datasets._app_factories import recording_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore as _MintFakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import offline_version_pair, version_body
@@ -187,7 +187,7 @@ def _mint(*, version_store, artifact_store):
         resolve_shape(_STAT_VAR_REF, graph=graph), scope=_SCOPE, graph=graph
     )
     spec_id = recompute_identity(identity).spec_id
-    deps = mint_deps(
+    deps = recording_deps(
         registry=LiveSpecRegistry(store=spec_store),
         spec_reader=LiveSpecReader(store=spec_store),
         graph=graph,

@@ -25,7 +25,6 @@ from tests.apis.presentation.shares.support import (
     Allowances,
     _Clock,
     _frame,
-    _Newest,
     _RefusingFrameStore,
 )
 from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
@@ -40,11 +39,6 @@ class ShareOperations:
     def frame_store(self) -> _RefusingFrameStore:
         assert isinstance(self.deps.frame_store, _RefusingFrameStore)
         return self.deps.frame_store
-
-    @property
-    def newest(self) -> _Newest:
-        assert isinstance(self.deps.newest, _Newest)
-        return self.deps.newest
 
     @property
     def clock(self) -> _Clock:
@@ -146,7 +140,6 @@ def serving_shares(
         check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
-        newest=_Newest(),
         now=_Clock(),
     )
     with open_share_operations(lifespan) as shares:

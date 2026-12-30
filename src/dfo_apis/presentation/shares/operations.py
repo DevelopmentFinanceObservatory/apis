@@ -51,7 +51,6 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     slot_pass_keeps,
 )
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
@@ -62,7 +61,6 @@ from dfo_apis.presentation.frames.frame_store import (
     frame_reads_bounded_by,
 )
 from dfo_apis.presentation.reads.live import build_live_frame_store
-from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.reads.retention import FrameStanding, frame_standing
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn, withdrawn_among
@@ -101,11 +99,10 @@ from dfo_apis.presentation.shares.slots import (
     RetentionUnavailable,
     ShareSlotEmpty,
     ShownRevision,
-    SlotCheckMoving,
     SlotFormat,
     history_document,
     history_position,
-    kept_slot_check,
+    live_slot_check,
     named_frame,
     serve_slot,
     serve_slot_card,
@@ -162,10 +159,12 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
     EditConflict,
     FrameRef,
     FrameStore,
     FrameUnavailable,
+    FrameUnavailableReason,
     ReleaseRegistry,
     RevisionStore,
     VocabularySource,
@@ -181,7 +180,6 @@ from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revisi
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
-from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import etag_matches
 from dfo_data_tools.platform.wire.caller import (
@@ -274,13 +272,11 @@ class SharesDeps:
     executor: ClassExecutor
     # The version records history entries take their retention from. `None` states none.
     snapshot_reader: SnapshotReader | None = None
-    # Where a live slot asks for newer data. `None` leaves every live slot stale.
-    newest: NewestFrames | None = None
     # The words a card drawn on a newer frame is described in. `None` describes none.
     vocabulary_source: VocabularySource | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
-    # What the slot pass keeps a live slot's versions through. `None` keeps none, and every
-    # live slot runs its check at read time.
+    # What the slot pass keeps a live slot's versions through. `None` keeps none, and
+    # leaves every live slot stale.
     slot_pass: SlotDeps | None = None
     # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
     dispatch_pass: Callable[[Job], object] | None = None
@@ -688,16 +684,13 @@ def _answer_share(
 
 
 async def run_share_job[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
-    # A live slot's newest frame offers the refill queue of any file whose move facts are
-    # unread, which runs before the response.
-    async with joining_creates(PhaseTimings()):
-        with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
-            return await asyncio.wait_for(
-                deps.executor.run(
-                    job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
-                ),
-                timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
-            )
+    with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
+        return await asyncio.wait_for(
+            deps.executor.run(
+                job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
+            ),
+            timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
+        )
 
 
 def _replay_create(
@@ -913,15 +906,14 @@ async def post_share_snapshot(
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
             frames: dict[int, FrameRef] = {}
-            pins: dict[tuple[str, FrameRef], None] = {}
+            pinned: dict[tuple[str, FrameRef], FrameRef] = {}
             for slot in current.slots:
                 if slot.card is None or slot.card.frame is None:
                     continue
                 frame = serving_frame(share=current, slot=slot.slot, card=slot.card, deps=deps)
-                frames[slot.slot] = frame
-                pins[(slot.card.component_id, frame)] = None
-            for component_id, frame in pins:
-                deps.frame_store.pin(frame_ref=frame, component_id=component_id, caller=caller)
+                frames[slot.slot] = _pin_for_snapshot(
+                    frame, card=slot.card, pinned=pinned, caller=caller, deps=deps
+                )
             current = deps.share_store.snapshot_share(
                 share_id=share_id,
                 revision=current.revision,
@@ -932,6 +924,53 @@ async def post_share_snapshot(
         return write_response(current, site=None if private_reply else deps.site.public_site_url)
 
     return await run_share_job(deps, job)
+
+
+# The reasons a frame cannot be pinned now that a later pin may clear: a store that did not
+# answer, and a derived frame whose recipe is still to be written.
+_PIN_MAY_PASS: frozenset[FrameUnavailableReason] = frozenset(
+    {*TRANSIENT_FRAME_REASONS, "recipe_pending"}
+)
+
+
+def _pin_for_snapshot(
+    frame: FrameRef,
+    *,
+    card: ShareCard,
+    pinned: dict[tuple[str, FrameRef], FrameRef],
+    caller: Caller,
+    deps: SharesDeps,
+) -> FrameRef:
+    """Pins `frame`, which a live slot showing `card` serves now, for the card, and returns the
+    frame pinned. Where `frame` is gone for good, as when it expired or was withdrawn, that is
+    the card's own frame, which reads of the slot serve in its place (`serve_on_slot_frame`).
+    `pinned` has the result for each card and frame already pinned. `card.frame` must be set.
+
+    Raises:
+        FrameUnavailable: The card's own frame cannot be pinned, or `frame` cannot be pinned yet
+            (`_PIN_MAY_PASS`).
+    """
+    assert card.frame is not None
+    key = (card.component_id, frame)
+    if key in pinned:
+        return pinned[key]
+    try:
+        deps.frame_store.pin(frame_ref=frame, component_id=card.component_id, caller=caller)
+    except FrameUnavailable as exc:
+        if frame == card.frame or exc.reason in _PIN_MAY_PASS:
+            raise
+        logger.warning(
+            "Snapshot of component digest %s cannot pin %s (%s); keeping its own frame",
+            key_digest("component", card.component_id),
+            frame,
+            exc.reason,
+        )
+        pinned[key] = _pin_for_snapshot(
+            card.frame, card=card, pinned=pinned, caller=caller, deps=deps
+        )
+        return pinned[key]
+    pinned[key] = frame
+    return frame
 
 
 async def read_share_history(
@@ -966,22 +1005,14 @@ async def read_share_history(
 
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
-) -> SlotState | None:
-    """What slot `slot` of `share`, showing `card`, serves now, when a read need not check for
-    newer data first: a note's card, a snapshot's frame, or a live slot's last check before it
-    falls due, or the check of a slot the slot pass keeps (`slots.kept_slot_check`). `None` for
-    a live slot whose check is due or has never run, so the read runs it
-    (`slots.serve_on_slot_frame`)."""
+) -> SlotState:
+    """What slot `slot` of `share`, showing `card`, serves now: a note's card, a snapshot's
+    frame, or a live slot's check (`slots.live_slot_check`)."""
     if card.frame is None:
         return SlotState(frame=None, freshness="current", checked_at=None)
     if share.mode == "snapshot":
         return SlotState(frame=card.frame, freshness="current", checked_at=None)
-    kept = kept_slot_check(share=share, slot=slot, card=card, deps=deps)
-    if kept is not None:
-        return SlotState(frame=kept.frame, freshness=kept.freshness, checked_at=kept.checked_at)
-    check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
-    if check is None or check.next_check_at <= deps.now():
-        return None
+    check = live_slot_check(share=share, slot=slot, card=card, deps=deps)
     return SlotState(frame=check.frame, freshness=check.freshness, checked_at=check.checked_at)
 
 
@@ -1114,10 +1145,8 @@ async def read_share_slot_data(
                 if resolved is None
                 else named_state(resolved)
             )
-            if (
-                state is not None
-                and etag_matches(if_none_match, tag := etag(share, shown, state, linked))
-                and (resolved is not None or not withheld(state.frame, deps=deps))
+            if etag_matches(if_none_match, tag := etag(share, shown, state, linked)) and (
+                resolved is not None or not withheld(state.frame, deps=deps)
             ):
                 headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
@@ -1185,23 +1214,22 @@ async def read_share_slot_card(
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
             state = _settled_state(share, slot=slot, card=card, deps=deps)
-            if state is not None:
-                standing = (
-                    frame_standing(state.frame, snapshot_reader=deps.snapshot_reader)
-                    if state.frame is not None
-                    else FrameStanding(retention=None)
+            standing = (
+                frame_standing(state.frame, snapshot_reader=deps.snapshot_reader)
+                if state.frame is not None
+                else FrameStanding(retention=None)
+            )
+            # A frame that was taken down is refused or replaced below, whatever the client
+            # has cached.
+            if (
+                standing.taken_down is None
+                and etag_matches(
+                    if_none_match, tag := etag(share, shown, state, standing.retention)
                 )
-                # A frame that was taken down is refused or replaced below, whatever the client
-                # has cached.
-                if (
-                    standing.taken_down is None
-                    and etag_matches(
-                        if_none_match, tag := etag(share, shown, state, standing.retention)
-                    )
-                    and not withheld(state.frame, deps=deps)
-                ):
-                    headers = slot_headers(state=state, etag=tag)
-                    return Response(status_code=304, headers=headers)
+                and not withheld(state.frame, deps=deps)
+            ):
+                headers = slot_headers(state=state, etag=tag)
+                return Response(status_code=304, headers=headers)
         data = serve_slot_card(share=share, slot=slot, shown=shown, deps=deps, named=resolved)
         # The read states its frame's retention as it read it, so the ETag hashes that.
         retention = json.loads(data.body)["retention"] if resolved is None else resolved.retention
@@ -1260,8 +1288,6 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
         return refused("frame_expired", detail=str(exc), retryable=False)
     if isinstance(exc, RetentionUnavailable):
         return refused("service_unavailable", detail=str(exc), retryable=True)
-    if isinstance(exc, SlotCheckMoving):
-        return refused("service_unavailable", detail=str(exc), retryable=True, headers=exc.headers)
     if isinstance(
         exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld | CopyClaimUnsettled
     ):
@@ -1295,7 +1321,6 @@ def build_shares_lifespan(
     revision_store: RevisionStore | None = None,
     frame_store: FrameStore | None = None,
     snapshot_reader: SnapshotReader | None = None,
-    newest: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     vocabulary_source: VocabularySource | None = None,
     allowances: SharedAllowanceLedger | None = None,
@@ -1417,7 +1442,6 @@ def build_shares_lifespan(
                 site=site,
                 executor=executor,
                 snapshot_reader=effective_snapshot_reader,
-                newest=newest,
                 vocabulary_source=(
                     vocabulary_source if vocabulary_source is not None else LiveVocabularySource()
                 ),
