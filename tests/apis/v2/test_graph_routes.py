@@ -8,6 +8,7 @@ from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlsplit
 
 import pyarrow.parquet as pq
 import pytest
