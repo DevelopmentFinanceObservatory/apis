@@ -12,7 +12,7 @@ Optional fields appear in dumps only after they are set. The schema allows `null
 a unit the data does not declare. The structure rules (unique ids, inputs that name an earlier step, the
 count and size bounds) belong to `dfo_descriptions.check_steps`, since they span the list.
 `MAX_COMPUTED_STEPS` is the kit's count bound less the steps a card adds, so a card drawn
-from the longest computation the publish door accepts stays within the kit's bound.
+from the longest computation a published frame may record stays within the kit's bound.
 """
 
 from __future__ import annotations

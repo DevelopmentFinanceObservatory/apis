@@ -34,7 +34,7 @@ located by a recorded `read_options`. Its `Replay.outcome` is one of:
   its recorded options may be another request's and which rendering the stored frame was
   computed from cannot be proved. `detail` names those roots. It signs nothing off.
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
-  frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
+  frame it read, an output past `published.PUBLISH_MAX_ROWS` (`analysis_output_rows`)
   included, since the stored output, published under that cap, has fewer;
 - `over_job_budget`: a refusal for capacity (`ledger.CapacityOverCeiling`) under the caller's
   budget, before anything is compared: a stored frame or root stored as a frame1 document past

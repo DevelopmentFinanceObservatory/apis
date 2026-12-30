@@ -90,7 +90,7 @@ def shared_unit_key(*, cells: Sequence[object]) -> str | None:
     `{"currency": "USD", "prices": "current"}` is such a pair.
 
     Grouping by key text would put the two cells in one observation group, so a frame's structural view
-    refuses such a frame and the publish door does not store one."""
+    refuses such a frame and the analysis runner does not store one."""
     refs = {cell for cell in cells if isinstance(cell, str)}
     if not refs:
         return None

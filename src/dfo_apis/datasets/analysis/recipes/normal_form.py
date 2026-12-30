@@ -106,7 +106,7 @@ class RecipeSkip(StrEnum):
     # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
     # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
     FORM_UNREACHED = "form_unreached"
-    # The rewritten body passes `publish_models.MAX_RECIPE_BYTES`, as a body at the bound does
+    # The rewritten body passes `recipe.MAX_RECIPE_BYTES`, as a body at the bound does
     # once a pin gains its basis.
     OVER_SIZE = "over_size"
     # Another frame's live recipe has the replay key the rewritten recipe computes, and is

@@ -307,20 +307,7 @@ class FakeTransaction:
 
         if sql.startswith("INSERT INTO presentation.share (id, "):
             assert "ON CONFLICT (id) DO NOTHING RETURNING id" in sql
-            create_request_sha256 = None
-            if "create_request_sha256" in sql:
-                (
-                    share_id,
-                    kind,
-                    mode,
-                    title,
-                    write_token_sha256,
-                    create_request_sha256,
-                    payload,
-                ) = params
-                owner, created_at = None, datetime.now(UTC)
-            else:
-                share_id, kind, mode, title, write_token_sha256, owner, payload, created_at = params
+            share_id, kind, mode, title, write_token_sha256, create_request_sha256, payload = params
             share_id = cast(str, share_id)
             if share_id in s.shares:
                 return []
@@ -335,9 +322,9 @@ class FakeTransaction:
                 "title": title,
                 "write_token_sha256": write_token_sha256,
                 "create_request_sha256": create_request_sha256,
-                "owner": owner,
+                "owner": None,
                 "payload": json.loads(cast(str, payload)) if payload is not None else None,
-                "created_at": created_at,
+                "created_at": datetime.now(UTC),
                 "deleted_at": None,
             }
             return [{"id": share_id}]
@@ -483,9 +470,9 @@ class FakeTransaction:
             return [{"id": share_id}]
 
         if sql.startswith("INSERT INTO presentation.share_revision (share_id, revision"):
-            share_id, revision, created_at = params
+            share_id, revision = params
             share_id, revision = cast(str, share_id), cast(int, revision)
-            created_at = created_at if created_at is not None else datetime.now(UTC)
+            created_at = datetime.now(UTC)
             if share_id not in s.shares:
                 raise _foreign_key_violation("share_revision_share_id_fkey")
             revisions = s.share_revisions.setdefault(share_id, [])

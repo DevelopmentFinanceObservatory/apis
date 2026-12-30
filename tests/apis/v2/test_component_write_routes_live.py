@@ -29,7 +29,7 @@ from dfo_apis.presentation.components import chart, component_pass, row_projecti
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.presentation.store import v2_components
-from dfo_apis.presentation.store.shares import ImportedShare, LiveShareStore, ShareIdTaken
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareIdTaken
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -1766,19 +1766,14 @@ def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers
         == "Qq1Ww2Ee"
     )
     with pytest.raises(ShareIdTaken):
-        shares.import_share(
-            ImportedShare(
-                id=code,
-                kind="search",
-                mode="snapshot",
-                title=None,
-                owner=None,
-                payload=None,
-                created_at=datetime(2026, 9, 1, tzinfo=UTC),
-                write_token_sha256=None,
-                cards=(),
-                renderings={},
-            )
+        shares.create_share(
+            kind="search",
+            mode="snapshot",
+            title=None,
+            write_token_sha256=None,
+            cards=[],
+            renderings={},
+            share_id=code,
         )
 
     gone = client.delete(path, headers=owner | {"If-Match": edited.headers["etag"]})

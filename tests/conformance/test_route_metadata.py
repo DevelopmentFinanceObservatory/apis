@@ -120,10 +120,7 @@ def test_fixture_route_count_per_surface():
     counts: dict[str, int] = {}
     for row in fixture:
         counts[row["surface"]] = counts.get(row["surface"], 0) + 1
-    assert counts == {
-        "datasets": 1,
-        "presentation": 1,
-    }
+    assert counts == {}
 
 
 if __name__ == "__main__":

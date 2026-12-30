@@ -376,7 +376,6 @@ exhaustive = True
 layers =
     surface
     worker
-    computed
 
 [importlinter:contract:datasets-analysis-layers]
 name = Datasets analysis: the root source above the runner, recipes at the bottom
@@ -517,8 +516,8 @@ type = layers
 containers = dfo_apis.presentation.store
 exhaustive = True
 layers =
-    migrate | provider | share_import
-    shares | revisions | card_pins | connection
+    migrate | provider
+    shares | revisions | connection
     v2_components | v2_component_reads
     ids | store_errors | errors
 
@@ -542,12 +541,11 @@ layers =
     admission | deps
 
 [importlinter:contract:presentation-shares-layers]
-name = Presentation shares: the door on top, its access checks, bodies, responses and slot pass below it, the slot reads at the bottom
+name = Presentation shares: the operations on top, their access checks, bodies, responses and slot pass below it, the slot reads at the bottom
 type = layers
 containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
-    door
     operations
     search_parts | mapped_titles
     access | models | responses | slot_pass
@@ -1000,7 +998,6 @@ source_modules =
     search.engine.role_options
 forbidden_modules =
     dfo_apis.graph.app
-    dfo_apis.presentation.shares.door
     dfo_apis.datasets.doors
     search.engine.app
 
@@ -1023,7 +1020,7 @@ ignore_imports =
     dfo_apis.datasets.wire.version -> dfo_apis.datasets.wire.schema
 
 [importlinter:contract:worker-without-v1]
-name = Worker, share maintenance and operations run without public routes
+name = Worker, share maintenance and operations run without the mounted surfaces
 type = forbidden
 source_modules =
     dfo_apis.maintenance
@@ -1032,5 +1029,5 @@ source_modules =
     dfo_apis.presentation.shares.slot_pass
     dfo_apis.presentation.shares.visible
 forbidden_modules =
-    dfo_apis.datasets.doors.computed
-    dfo_apis.presentation.shares.door
+    dfo_apis.datasets.doors.surface
+    dfo_apis.presentation.app

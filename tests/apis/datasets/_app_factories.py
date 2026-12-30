@@ -91,8 +91,6 @@ def make_app(
     snapshot_reader=None,
     reference_writer=None,
     allowances: AllowanceLedger | None = None,
-    pin_allowed_principals: frozenset[str] | None = None,
-    publish_allowed_principals: frozenset[str] | None = None,
     recipe_store=None,
     export_store=None,
     version_lister=None,
@@ -122,8 +120,7 @@ def make_app(
     the recipe store's store when both default, else over an empty SQLite-backed store. `description_store` defaults to one
     over an empty SQLite-backed store, and `allowances` to `offline_allowances` under the
     resolved settings. Every other omitted client is
-    `Unwired`. Publish verification under the null writer raises `PublishRecordMissing` (500),
-    so a successful publish test injects a writer sharing the snapshot reader's store.
+    `Unwired`.
     The concurrency keywords replace the matching `settings` fields, and `materialise_builds`
     sizes the byte ledger at that many build charges with no Studio reserve. The updated
     settings are validated again (`settings_with`), so settings the service refuses are refused
@@ -182,8 +179,6 @@ def make_app(
         **recipe_stores,
     }
     optional = (
-        ("pin_allowed_principals", pin_allowed_principals),
-        ("publish_allowed_principals", publish_allowed_principals),
         ("code_index", code_index),
         ("rate_cache", rate_cache),
         ("coverage", coverage),

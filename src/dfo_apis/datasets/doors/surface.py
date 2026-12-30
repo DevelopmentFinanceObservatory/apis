@@ -1,40 +1,7 @@
-"""Compose the Datasets API doors into one `dfo_data_tools.platform.web.app.Surface`.
+"""The Datasets surface: the lifespan that opens the shared `Deps` (`dfo_apis.datasets.execution.deps`)
+`/v2` and Presentation's live share slots read, as one `dfo_data_tools.platform.web.app.Surface`.
 
-`datasets_surface()` combines each door's router, classifier, exception types, and admission
-checks, and owns the one lifespan that builds the doors' shared `Deps` (`dfo_apis.datasets.execution.deps`). The
-meta door mounts first. Static paths are disjoint from subject-id routes. Those routes accept only
-`spec_` ids, but for the description routes and the derived door's, which take an `ops_` id.
-
-Routes include `GET /api/datasets/healthz`, `/api/datasets/json-schema`,
-`/api/datasets/capabilities`, `/api/datasets/operations/{operation_id}`,
-`GET /api/datasets/{spec_id}/{content_version}/definition`,
-`GET /api/datasets/{spec_id}/{content_version}/observations`,
-`GET /api/datasets/{spec_id}/{content_version}/files/{digest}`,
-`GET /api/datasets/{spec_id}/{content_version}/file`,
-`GET /api/datasets/{id}/{content_version}/description` and its `/values` page for a `spec_` or
-`ops_` id, `POST /api/datasets/register`,
-`POST /api/datasets`, `POST /api/datasets/frames/publish`, `POST /api/datasets/frames/refresh`,
-the recipe door's
-`PUT` and `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` and
-`GET /api/datasets/recipes/replays/{replay_key}`, `POST /api/datasets/analysis` and its
-`/anchor` route, the derived door's `GET /api/datasets/derived/{ops_id}/{content_version}` and its
-`/file`, `GET /api/datasets/{spec_id}/versions` and the versions door's
-`GET /api/datasets/{spec_id}/renderings/{content_version}`, the stored-head check
-`GET /api/datasets/heads`, and the exports door's `POST /api/datasets/exports` and
-`GET /api/datasets/exports/{export_id}`.
-Registration stores definitions for later materialisation. The mint route handles four input
-kinds. Publish records derived `ops_`/`ocv_` frames, and the recipe door keeps their recipes.
-The versions door mounts before the snapshot door, whose
-`GET /api/datasets/{spec_id}/{content_version}` would otherwise read `versions` as a content
-version. The heads door mounts before the definition door, and the grammar refusal of a
-malformed id reserves `heads`, so `GET /api/datasets/heads` never reads `heads` as an id. Unknown operation ids return `operation_not_found`. Other errors use RFC 9457
-problem details.
-
-Callers reach the API through the website's proxy, which answers `429` once an IP passes its
-limit, 120 calls a minute on `/api/*` by default, counted in a fixed window that every proxy
-instance shares in Postgres. A call whose count fails goes through. The proxy passes
-`Authorization` upstream unread. The deployment bounds request bodies. Publish checks
-its `Content-Length` ceiling at admission, before reading the body.
+It serves no route. The prefix stays reserved, so a request under it answers the platform's 404.
 """
 
 from __future__ import annotations
@@ -43,7 +10,7 @@ from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import RecipeStore
@@ -60,7 +27,7 @@ from dfo_apis.datasets.serving.operations.store import (
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
 from dfo_apis.datasets.serving.reads.move_facts_refill import ServedRefillQueue
-from dfo_apis.datasets.store_errors import classify_store_exception
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, classify_store_exception
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import ExportStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
@@ -84,12 +51,6 @@ from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_co
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.web.app import Surface
-from dfo_data_tools.platform.web.doors import (
-    check_endpoint_exemplars,
-    combine_classifiers,
-    endpoint_exemplars,
-    flatten,
-)
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 
 
@@ -117,29 +78,25 @@ def datasets_surface(
     rate_cache: RateTableCache | None = None,
     coverage: ServedCoverage | None = None,
     now: Clock = utc_now,
-    pin_allowed_principals: frozenset[str] | None = None,
-    publish_allowed_principals: frozenset[str] | None = None,
     catalogue: CatalogueService | None = None,
     release: ReleaseService | None = None,
     deps_cell: DepsCell | None = None,
     running_analyses: RunningAnalyses | None = None,
 ) -> Surface:
-    """Build the Datasets `Surface` from its doors.
+    """Build the Datasets `Surface`.
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
     executors and the byte ledger. Each dependency keyword replaces the live one the
     lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
-    builds and drains. `now` is the clock every door reads.
+    builds and drains. `now` is the clock every reader of the `Deps` shares.
 
     A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
     `get_index()`, which can change between requests.
     `coverage` defaults to the
     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
-
-    The publish allowlist defaults to `DATASETS_FIRST_PARTY_PRINCIPAL`.
 
     Each request binds `catalogue`'s loaded snapshot. It defaults to the process-wide service,
     so a missing or unloadable `ORIGIN_CATALOGUE_URI` fails startup. Without an injected `graph`,
@@ -157,23 +114,11 @@ def datasets_surface(
     `running_analyses` is the analysis keys the process is computing, given with `deps_cell` so
     the live share slots and `POST /api/datasets/analysis` compute one key once. Left out, the
     analysis door has a separate set.
-
-    Raises:
-        LookupError: A door's exemplars do not cover the endpoints it binds and the types it
-            declares, or the code registry maps no one status for a code on the endpoint whose
-            routes raise it (`dfo_data_tools.platform.web.doors.check_endpoint_exemplars`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()
     _release = release if release is not None else get_release_service()
     cell = deps_cell if deps_cell is not None else DepsCell()
-    from dfo_apis.datasets.doors.computed.publish import build_publish_door
-
-    doors = (
-        build_publish_door(
-            deps=cell, settings=_settings, allowed_principals=publish_allowed_principals
-        ),
-    )
     overrides = DepsOverrides(
         coverage=coverage if coverage is not None else get_coverage_service(),
         rate_cache=rate_cache if rate_cache is not None else RateTableCache(),
@@ -199,14 +144,6 @@ def datasets_surface(
         now=now,
     )
 
-    classify = combine_classifiers(
-        *(door.classify for door in doors),
-        classify_store_exception,
-    )
-    check_endpoint_exemplars(doors, classify)
-
-    router = flatten(doors)
-
     @contextmanager
     def request_scope() -> Generator[None]:
         with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
@@ -220,7 +157,7 @@ def datasets_surface(
     async def lifespan(_app: FastAPI):
         async with open_deps(settings=_settings, overrides=overrides, catalogue=_catalogue) as deps:
             # The bundle stays in the cell after shutdown, so a late request meets the shut-down
-            # executors and refuses with its door's backpressure refusal.
+            # executors and refuses with its route's backpressure refusal.
             cell.set(deps)
             if not follows_stamp:
                 yield
@@ -236,21 +173,15 @@ def datasets_surface(
         name="datasets",
         description="Register and mint datasets, poll their operations, and read versions, observations and files.",
         prefix="/api/datasets",
-        router=router,
+        router=APIRouter(),
         capability_version=DATASETS_CAPABILITY_VERSION,
         codes=DATASETS_CODE_CATALOGUE,
-        classify=classify,
-        # A spec registry store fault can reach any door that reads or writes the registry, so
-        # the surface declares it once.
-        exception_types=(
-            *(exc_type for door in doors for exc_type in door.exception_types),
-            SpecRegistryStoreError,
+        classify=classify_store_exception,
+        exception_types=(DatasetsStoreUnavailable, SpecRegistryStoreError),
+        exception_exemplars=(
+            DatasetsStoreUnavailable("exemplar"),
+            SpecRegistryStoreError("exemplar"),
         ),
-        exception_exemplars=(*endpoint_exemplars(doors), SpecRegistryStoreError("exemplar")),
         lifespan=lifespan,
-        middleware=tuple(check for door in doors for check in door.middleware),
-        registry_endpoints={
-            key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
-        },
         request_scope=request_scope,
     )

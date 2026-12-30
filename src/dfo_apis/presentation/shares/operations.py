@@ -13,9 +13,9 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from typing import Annotated, Protocol, cast
+from typing import Protocol, cast
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import (
@@ -129,9 +129,6 @@ from dfo_apis.presentation.store.revisions import (
     FrameCheck,
     LivePresentationStore,
     SeesWithdrawn,
-)
-from dfo_apis.presentation.store.share_import import (
-    SlotDrawsNoFrame,
 )
 from dfo_apis.presentation.store.shares import (
     MINT_ATTEMPTS,
@@ -264,7 +261,7 @@ class SharesDeps:
     """What the share routes read, set on the app by the door's lifespan."""
 
     share_store: ShareStore
-    # Reads the cards an import names, and refuses a withdrawn card or frame.
+    # Reads card revisions, and refuses a withdrawn card or frame.
     revision_store: RevisionStore
     # Reads the cards a create or replace names and refuses a withdrawn card. `check_frame`
     # answers for their frames, all at once.
@@ -280,8 +277,6 @@ class SharesDeps:
     caller: CallerSettings
     site: PublicSiteSettings
     executor: ClassExecutor
-    # The frame store the share import pins through, spending no limit or budget.
-    import_frame_store: FrameStore
     # The version records history entries take their retention from. `None` states none.
     snapshot_reader: SnapshotReader | None = None
     # Where a live slot asks for newer data. `None` leaves every live slot stale.
@@ -313,8 +308,6 @@ class SharesDeps:
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
     "presentation_shares_deps", unset_exception=SharesUnavailable
 )
-
-SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
 
 
 class _AnswerShareSettings(BaseSettings):
@@ -1453,13 +1446,6 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             detail=str(exc),
             retryable=False,
         )
-    if isinstance(exc, SlotDrawsNoFrame):
-        return refused(
-            "request_invalid",
-            detail=str(exc),
-            pointer=f"/slots/{exc.index}/frame",
-            retryable=False,
-        )
     if isinstance(exc, ShareNotFound | ShareSlotEmpty):
         return refused("not_found", detail=str(exc), retryable=False)
     if isinstance(exc, FrameNotServed):
@@ -1565,7 +1551,6 @@ def build_shares_lifespan(
                 )
                 dataset_borrows += 1
             effective_frame_store = frame_store
-            import_frame_store = frame_store
             effective_snapshot_reader = snapshot_reader
             effective_share_store = (
                 share_store
@@ -1582,7 +1567,6 @@ def build_shares_lifespan(
                 dataset_borrows += 1
                 owned_graph = live.graph
                 effective_frame_store = live.frame_store
-                import_frame_store = live.unmetered_frame_store
                 effective_snapshot_reader = live.snapshot_reader
                 if live.keeping is not None:
                     effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
@@ -1626,7 +1610,6 @@ def build_shares_lifespan(
                 caller=effective_caller,
                 site=site,
                 executor=executor,
-                import_frame_store=cast(FrameStore, import_frame_store),
                 snapshot_reader=effective_snapshot_reader,
                 newest=newest,
                 vocabulary_source=(

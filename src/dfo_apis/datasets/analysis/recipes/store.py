@@ -1,7 +1,7 @@
 """The recipe store keeps a derived frame's recipe and its replay index.
 
 A recipe is the op-spec tree analysis-mcp ran to produce an `ops_`/`ocv_` frame. It is in
-`datasets.frame_recipe`, keyed by the frame's pair, outside the version lineage the publish door
+`datasets.frame_recipe`, keyed by the frame's pair, outside the version lineage a publish
 compares on a republish. A frame published without a recipe gains one from a later write. The
 row's `normal_form_hash` and `replay_key` columns have the frame's identity: the render door
 compares them across frames, and a cached answer naming other hashes is a miss.

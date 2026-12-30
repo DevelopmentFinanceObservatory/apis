@@ -35,9 +35,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
     StoredHead,
 )
-from dfo_apis.datasets.doors.computed.publish import (
-    held_stored_frame_hash,
-)
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -47,6 +44,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._cell_rules import CellRules as CellRules
+from tests.apis.datasets._published_frames import held_stored_frame_hash
 from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -319,7 +317,7 @@ def record_frame(
 ) -> None:
     """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
     computed from the versions `inputs`, and record the version, as a publish does
-    (`doors.publish.publish_frame`)."""
+    (`_published_frames.publish_frame`)."""
     stored = store_published_frame(
         frame=frame,
         spec_id=spec_id,

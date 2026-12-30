@@ -13,8 +13,8 @@ stores' runtime settings in the environment:
 once, with the previous tree, and every smoke serves it.
 
 `smoke` serves the historical requests in `REQUESTS` on images that still contain those
-routes. A stripped image serves native service health, the retained share importer, and the
-private share reader. Both use the deployed surfaces' lifespans and the worker app's run route. It first
+routes. A stripped image serves native service health and the private share routes, which
+write and read its share. Both use the deployed surfaces' lifespans and the worker app's run route. It first
 claims and finishes every operation another tree left pending in `<state.json>` and reads
 every share another tree wrote there, then writes its own share, finishes an operation of its
 own, leaves one more pending for the next tree, and records both in `<state.json>`. It prints
@@ -38,7 +38,6 @@ import json
 import os
 import sys
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -67,9 +66,9 @@ REQUESTS = (
 
 _PUBLIC_SHARE = "/api/presentation/shares"
 _SHARE_IMPORT = _PUBLIC_SHARE + "/{share_id}/import"
+"""The one public share route an earlier stripped image still mounts."""
 _PRIVATE_SHARE = "/internal/presentation/shares"
-_IMPORT_PRINCIPAL = "rehearsal-share-import"
-_READ_PRINCIPAL = "rehearsal-share-read"
+_SHARE_PRINCIPAL = "rehearsal-shares"
 _LEGACY_ROUTES_MODULE = "dfo_apis.datasets.doors.meta"
 
 
@@ -85,7 +84,6 @@ def _check_stripped_surfaces(surfaces: list[Any]) -> None:
         for route in surface.router.routes
         for method in getattr(route, "methods", ())
     }
-    retained = {("POST", "/api/datasets/frames/publish"), ("PUT", _SHARE_IMPORT)}
     retired = {(method, path) for method, path, _ in REQUESTS} | {("POST", _PUBLIC_SHARE)}
     present = retired & routes
     present.update(
@@ -94,10 +92,8 @@ def _check_stripped_surfaces(surfaces: list[Any]) -> None:
         if path.startswith("/api/datasets/operations")
         or (path.startswith(_PUBLIC_SHARE + "/") and path != _SHARE_IMPORT)
     )
-    if retained - routes or present:
-        raise SystemExit(
-            f"stripped surfaces lack {sorted(retained - routes)} or still mount {sorted(present)}"
-        )
+    if present:
+        raise SystemExit(f"stripped surfaces still mount {sorted(present)}")
 
 
 def _response_object(response: Any) -> dict[str, Any]:
@@ -240,12 +236,7 @@ def deployed_client(*, stripped: bool = False) -> Any:
     if stripped:
         from dfo_apis.app import datasets_link
 
-        settings = settings.model_copy(
-            update={
-                "presentation_share_import_principal": _IMPORT_PRINCIPAL,
-                "live_refresh_principal": _READ_PRINCIPAL,
-            }
-        )
+        settings = settings.model_copy(update={"live_refresh_principal": _SHARE_PRINCIPAL})
         link = datasets_link()
         enabled = deployed_surfaces(datasets_settings=settings, datasets=link)
     else:
@@ -259,7 +250,8 @@ def deployed_client(*, stripped: bool = False) -> Any:
     if link is not None:
         from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-        # Mount only reader groups. These settings never enable v2 data writes.
+        # The groups that serve health and stored shares. These settings never enable v2 data
+        # writes.
         mount_v2(
             app,
             build_v2_app(
@@ -322,7 +314,10 @@ def smoke(state_path: Path, tree: str) -> int:
 
         with deployed_client(stripped=stripped) as client:
             if stripped:
-                from dfo_apis.presentation.store.ids import mint_share_id
+                from dfo_data_tools.assembler.core.write_token import (
+                    SHARE_WRITE_TOKEN_PREFIX,
+                    mint_write_token,
+                )
                 from dfo_data_tools.indexes.binding.release import current_release
 
                 for method, path, _ in REQUESTS:
@@ -346,29 +341,20 @@ def smoke(state_path: Path, tree: str) -> int:
                             f"operation {operation_id} is {observed}, expected {expected}"
                         )
 
-                share_id = mint_share_id()
-                path = _SHARE_IMPORT.format(share_id=share_id)
-                created = client.put(
-                    path,
-                    headers={"X-DFO-Principal": _IMPORT_PRINCIPAL},
-                    json={
-                        "kind": SHARE_BODY["kind"],
-                        "mode": "snapshot",
-                        "owner": None,
-                        "created_at": datetime.now(UTC).isoformat(),
-                        "title": SHARE_BODY["title"],
-                        "slots": [],
-                        "payload": SHARE_BODY["payload"],
-                        "write_token_sha256": None,
-                    },
+                token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+                created = client.post(
+                    _PRIVATE_SHARE,
+                    json={**SHARE_BODY, "write_token": token},
+                    headers={"X-DFO-Principal": _SHARE_PRINCIPAL, "X-Forwarded-For": CLIENT},
                 )
-                answered("PUT", path, created.status_code, 201)
+                answered("POST", _PRIVATE_SHARE, created.status_code, 201)
                 if created.status_code == 201:
-                    if _response_object(created) == {"id": share_id, "imported": True}:
-                        state["shares"].append({"id": share_id, "from": tree})
+                    body = _response_object(created)
+                    if body.get("id") and body == {"id": body["id"], "write_token": token}:
+                        state["shares"].append({"id": body["id"], "from": tree})
                         counts["shares_written"] += 1
                     else:
-                        failures.append(f"PUT {path} did not confirm the requested share import")
+                        failures.append(f"POST {_PRIVATE_SHARE} did not confirm the share")
             else:
                 for method, path, expected in REQUESTS:
                     answered(method, path, client.request(method, path).status_code, expected)
@@ -395,7 +381,7 @@ def smoke(state_path: Path, tree: str) -> int:
             for share in state["shares"]:
                 if stripped:
                     path = f"{_PRIVATE_SHARE}/{share['id']}"
-                    read = client.get(path, headers={"X-DFO-Principal": _READ_PRINCIPAL})
+                    read = client.get(path, headers={"X-DFO-Principal": _SHARE_PRINCIPAL})
                 else:
                     path = f"{_PUBLIC_SHARE}/{share['id']}"
                     read = client.get(path)

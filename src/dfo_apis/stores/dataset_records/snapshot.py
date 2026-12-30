@@ -170,16 +170,16 @@ class ManifestFacts:
 class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
     composed statistical variables its stored body described, `None` when it described none, and the
-    continuations of its observation groups. The publish door stores no composed statistical variables. The description
+    continuations of its observation groups. A publish stores no composed statistical variables. The description
     record reads the stored entries (`dfo_apis.datasets.versions.manifests.description_steps.composed_variables`).
 
-    `continuations` has the entries the publish door derived from the versions the frame was
+    `continuations` has the entries the publish derived from the versions the frame was
     computed from (`dfo_apis.datasets.wire.records.lineage_continuations`), each a
     `dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
     continued groups, and `None` on a version recorded before versions stored them, until the
     `backfill-descriptions` task fills it.
 
-    `incomplete_after` has the entries the publish door derived from the same versions for
+    `incomplete_after` has the entries the publish derived from the same versions for
     the frame's rows (`dfo_apis.datasets.versions.manifests.lineage_incomplete`), each a
     `dfo_apis.datasets.models.manifest.IncompleteAfter`, every cell listed, the complete ones as
     `unmarked`. `None` when an input's record is unknown and on a version recorded before

@@ -1,4 +1,4 @@
-"""Writes pin nothing, a share pins a card's frame, each revision keeps its frame's
+"""Writes pin nothing, each revision keeps its frame's
 rendering, and concurrent rebuilds."""
 
 from __future__ import annotations
@@ -7,8 +7,6 @@ import dataclasses
 
 import pytest
 
-from dfo_apis.presentation.store.card_pins import pin_card_frames
-from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.pipeline.write import write_component
 from tests.data_tools.assembler._pipeline_support import malaria_intent
 
@@ -81,50 +79,6 @@ def test_a_failed_create_pins_nothing(frame_store, revision_store, release_regis
     with pytest.raises(RuntimeError, match="write transaction failed"):
         _create(frame_store, failing_store, release_registry, intent)
 
-    assert frame_store.pins == ()
-
-
-# -- a share pins a card's frame ---------------------------------------------------------
-
-
-def test_pin_card_frames_pins_the_revision_frame_for_the_component(
-    frame_store, revision_store, release_registry
-):
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-    created = _create(frame_store, revision_store, release_registry, intent)
-
-    first = pin_card_frames(
-        component_id=created.component_id,
-        revision=1,
-        revision_store=revision_store,
-        frame_store=frame_store,
-    )
-    again = pin_card_frames(
-        component_id=created.component_id,
-        revision=1,
-        revision_store=revision_store,
-        frame_store=frame_store,
-    )
-
-    assert (first, again) == (True, False)
-    assert frame_store.pins == ((frame.frame_ref, created.component_id),)
-
-
-def test_pin_card_frames_refuses_a_revision_the_component_lacks(
-    frame_store, revision_store, release_registry
-):
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-    created = _create(frame_store, revision_store, release_registry, intent)
-
-    with pytest.raises(RevisionNotFound):
-        pin_card_frames(
-            component_id=created.component_id,
-            revision=2,
-            revision_store=revision_store,
-            frame_store=frame_store,
-        )
     assert frame_store.pins == ()
 
 

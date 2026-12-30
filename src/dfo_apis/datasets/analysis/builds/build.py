@@ -1030,7 +1030,7 @@ def _input_descriptions(
 def derived_permit(deps: DefinitionDeps) -> Permit:
     """The permit a derived build's input reads and evaluation run under: a reservation of the
     run's analysis price (`computing.run_price`) on the ledger of the process the build runs
-    in, as an analysis run's (`doors.computed.analysis.analysis_permit`)."""
+    in."""
 
     def permit(price: Price) -> AbstractContextManager[object]:
         return bounded_materialise_slot(

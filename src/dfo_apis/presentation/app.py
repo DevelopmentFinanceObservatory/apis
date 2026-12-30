@@ -1,40 +1,28 @@
-"""Compose the meta, components, frames, release, and shares doors into one `Surface`.
-Injected stores are shared across doors. Missing stores are built in each door's lifespan.
-The shares door mounts when a share store is injected or the surface builds its stores live
-(no `revision_store` injected), so a surface composed over test doubles without one serves no
-share route rather than reaching for a live database.
+"""The Presentation surface: the lifespan that opens the stores and executor the share operations
+(`dfo_apis.presentation.shares.operations`) use, as one `Surface`. `/v2` serves those operations.
+
+It serves no route. The prefix stays reserved, so a request under it answers the platform's 404.
+The lifespan opens when a share store is injected or the surface builds its stores live (no
+`revision_store` injected), so a surface composed over test doubles without one reaches for no
+live database.
 
 Construction resolves the pinned catalogue to compute `capability_version` from packaged data,
 and loads the origin catalogue, whose snapshot each request binds. With `GRAPH_RELEASE_URI` set,
 each request also binds the release service's served release, and an unreadable release fails
-construction. Live stores and credentials load in door lifespans. The website's proxy answers
-`429` once an IP passes its limit, 120 calls a minute on `/api/*` by default, counted in a
-fixed window that every proxy instance shares in Postgres. A call whose count fails goes
-through. The proxy passes `Authorization` upstream unread. A `cmp_`
-or `cps_` id grants read of a draft, and the write token its create returned grants write, so the
-doors do not take any session. The two render routes of `dfo_apis.presentation.doors.render` admit the
-live-refresh principal the composition passes in, and refuse every caller when it passes none.
-A card create or revise names its caller for the card limit, and the share routes
-(`dfo_apis.presentation.shares.operations`) for the share limit. A replace or delete of a share takes
-its write token. The share import route admits the principal the composition's `principals`
-grants `share_import`, and refuses every caller when it passes none.
-
-The surface maps refusals to RFC 9457 problem details through the platform `Envelope`.
+construction. Live stores and credentials load in the lifespan.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Generator
-from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import APIRouter
+from fastapi.exceptions import RequestValidationError
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
-from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.serving.operations.jobs import Job
 
 if TYPE_CHECKING:
@@ -58,14 +46,6 @@ from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import Surface
-from dfo_data_tools.platform.web.doors import (
-    DoorContribution,
-    check_endpoint_exemplars,
-    classify_by_door,
-    combine_classifiers,
-    endpoint_exemplars,
-    flatten,
-)
 from dfo_data_tools.platform.wire.codes import merge_catalogues
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -80,47 +60,31 @@ def presentation_surface(
     frame_store: FrameStore | None = None,
     release_registry: ReleaseRegistry | None = None,
     snapshot_reader: SnapshotReader | None = None,
-    recipe_reader: RecipeReader | None = None,
     vocabulary_source: VocabularySource | None = None,
-    live_refresh: LiveRefreshPrincipal | None = None,
     share_store: ShareStore | None = None,
     allowances: SharedAllowanceLedger | None = None,
     caller_settings: CallerSettings | None = None,
-    principals: Principals | None = None,
     newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     dataset_store: DatasetStore | None = None,
     check_frame: FrameCheck | None = None,
 ) -> Surface:
-    """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
-    are shared across doors. The pinned release supplies the surface capability version.
+    """Build the Presentation `Surface`. Unset stores use live dependencies. The pinned release
+    supplies the surface capability version.
 
-    `live_refresh` is the caller the render routes admit. `None`, the default, refuses every
-    call to them, as an empty principal does. `snapshot_reader` and `recipe_reader` are the
-    Datasets records those routes accept a target frame from: version records for a dataset
-    frame and recipes for a derived one. With no `frame_store` injected the components door
-    builds both over the datasets pool. With one injected, a reader left out accepts no frame
-    by its rule, so only the frame a revision is stored on renders. `vocabulary_source` gives
-    the words cards' descriptions are composed from, and defaults to a `LiveVocabularySource`
-    over the code index.
-
-    `share_store`, `allowances` and `caller_settings` serve the share routes: the share
-    records, the ledger of each caller's daily limits, and how a caller is named. The
-    components door spends the same ledger's card limit when `allowances` is given or no
-    `revision_store` is, except for a caller whose principal `principals` grants `publish`
-    (`DatasetsBuildSettings`' by default). The share import route admits the caller
-    `principals` grants `share_import`, and with no `principals` refuses every caller. The
-    shares door mounts with a share store given or with no `revision_store` given, and builds
-    whichever of the three is left out. `newest_frames` answers a live share slot's check for
-    newer data (`dfo_apis.presentation.reads.newest_frames`); with none, every live slot serves its card's
-    frame and states it stale. The frames door's bare `spec_id` route and a component create
-    whose `frame_ref` names a dataset id alone resolve through it too, and refuse
-    `frame_unavailable` without one. `dispatch_pass` dispatches the pass job a share write's
-    settle inserts. Without one the job waits for the `recover` task. `dataset_store` is where a
-    v2 answer's share reads its datasets (`dfo_apis.presentation.shares.search_parts`), the
-    built frame store's when left out with no `frame_store` given.
-    `check_frame` refuses the frames share slots may not show. A `revision_store` that brings no
-    such check of its own needs it when the shares door mounts.
+    `share_store`, `allowances` and `caller_settings` serve the share operations: the share
+    records, the ledger of each caller's daily limits, and how a caller is named. The lifespan
+    opens with a share store given or with no `revision_store` given, and builds whichever of
+    the three is left out. `snapshot_reader` reads the version records history entries take
+    their retention from. `vocabulary_source` gives the words cards' descriptions are composed
+    from, and defaults to a `LiveVocabularySource` over the code index. `newest_frames` answers
+    a live share slot's check for newer data (`dfo_apis.presentation.reads.newest_frames`). With
+    none, every live slot serves its card's frame and states it stale. `dispatch_pass`
+    dispatches the pass job a share write's settle inserts. Without one the job waits for the
+    `recover` task. `dataset_store` is where a v2 answer's share reads its datasets
+    (`dfo_apis.presentation.shares.search_parts`), the built frame store's when left out with no
+    `frame_store` given. `check_frame` refuses the frames share slots may not show. A
+    `revision_store` with no such check needs it when the lifespan opens.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.
@@ -138,16 +102,11 @@ def presentation_surface(
         capability_version,
     )
 
-    doors: tuple[DoorContribution, ...] = ()
+    lifespan = None
     if share_store is not None or revision_store is None:
-        from dfo_apis.presentation.shares.door import build_share_import_door
-        from dfo_apis.presentation.shares.operations import (
-            answer_shares_enabled,
-            build_shares_lifespan,
-        )
+        from dfo_apis.presentation.shares.operations import build_shares_lifespan
 
-        answer_shares = answer_shares_enabled()
-        shared_lifespan = build_shares_lifespan(
+        lifespan = build_shares_lifespan(
             release_registry=effective_release_registry,
             share_store=share_store,
             revision_store=revision_store,
@@ -160,23 +119,7 @@ def presentation_surface(
             caller=caller_settings,
             dataset_store=dataset_store,
             check_frame=check_frame,
-            answer_shares=answer_shares,
         )
-        doors = (build_share_import_door(lifespan=shared_lifespan, principals=principals),)
-
-    router = flatten(doors)
-    # The door whose route raised classifies first. Request validation runs before route
-    # handlers, so the surface classifies it.
-    classify = combine_classifiers(classify_by_door(doors), request_validation_spec)
-    check_endpoint_exemplars(doors, classify)
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        async with AsyncExitStack() as stack:
-            for door in doors:
-                if door.lifespan is not None:
-                    await stack.enter_async_context(door.lifespan(app))
-            yield
 
     @contextmanager
     def request_scope() -> Generator[None]:
@@ -185,23 +128,16 @@ def presentation_surface(
 
     return Surface(
         name="presentation",
-        description=(
-            "Create, revise and render presentation components, publish them as shares, and "
-            "read frames and the release."
-        ),
+        description="The stores and executor of the share operations `/v2` serves.",
         prefix="/api/presentation",
-        router=router,
+        router=APIRouter(),
         capability_version=capability_version,
         codes=merge_catalogues(PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE),
-        classify=classify,
+        classify=request_validation_spec,
+        exception_types=(RequestValidationError,),
+        exception_exemplars=(RequestValidationError([]),),
         # Every refusal body states its retry mode, the platform's defaults included.
         finish=with_retry_mode,
-        exception_types=tuple(exc_type for door in doors for exc_type in door.exception_types),
-        exception_exemplars=endpoint_exemplars(doors),
         lifespan=lifespan,
-        registry_endpoints={
-            key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
-        },
         request_scope=request_scope,
-        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )
