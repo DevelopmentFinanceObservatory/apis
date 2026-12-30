@@ -195,7 +195,8 @@
             "description": "The variable text of each answer part the member answers, in query order.",
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           },
           "sentence": {
