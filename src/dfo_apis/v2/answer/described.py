@@ -23,8 +23,7 @@ without coverage leaves them out, and the first constraint slot opened after it 
 describe.
 
 Requests that ask for the same entry at once share one describe: the first runs it, and the
-others wait for it and read the entry it kept (`DescribedParts.run_or_join`). When it keeps none,
-each of them runs its own.
+others wait for it and get the part or the error it ends with (`DescribedParts.run_or_join`).
 
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
@@ -152,7 +151,7 @@ class DescribedParts:
             maxsize=maxsize, ttu=ttu_from_stamp_key
         )
         self._lock = threading.Lock()
-        self._running: dict[_Key, asyncio.Event] = {}
+        self._running: dict[_Key, asyncio.Future[DescribedPart]] = {}
 
     def lookup(
         self,
@@ -201,21 +200,28 @@ class DescribedParts:
     async def run_or_join(
         self, key: _Key, run: Callable[[], Awaitable[DescribedPart]]
     ) -> DescribedPart:
-        """The part `run` describes and keeps under `key`. While another request on this event
-        loop runs the describe of `key`, this one waits for it and answers with the entry it
-        kept. When that run kept none, because it failed, was cancelled or was cut, this request
-        calls its own `run`. The wait has no bound of its own: the caller's deadline ends it."""
-        if (running := self._running.get(key)) is not None:
-            await running.wait()
-            with self._lock:
-                kept = self._entries.get(key)
-            return kept if kept is not None else await run()
-        done = self._running[key] = asyncio.Event()
+        """The part `run` describes for `key`, one run at a time on this event loop. A request
+        that finds one running waits for it and gets what it ends with: the part, also a cut one
+        the cache does not keep, or the error. When the running request is cancelled, which its
+        deadline also does, one of those waiting runs its own and the rest wait for that. The
+        wait has no bound of its own: the caller's deadline ends it."""
+        while (running := self._running.get(key)) is not None:
+            await asyncio.wait([running])
+            if not running.cancelled():
+                return running.result()
+        ended = self._running[key] = asyncio.get_running_loop().create_future()
         try:
-            return await run()
+            described = await run()
+        except Exception as exc:
+            ended.set_exception(exc)
+            ended.exception()  # read here, so an error no request waited for is not logged
+            raise
+        else:
+            ended.set_result(described)
+            return described
         finally:
             del self._running[key]
-            done.set()
+            ended.cancel()  # does nothing once the run has ended with a part or an error
 
     def clear(self) -> None:
         with self._lock:
@@ -249,9 +255,10 @@ async def described_part(
     links included. `answer` asks for the observations and skills a route 4 answer shows.
     `menus` false says the caller lists no option menu, so any kept part serves it.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
-    writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
-    one when omitted. The stored definition's connection borrow ends by `budget`'s hard
-    deadline, or by the bound request deadline when that comes first.
+    writes `parts`, and shares no run. A describe this request runs is under
+    `budget`, the caller's request budget, or a new one when omitted, and one it waits for is
+    under the budget of the request that runs it. The stored definition's connection borrow ends
+    by `budget`'s hard deadline, or by the bound request deadline when that comes first.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.

@@ -11,6 +11,7 @@ import pytest
 
 from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -93,24 +94,26 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
 
 @pytest.mark.parametrize(
-    ("first", "describes"),
-    [("kept", 1), ("cut", 2), ("cancelled", 2), ("skip_cache", 2)],
+    ("first", "describes", "described_asks"),
+    [("kept", 1, 3), ("cut", 1, 3), ("refused", 1, 0), ("cancelled", 2, 2), ("skip_cache", 3, 3)],
 )
-def test_asks_at_once_share_one_describe_when_it_is_kept(
-    monkeypatch: pytest.MonkeyPatch, first: str, describes: int
+def test_asks_at_once_share_one_describe(
+    monkeypatch: pytest.MonkeyPatch, first: str, describes: int, described_asks: int
 ) -> None:
     async def ask_at_once() -> tuple[int, list[Any]]:
-        started, finish, runs = asyncio.Event(), asyncio.Event(), 0
+        finish, runs = asyncio.Event(), 0
 
         async def describe(*_: Any, **__: Any) -> Any:
             nonlocal runs
             runs += 1
-            started.set()
             await finish.wait()
+            await asyncio.sleep(0)
+            if first == "refused":
+                raise EngineInputError("refused")
             return SimpleNamespace(parts=[object()])
 
         deps = _describing(monkeypatch, describe, cut=first == "cut")
-        parts = described.DescribedParts()
+        parts = _Parts()
 
         def ask() -> asyncio.Task[Any]:
             return asyncio.create_task(
@@ -124,14 +127,17 @@ def test_asks_at_once_share_one_describe_when_it_is_kept(
                 )
             )
 
-        asks = [ask()]
-        await started.wait()
-        asks.append(ask())
-        await asyncio.sleep(0.05)
-        if first == "cancelled":
-            asks[0].cancel()
-        finish.set()
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(10):
+            asks = [ask()]
+            while not runs:
+                await asyncio.sleep(0.001)
+            asks += [ask(), ask()]
+            # An ask that has looked in the cache runs or waits by the next turn of the loop.
+            while max(runs, parts.calls.count("lookup")) < len(asks):
+                await asyncio.sleep(0.001)
+            if first == "cancelled":
+                asks[0].cancel()
+            finish.set()
             answers = await asyncio.gather(*asks, return_exceptions=True)
         assert not parts._running
         return runs, answers
@@ -139,7 +145,9 @@ def test_asks_at_once_share_one_describe_when_it_is_kept(
     runs, answers = asyncio.run(ask_at_once())
 
     assert runs == describes
-    assert [isinstance(a, described.DescribedPart) for a in answers] == [first != "cancelled", True]
+    assert sum(isinstance(a, described.DescribedPart) for a in answers) == described_asks
+    if first == "refused":
+        assert all(isinstance(a, described.NotDescribed) for a in answers)
 
 
 def _fell_back_definite() -> Resolution:
