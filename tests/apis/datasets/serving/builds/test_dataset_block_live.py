@@ -480,6 +480,26 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
         )
         assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     _sql("UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'")
+    # A build that succeeded ends the row, so the next failure waits an hour alone.
+    _sql(
+        "UPDATE datasets.operation SET state = 'done' "
+        "WHERE created_at = (SELECT max(created_at) FROM datasets.operation)"
+    )
+    failed_since = (
+        "UPDATE datasets.operation SET state = 'failed', "
+        "updated_at = now() - interval '61 minutes' WHERE state = 'pending'"
+    )
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    _sql(failed_since)
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    _sql("UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'")
+    # Failed builds that callers asked for do not hold it back.
+    _sql("UPDATE datasets.operation SET caller = 'visitor', updated_at = now()")
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    _sql(
+        "UPDATE datasets.operation SET caller = NULL, state = 'failed', "
+        "updated_at = now() - interval '25 hours'"
+    )
     # Builds that a queue cap stopped are no failures of the build.
     caps = "UPDATE datasets.operation SET problem = %s"
     _sql(caps + ", updated_at = now()", json.dumps(dict(GUEST_QUEUE_FULL)))

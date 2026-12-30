@@ -819,7 +819,11 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
         refilled_slot = (
             legacy.kind == "slot"
             and v2_components.can_replace_withdrawn_slot(mapped["cause"])
-            and prior_revision < legacy.revision
+            and (
+                prior_revision < legacy.revision
+                or prior_revision == legacy.revision
+                and not v2_components.page_has_revision(tx, legacy.old_id, legacy.revision)
+            )
         )
         if (
             mapped["authority"] != "v1"
