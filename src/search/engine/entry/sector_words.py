@@ -53,6 +53,9 @@ from search.engine.sector_choices import CHOICE_WORDS, name_words
 # The prepositions a sector follows: "aid to Kenya for energy", "ODA in health".
 _SECTOR_PREPOSITIONS = frozenset({"for", "in", "on"})
 
+# The digits of a group of sectors: 11 of 110, 111 and 112, education's.
+_GROUP_DIGITS = 2
+
 # The digits of a purpose code, a sector's and one within it.
 _CODE_DIGITS = frozenset({SECTOR_DIGITS, 5})
 
@@ -586,7 +589,7 @@ def _lone(
     with a code that the query names (`named`) posts the other sectors the query names, and one
     with no code (`unread`) that asks for aid posts the names left over.
     A part whose codes add nothing to its measure is as posted."""
-    names = words.names(lambda name: name.sector or (name.placed and lost))
+    names = words.names_of_lost() if lost else words.names(lambda name: name.sector)
     if (lost or unread) and words.bare(part) and any(name.placed for name in names):
         return _restored(part, names, words)
     bare = (lost or unread) and words.bare(part)
@@ -614,9 +617,9 @@ def _several(
     holds for no other part and no other stretch. The one name the query leaves over joins the
     measure of the one part that lost a code, and other words are qualifiers. A part that lost a
     code and has no stretch does not apply those that are no part's, or any where there are
-    none. A sector's name that is still no part's is not applied by each part that asks for aid
-    and names no sector, or where there is none, by each that asks for aid. Words that are the
-    qualifier of a part are applied there."""
+    none. The names of one list join the measures of like parts (`_listed_names`). A sector's name that is still no part's is not applied by each part that
+    asks for aid and names no sector, or where there is none, by each that asks for aid. Words
+    that are the qualifier of a part are applied there."""
     unapplied: list[list[str]] = [[] for _ in parts]
     losing = [i for i, gone in enumerate(lost) if gone]
     stretches = words.stretches() if losing else []
@@ -629,7 +632,14 @@ def _several(
     free = [span for span in stretches if span not in owned.values()] or stretches
     names = words.names()
     bare = {i for i, part in enumerate(parts) if words.bare(part)}
-    for i in losing:
+    listed = _listed_names(parts, lost, names, words)
+    for name in listed.values():
+        words.unread[name.start : name.end] = [False] * (name.end - name.start)
+    for i, name in listed.items():
+        parts[i] = _restored(parts[i], [name], words)
+    if listed:
+        unapplied = [[words.text(*span) for span in words.stretches()] for _ in parts]
+    for i in losing if not listed else ():
         if i not in owned:
             unapplied[i] = [words.text(*span) for span in free]
             continue
@@ -646,6 +656,33 @@ def _several(
     for i in aid.difference(losing):
         unapplied[i] = [*left]
     return parts, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in unapplied]
+
+
+def _listed_names(
+    parts: Sequence[ParsedPart],
+    lost: Sequence[Sequence[CodeRow | None]],
+    names: Sequence[SectorName],
+    words: _PartWords,
+) -> dict[int, SectorName]:
+    """The one of `names`, the purposes of one list, that each part stands for that lost a code:
+    of "basic health care and primary education", one for a part with 122 and the other for one
+    with 112. Empty unless the parts differ in that code alone, so it says nothing else which of
+    them has which name, and every code that is one shares the group of sectors of a name."""
+    losing = [i for i, gone in enumerate(lost) if gone]
+    like = [parts[i].model_copy(update={"purpose_codes": []}) for i in losing]
+    if not (
+        1 < len(losing) == len(names)
+        and all(len(lost[i]) == 1 and not parts[i].purpose_codes for i in losing)
+        and all(part == like[0] for part in like)
+        and words.bare(like[0])
+        and all(words.listed(name.start) for name in names)
+    ):
+        return {}
+    groups = {code[:_GROUP_DIGITS] for name in names for code in name.codes}
+    codes = [row.code for i in losing for row in lost[i] if row is not None and row.code]
+    if not codes or any(code[:_GROUP_DIGITS] not in groups for code in codes):
+        return {}
+    return {i: name._replace(placed=True) for i, name in zip(losing, names, strict=True)}
 
 
 def _restored(part: ParsedPart, names: Sequence[SectorName], words: _PartWords) -> ParsedPart:
@@ -881,7 +918,7 @@ class _PartWords:
             name.codes
             for name in self.written
             if self.folded[name.start : name.end] == folded
-            and (self._listed(name.start) or self._leads(name))
+            and (self.listed(name.start) or self._leads(name))
         )
         return min(next(named, ()), key=_width, default=None)
 
@@ -898,7 +935,7 @@ class _PartWords:
             if end <= start
         )
 
-    def _listed(self, start: int) -> bool:
+    def listed(self, start: int) -> bool:
         """Whether one of `_SECTOR_PREPOSITIONS` stands before the word at `start`, across
         purposes' names and what joins them."""
         named = {at for name in self.written for at in range(name.start, name.end)}
@@ -1230,6 +1267,20 @@ class _PartWords:
             map(self._standing, self.written),
             lambda name: any(free[name.start : name.end]) and counts(name),
         )
+
+    def names_of_lost(self) -> list[SectorName]:
+        """The `names` that a lost code may stand for: those of a sector, those after a preposition
+        or in a list after one, which are `placed`, and those with a sector's name in them. That
+        name is then none of its own: "education" in "primary education"."""
+        sectors = [name for name in self.written if name.sector]
+        names = [
+            name._replace(placed=name.placed or self.listed(name.start)) for name in self.names()
+        ]
+        return [
+            name
+            for name in names
+            if name.placed or any(name.start <= s.start and s.end <= name.end for s in sectors)
+        ]
 
     def _standing(self, name: SectorName) -> SectorName:
         """`name` with how it stands. A purpose within a sector stands after a preposition alone."""

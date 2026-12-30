@@ -76,6 +76,7 @@ def test_an_official_sector_name_is_the_code_or_in_the_measure(row) -> None:
 
 _CPS = "Conflict, Peace & Security"
 _EDUCATION = "education, level unspecified"
+_THREE_PURPOSES = "basic health care, primary education and basic drinking water supply"
 
 
 @pytest.mark.parametrize(
@@ -109,6 +110,22 @@ _EDUCATION = "education, level unspecified"
         ("Aid to Kenya for Transport & Storage", _part("aid", "210"), "aid", ["210"], []),
         (f"Which donors lead aid to Kenya for {_CPS}?", _part("aid", "152"), "aid", ["152"], []),
         ("Basic nutrition aid to Kenya", _part("aid", "12240"), "aid", ["12240"], []),
+        # Each purpose of a list is read by its longest name, which hides the sector's in it.
+        (
+            f"Aid to Kenya for {_THREE_PURPOSES}",
+            _part("aid", "122", "112", "140"),
+            "aid for basic health care and primary education and basic drinking water supply",
+            [],
+            [],
+        ),
+        (
+            "Aid to Kenya for primary education, basic health care, and basic nutrition",
+            _part("aid", "112", "122"),
+            "aid for primary education and basic health care and basic nutrition",
+            [],
+            [],
+        ),
+        ("Primary education aid to Kenya", _part("aid", "112"), "aid", [], ["Primary education"]),
         # A name that stands for a group of codes is in the measure.
         ("Aid to Kenya for health", _part("aid", "120"), "aid for health", [], []),
         # Digits of another number, and an amount, write no code.
@@ -405,6 +422,61 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             "Aid to Kenya for rural energy, aid to Uganda for urban energy",
             [_part("aid", "230"), _part("aid", "230", places=("Uganda",))],
             [("aid", ["230"], ["rural"], ()), ("aid", ["230"], ["urban"], ())],
+        ),
+        # Of as many names as parts that lost a code, each part takes the one in its place.
+        (
+            f"Aid to Kenya for {_THREE_PURPOSES}",
+            [_part("aid", "122"), _part("aid", "112"), _part("aid", "14030")],
+            [
+                ("aid for basic health care", [], [], ()),
+                ("aid for primary education", [], [], ()),
+                ("aid for basic drinking water supply", [], [], ()),
+            ],
+        ),
+        (
+            f"Aid to Kenya for {_THREE_PURPOSES} in refugee camps",
+            [_part("aid", "122"), _part("aid", "112"), _part("aid", "14030")],
+            [
+                ("aid for basic health care", [], [], ("refugee camps",)),
+                ("aid for primary education", [], [], ("refugee camps",)),
+                ("aid for basic drinking water supply", [], [], ("refugee camps",)),
+            ],
+        ),
+        # Like parts take the names in their order, whatever that of the codes, and a code that is
+        # none or another of the same group is enough.
+        (
+            "Aid to Kenya for primary education and basic nutrition",
+            [_part("aid", "122"), _part("aid", "112")],
+            [("aid for primary education", [], [], ()), ("aid for basic nutrition", [], [], ())],
+        ),
+        (
+            f"Aid to Kenya for {_THREE_PURPOSES}",
+            [_part("aid", "12210"), _part("aid", "111"), _part("aid", "14010")],
+            [
+                ("aid for basic health care", [], [], ()),
+                ("aid for primary education", [], [], ()),
+                ("aid for basic drinking water supply", [], [], ()),
+            ],
+        ),
+        # Unless the parts differ in more, a code is of no name's group, or the words between two
+        # names say more than that they are listed.
+        (
+            "Aid to Kenya for primary education and basic nutrition",
+            [_part("aid", "112"), _part("aid", "230")],
+            [
+                ("aid", [], ["primary education and basic nutrition"], ()),
+                ("aid", [], [], ("primary education and basic nutrition",)),
+            ],
+        ),
+        (
+            "Aid to Kenya and Uganda for basic health care and basic nutrition",
+            [_part("aid", "122"), _part("aid", "122", places=("Uganda",))],
+            [("aid", [], [], ("basic health care and basic nutrition",))] * 2,
+        ),
+        (
+            "Aid to Kenya for basic health care but not basic nutrition",
+            [_part("aid", "122"), _part("aid", "122")],
+            [("aid", [], [], ("basic health care but not basic nutrition",))] * 2,
         ),
         # Of one whose sector a part reads and one it does not, the second is said.
         (
