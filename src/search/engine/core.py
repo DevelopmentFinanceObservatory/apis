@@ -355,7 +355,7 @@ def _log_resolve(
     `graph_by_phase` splits both by the leg phase that sent the request
     (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
     `unphased` for reads outside a leg's phases. Request time is
-    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
+    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time.
 
     `sdmx_requests` counts the SDMX requests the pipeline sent, retries and hedge duplicates
     included, and `sdmx_request_ms` sums each one's milliseconds from sending to its response
@@ -372,7 +372,7 @@ def _log_resolve(
     though other work may be. Both leave out the route's work before and after the engine's
     (`process_use.ProcessUse`).
 
-    The SDMX and process fields are null when the pipeline never started, except on route 4 of
+    The graph, SDMX and process fields are null when the pipeline never started, except on route 4 of
     `/v2`, whose measurement opens before the engine's set-up: a failure there logs the counts
     as 0.
 
