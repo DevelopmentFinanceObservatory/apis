@@ -816,6 +816,7 @@ The apis service serves `/v2` on every start. The service routes are always ther
 1. `DATASETS_PRINCIPAL_ACCOUNTS` names the service accounts that hold each grant: the website's and `ai`'s at least.
 1. `DFO_TOKEN_KEYS_FILE` names the mounted public keys of the website's visitor tokens, and `DFO_TOKEN_ISSUER` its issuer. Without them the component routes refuse every visitor token. In dfo-infra, `token_verify_keys_version` mounts the keys.
 1. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE` and `DFO_PRESENTATION_SURFACE` are each `1` or `true` on the apis service. An unset one leaves its routes out.
+1. The assistant runs a release whose harness has no `probe_readers` (`services/harness/src/harness/wiring.py`). An earlier one looks for internal routes in `GET /v2/openapi.json` at start-up, and refuses to start once that document lists public routes alone.
 1. The five-minute `recover` schedule is on (`datasets_recover_schedule_enabled` in dfo-infra). It is the only path that recovers a lost task, and it maps old cards wherever the maintenance job has `PRESENTATION_STORE_RUNTIME_DB_USER` ([recover and age-operations](#recover-and-age-operations)).
 1. The daily `reconcile-slot-holds` schedule is on (`datasets_reconcile_slot_holds_schedule_enabled`).
 1. Component takedown is on: `DFO_TAKEDOWN_COMPONENTS` is `true` on the maintenance job, with `datasets_takedown_image` and `datasets_takedown_operators` set in dfo-infra, and in production the Cloudflare token and zone too.
