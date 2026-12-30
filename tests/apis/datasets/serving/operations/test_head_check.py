@@ -684,6 +684,30 @@ def test_the_pool_holds_at_most_its_capacity_and_frees_a_place_per_create() -> N
     assert ran == ["failing", "queued", "after"]
 
 
+def test_a_create_whose_thread_cannot_start_is_refused_and_never_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its place is freed, and the pool's running thread does not take it up."""
+    pool = TaskCreatePool(workers=2, capacity=2)
+    release = threading.Event()
+    ran: list[str] = []
+
+    def no_thread(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    assert pool.offer(lambda: release.wait(5))
+    with monkeypatch.context() as patched:
+        patched.setattr(threading.Thread, "start", no_thread)
+        assert pool.offer(lambda: ran.append("refused")) is None
+    release.set()
+    assert pool.wait_idle(5)
+    after = pool.offer(lambda: ran.append("after"))
+    assert after is not None
+    after.result(timeout=5)
+    pool.shutdown(ShutdownBudget(total_seconds=1))
+    assert ran == ["after"]
+
+
 def test_shutdown_drops_queued_creates_and_frees_their_places() -> None:
     """A create still queued at shutdown never runs, so its row waits for the recovery, and the
     drain does not wait on it."""
