@@ -2,7 +2,7 @@
 (`_reference_party_totals`) gives on seeded random frames: one or two open roles, groups
 holding only totals, whole totals, two datasets, three units (two references and one unit
 request), two measurement methods, years with gaps, monthly periods beside annual ones, null
-parties and null periods. Each seed runs with row ids read as mixed-radix numbers and again as
+parties and null periods. Some seeds have months alone, past one mask word. Each seed runs with row ids read as mixed-radix numbers and again as
 row ranks (`_row_ids`)."""
 
 from __future__ import annotations
@@ -48,8 +48,10 @@ _NULL = "null"
 _NULL_PERIOD = "1900"
 """The party and period cells `_random_frame` writes as null, which `Frame.build` refuses."""
 
+_MONTHS = tuple(f"{year}-{month:02d}" for year in range(2010, 2025) for month in range(1, 13))
 
-def _random_frame(rng: random.Random) -> Frame:
+
+def _random_frame(rng: random.Random, *, monthly: bool = False) -> Frame:
     cells: dict[tuple[object, ...], dict[str, object]] = {}
     for _ in range(rng.randint(1, 40)):
         # A null party reads as another party, and a null period names no cell.
@@ -59,13 +61,15 @@ def _random_frame(rng: random.Random) -> Frame:
         unit = rng.choice(tuple(_UNITS))
         stat_var = rng.choice(("dcid:ODA", "dcid:OOF"))
         method = rng.choice(("OECD_Disbursement", "OECD_Commitment"))
-        for year in rng.sample(range(2015, 2025), rng.randint(1, 4)):
+        # Months from 2010 to 2024 take three mask words.
+        sampled = rng.sample(_MONTHS, rng.randint(1, 30)) if monthly else ()
+        for year in sampled or rng.sample(range(2015, 2025), rng.randint(1, 4)):
             draw = rng.random()
             period = (
                 _NULL_PERIOD
                 if draw < 0.05
                 else str(year)
-                if draw < 0.8
+                if draw < 0.8 or monthly
                 else f"{year}-0{rng.randint(1, 2)}"
             )
             key = (stat_var, provider, recipient, unit, method, provenance, period)
@@ -91,13 +95,16 @@ def _random_frame(rng: random.Random) -> Frame:
 
 
 @pytest.mark.parametrize("row_ids", ["mixed_radix", "rank"])
-@pytest.mark.parametrize("seed", range(300))
-def test_the_kernel_cuts_as_its_reference(seed, row_ids, monkeypatch):
+@pytest.mark.parametrize(
+    ("seed", "monthly"),
+    [*((seed, False) for seed in range(300)), *((seed, True) for seed in range(300, 400))],
+)
+def test_the_kernel_cuts_as_its_reference(seed, monthly, row_ids, monkeypatch):
     if row_ids == "rank":
         # Every product of key widths reads as past 63 bits, so `_row_ids` ranks rows.
         monkeypatch.setattr(party_totals, "math", SimpleNamespace(prod=lambda _widths: 1 << 62))
     rng = random.Random(seed)
-    frame = _random_frame(rng)
+    frame = _random_frame(rng, monthly=monthly)
     roles = rng.choice((("provider",), ("recipient",), ("provider", "recipient")))
     split = rng.randint(1, max(frame.table.num_rows - 1, 1))
 
