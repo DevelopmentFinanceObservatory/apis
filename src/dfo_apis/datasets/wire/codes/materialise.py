@@ -209,7 +209,7 @@ class DefinitionNotReproducible(Refusal):
     role-level cause. One issue names each spec, and one more each spec and undeclared role.
     """
 
-    code = "definition_not_reproducible"
+    code = "role_signature_incompatible"
 
     def __init__(
         self,
@@ -235,7 +235,7 @@ class DefinitionNotReproducible(Refusal):
 class SpecNotExportable(Refusal):
     """A described-arm identity lacks the pinned `StatVar` needed for export."""
 
-    code = "spec_not_exportable"
+    code = "scope_too_broad"
 
     def __init__(self, *, spec_id: str, detail: str) -> None:
         super().__init__(detail)

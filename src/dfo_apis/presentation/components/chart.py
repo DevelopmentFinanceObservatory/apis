@@ -36,6 +36,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.render.unit_labels import UNNAMED_UNIT_LABELS
 from dfo_apis.presentation.components.saved_on import (
     OriginalUnread,
     SavedOn,
@@ -78,7 +79,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.analysis.builds.held_versions import HeldVersions, Sources
-    from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+    from dfo_apis.datasets.serving.builds.version_units import VersionUnits
     from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_apis.stores.database.store import DatasetStore
     from dfo_apis.stores.database.v2_versions import Lineage, Version
@@ -197,15 +198,15 @@ def draw_chart(
     priced_unit: Callable[[object, object], Mapping[str, object] | str | None] | None = None,
     describer: CardDescriber | None = None,
     ordinal: bool = False,
-    price_basis: Callable[[object], NativeBasis | None] | None = None,
+    units: VersionUnits | None = None,
     held: HeldVersions | None = None,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
     card's, the selection binds by v1's rules, which read the version the card was made on only
     when `version` lacks a listed value. Without `led` no label says that its values are changes or
     ranks (`variable_names.written_labels`). `priced_unit` gives the currency and prices the drawing
-    states for a native unit (`ResolvedFrame.priced_unit`), and `price_basis` the basis its labels
-    name a unit at (`_with_unit_labels`). `describer` describes the card drawn. `ordinal` says that
+    states for a native unit (`ResolvedFrame.priced_unit`), and `units` the words its labels have for
+    each unit (`_with_unit_labels`). `describer` describes the card drawn. `ordinal` says that
     the values are ranks (`ResolvedFrame.ordinal`). `held` has what is under `version` where the
     caller has read it, in place of reads of `datasets`."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
@@ -227,9 +228,7 @@ def draw_chart(
         read = _draw_frame if led else functools.partial(_read_frame, led=False)
         frame = read(stream, version=version, datasets=datasets, enrichment=enrichment, held=held)
         graph_names = frame.labels
-        frame = replace(
-            _with_unit_labels(frame, price_basis), priced_unit=priced_unit, ordinal=ordinal
-        )
+        frame = replace(_with_unit_labels(frame, units), priced_unit=priced_unit, ordinal=ordinal)
         load_original = None
         if saved_on is not None:
             frame = replace(frame, codes_by_label=saved_on.codes_by_label(frame))
@@ -303,10 +302,10 @@ def frame_view(
     query: str | None = None,
     datasets: DatasetStore | None = None,
     enrichment: EnrichmentLookup | None = None,
-    price_basis: Callable[[object], NativeBasis | None] | None = None,
+    units: VersionUnits | None = None,
 ) -> Mapping[str, object]:
     """Describe the canonical frame and its selectable values without a legacy frame read. Its
-    labels name each unit at its `price_basis` (`_with_unit_labels`)."""
+    labels have the words of `units` for each unit (`_with_unit_labels`)."""
     if dimension is not None and not isinstance(dimension, str):
         raise SelectionRejected(
             "version_incompatible", "The dimension must be text.", pointer="/dimension"
@@ -316,7 +315,7 @@ def frame_view(
     with _selection_errors(pointer="/dimension"):
         frame = _with_unit_labels(
             _read_frame(stream, version=version, datasets=datasets, enrichment=enrichment),
-            price_basis,
+            units,
         )
         result = get_frame_view(
             frame_ref=frame.frame_ref,
@@ -520,34 +519,37 @@ def _labels(
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
 
-def _with_unit_labels(
-    frame: ResolvedFrame, price_basis: Callable[[object], NativeBasis | None] | None
-) -> ResolvedFrame:
-    """`frame` with each unit labelled as its rows and downloads name it (`native_label`,
-    `quotient_label`), "Constant 2022 US dollars, donor prices", at the `price_basis` of its
-    `stat_var`. A unit whose variables give it several names keeps the graph's, as every unit does
-    without `price_basis`."""
-    if price_basis is None:
+def _with_unit_labels(frame: ResolvedFrame, units: VersionUnits | None) -> ResolvedFrame:
+    """`frame` with each unit labelled as its rows and downloads name it, "Constant 2022 US dollars,
+    donor prices", in the words of `units`. A unit whose variables give it several names keeps the
+    graph's, as every unit does without `units`, and so does one that the graph names by its id. A
+    quotient of which the words state the prices alone has no label."""
+    if units is None:
         return frame
-    from dfo_apis.datasets.serving.builds.native_units import native_label, quotient_label
 
     columns = cast("Sequence[str]", frame.frame["columns"])
     unit_at, stat_var_at = columns.index(UNIT_COLUMN), columns.index(STAT_VAR_COLUMN)
     cells = {
-        (cast("str", hashable_cell(row[unit_at])), row[stat_var_at]): row[unit_at]
+        (cast("str", hashable_cell(row[unit_at])), cast("str", row[stat_var_at])): row[unit_at]
         for row in cast("Sequence[Sequence[object]]", frame.frame["rows"])
         if row[unit_at] is not None
     }
     names: dict[str, set[str | None]] = {}
     for (text, stat_var), cell in cells.items():
-        unit, basis = unit_cell_from_json(cell), price_basis(stat_var)
-        names.setdefault(text, set()).add(
-            quotient_label(unit, basis, frame.labels.get)
-            if isinstance(unit, ComposedUnit)
-            else native_label(unit, basis, frame.labels.get(text))
+        unit = unit_cell_from_json(cell)
+        words = units.words(stat_var, unit, frame.labels.get)
+        prices_alone = (
+            words is not None
+            and isinstance(unit, ComposedUnit)
+            and not (words.ratio or words.sides)
         )
+        names.setdefault(text, set()).add(None if words is None or prices_alone else words.label)
     labels = {
-        text: name for text, found in names.items() if len(found) == 1 for name in found if name
+        text: name
+        for text, found in names.items()
+        if len(found) == 1 and not (text in UNNAMED_UNIT_LABELS and frame.labels.get(text) == text)
+        for name in found
+        if name
     }
     return replace(frame, labels={**frame.labels, **labels})
 
@@ -567,7 +569,7 @@ def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> dateti
 def unit_texts(frame: Frame) -> list[str]:
     """The text of each distinct unit of `frame`. That of a composed unit names the variables whose
     amounts have no unit."""
-    from dfo_apis.datasets.serving.builds.files import served_unit_text
+    from dfo_apis.datasets.serving.builds.native_units import served_unit_text
 
     column = frame.table.column(UNIT_COLUMN)
     return [

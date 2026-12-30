@@ -12,6 +12,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.platform.wire.codes import V2_ENDPOINT, bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
@@ -28,8 +29,13 @@ def sdmx_deadline(timeout: float) -> float:
 
 def classify_definition_exception(exc: BaseException) -> ProblemSpec | None:
     """Classify retrieval refusals, and the registry, materialisation, and snapshot errors a
-    retrieval can raise."""
-    return classify_register_exception(exc) or classify_mint_exception(exc)
+    retrieval can raise, at the statuses the code registry gives `/v2`.
+
+    Raises:
+        LookupError: `exc` is a refusal whose code has no `/v2` problem status.
+    """
+    with bound_registry_endpoint(V2_ENDPOINT):
+        return classify_register_exception(exc) or classify_mint_exception(exc)
 
 
 def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:

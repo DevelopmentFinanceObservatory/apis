@@ -35,8 +35,6 @@ from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     is_ratio,
     names_another_unit,
-    native_label,
-    quotient_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
@@ -47,6 +45,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     version_price_basis,
     version_prices,
 )
+from dfo_apis.datasets.serving.builds.unit_composer import native_label, quotient_words
 from dfo_apis.datasets.serving.reads.other_amounts import (
     other_amounts_caution,
     refuse_other_amounts,

@@ -198,7 +198,7 @@ def test_a_unit_s_label_states_the_price_basis_that_the_build_stored(store, tmp_
     )
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s::jsonb) "
-        "WHERE id = %s",
+        "#- '{build,units}' WHERE id = %s",
         json.dumps(stored_amounts(prices).document),
         version_id,
     )
@@ -208,6 +208,24 @@ def test_a_unit_s_label_states_the_price_basis_that_the_build_stored(store, tmp_
     name = _version(store, version_id).files["csv"].object_name
     text = (rig.files.objects.root / name).read_text()
     assert next(csv.DictReader(io.StringIO(text)))["unit_label"] == "Constant US dollars"
+
+
+def test_a_unit_has_the_label_that_the_build_stored(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    version_id = _built(rig)["id"]
+    _without_names(version_id)
+    _sql(
+        "UPDATE datasets.v2_version SET facts = "
+        "jsonb_set(facts, '{build,units,0,label}', to_jsonb('Dollars as stored'::text)) "
+        "WHERE id = %s",
+        version_id,
+    )
+
+    write_names(_writer(rig))
+
+    name = _version(store, version_id).files["csv"].object_name
+    text = (rig.files.objects.root / name).read_text()
+    assert next(csv.DictReader(io.StringIO(text)))["unit_label"] == "Dollars as stored"
 
 
 def test_the_files_are_those_a_build_writes(store, tmp_path: Path):

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitCell
 from dfo_spec_kit.identity.core import IdentityError
 from pydantic import ValidationError
 
@@ -44,6 +45,7 @@ from dfo_apis.datasets.frames.groupby import (
 from dfo_apis.datasets.serving.builds.facts import (
     files_facts,
     frame_refs,
+    frame_units,
     preview_facts,
     preview_rows,
     read_build_fields,
@@ -51,11 +53,8 @@ from dfo_apis.datasets.serving.builds.facts import (
     unit_facts,
     unit_refs,
 )
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis
-from dfo_apis.datasets.serving.builds.price_basis import (
-    NativePrices,
-    with_written,
-)
+from dfo_apis.datasets.serving.builds.price_basis import with_written
+from dfo_apis.datasets.serving.builds.version_units import FROM_CELLS, VersionUnits, built_units
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.stored_facts import (
@@ -71,7 +70,6 @@ from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
 )
@@ -114,8 +112,21 @@ class NamedVersion:
     # `None` where the words of the calculation cannot be made.
     words: CalculationWords | None
     variables: Mapping[str, VariableFacts]
-    prices: NativePrices
+    units: VersionUnits
     share: ShareAmounts | None
+
+
+def labelled_once(
+    units: Iterable[tuple[str, UnitCell | None]], *, names: Mapping[str, str]
+) -> list[tuple[str, UnitCell | None]]:
+    """The `units` of rows, each with its `stat_var`, that every reader words alike. A quotient that
+    names a variable of a calculation, or one of those the version has its own `names` for, is
+    left out: a chart calls it by that name, and rows without a value of the variable do not."""
+    return [
+        (stat_var, cell)
+        for stat_var, cell in units
+        if not any(is_calculated(ref) or ref in names for ref in unit_refs([cell]))
+    ]
 
 
 def named_version(
@@ -158,20 +169,27 @@ def named_version(
     )
     in_rows = made.known.variables({*map(bare_dcid, variables)}, steps=made.naming.written_by)
     amounts = {ref: each.amount for ref, each in in_rows.items() if each.amount is not None}
+    prices = with_written(made.known.stored_prices, amounts)
+    row_fields = {
+        **fields,
+        **{
+            ref: {**fields.get(ref, {}), "label": name}
+            for ref, name in names.items()
+            if ref in variables or not is_calculated(ref)
+        },
+    }
     return NamedVersion(
         fields=fields,
-        row_fields={
-            **fields,
-            **{
-                ref: {**fields.get(ref, {}), "label": name}
-                for ref, name in names.items()
-                if ref in variables or not is_calculated(ref)
-            },
-        },
+        row_fields=row_fields,
         names=names,
         words=words,
         variables=in_rows,
-        prices=with_written(made.known.stored_prices, amounts),
+        units=built_units(
+            labelled_once(frame_units(made.chunks), names=names),
+            fields=row_fields,
+            basis_of=prices.named_basis(),
+            quotient_prices=prices.one,
+        ),
         share=share,
     )
 
@@ -195,12 +213,11 @@ def derived_facts(
     files: Mapping[Any, Any],
     release: str,
     continuing: Sequence[ContinuedSeries] = (),
-    price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None,
     warnings: Sequence[Mapping[str, object]] = (),
     party_totals_left_out: Sequence[Mapping[str, object]] | None = None,
     one_year_members: Sequence[Mapping[str, object]] | None = None,
     changes_a_sum: bool = False,
-    quotient_prices: PriceBasis | None = None,
+    units: VersionUnits = FROM_CELLS,
     share: ShareAmounts | None = None,
     sentence: str | None = None,
     bases: Sequence[v2_versions.Version] = (),
@@ -211,11 +228,10 @@ def derived_facts(
     preview, and the files.
 
     A row `continuing` admits folds into the `series` entry it continues and into `series_total`
-    (`facts.folded_series`). `price_basis` gives the price basis of its native units of money by
-    `stat_var` (`NativePrices.named_basis`), and `quotient_prices` that of the sides of its
-    quotients. `party_totals_left_out` are the group totals its inputs were read without, and
-    `one_year_members` those of a change (`calculation_facts.one_year_facts`), which a version that
-    `changes_a_sum` states also where they are not known. For a
+    (`facts.folded_series`). `units` has the words for the units of its rows, and what is known of
+    its native units of money. `party_totals_left_out` are the group totals its inputs were read
+    without, and `one_year_members` those of a change (`calculation_facts.one_year_facts`), which a
+    version that `changes_a_sum` states also where they are not known. For a
     version of the rows of a share, `share` has the amounts, which the preview states too.
     `sentence` is the calculation's. Its citation and dimensions come from the base versions
     `bases` under it (`calculation_facts`). The `series` and the `preview` have the `names` of
@@ -227,7 +243,7 @@ def derived_facts(
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
     series = series_entries(
-        finished.data, fields=fields, price_basis=price_basis, continuing=continuing
+        finished.data, fields=fields, price_basis=units.basis_of, continuing=continuing
     )
     span = finished.figures.span
     preview = preview_facts(*preview_rows(chunks), fields=fields)
@@ -247,9 +263,7 @@ def derived_facts(
             "rows": rows,
         },
         series=with_names(series, build.names),
-        unit=unit_facts(
-            finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
-        ),
+        unit=unit_facts(finished.data, fields=fields, units=units),
         preview=with_names(preview, build.names),
         files=files_facts(files),
         warnings=warnings,
@@ -273,6 +287,7 @@ __all__ = [
     "IdentifiedVersion",
     "NamedVersion",
     "derived_facts",
+    "labelled_once",
     "named_version",
     "unworded",
 ]

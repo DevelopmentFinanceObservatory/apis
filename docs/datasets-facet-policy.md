@@ -298,7 +298,7 @@ refuses `upstream_error` (retryable). When every facet at the places of
 a subject-only member is withheld by the origin catalogue, it
 refuses `excluded_by_registry`. Every subject-only member is checked, in
 one read for the members that share a list of places, and a check that
-fails refuses `upstream_error` (retryable), or `timeout` when the
+fails refuses `upstream_error` (retryable), or `deadline_exceeded` when the
 request's deadline ends it, so an empty result is stored only when the
 check completed. The UN front door refuses a few countries
 on every read, so for a request that binds no entity a place it refused
@@ -314,7 +314,7 @@ worldwide total in place of every country's data.
 Earth has about 250 countries, and the facet probe reads at most 200,000
 indicator and place pairs, each member counted at the union of the scopes it
 is read with, so a group of several hundred indicators probes and a larger
-one refuses `collection_probe_ceiling`, with a detail that asks for named
+one refuses `scope_too_broad`, with a detail that asks for named
 places or fewer members. The count needs each member's scope, so the
 check follows the group's one presence read and precedes every facet
 batch. A check made before the presence read could count only every
@@ -323,7 +323,7 @@ member at every country, and would refuse groups whose scopes fit.
 Size limits apply as they do to a bound request. The coverage index has
 no subject-only `series`, so admission has no price for one, bound or not.
 The request runs inline and the row ceiling refuses an oversized result
-`over_ceiling`.
+`too_many_rows`.
 
 ## Why an absent axis is a binding, not an omission
 
