@@ -493,7 +493,7 @@ def test_route_6_answers_not_found_for_an_unmapped_id_outside_the_grammar(rig: R
 def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """The describe runs under route 4's one budget and ends at its hard deadline.
+    """Route 4 answers at its hard deadline while the shared describe runs on under its own.
 
     The describe sleeps 30 s, so a run that waits it out takes at least 30 s; the 15 s bound
     tells the two apart however loaded the runner is.
@@ -502,12 +502,12 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     from tests.apis.v2.answer.test_route import short_budget
 
     built = short_budget(monkeypatch, soft=0.2, hard=0.5)
-    budgets: list[object] = []
+    budgets: list[Any] = []
 
     async def slow(definition, *, budget=None, **_asked):
         budgets.append(budget)
         await asyncio.sleep(30)
-        raise AssertionError("the describe outlived its deadline")
+        raise AssertionError("the answer waited for the describe")
 
     monkeypatch.setattr(described_module, "describe_resolution", slow)
 
@@ -520,5 +520,6 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert took < 15
-    assert budgets == built
     assert len(built) == 1
+    assert len(budgets) == 1
+    assert budgets[0].hard > built[0].hard + 15

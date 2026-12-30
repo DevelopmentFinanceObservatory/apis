@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,6 +19,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, until_deadline
 from search.engine.app import search_documents
 from search.engine.deps import search_deps
 from tests.apis.search.support._harness import offline_resolve
@@ -94,11 +96,17 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
 
 @pytest.mark.parametrize(
-    ("first", "describes", "described_asks"),
-    [("kept", 1, 3), ("cut", 1, 3), ("refused", 1, 0), ("cancelled", 2, 2), ("skip_cache", 3, 3)],
+    ("ending", "describes", "ends"),
+    [
+        ("kept", 1, ["part", "part", "part"]),
+        ("cut", 1, ["part", "part", "part"]),
+        ("refused", 1, ["NotDescribed", "NotDescribed", "NotDescribed"]),
+        ("first_out_of_time", 1, ["TimeoutError", "part", "part"]),
+        ("skip_cache", 3, ["part", "part", "part"]),
+    ],
 )
 def test_asks_at_once_share_one_describe(
-    monkeypatch: pytest.MonkeyPatch, first: str, describes: int, described_asks: int
+    monkeypatch: pytest.MonkeyPatch, ending: str, describes: int, ends: list[str]
 ) -> None:
     async def ask_at_once() -> tuple[int, list[Any]]:
         finish, runs = asyncio.Event(), 0
@@ -106,37 +114,39 @@ def test_asks_at_once_share_one_describe(
         async def describe(*_: Any, **__: Any) -> Any:
             nonlocal runs
             runs += 1
+            reads_until = bounded_deadline(None)
+            assert reads_until is not None
+            if ending != "skip_cache":  # a shared run reads under its own deadline
+                assert reads_until > time.monotonic() + 20
             await finish.wait()
-            await asyncio.sleep(0)
-            if first == "refused":
+            if ending == "refused":
                 raise EngineInputError("refused")
             return SimpleNamespace(parts=[object()])
 
-        deps = _describing(monkeypatch, describe, cut=first == "cut")
+        deps = _describing(monkeypatch, describe, cut=ending == "cut")
         parts = _Parts()
 
-        def ask() -> asyncio.Task[Any]:
-            return asyncio.create_task(
-                described.described_part(
+        async def ask(timeout: float = 10) -> described.DescribedPart:
+            async with until_deadline(time.monotonic() + timeout):
+                return await described.described_part(
                     "ds1",
                     coverage=False,
                     deps=deps,
                     store=cast(Any, None),
-                    skip_cache=first == "skip_cache",
+                    skip_cache=ending == "skip_cache",
                     parts=parts,
                 )
-            )
 
         async with asyncio.timeout(10):
-            asks = [ask()]
+            asks = [asyncio.create_task(ask(1 if ending == "first_out_of_time" else 10))]
             while not runs:
                 await asyncio.sleep(0.001)
-            asks += [ask(), ask()]
+            asks += [asyncio.create_task(ask()), asyncio.create_task(ask())]
             # An ask that has looked in the cache runs or waits by the next turn of the loop.
             while max(runs, parts.calls.count("lookup")) < len(asks):
                 await asyncio.sleep(0.001)
-            if first == "cancelled":
-                asks[0].cancel()
+            if ending == "first_out_of_time":
+                await asyncio.wait([asks[0]])
             finish.set()
             answers = await asyncio.gather(*asks, return_exceptions=True)
         assert not parts._running
@@ -145,9 +155,9 @@ def test_asks_at_once_share_one_describe(
     runs, answers = asyncio.run(ask_at_once())
 
     assert runs == describes
-    assert sum(isinstance(a, described.DescribedPart) for a in answers) == described_asks
-    if first == "refused":
-        assert all(isinstance(a, described.NotDescribed) for a in answers)
+    assert [
+        "part" if isinstance(a, described.DescribedPart) else type(a).__name__ for a in answers
+    ] == ends
 
 
 def _fell_back_definite() -> Resolution:
