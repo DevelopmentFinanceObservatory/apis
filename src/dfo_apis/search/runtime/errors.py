@@ -59,6 +59,19 @@ class RateGap:
     window_base_year: int | None = None
 
 
+def raise_if(error: Exception | None) -> None:
+    """Raise `error`, unless it is None. A caller passes the call that made it and keeps no
+    name for it: a raised error's traceback refers to each frame it passed, so a frame that
+    also refers to the error keeps all of them, and the search's state, until a garbage
+    collection."""
+    if error is None:
+        return
+    try:
+        raise error
+    finally:
+        del error
+
+
 class EngineInputError(Exception):
     """Deterministic input refusal, HTTP 400 by default, separate from infrastructure errors.
 
