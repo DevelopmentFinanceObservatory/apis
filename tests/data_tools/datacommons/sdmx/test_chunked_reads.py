@@ -10,9 +10,11 @@ Sequential tests use arrival-ordered `SequencedTransport`; concurrent tests rout
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
 import time
+import weakref
 from collections.abc import Iterator
 from concurrent.futures import Future
 
@@ -28,6 +30,7 @@ from dfo_data_tools.datacommons.sdmx.concurrency import (
 )
 from dfo_data_tools.datacommons.sdmx.deadline import (
     DeadlineGuard,
+    ReadStoppedError,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
@@ -70,6 +73,57 @@ def test_controller_result_returns_a_future_that_completes_at_the_poll_boundary(
         assert controller.result(_PollBoundaryFuture()) == "completed"
     finally:
         controller.finish(aborted=False)
+
+
+@pytest.mark.parametrize("case", ["head", "later", "stopped", "bytes", "rows", "late"])
+def test_a_failed_read_is_freed_without_a_garbage_collection(case):
+    """Chunk 0 is the plan head. It fails alone, passes a cap or not (`head`, `bytes`,
+    `rows`), or chunk 1 fails while chunk 0 is still running (`later`), stops for it
+    (`stopped`), or fails too, after the read has finished (`late`)."""
+    client = SdmxClient(
+        base_url=BASE_URL,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
+    )
+    guard = DeadlineGuard()
+    head_running = threading.Event()
+    finished = threading.Event()
+
+    def fetch(chunk, _slot):
+        if case in {"bytes", "rows"}:
+            raise SdmxCapExceededError("over", cap_kind=case, cap=1, observed=2)
+        if case == "head":
+            raise RuntimeError("chunk 0 failed")
+        if chunk == ("1",):
+            assert head_running.wait(timeout=5)
+            raise RuntimeError("chunk 1 failed")
+        head_running.set()
+        assert (guard.stopped if case == "stopped" else finished).wait(timeout=5)
+        if case == "stopped":
+            raise ReadStoppedError
+        if case == "late":
+            raise RuntimeError("chunk 0 failed late")
+
+    def read() -> weakref.ref[ConcurrentChunkRead]:
+        controller = ConcurrentChunkRead(
+            client._requests, client._total_semaphore, guard, max_workers=2
+        )
+        chunks = [("0",)] if case in {"head", "bytes", "rows"} else [("0",), ("1",)]
+        try:
+            controller.run(chunks, fetch=fetch, land=lambda _result, landed: landed)
+        except (RuntimeError, SdmxCapExceededError):
+            controller.finish(aborted=True)
+            finished.set()
+            # The workers let go of the read as they end.
+            controller.pool.shutdown(wait=True)
+            return weakref.ref(controller)
+        pytest.fail("the read did not fail")
+
+    gc.disable()
+    try:
+        assert read()() is None
+    finally:
+        gc.enable()
+        client.close()
 
 
 VAR_A = "AAAAAAAAAA"

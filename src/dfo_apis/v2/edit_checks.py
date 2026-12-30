@@ -150,26 +150,32 @@ def checking(
     an earlier read gave needs no read, so it stands after the deadline too."""
     scope = CheckScope(subject=subject)
 
+    def read(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
+        if deadline is None:
+            return checks.types(dcids)
+        with request_deadline(bounded_deadline(deadline) or deadline):
+            return checks.types(dcids)
+
+    def fail(error: GraphReadError | GraphInfraError) -> None:
+        scope.failure = error
+        logger.warning(
+            "the edits of %s are not offered: %s, upstream status %s",
+            subject,
+            type(error).__name__,
+            error.upstream_status,
+        )
+
     def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
         if scope.failure is not None:
             raise scope.failure.with_traceback(None)
         if omission := next((scope.omitted[d] for d in dcids if d in scope.omitted), None):
             raise omission.with_traceback(None)
         try:
-            if deadline is None:
-                return checks.types(dcids)
-            with request_deadline(bounded_deadline(deadline) or deadline):
-                return checks.types(dcids)
+            return read(dcids)
         except _GRAPH_ERRORS as error:
             omitted = _omitted_of(error).intersection(dcids)
             if scope.omitted or not omitted:
-                scope.failure = error
-                logger.warning(
-                    "the edits of %s are not offered: %s, upstream status %s",
-                    subject,
-                    type(error).__name__,
-                    error.upstream_status,
-                )
+                fail(error)
                 raise
             scope.omitted = dict.fromkeys(omitted, error)
             logger.warning(
@@ -181,9 +187,10 @@ def checking(
                 error.upstream_status,
             )
             if rest := [dcid for dcid in dcids if dcid not in omitted]:
-                # The scope records a failure of this read, which fails the reads after it.
-                with contextlib.suppress(*_GRAPH_ERRORS):
-                    types(rest)
+                try:
+                    read(rest)
+                except _GRAPH_ERRORS as second:
+                    fail(second)
             raise
 
     token = _CHECKS.set((replace(checks, types=types), scope))

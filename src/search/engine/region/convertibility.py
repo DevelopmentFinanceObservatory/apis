@@ -516,7 +516,8 @@ def _decide_group(
                 on_unsettled_scope=note_unsettled_scope,
             )
         except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
-            last_unavailable = exc
+            # Kept without its traceback, which refers to this frame and its callers'.
+            last_unavailable = exc.with_traceback(None)
             continue
         decided = True
         for sv, selections in zip(members, served, strict=True):
@@ -524,7 +525,10 @@ def _decide_group(
                 by_member.setdefault(sv, []).append(selections)
     if not decided:
         assert last_unavailable is not None
-        raise last_unavailable
+        try:
+            raise last_unavailable
+        finally:
+            del last_unavailable
     return {sv: tuple(by_member[sv]) for sv in members if sv in by_member}
 
 
