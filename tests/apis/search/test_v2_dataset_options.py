@@ -868,6 +868,25 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
     assert rig.describes == []
 
 
+@pytest.mark.parametrize(
+    ("path", "refusal"),
+    [
+        ("/v2/datasets/spec_%00/options?axis=provider", (404, "not_found", None)),
+        (
+            f"/v2/datasets/{UNKNOWN}/options?axis=base_year&currency=%00",
+            (400, "request_invalid", "currency"),
+        ),
+    ],
+)
+def test_a_parameter_with_the_zero_character_is_refused_before_the_store_is_read(
+    rig: Rig, no_families, path: str, refusal: tuple[int, str, str | None]
+):
+    with rig.v2() as v2:
+        refused = v2.get(path)
+    problem = refused.json()
+    assert (refused.status_code, problem["code"], problem.get("parameter")) == refusal
+
+
 @pytest.mark.parametrize("axis", ["currency", "provider"])
 def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
     rig: Rig, monkeypatch, axis: str

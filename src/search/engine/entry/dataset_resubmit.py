@@ -630,14 +630,7 @@ def _with_stated_warnings(
 def _rewrite_pointer(exc: EngineInputError, pointer: str, index: int) -> EngineInputError:
     """Map a promote refusal at `pointer`, under `/input`, to this entry's
     `/input/entries/{index}/...` pointer."""
-    new_pointer = f"/input/entries/{index}" + pointer.removeprefix("/input")
-    return EngineInputError(
-        str(exc),
-        code=exc.code,
-        status=exc.status,
-        pointer=new_pointer,
-        alternatives=exc.alternatives,
-    )
+    return exc.at_pointer(f"/input/entries/{index}" + pointer.removeprefix("/input"))
 
 
 def _posted_identities(inp: DatasetResubmitInput) -> Iterator[tuple[str, BaseIdentity]]:

@@ -8,6 +8,8 @@ listing SQL runs against the rows the writer stored.
 
 from __future__ import annotations
 
+import base64
+import json
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -537,6 +539,23 @@ def test_versions_list_pages_with_a_cursor_until_complete(rig: _Rig) -> None:
         ([_cv(3), _cv(2)], False),
         ([_cv(1)], True),
     ]
+
+
+@pytest.mark.parametrize("text", ["\ud800", "\x00"], ids=["lone-surrogate", "zero-character"])
+def test_a_cursor_whose_text_cannot_be_stored_does_not_decode(rig: _Rig, text: str) -> None:
+    for n in range(1, 4):
+        rig.record_version(content_version=_cv(n))
+    client = rig.client()
+    cursor = client.get(_VERSIONS_PATH, params={"limit": 2}).json()["next_cursor"]
+    position = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    unstorable = json.dumps({**position, "v": text}).encode()
+
+    response = client.get(
+        _VERSIONS_PATH, params={"cursor": base64.urlsafe_b64encode(unstorable).decode()}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["pointer"] == "/cursor"
 
 
 def test_one_subject_pages_the_same_through_the_keyset_and_the_grouped_query(

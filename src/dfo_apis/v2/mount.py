@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
@@ -62,7 +62,9 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
+from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
+from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -293,6 +295,7 @@ def build_v2_app(
     legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
     shared_class_admission: bool = False,
+    api_keys: ApiKeyVerifier | None = None,
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
@@ -326,6 +329,9 @@ def build_v2_app(
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
+
+    `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
+    the one the environment configures, and with none configured every key is refused.
 
     Route 2 serves the packaged document cut to the method and path pairs of the routes the app
     includes (`contract.served_openapi_bytes`), computed once as the app is built.
@@ -423,9 +429,17 @@ def build_v2_app(
                 await stack.enter_async_context(open_live_runtime(cell, datasets=datasets_deps))
             yield
 
-    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+        dependencies=[Depends(refuse_zero_character)],
+    )
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)
+    if (verifier := api_keys or api_key_verifier()) is not None:
+        app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)

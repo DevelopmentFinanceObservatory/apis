@@ -149,8 +149,10 @@ class _Door:
     ):
         return self.client.put(
             f"/api/presentation/shares/{share_id}/import",
-            json=body,
-            headers={_PRINCIPAL_HEADER: principal} if principal is not None else {},
+            # Escaped to ASCII: httpx's `json=` cannot encode a lone surrogate.
+            content=json.dumps(body),
+            headers={"content-type": "application/json"}
+            | ({_PRINCIPAL_HEADER: principal} if principal is not None else {}),
         )
 
     def shown(self, share_id: str) -> dict[str, object]:
@@ -1401,6 +1403,8 @@ def test_the_import_admits_its_principal_alone(
         (None, {"owner": None}, 400, "request_invalid"),
         (None, {"write_token_sha256": "A" * 64}, 400, "request_invalid"),
         (None, {"id": "k3Qx8vTa"}, 400, "request_invalid"),
+        (None, {"owner": "user_\ud800"}, 400, "request_invalid"),
+        (None, {"owner": "user_\x00"}, 400, "request_invalid"),
         (
             None,
             {"slots": [{"component_id": "cmp_missing", "revision": 1, "frame": None}]},
@@ -1417,6 +1421,8 @@ def test_the_import_admits_its_principal_alone(
         "digest-without-owner",
         "uppercase-digest",
         "id-in-the-body",
+        "owner-with-a-lone-surrogate",
+        "owner-with-the-zero-character",
         "unknown-card",
         "slot-drawing-no-frame",
     ],
@@ -1452,6 +1458,8 @@ def test_an_import_it_cannot_place_is_refused_and_changes_nothing(
     problem = _assert_refused(resp, status=status, code=code)
     if held is None and changes.get("slots") and code == "request_invalid":
         assert problem["pointer"] == "/slots/0/frame"
+    if changes.get("owner"):
+        assert problem["pointer"] == "/owner"
     assert _stored(door.read("k3Qx8vTa")) == before
     assert door.frame_store.pins == ()
 

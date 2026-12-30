@@ -251,7 +251,6 @@ def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadli
     answer lands inside the grace, before the hard cap's 504. The thread sees the request deadline,
     so its reads are bounded by the hard cap. The 2 s grace bounds only a slow runner's cancel and
     thread hop, which fails the test red with a 504 and never passes it falsely."""
-    search_settings(request_timeout_s=0.3, finalise_grace_s=2.0)
     patch_reading(monkeypatch, target(measures=["fast", "slow"]))
     release = threading.Event()
     deadlines_seen: list[float | None] = []
@@ -286,11 +285,17 @@ def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadli
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _leg)
     client = make_client()
+    body = {"input": {"kind": "raw_text", "query": "two things"}}
+    # A process's first request loads word tables, which can take longer than the 0.3 s.
+    release.set()
+    assert client.post("/api/search/resolve", json=body).status_code == 200
+    release.clear()
+    deadlines_seen.clear()
+    budgets.clear()
+    search_settings(request_timeout_s=0.3, finalise_grace_s=2.0)
     try:
         with resolve_log_lines() as lines:
-            resp = client.post(
-                "/api/search/resolve", json={"input": {"kind": "raw_text", "query": "two things"}}
-            )
+            resp = client.post("/api/search/resolve", json=body)
     finally:
         release.set()
 
