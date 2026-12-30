@@ -49,7 +49,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Literal
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, widen_frame_table
@@ -231,9 +231,8 @@ class MatchedKey:
 class MatchedKeys:
     """Every matched join key in match order, stored as Arrow arrays of equal
     length: `role_cells` maps each join key column to its values, beside the
-    key's `time_periods` and both sides' values. `rows` converts only the
-    positions it is given, so a digest that shows a few keys builds a
-    `MatchedKey` for those alone."""
+    key's `time_periods` and both sides' values. No `MatchedKey` is built until
+    `rows` is called."""
 
     role_cells: Mapping[str, pa.Array]
     time_periods: pa.Array
@@ -243,15 +242,9 @@ class MatchedKeys:
     def __len__(self) -> int:
         return len(self.time_periods)
 
-    def rows(self, positions: Sequence[int] | None = None) -> tuple[MatchedKey, ...]:
-        """The matched keys at `positions`, in the order given, or every
-        matched key when `positions` is `None`."""
-        indices = pa.array(range(len(self)) if positions is None else positions, type=pa.int64())
-
-        def cells(array: pa.Array) -> list[Any]:
-            return array.take(indices).to_pylist()
-
-        role_values = [cells(values) for values in self.role_cells.values()]
+    def rows(self) -> tuple[MatchedKey, ...]:
+        """Every matched key, in match order."""
+        role_values = [values.to_pylist() for values in self.role_cells.values()]
         return tuple(
             MatchedKey(
                 key=tuple(zip(self.role_cells, key_values, strict=True)),
@@ -261,9 +254,9 @@ class MatchedKeys:
             )
             for *key_values, time_period, left_value, right_value in zip(
                 *role_values,
-                cells(self.time_periods),
-                cells(self.left_values),
-                cells(self.right_values),
+                self.time_periods.to_pylist(),
+                self.left_values.to_pylist(),
+                self.right_values.to_pylist(),
                 strict=True,
             )
         )

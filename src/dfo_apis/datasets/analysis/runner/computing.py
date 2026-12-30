@@ -6,11 +6,9 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, replace
 from typing import Any, overload
 
-from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
-from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import Memberships
@@ -589,7 +587,7 @@ def evaluated[Known](
         memberships = replace(
             memberships, most_rows=most_amount_rows(frames, priced=priced_amounts)
         )
-    computed = evaluated_frames(
+    return evaluated_frames(
         working,
         resolved,
         frames,
@@ -602,35 +600,6 @@ def evaluated[Known](
         rules=source.rules(),
         is_ratio=None if adds_ratios else source.is_ratio,
     )
-    if source.code_index is None:
-        return computed
-    summary = _with_unmatched_codes(computed.evaluation.summary, source.code_index)
-    return replace(computed, evaluation=replace(computed.evaluation, summary=summary))
-
-
-def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[str, Any]:
-    """Add `codes` to each `unmatched_breakdown_values` entry as `[{dcid, label}]` for
-    each recorded `labels` value that is a code dcid on that entry's axis."""
-    result = summary.get(BOUNDED_MEMBER)
-    unmatched = result.get("unmatched_breakdown_values") if isinstance(result, Mapping) else None
-    if not unmatched:
-        return dict(summary)
-    named: list[dict[str, Any]] = []
-    for entry in unmatched:
-        axis = str(entry["column"]).removeprefix(STAT_VAR_PREFIX)
-        held = (codes.code_by_dcid(value) for value in entry["labels"])
-        named.append(
-            {
-                **entry,
-                "codes": [
-                    {"dcid": row.dcid, "label": row.label}
-                    for row in held
-                    if row is not None and row.code_system == axis
-                ],
-            }
-        )
-    assert isinstance(result, Mapping)
-    return {**summary, BOUNDED_MEMBER: {**result, "unmatched_breakdown_values": named}}
 
 
 def evaluated_frames[Known](
@@ -809,7 +778,7 @@ def _newest_year(roots: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], in
 
 def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
     """What a stored answer keeps to check the record of its frame's move facts against the
-    facts the request's roots include (`record_stands`), `None` when its summary states none:
+    facts the request's roots include (`record_stands`), `None` when its result states none:
     `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
     the position among the request's resolved roots of each root index `carry` names
     (`order`); and `periods`, the result's distinct periods, which its
@@ -837,7 +806,7 @@ def record_stands(
 ) -> bool:
     """Whether `record`, a derived frame's move facts as stored for its frame file, stands against
     `resolved`, the request's roots: a record of none stands where the answer's basis says its
-    summary stated none, and facts stand where they state what the roots' facts give through
+    result stated none, and facts stand where they state what the roots' facts give through
     the steps `basis` keeps (`dfo_analysis_engine.run.calls.facts_stand`), every fact unknown for a
     root that states none. A record this build cannot read stands, stating none, only where
     the basis says the run that stored the answer read its record back unreadable
@@ -1066,9 +1035,9 @@ def compute_analysis[Known](
 # Format 7 states the summary's move facts in their version 2 shape, the calls the engine
 # checked in place of each role's rank code (`dfo_analysis_engine.run.move_facts`).
 # Format 8 states the summary's engine result bounded, under `bounded` with the caps it is
-# bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
+# bounded by, in place of the full `result`, so no
 # answer stored with a full summary is served, and states `exclusions` null with
-# `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
+# `exclusion_counts` beside a summary in its minimal envelope.
 # Format 9 states the unchecked facts of a result past the facts' cell cap or budget
 # (`MoveFacts.checked`), where format 8 stated none. Format 10 states the move facts the record
 # on the frame file's link has (`derived_facts_stamp`), and a stored body is a hit only while
@@ -1079,16 +1048,16 @@ def compute_analysis[Known](
 # `reporters_combined` where the frame sets two or more reporting organisations side by side
 # (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
-# engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
-# of format 13 states. Format 15 states `series_points` beside a per-period list's cut
-# (`dfo_client_contract.analysis_summary`). On dev, the build at 64c4ca3 also stored format 14
+# engine states `entities_summable`, which no answer
+# of format 13 states. Format 15 states `series_points` beside a per-period list's cut.
+# On dev, the build at 64c4ca3 also stored format 14
 # answers that state them, which a build older than it would serve on a rollback. Format 16
-# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`). The
-# format is a member of every
+# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`).
+# Format 17 states neither the `summary` nor the `exclusions`. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/16"
+ANSWER_FORMAT = "analysis_answer/17"
 
 OVERLAP_CHECK_FORMAT = 2
 """The format of what an answer states of the amounts its sums count twice

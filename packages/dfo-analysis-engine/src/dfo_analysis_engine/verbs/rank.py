@@ -403,9 +403,7 @@ def entities_summable(
     (`values_apart`). One partition may rank countries and another continents. A
     partition's total sums one level and the block's sums disjoint partitions.
 
-    The result states one fact for the block and every partition it shows, and the client
-    contract reads it for both totals (`dfo_client_contract.analysis_summary`, "Rank
-    totals"). So when every partition keeps its values apart but two partitions overlap,
+    The result states one fact for the block and every partition it shows. So when every partition keeps its values apart but two partitions overlap,
     such as a party total beside one of its members, no total is stated, the partitions'
     included."""
     if measure_additive is None:

@@ -175,7 +175,7 @@ of a growth, a change that cannot be computed, or no figure in the period of a r
 type SeriesRows = tuple[tuple[tuple[str, str], ...], int]
 
 # The `dataclasses.field` metadata key that keeps a field out of an engine
-# result's JSON facts (`dfo_analysis_engine.run.calls.VerbCall.summary`).
+# result's JSON facts (`dfo_analysis_engine.run.facts_json`).
 NOT_A_FACT = "not_a_fact"
 
 # The `dataclasses.field` metadata key that keeps a field out of an engine

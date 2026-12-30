@@ -141,7 +141,7 @@ recipe includes `left_out`, every observation group a step of the tree dropped f
 value adds the rows of two or more reporting organisations of a dataset declaring
 `members_report_overlapping_accounts`, in a step, counting the reporters every step below it
 read (`dfo_analysis_engine.run.evaluate.EvaluatedStep`), or in a root version's sum
-(`analysis_warnings`), whatever the request's `include` names.
+(`analysis_warnings`).
 `compute_analysis` computes a tree as a run does and stores nothing.
 `verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
 stored answer, compares its frame with the frame stored under the tree's pair by `cv_` and by
@@ -161,20 +161,14 @@ whose check of what its sums count twice failed is stored for 15 minutes (`UNCHE
 move facts decide no number and key nothing. A derived frame's move facts are a record stored
 for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
 two stamps a graph-index reload serves at once each keep theirs (`datasets.move_facts`),
-written by the run that computes the frame, whether it published the frame or found it had, and every door states
-that record (`manifest_models.derived_frame_facts`): the run's body states the record as
-the link has it after its write, and a stored body states it in place of the facts it was
-stored with. A stored body is a hit only while the record is read under the serving stamp and
+written by the run that computes the frame, whether it published the frame or found it had, and every reader takes
+that record (`manifest_models.derived_frame_facts`). A stored body is a hit only while the record is read under the serving stamp and
 stands against the request's roots (`dfo_analysis_engine.run.calls.facts_stand`): additivity,
 dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
 its basis keeps, each as the record states it. Any other stored body is a miss, and the run
-computes the answer and rewrites the record. The summary served, fresh or stored, passes
-through `wire_summary` last, after the codes its unmatched values have are named and its move
-facts are set from the record, so the contract's byte ceiling is measured on the JSON served. The body's
-shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
-are read from the evaluation's typed fields, whatever envelope the summary takes; under the
-minimal envelope the body states `exclusions` null with `exclusion_counts` in its place
-(`AnalysisResult.body`). A taken-down
+computes the answer and rewrites the record. The body's
+shape facts (`rows`, `role_keys`, `stat_var_count`, `time`, `execution_identity`)
+are read from the evaluation's typed fields (`AnalysisResult.body`). A taken-down
 output pair refuses `snapshot_revoked` on both paths, a stored answer and a run that would reuse
 the stored frame, as a derived read of the pair does.
 
@@ -197,11 +191,6 @@ from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self, cast
 
 import pyarrow as pa
-from dfo_client_contract.analysis_summary import (
-    envelope_kind,
-    exclusion_counts,
-    fit_summary,
-)
 from dfo_frame_grammar import Frame, shift_period
 from dfo_frame_grammar.grammar import UnitCell
 from pydantic import (
@@ -476,9 +465,6 @@ STORED: Literal["stored"] = "stored"
 """The `latest` that resolves each root to its dataset's stored head (see the module
 docstring)."""
 
-# The optional members of a 200 a request names in `include`.
-type Included = Literal["manifest", "summary"]
-
 
 class AnalysisRequest(BaseModel):
     """`POST /api/datasets/analysis`: the tree to compute, and how its roots pick their
@@ -487,10 +473,10 @@ class AnalysisRequest(BaseModel):
     ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
     overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
     computed again under one latest period. Left out, each keeps its stored populations and
-    periods. `include` names the optional members of the 200 (`doors.analysis.AnalysisReady`).
+    periods.
     `verify` computes the tree again at the versions it names, past any stored answer, and
-    stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`,
-    `include` and a Spec root, which reads its dataset's newest version."""
+    stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`
+    and a Spec root, which reads its dataset's newest version."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -510,13 +496,6 @@ class AnalysisRequest(BaseModel):
         "dataset's stored head names, from records alone, answering 202 pending with the "
         "queued rebuild when the dataset has no servable head",
     )
-    include: list[Included] | None = Field(
-        default=None,
-        description="the optional members of the 200: `manifest`, the derived manifest of the "
-        "answer's pair, and `summary`, which a request that states `include` receives only "
-        "when it names it",
-        json_schema_extra={"uniqueItems": True},
-    )
     rolling: Literal["tree"] | None = None
     anchor_roots: (
         list[
@@ -534,19 +513,6 @@ class AnalysisRequest(BaseModel):
         if latest is not False and info.data.get("verify") is True:
             raise ValueError("verify reads the versions the tree names: send latest=false")
         return latest
-
-    @field_validator("include")
-    @classmethod
-    def _include_each_once(
-        cls, include: list[Included] | None, info: ValidationInfo
-    ) -> list[Included] | None:
-        if include is None:
-            return None
-        if info.data.get("verify") is True:
-            raise ValueError("verify answers no ready body: send no include")
-        if len(set(include)) != len(include):
-            raise ValueError("include names each member once")
-        return include
 
     @model_validator(mode="after")
     def _verify_reads_pinned_versions(self) -> Self:
@@ -1393,7 +1359,7 @@ class AnalysisBounds:
 @dataclass(frozen=True, kw_only=True)
 class EvaluationFacts:
     """What a run keeps of the engine's `Evaluation` once its frame is freed: the top node's
-    pair, the tree as computed, its call's result shape (`calls.VerbCall.shape`), summary and
+    pair, the tree as computed, its call's result shape (`calls.VerbCall.shape`) and
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
@@ -1403,7 +1369,6 @@ class EvaluationFacts:
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
     shape: VerbResult = field(repr=False)
-    summary: dict[str, Any] = field(repr=False)
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
@@ -1416,7 +1381,6 @@ class EvaluationFacts:
             ref=evaluation.ref,
             tree=evaluation.tree,
             shape=evaluation.shape,
-            summary=evaluation.summary,
             execution_identity=evaluation.execution_identity,
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
@@ -1427,7 +1391,7 @@ class EvaluationFacts:
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisResult:
-    """A run's answer: the stored frame's pair and digests, its top step's summary, and the
+    """A run's answer: the stored frame's pair and digests, and the
     format 2 ref naming it. It has no frame."""
 
     evaluation: EvaluationFacts
@@ -1438,7 +1402,7 @@ class AnalysisResult:
     resolved_periods: tuple[dict[str, Any], ...]
     created: bool
     recipe: Mapping[str, str]
-    # The record of the frame's move facts its summary states (`_recorded_facts`), `None` for
+    # The record of the frame's move facts (`_recorded_facts`), `None` for
     # none this build reads.
     record: RecordRead | None = None
 
@@ -1474,24 +1438,20 @@ class AnalysisResult:
         }
 
     def body(self) -> dict[str, Any]:
-        """The 200 body of `POST /api/datasets/analysis` (`doors.analysis.AnalysisReady`): its
-        summary as served (`wire_summary`), and its shape facts read from the evaluation's
-        typed fields (`Evaluation.shape`), stating `exclusions` as `served_exclusions` does."""
+        """The body stored for the run's request key: its shape facts are read from the
+        evaluation's typed fields (`Evaluation.shape`)."""
         evaluation = self.evaluation
-        summary = wire_summary(evaluation.summary)
         shape = evaluation.shape.model_dump(
-            mode="json", include={"rows", "role_keys", "stat_var_count", "exclusions", "time"}
+            mode="json", include={"rows", "role_keys", "stat_var_count", "time"}
         )
         return {
             "status": "ready",
             "ref": self.ref(),
             "frame_content_version": self.frame_content_version,
             "output_digest": self.output_digest,
-            "summary": summary,
             "rows": shape["rows"],
             "role_keys": shape["role_keys"],
             "stat_var_count": shape["stat_var_count"],
-            **served_exclusions(summary, shape["exclusions"]),
             "time": shape["time"],
             "execution_identity": asdict(evaluation.execution_identity),
             "resolved_periods": list(self.resolved_periods),
@@ -1523,37 +1483,6 @@ class AnalysisResult:
                 }
             ),
         }
-
-
-def wire_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """`summary` as `POST /api/datasets/analysis` serves it, fitted within the contract's byte
-    ceiling (`dfo_client_contract.analysis_summary.fit_summary`). A fresh body passes its
-    summary here once the codes its unmatched values have are named and its move facts are set
-    from the record (`_with_record`); nothing changes a summary after this,
-    so the served JSON stays within the ceiling. A summary the fit cuts to a smaller envelope is
-    logged at error, since only a value of megabytes reaches the ceiling."""
-    fitted = fit_summary(summary)
-    if (kind := envelope_kind(fitted)) != envelope_kind(summary):
-        logger.error(
-            "a %s summary passes SUMMARY_MAX_BYTES and is served as its %s envelope",
-            summary.get("verb"),
-            kind,
-        )
-    return fitted
-
-
-def served_exclusions(summary: Mapping[str, Any], exclusions: list[Any] | None) -> dict[str, Any]:
-    """The body members stating a run's `exclusions` beside `summary`, the summary served:
-    the list whole, or, when the summary is its minimal envelope, `exclusions` null and
-    `exclusion_counts`, the rows they leave out per reason and side, since a list the summary
-    could not fit within the byte ceiling would make the body as large. `exclusions` null, as
-    a stored body states them under a minimal summary, stays null beside its stored
-    `exclusion_counts`."""
-    if exclusions is None:
-        return {"exclusions": None}
-    if envelope_kind(summary) == "minimal":
-        return {"exclusions": None, "exclusion_counts": exclusion_counts(exclusions)}
-    return {"exclusions": exclusions}
 
 
 def _unique(items: Iterator[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1673,8 +1602,7 @@ def analysis_warnings(
     (`ResolvedRoot.reporters_summed`). A derived root's steps run again in the tree
     (`_expand`), so its sums are among the steps'. The warning states
     `reporting_organisation_count`, the most reporting organisations one value of the top step
-    adds, when that step adds two or more: the count the engine's summary does not state, its
-    field being no fact of the bounded summary.
+    adds, when that step adds two or more.
 
     Else `reporters_combined` when the frame's rows set those of two or more reporting
     organisations side by side, counting them (`framed_reporters`): no step of the tree adds

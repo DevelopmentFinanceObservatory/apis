@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, cast
 
 import pyarrow as pa
 import pytest
@@ -34,6 +34,7 @@ from dfo_analysis_engine.run import calls, checked_calls, step_places
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
+    Evaluation,
     Policy,
     RootFrame,
     carried_through,
@@ -41,6 +42,7 @@ from dfo_analysis_engine.run.evaluate import (
     latest_period_of,
     op_specs_parse,
 )
+from dfo_analysis_engine.run.facts_json import facts_json
 from dfo_analysis_engine.run.missing_years import ZeroYears
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OpSpecAdapter, OpSpecRequestAdapter, ParameterInvalid
@@ -55,6 +57,10 @@ _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 
 def _pair(ref: FrameRef) -> dict[str, str]:
     return {"spec_id": ref.spec_id, "content_version": ref.content_version}
+
+
+def _move_facts(evaluation: Evaluation) -> dict[str, Any]:
+    return evaluation.shape.model_dump(mode="json")["move_facts"]
 
 
 def _node(verb: str, inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
@@ -138,34 +144,7 @@ def test_a_chain_gives_the_frames_and_ids_of_its_verbs_called_one_at_a_time() ->
     assert evaluation.resolved_periods is None
 
 
-def test_only_the_top_node_builds_a_summary(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A nested node's summary reaches no caller, so only the top call bounds its result."""
-    built: list[str] = []
-    bounded_summary = calls.bounded_summary
-
-    def counted(header: dict[str, Any], result: object, **kwargs: Any) -> dict[str, Any]:
-        built.append(header["verb"])
-        return bounded_summary(header, result, **kwargs)
-
-    monkeypatch.setattr(calls, "bounded_summary", counted)
-    tree = _node(
-        "rank",
-        {
-            "frame_ref": _node(
-                "aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["reporter"]
-            )
-        },
-        rank_by=["reporter"],
-        aggregation="sum",
-    )
-
-    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=plain_single_unit_frame())})
-
-    assert built == ["rank"]
-    assert evaluation.summary["verb"] == "rank"
-
-
-def test_a_summary_states_the_verbs_counts_as_json() -> None:
+def test_a_shape_states_the_verbs_counts_as_json() -> None:
     oda, gni = join_compatible_frame_pair()
     tree = _node("join", {"frame_ref": _root(0), "right_frame_ref": _root(1)})
 
@@ -173,16 +152,14 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
         tree, {0: RootFrame(ref=_ROOT, frame=oda), 1: RootFrame(ref=_OTHER_ROOT, frame=gni)}
     )
 
-    summary = json.loads(json.dumps(evaluation.summary))
-    assert summary["verb"] == "join"
+    summary = evaluation.shape.model_dump(mode="json")
     assert summary["spec_id"] == evaluation.ref.spec_id
     assert summary["rows"] == evaluation.frame.num_rows
     assert summary["role_keys"] == ["reporter"]
     assert summary["dropped_key_count"] == 0
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
-    assert "frame" not in summary["bounded"]
-    assert summary["execution_identity"]["engine_version"] == "0.9.2"
+    assert evaluation.execution_identity.engine_version == "0.9.2"
 
 
 def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
@@ -253,7 +230,6 @@ def test_each_step_of_a_chain_names_the_series_it_dropped_for_a_data_gap() -> No
         ({"reporter": "dcid:FRA"}, "unmatched_key", "numerator", 2),
         ({"reporter": "dcid:GBR"}, "period_unmatched", "denominator", 1),
     ]
-    assert "series" not in json.dumps(evaluation.summary)
 
 
 _NORTH, _SOUTH = "provenance/LedgerNorth", "provenance/LedgerSouth"
@@ -322,7 +298,6 @@ def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
         ("growth", 0),
         ("aggregate", summed),
     ]
-    assert "reporters_summed" not in json.dumps(evaluation.summary)
 
 
 def _three_reporter_frame() -> Frame:
@@ -639,8 +614,7 @@ def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
 
 def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> None:
     """The count reaches a reader through the step and the Datasets `reporters_summed`
-    warning built from it (`dfo_apis.datasets.analysis.runner.requests.analysis_warnings`); the summary, bounded by
-    the client contract's table, states none."""
+    warning built from it (`dfo_apis.datasets.analysis.runner.requests.analysis_warnings`)."""
     tree = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"])
 
     evaluation = evaluate(
@@ -650,7 +624,6 @@ def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> No
     )
 
     assert [(step.verb, step.reporters_summed) for step in evaluation.steps] == [("aggregate", 2)]
-    assert "reporters_summed" not in json.dumps(evaluation.summary)
 
 
 def _flows(role: str, cells: list[tuple[str, str, str, float]]) -> Frame:
@@ -746,12 +719,11 @@ def test_a_paired_compare_over_a_derived_side_gives_data_minus_other_per_member(
     assert frame_sha256(evaluation.frame) == frame_sha256(expected.frame)
     columns = evaluation.frame.table.to_pydict()
     assert (columns["destination"], columns["value"]) == (["country/KEN"], [20.0])
-    summary = json.loads(json.dumps(evaluation.summary))
-    assert summary["sides"] == {"data": "right", "other": "left"}
-    assert summary["parameters"]["on"] == on
+    step = next(step for step in evaluation.steps if step.verb == "compare")
+    assert step.sides == {"data": "right", "other": "left"}
+    summary = evaluation.shape.model_dump(mode="json")
     assert summary["role_keys"] == ["destination"]
     assert (summary["dropped_key_count"], summary["right_dropped_key_count"]) == (2, 1)
-    assert summary["bounded"]["right_unmatched_keys"] == [[["destination", "country/GHA"]]]
 
 
 @pytest.mark.parametrize("error", [TypeError, ValueError])
@@ -801,7 +773,7 @@ def test_a_rolling_tree_counts_from_the_latest_period_of_its_roots() -> None:
         "rule": "half1",
         "left_out": [],
     }
-    assert evaluation.summary["parameters"]["window_start"] == "2022"
+    assert evaluation.tree["op_spec"]["parameters"]["window_start"] == "2022"
 
 
 def test_latest_period_of_is_the_period_evaluate_counts_from_without_a_tree_of_literals() -> None:
@@ -1239,12 +1211,18 @@ def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
     the data alone as the execution identity does, with the column's labels beside it."""
     predicate = {"kind": "category_match", "column": "stat_var_crsPurpose", "values": values}
     tree = _node("filter", {"frame_ref": _root(0)}, predicates=[predicate])
-    inputs = {0: RootFrame(ref=_ROOT, frame=_breakdown_frame())}
 
-    evaluation = evaluate(tree, inputs)
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=_breakdown_frame())})
+    result = checked_calls.call_verb(
+        calls.build_op_spec(
+            {"frame_ref": _pair(_ROOT), "predicates": [predicate], "verb": "filter"}
+        ),
+        {"frame_ref": calls.admit(_breakdown_frame(), content_version=_ROOT.content_version)},
+    ).result
 
     assert evaluation.frame.num_rows == rows
-    assert evaluation.summary["bounded"].get("unmatched_breakdown_values") == unmatched
+    stated = cast("dict[str, Any]", facts_json(result, top=True))
+    assert stated.get("unmatched_breakdown_values") == unmatched
 
 
 def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds() -> None:
@@ -1380,10 +1358,10 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
 
     assert stored.ref == recomputed.ref
     assert frame_sha256(stored.frame) == frame_sha256(recomputed.frame)
-    assert "move_facts" in recomputed.summary
-    assert calls.facts_stand(recomputed.summary["move_facts"], carried=carried, periods=periods)
-    assert calls.facts_stand(stored.summary["move_facts"], carried=carried, periods=periods) is (
-        stored.summary["move_facts"] == recomputed.summary["move_facts"]
+    stored_facts, recomputed_facts = _move_facts(stored), _move_facts(recomputed)
+    assert calls.facts_stand(recomputed_facts, carried=carried, periods=periods)
+    assert calls.facts_stand(stored_facts, carried=carried, periods=periods) is (
+        stored_facts == recomputed_facts
     )
 
 
@@ -1426,7 +1404,7 @@ def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     periods = sorted(set(stored.frame.table.column("time_period").to_pylist()))
 
     stands = calls.facts_stand(
-        stored.summary["move_facts"],
+        _move_facts(stored),
         carried=carried_through(stored.carry, {0: carried(read_under)}),
         periods=periods,
     )

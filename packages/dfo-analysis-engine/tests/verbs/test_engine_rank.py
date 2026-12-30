@@ -28,7 +28,7 @@ from dfo_analysis_engine.kernel.common import (
     UnitHeterogeneousError,
     UnknownEntityColumnError,
 )
-from dfo_analysis_engine.run.summary import facts_json
+from dfo_analysis_engine.run.facts_json import facts_json
 from dfo_analysis_engine.spec.op_spec import CategoryMatchPredicate
 from dfo_analysis_engine.verbs import rank as rank_module
 from dfo_analysis_engine.verbs.aggregate import (

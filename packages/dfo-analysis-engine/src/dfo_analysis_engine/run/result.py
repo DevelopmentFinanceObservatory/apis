@@ -1,17 +1,17 @@
 """What a verb call returns beside its frame: `VerbResult`, its declared JSON
 Schema, and each verb's declared implementation version.
 
-`calls.call_verb` builds a `VerbResult` for every result and puts its JSON
-form in the call's `summary`, so a service returning it and an MCP tool
-declaring `VERB_OUTPUT_SCHEMA` as its output schema state one shape. A
-refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
+`checked_calls.call_verb` builds a `VerbResult` for every result, the call's
+`shape`, so a service returning its JSON form and an MCP tool declaring
+`VERB_OUTPUT_SCHEMA` as its output schema state one shape. A refusal
+(`refusal.Refusal.as_json`) never goes through `VerbResult`.
 
 `role_keys` and `stat_var_count` are read off the result frame via
 `observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
 the shape facts a frame cannot state, the keys a verb left out of it.
 `StatVarsSummed` is a fact of the roots a call read, which the verb never
-sees, so `VerbResult` has none: the analysis answer states it beside the
-summary (`dfo_apis.datasets.doors.computed.analysis.AnalysisReady.stat_vars_summed`).
+sees, so `VerbResult` has none. The body of an analysis answer states it as
+`stat_vars_summed` (`dfo_apis.datasets.analysis.runner.requests.AnalysisResult.body`).
 
 Every verb declares version "1" until the toolkit's first release.
 """

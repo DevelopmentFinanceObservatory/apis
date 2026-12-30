@@ -38,16 +38,6 @@ or `sum_of`'s `data` and `other` fills (`engine.paired.DATA_SIDE`): `compare`
 gives right minus left, so its `data` is `right`. A caller reads the result's
 shape, exclusions, time and sides from these fields.
 
-`VerbCall.summary()` builds the JSON object a caller renders a digest from: the
-shape, the verb, the canonical op-spec's parameters, the execution identity,
-the derived marker, `sides` where the call has them, and `bounded`, the engine
-result in the normal envelope of the client contract's
-`dfo_client_contract.analysis_summary`, with the caps it is bounded by
-(`summary.bounded_summary`). No byte ceiling applies to it: the wire fits it
-(`dfo_client_contract.analysis_summary.fit_summary`). A call paired by `on` is
-bounded as a paired result, whose cells are its per-period rows per member
-(`engine.paired.PairedResult`).
-
 The shape's `move_facts` are the facts over the result frame, read as the
 next call reads it (`move_facts`), so each aggregate refusal code is the one
 `checked_call` gives that call, and each stated rank and growth call's code the one
@@ -62,7 +52,6 @@ when the caller asks for none (`call_verb`'s `with_move_facts`).
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -133,7 +122,6 @@ from dfo_analysis_engine.run.move_facts import (
     period_facts,
 )
 from dfo_analysis_engine.run.result import VerbResult
-from dfo_analysis_engine.run.summary import bounded_summary
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
@@ -867,8 +855,8 @@ class VerbCall:
     minted over. `time`, `marker`, `components` and `carried` are what a next
     call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
     call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
-    and `result` is the engine's result, which `summary` bounds by `partition_by`, a
-    rank's. `dropped` is every observation group the call dropped for a data gap, record by record, and
+    and `result` is the engine's result. `dropped` is every observation group the call dropped
+    for a data gap, record by record, and
     `step` the call's step record (`call_steps.call_step`), `None` when it could not be
     built.
     `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` one value of the
@@ -909,7 +897,6 @@ class VerbCall:
     shape: VerbResult = field(repr=False)
     sides: Mapping[str, str] | None = None
     result: Any = field(repr=False)
-    partition_by: tuple[str, ...] = ()
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
     reporters_summed: int = 0
@@ -922,20 +909,6 @@ class VerbCall:
     left_out: LeftOutNames = field(default_factory=dict)
     reads: tuple[SideRead, ...] = field(default=(), repr=False)
     left_out_before: tuple[tuple[str, LeavingOut], ...] = ()
-
-    def summary(self) -> dict[str, Any]:
-        """The call's summary in its normal envelope (see the module docstring), built when
-        it is asked for: a caller asks for the top call's alone."""
-        header: dict[str, Any] = {
-            "verb": str(self.canonical_op_spec["verb"]),
-            **self.shape.model_dump(mode="json"),
-            "parameters": self.canonical_op_spec["parameters"],
-            "execution_identity": dataclasses.asdict(self.execution_identity),
-            "derived": None if self.marker is None else self.marker.detail(),
-        }
-        if self.sides is not None:
-            header["sides"] = dict(self.sides)
-        return bounded_summary(header, self.result, partition_by=self.partition_by)
 
     def as_input(self) -> Input:
         """This result, admitted as the input of a next call, its `reporting_organisation`
