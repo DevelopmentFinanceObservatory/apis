@@ -1227,7 +1227,8 @@ def _drawn_components(
     tx: Transaction, versions: Set[VersionReference]
 ) -> dict[VersionReference, set[str]]:
     """The components not withdrawn that drew on `versions` at any revision, as a takedown
-    withdraws them, and the v1 components with no v2 component."""
+    withdraws them, and the v1 components with no v2 version, which are those with no v2 component
+    and those mapped on a v1 calculation (`mapping.saved_version`)."""
     names = sorted({v if isinstance(v, str) else v[1] for v in versions})
     rows: list[Mapping[str, object]] = []
     unmapped = ""
@@ -1239,10 +1240,12 @@ def _drawn_components(
             f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",
             (names,),
         )
-    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL"):
         unmapped = (
             "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m "
-            "WHERE m.old_id = r.component_id)"
+            "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = r.component_id "
+            "AND (c.withdrawn_at IS NOT NULL OR EXISTS (SELECT 1 "
+            "FROM presentation.v2_component_version v "
+            "WHERE v.comp_id = m.comp_id AND v.revision = r.revision)))"
         )
     rows += tx.fetch_all(
         "SELECT DISTINCT r.component_id AS id, r.stored_intent -> 'frame_ref' ->> 'spec_id' "

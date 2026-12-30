@@ -23,9 +23,11 @@ from dfo_apis.presentation.components.mapped_card import (
     CardCheck,
     DeferralCode,
     MappingDeferred,
+    Originals,
     StatedDifference,
     mapped_intent,
 )
+from dfo_apis.presentation.components.saved_on import ORIGINAL_VALUES
 from dfo_apis.presentation.components.share_layout import LayoutCode, share_layout
 from dfo_apis.presentation.components.share_slots import unshown_slots
 from dfo_apis.presentation.components.withdraw import withdraw_component
@@ -42,7 +44,7 @@ from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
-from dfo_apis.stores.database import pinned_map, saved_frames, v2_versions
+from dfo_apis.stores.database import ops_proofs, pinned_map, saved_frames, v2_versions
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -159,14 +161,15 @@ def layout_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
 
 @dataclass(frozen=True, slots=True)
 class Mapped:
-    """How many old ids advanced and which need another pass, with each id's `Outcome`. `unbuilt`
-    is the datasets of the `calculation_unbuilt` ones, which a caller builds before that pass."""
+    """How many old ids advanced and which need another pass, with each id's `Outcome`. `awaited`
+    is the datasets that live cards on a proven calculation wait for: those with no version to draw,
+    and those whose latest one draws a card differently. A caller builds what is due of them."""
 
     mapped: int
     deferred: int
     next_after: str | None
     outcomes: tuple[Outcome, ...] = field(default=(), compare=False)
-    unbuilt: frozenset[str] = frozenset()
+    awaited: frozenset[str] = frozenset()
 
 
 def mapped_component_id(presentation: DatasetStore, old_id: str) -> str | None:
@@ -304,6 +307,7 @@ def map_components(
     datasets: DatasetStore,
     copies: NamedCopies,
     check: CardCheck,
+    originals: Originals,
     limit: int = _MAP_BATCH,
     after: str = "",
     dry_run: bool = False,
@@ -340,7 +344,7 @@ def map_components(
             return Mapped(0, 0, None)
         candidates = _candidates(tx, after=after, limit=limit + 1)
 
-    mapper = _Mapper(presentation, datasets, copies, check, dry_run=dry_run)
+    mapper = _Mapper(presentation, datasets, copies, check, originals, dry_run=dry_run)
     outcomes: list[Outcome] = []
     old_id = after
     for row in candidates[:limit]:
@@ -404,7 +408,7 @@ def map_components(
         results["deferred"],
         next_after,
         tuple(outcomes),
-        frozenset(mapper.unbuilt),
+        frozenset(mapper.awaited),
     )
 
 
@@ -414,6 +418,7 @@ def map_scheduled_components(
     datasets: DatasetStore,
     copies: NamedCopies,
     check: CardCheck,
+    originals: Originals,
 ) -> Mapped:
     """Claim the periodic cursor and scan the next batch without blocking an overlapping run."""
     lease = uuid4()
@@ -443,6 +448,7 @@ def map_scheduled_components(
             datasets=datasets,
             copies=copies,
             check=check,
+            originals=originals,
             after=after,
             stop_at=monotonic() + _SCHEDULED_SECONDS,
         )
@@ -597,18 +603,19 @@ class _Mapper:
     datasets: DatasetStore
     copies: NamedCopies
     check: CardCheck
+    originals: Originals
     dry_run: bool = False
     planned: dict[str, Row] = field(default_factory=dict)
     # Each drawing compared in this run: what the two state differently, or the code and detail
     # that defer it. The exception itself would keep the decoded frame in memory.
-    # The last member of the key is the calculation's frame that `calculated` paired with the
-    # version, since the two can hold other rows, and `None` for v1's name of the version's own.
+    # Within a version they are by the calculation's frame that `followed` paired with it, since the
+    # two can hold other rows (`_calculated`).
     checked: dict[
         tuple[str, int, str],
         dict[Frame | None, frozenset[StatedDifference] | tuple[DeferralCode, str]],
     ] = field(default_factory=dict)
-    # The datasets of proven calculations that have no version to draw a live card on.
-    unbuilt: set[str] = field(default_factory=set)
+    # The datasets that a live card on a proven calculation waits for (`Mapped.awaited`).
+    awaited: set[str] = field(default_factory=set)
     # The stored revisions, by component and revision, that keep v1's reader after `repair`.
     without_intent: set[tuple[str, int]] = field(default_factory=set)
     # What this run made of each share's arrangement.
@@ -728,8 +735,8 @@ class _Mapper:
 
     def follows_calculations(self, source: _Source) -> bool:
         """Whether `source` is a live share, whose saved cards can keep the calculation they were
-        made on. Each card it shows on a calculation now is compared first, so a share that stays
-        on v1 leaves no card mapped without an intent.
+        made on. Where it shows a calculation, all it shows is compared first, so a share that
+        stays on v1 leaves no card mapped without an intent.
 
         Raises:
             MappingDeferred: `/v2` does not draw a card as v1 shows it now.
@@ -739,13 +746,20 @@ class _Mapper:
         row, slots = self.read_share_revision(source.old_id, source.head)
         if row["mode"] != "live":
             return False
-        for slot in slots:
-            served = _frame(slot, prefix="served_") or _frame(slot)
-            if slot["component_id"] is not None and served and self.calculation(served):
-                record, kind = self.saved_card(
-                    cast(str, slot["component_id"]), cast(int, slot["component_revision"])
-                )
-                self.selection(record, kind, [(served, self.followed(served))])
+        shown = [
+            (slot, frame, _frame(slot, prefix="served_") or frame)
+            for slot in slots
+            if slot["component_id"] is not None and (frame := _frame(slot))
+        ]
+        if not any(_calculated(frame) for _, *frames in shown for frame in frames):
+            return True
+        for slot, saved, served in shown:
+            record, kind = self.saved_card(
+                cast(str, slot["component_id"]), cast(int, slot["component_revision"])
+            )
+            if version := self.saved_version(saved, keep_calculation=True):
+                self.selection(record, kind, [(saved, version)])
+            self.slot_drawing(_slot_id(source, slot), record, kind, served)
         return True
 
     def read_layout(
@@ -848,7 +862,7 @@ class _Mapper:
             if live and (served := _frame(slot, prefix="served_") or saved):
                 target = self.slot_source(_slot_id(source, slot), source.head, served)
                 if not target.includes(source.head):
-                    self.selection(record, kind, [(served, self.followed(served))])
+                    self.slot_drawing(target.old_id, record, kind, served)
         if not live:
             return tuple(saved_items), tuple(saved_items), versions
         for slot in slots:
@@ -1060,7 +1074,7 @@ class _Mapper:
             # A card and the shares that show it repeat the same drawing.
             key = (record.component_id, record.revision, version.version_id)
             drawings = self.checked.setdefault(key, {})
-            named = frame if self.calculates(frame, version) else None
+            named = _calculated(frame)
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
@@ -1197,22 +1211,22 @@ class _Mapper:
                 undrawn.add("frame_gone")
                 continue
             stored = self.stored_drawing(alias, alias_kind, card_id, revision)
-            resolve = self.followed if alias_kind == "slot" else self.resolve
-            version_id = resolve(frame).version_id
+            if stored is not None and alias_kind == "slot" and stored["drawn_on"]:
+                version_id = cast(str, stored["drawn_on"])
+            else:
+                resolve = self.followed if alias_kind == "slot" else self.resolve
+                version_id = resolve(frame).version_id
             versions = {version_id}
             if stored is None and alias_kind == "component":
                 # A dry run has no stored revision, whose intent needs every frame of the card.
                 frames = self.drawn_on(self.card_frames(record))
                 versions.update(version.version_id for _, version in frames)
-            elif stored is not None and alias_kind == "slot" and stored["drawn_on"]:
-                version_id = cast(str, stored["drawn_on"])
-                versions = {version_id}
             kept = stored is not None and (stored["id"], stored["revision"]) in self.without_intent
             if kept or self.available(versions) != versions:
                 undrawn.add("frame_gone")
-            for found in self.checked.get((card_id, revision, version_id), {}).values():
-                if isinstance(found, frozenset):
-                    stated |= found
+            found = self.checked.get((card_id, revision, version_id), {}).get(_calculated(frame))
+            if isinstance(found, frozenset):
+                stated |= found
         return min(undrawn, default=None), tuple(sorted(stated))
 
     def withdrawn(self, old_id: str, kind: LegacyKind) -> bool:
@@ -1261,8 +1275,7 @@ class _Mapper:
         live = source.kind == "slot"
         resolved, intent = None, None
         if frame and live:
-            resolved = self.followed(frame)
-            intent = self.selection(record, kind, [(frame, resolved)])
+            resolved, intent = self.slot_drawing(source.old_id, record, kind, frame)
         elif frame:
             frames = self.card_frames(record)
             resolved = self.saved_version(frame, keep_calculation=keep_calculation)
@@ -1284,6 +1297,8 @@ class _Mapper:
                 state[key] = stored[key]
         if intent is not None:
             state["select"] = {"intent": intent}
+        if live and _calculated(_own_frame(record)) and (values := self.originals(record)):
+            state[ORIGINAL_VALUES] = values
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}
@@ -1369,6 +1384,38 @@ class _Mapper:
                 return None
             raise
 
+    def slot_drawing(
+        self, old_slot: str, record: RevisionRecord, kind: str, frame: Frame
+    ) -> tuple[v2_versions.Version, dict[str, object] | None]:
+        """The version a live slot showing the card on `frame` is drawn on, with the card's intent
+        (`selection`). A slot that follows its calculation's dataset already stays where it is: v1's
+        frame and the dataset are refreshed apart, so the two are compared only once.
+
+        Raises:
+            MappingDeferred: As `followed` and `selection`. The dataset is then `awaited`.
+        """
+        if _calculated(frame) is None:
+            version = self.resolve(frame)
+            return version, self.selection(record, kind, [(frame, version)])
+        current = self.source(old_slot, kind="slot").current
+        if current is not None and current["withdrawn_at"] is None and current.get("drawn_on"):
+            stored = self.stored_drawing(old_slot, "slot", record.component_id, record.revision)
+            with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+                version = v2_versions.get_version(tx, cast(str, current["drawn_on"]))
+            if (
+                stored is not None
+                and version is not None
+                and version.dataset_id == self.calculation(frame)
+                and self.available({version.version_id})
+            ):
+                return version, mapped_intent(kind, record.stored_intent)
+        version = self.followed(frame)
+        try:
+            return version, self.selection(record, kind, [(frame, version)])
+        except MappingDeferred:
+            self.awaited.add(version.dataset_id)
+            raise
+
     def followed(self, frame: Frame) -> v2_versions.Version:
         """The version that a live card showing `frame` is drawn on: that of the frame (`resolve`),
         else the latest one of the dataset its calculation is proven to compute.
@@ -1387,7 +1434,7 @@ class _Mapper:
             latest = dataset.latest_version if dataset is not None else None
             version = v2_versions.get_version(tx, latest) if latest is not None else None
         if version is None or not self.available({version.version_id}):
-            self.unbuilt.add(dataset_id)
+            self.awaited.add(dataset_id)
             raise MappingDeferred(
                 "calculation_unbuilt",
                 f"{dataset_id}, which computes {'/'.join(frame)}, has no version to draw",
@@ -1396,17 +1443,20 @@ class _Mapper:
 
     def calculation(self, frame: Frame) -> str | None:
         """The dataset that the calculation of the v1 frame is proven to compute, or `None` for any
-        other frame and for one that is withdrawn or quarantined."""
+        other frame, for one that is withdrawn or quarantined, and for a recipe that cannot
+        share the proof of its normal form (`ops_proof.ineligible`)."""
+        from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
+
+        if _calculated(frame) is None:
+            return None
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             dataset_id = saved_frames.proven_dataset(tx, frame)
             if dataset_id is None or saved_frames.drawing_refusal(tx, frame, mapped=dataset_id):
                 return None
+            recipes = ops_proofs.recipes_of(tx, [frame[0]])
+        if any(ineligible(each) for each in recipes if each.content_version == frame[1]):
+            return None
         return dataset_id
-
-    @staticmethod
-    def calculates(frame: Frame, version: v2_versions.Version) -> bool:
-        """Whether `followed` gave a calculation's frame a version that is not the frame's own."""
-        return frame[0].startswith("ops_") and frame[0] != version.dataset_id
 
     def commit(
         self,
@@ -1489,6 +1539,11 @@ class _Mapper:
 
 def _slot_id(share: _Source, slot: Row) -> str:
     return f"{share.old_id}:{slot['slot']}"
+
+
+def _calculated(frame: Frame | None) -> Frame | None:
+    """`frame` when it is of a v1 calculation, which has no version of its own."""
+    return frame if frame is not None and frame[0].startswith("ops_") else None
 
 
 def _own_frame(record: RevisionRecord) -> Frame | None:

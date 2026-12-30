@@ -16,14 +16,17 @@ import pg8000.legacy
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_analysis_engine.spec.recipe import normal_form, normal_form_hash
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
+from dfo_apis.presentation.components.saved_on import ORIGINAL_VALUES
 from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
+from dfo_apis.presentation.shares.withdrawn_cards import find_drawings
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -40,7 +43,9 @@ from dfo_apis.stores.database.migrate import migration_manifest, verify_compatib
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
 from dfo_apis.v2.component_compatibility import _same_frame, saved_card_record
+from dfo_apis.v2.components import saved_drawing
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
     EditConflict,
@@ -55,6 +60,7 @@ from dfo_data_tools.assembler.core.write_token import (
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.analysis.builds.test_ops_proof import _LEGACY_CV, _sibling
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
     _DERIVED,
@@ -169,9 +175,19 @@ def draws_alike(*_, **__):
     return frozenset()
 
 
-def _map(presentation, store, copies, *, check=draws_alike, **options):
+def _no_originals(_record):
+    """An `Originals` for cards that no calculation made."""
+    return None
+
+
+def _map(presentation, store, copies, *, check=draws_alike, originals=_no_originals, **options):
     return mapping.map_components(
-        presentation=presentation, datasets=store, copies=copies, check=check, **options
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        check=check,
+        originals=originals,
+        **options,
     )
 
 
@@ -1459,7 +1475,11 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
 
     monkeypatch.setattr(mapping._Mapper, "share", map_share)
     result = mapping.map_scheduled_components(
-        presentation=presentation, datasets=store, copies=copies, check=draws_alike
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        check=draws_alike,
+        originals=_no_originals,
     )
     assert result == mapping.Mapped(1, 1, None)
     [failure] = [record for record in caplog.records if record.exc_info]
@@ -1516,7 +1536,11 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
 
     def scan():
         return mapping.map_scheduled_components(
-            presentation=presentation, datasets=store, copies=copies, check=draws_alike
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            check=draws_alike,
+            originals=_no_originals,
         )
 
     with monkeypatch.context() as patched:
@@ -1530,11 +1554,12 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
     assert scan() == mapping.Mapped(2, 0, None)
 
 
-def _calculation(store, digit):
+def _calculation(store, digit, *, form=None):
     """A v1 frame, `ops_` and `ocv_`, of one calculation on `_INPUT`. Each refresh of a v1 share
-    makes such a pair."""
+    makes such a pair. `form` is its normal form where the recipe has another."""
     frame = "ops_" + digit * 32, "ocv_" + digit * 32
-    recipe = {"roots": [{"dataset": {"spec_id": _DATASET, "content_version": _INPUT}}]}
+    recipe = _recipe()
+    form = form or _form(recipe)
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
@@ -1544,17 +1569,25 @@ def _calculation(store, digit):
         tx.execute(
             "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
             "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
-            (*frame, "rnf_" + "a" * 32, digit, recipe),
+            (*frame, form, digit, recipe),
         )
     return frame
 
 
-def _prove(store):
+def _recipe():
+    return json.loads(json.dumps(_sibling(lambda _: None).body).replace(_LEGACY_CV, _INPUT))
+
+
+def _form(recipe):
+    return normal_form_hash(normal_form(recipe["tree"], recipe["roots"]))
+
+
+def _prove(store, form=None):
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.ops_proof (normal_form_hash, dataset_id, release, out_digest, "
             "input_versions) VALUES (%s, %s, 'rel-20261201-001', %s, '{}')",
-            ("rnf_" + "a" * 32, _DATASET, "out_" + "a" * 32),
+            (form or _form(_recipe()), _DATASET, "out_" + "a" * 32),
         )
 
 
@@ -1595,8 +1628,11 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
         return frozenset()
 
     def run(**options):
-        result = _map(presentation, store, copies, check=check, **options)
-        return {o.old_id: (o.result, o.code) for o in result.outcomes}, result.unbuilt
+        values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
+        result = _map(
+            presentation, store, copies, check=check, originals=lambda _: values, **options
+        )
+        return {o.old_id: (o.result, o.code) for o in result.outcomes}, result.awaited
 
     unmapped = ("deferred", "frame_unmapped")
     assert run() == (dict.fromkeys((_CARD, "liveOneA", "snapOneA"), unmapped), frozenset())
@@ -1615,6 +1651,8 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     assert slot["editing_state"]["source"] == {"dataset": _DATASET}
     assert slot["editing_state"]["select"] == {"intent": {}}
     assert slot["drawn_on"] == _OTHER
+    assert slot["editing_state"][ORIGINAL_VALUES]["rows"] == [["country/KEN"]]
+    assert ORIGINAL_VALUES not in card["editing_state"]
     assert not {"source", "select"} & card["editing_state"].keys() and card["drawn_on"] is None
     page = mapping.mapped_component_id(presentation, "liveOneA")
     assert run()[0].get("liveOneA") is None
@@ -1640,6 +1678,41 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     assert first.status_code == 200, first.text
     (item,) = first.json()["items"]
     assert saved_frame_read(item["payload"]["rows"]) == (1.0, saved[1])
+
+    # The card has no version on `/v2`, and a takedown of its input finds and closes it.
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
+    assert not _same_frame(store, selected, record.stored_intent["frame_ref"])
+    with pytest.raises(ProblemError) as refused:
+        saved_drawing(store=presentation, component_id=selected.id, revision=1, runtime=rig.runtime)
+    assert refused.value.code == "component_withdrawn"
+    found = find_drawings(presentation, {saved}, datasets={saved[0]})
+    assert found.components == {saved: {_CARD}}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentation, store, copies):
+    saved = _calculation(store, "1")
+    _prove(store)
+    _latest(store, _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    _map(presentation, store, copies)
+    page = mapping.mapped_component_id(presentation, "liveOneA")
+    _latest(store, _DERIVED)
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET owner = 'another' WHERE id = 'liveOneA'")
+
+    def differs(*_, **__):
+        raise mapping.MappingDeferred("values_differ", "a value differs")
+
+    result = _map(presentation, store, copies, check=differs, after="cmp_z")
+    assert [(o.old_id, o.result) for o in result.outcomes] == [("liveOneA", "mapped")]
+    assert result.awaited == frozenset()
+    assert mapping.mapped_component_id(presentation, "liveOneA") == page
+    assert _bars(presentation)[0]["drawn_on"] == _OTHER
 
 
 def _bars(presentation):
@@ -1675,6 +1748,8 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
 
     result = _map(presentation, store, copies, check=check, after="liveOneA")
     assert [(o.old_id, o.code) for o in result.outcomes] == [("liveTwoA", "values_differ")]
+    # The dataset can be older than v1's data, so it is refreshed if it is due.
+    assert result.awaited == {_DATASET}
     assert _states(presentation) == []
     result = _map(presentation, store, copies, check=check)
     assert [(o.old_id, o.code) for o in result.outcomes] == [
@@ -1683,11 +1758,18 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
         ("liveTwoA", "values_differ"),
     ]
 
+    # The normal form is proven, and this recipe is not of it.
+    odd = _calculation(store, "3", form="rnf_" + "a" * 32)
+    _prove(store, "rnf_" + "a" * 32)
+    _share(presentation, "liveZedA", mode="live", dataset=odd[0], version=odd[1])
+    result = _map(presentation, store, copies, after="liveTwoA")
+    assert [o.code for o in result.outcomes] == ["frame_unmapped"]
+
     # A calculation of withdrawn rows never moves to a version without them.
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     result = _map(presentation, store, copies, after="liveOneA")
-    assert [o.code for o in result.outcomes] == ["frame_unmapped"]
+    assert [o.code for o in result.outcomes] == ["frame_unmapped"] * 2
 
 
 @pytest.mark.live
@@ -2350,6 +2432,7 @@ def test_scheduled_mapping_reaches_later_ids_after_full_batch_of_deferrals(
         "datasets": store,
         "copies": copies,
         "check": draws_alike,
+        "originals": _no_originals,
     }
     assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(0, 500, "aa000500")
     assert mapping.map_components(**runtime, limit=1) == mapping.Mapped(0, 1, "aa000001")
@@ -2370,6 +2453,7 @@ def test_scheduled_mapping_excludes_overlapping_runner_and_recovers_expired_leas
         "datasets": store,
         "copies": copies,
         "check": draws_alike,
+        "originals": _no_originals,
     }
 
     def mapped(*, after, **kwargs):
@@ -2480,7 +2564,7 @@ def test_legacy_delete_recovers_slot_holds_when_projection_has_no_page(presentat
     legacy_id = "oldOneAb"
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, legacy_id, mode="live")
-    mapper = mapping._Mapper(presentation, store, copies, draws_alike)
+    mapper = mapping._Mapper(presentation, store, copies, draws_alike, _no_originals)
     _, (row,) = mapper.read_share_revision(legacy_id, 1)
     slot = mapper.slot(f"{legacy_id}:1", 1, _CARD, 1, row)
     holder = slot_holder(legacy_id, 1)
