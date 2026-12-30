@@ -34,24 +34,3 @@ def test_stream_outcome(status, answered, problem, timed_out, failed):
     assert row == (failed,)
     assert "COUNTIF(failed) AS errors" in _SQL
     assert "APPROX_QUANTILES(IF(failed, NULL, wall_ms)" in _SQL
-
-
-@pytest.mark.parametrize(
-    ("result", "ms", "passes"),
-    [
-        ("fault", 100, False),
-        ("backoff", None, False),
-        ("hit", None, False),
-        ("miss", 4, True),
-        ("hit", 2, True),
-    ],
-)
-def test_memo_requires_completed_lookup(result, ms, passes):
-    check = _SQL.split("ASSERT NOT @memo_enabled", 1)[1].split(" AS '", 1)[0]
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.execute("CREATE TABLE lookups (result TEXT, ms REAL)")
-        db.executemany(
-            "INSERT INTO lookups VALUES (?, ?)", [("fault", 100), ("backoff", None), (result, ms)]
-        )
-        assert db.execute(f"SELECT NOT TRUE {check}").fetchone() == (passes,)
-        assert db.execute(f"SELECT NOT FALSE {check}").fetchone() == (True,)

@@ -133,7 +133,6 @@ def make_scope(
         generation=generation,
         coverage=coverage,
         skills_index_incomplete=False,
-        mixer_verified=True,
     )
 
 

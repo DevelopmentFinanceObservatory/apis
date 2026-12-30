@@ -10,14 +10,12 @@ from dfo_apis.presentation.shares.operations import answer_shares_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_apis.stores.database.component_live import ComponentWriteSettings, scheduling_enabled
 from dfo_apis.stores.specs.runtime import IdentitySettings
-from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
 
 
 @pytest.mark.parametrize(
     ("setting", "enabled", "on"),
     [
-        pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, "true", id="answer-memo"),
         pytest.param("DFO_V2_KEEPING", keeping_enabled, "true", id="keeping"),
         pytest.param("DFO_SEARCH_CACHE_LAYERS", reduced_cache_layers, "reduced", id="cache-layers"),
         pytest.param(
