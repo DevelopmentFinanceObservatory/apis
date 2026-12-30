@@ -2,12 +2,14 @@
 
 import asyncio
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from search.eval import bank_cli
 from search.eval.bank import Bank, BankError
+from search.eval.native_replay import _CaseStore
 
 
 def test_a_native_bank_refuses_an_unversioned_recording_before_any_reads():
