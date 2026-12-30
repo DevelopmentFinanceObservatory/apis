@@ -13,8 +13,9 @@ import hmac
 import json
 import logging
 import time
-from collections.abc import AsyncGenerator, Callable, Iterable
-from contextlib import aclosing, asynccontextmanager
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable
+from contextlib import aclosing, asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from functools import partial
@@ -149,6 +150,10 @@ class SkillsIndexSource(Protocol):
 # ---------------------------------------------------------------------------
 
 
+_measured: ContextVar[bool] = ContextVar("resolve_measured", default=False)
+"""Whether the current context's work is inside a `ResolveRecord.measuring` block."""
+
+
 @dataclass
 class ResolveRecord:
     """What one resolve's log line reports, filled in as its events pass.
@@ -169,8 +174,8 @@ class ResolveRecord:
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), and `sdmx_reads` its SDMX requests
     (`dfo_data_tools.datacommons.sdmx.request_tally`). `process_use` measures the process while
-    the pipeline runs (`process_use.ProcessUse`). All three are None until `resolve_events`
-    binds them.
+    the pipeline runs (`process_use.ProcessUse`). All three are None until `measuring` binds
+    them.
     `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
     milliseconds from `started`, the record's creation. `metrics_noted` says the request's
     metrics already have the line's fields (`note_metrics`).
@@ -200,6 +205,29 @@ class ResolveRecord:
     def mark(self, stage: str) -> None:
         """Record that `stage` ended now."""
         self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
+
+    @contextmanager
+    def measuring(self) -> Generator[None]:
+        """Count on this record the graph and SDMX requests the block sends, and measure the
+        process while it runs.
+
+        The outermost block measures. A pipeline run inside one adds to it, whatever record
+        that run has, so a route that runs the pipeline several times for one answer
+        (`dfo_apis.v2.answer.route`) reports them all by opening the block around them, and they
+        count as one search."""
+        if _measured.get():
+            yield
+            return
+        token = _measured.set(True)
+        try:
+            with (
+                tallying_reads() as self.graph_reads,
+                tallying_requests() as self.sdmx_reads,
+                measuring_process_use() as self.process_use,
+            ):
+                yield
+        finally:
+            _measured.reset(token)
 
 
 @asynccontextmanager
@@ -316,6 +344,11 @@ def _log_resolve(
     (`CacheScope.not_stored`), the part memo's hits and misses, the envelope's
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
+    The request counts and the process fields cover every pipeline run the answer took
+    (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for a restored search's edits
+    and for each reading of an ambiguous name. `total_ms`, `by_step` and `parts_by_step` are
+    the first run's.
+
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
     `graph_request_ms` sums each one's milliseconds from sending to its response headers.
     `graph_by_phase` splits both by the leg phase that sent the request
@@ -332,10 +365,11 @@ def _log_resolve(
 
     `process_cpu_ms` is the processor time the whole process used while the pipeline ran, and
     `other_searches` how many other searches ran in the process during any part of that. The
-    first is an upper bound on this search's processor time and includes every other request's
-    work, background jobs and garbage collection, since searches share the event loop and its
-    thread pools. At 0 `other_searches`, no other search is in it, though other work may be.
-    Both leave out the route's work before and after the pipeline (`process_use.ProcessUse`).
+    first includes every other request's work, background jobs and garbage collection, since
+    searches share the event loop and its thread pools, and leaves out a thread of this search
+    that goes on after a cut or a disconnect. At 0 `other_searches`, no other search is in it,
+    though other work may be. Both leave out the route's work before and after the engine's
+    (`process_use.ProcessUse`).
 
     The SDMX and process fields are null when the pipeline never started.
 
@@ -696,13 +730,8 @@ async def resolve_events(
                 keeping_request_facets(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
-                tallying_reads() as graph_reads,
-                tallying_requests() as sdmx_reads,
-                measuring_process_use() as process_use,
+                record.measuring(),
             ):
-                record.graph_reads = graph_reads
-                record.sdmx_reads = sdmx_reads
-                record.process_use = process_use
                 pipeline = _resolve_pipeline_events(
                     request,
                     identity_version=identity_version,

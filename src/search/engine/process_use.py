@@ -31,8 +31,9 @@ class ProcessUse:
 
     `cpu_ms` is the processor time every thread of the process used during the span
     (`time.process_time`, user and system), whatever the work was for: this search, other
-    searches and requests, background jobs and garbage collection. It is an upper bound on
-    what the search used, and can exceed the wall time when threads run at once.
+    searches and requests, background jobs and garbage collection. It can exceed the wall time
+    when threads run at once. A thread the search started that goes on after the span, as a
+    read cut by a deadline does, is measured up to the span's end only.
 
     `other_searches` counts the other searches that ran during any part of the span. At 0 no
     other search shares `cpu_ms`, though other work of the process still may.
