@@ -268,6 +268,24 @@ def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | Non
     return cast(str, rows[0]["dataset_id"]), cast(str, rows[0]["version_id"])
 
 
+def proven_dataset(tx: Transaction, frame: tuple[str, str]) -> str | None:
+    """The dataset that a proof (`datasets.ops_proof`) says the recipe of the analysis `frame`
+    computes, or `None`. Each refresh of a v1 share stores its analysis under another `ops_` id, of
+    one normal form with the first, so the proof is found by the recipe. An id that the id map
+    sends to another dataset has none."""
+    if not (_OPS.fullmatch(frame[0]) and _OCV.fullmatch(frame[1])):
+        return None
+    row = tx.fetch_one(
+        "SELECT p.dataset_id FROM datasets.frame_recipe r "
+        "JOIN datasets.ops_proof p ON p.normal_form_hash = r.normal_form_hash "
+        "LEFT JOIN datasets.id_map m ON m.old_id = r.subject_id "
+        "WHERE r.subject_id = %s AND r.content_version = %s "
+        "AND (m.new_id IS NULL OR m.new_id = p.dataset_id)",
+        frame,
+    )
+    return cast(str, row["dataset_id"]) if row is not None else None
+
+
 def _available_frame(
     tx: Transaction, target: tuple[str, str], *, original: str
 ) -> SavedFrame | SavedFrameRefusal | None:

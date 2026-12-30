@@ -256,12 +256,21 @@ class ConcurrentChunkRead:
             self._failure_settled.set()
         with self._lock:
             self._futures.discard(future)
-            should_end = self._finished and not self._futures and not self._lifecycle_ended
+            finished = self._finished
+            should_end = finished and not self._futures and not self._lifecycle_ended
             if should_end:
                 self._lifecycle_ended = True
+        if finished:
+            self._drop_failures()
         if should_end:
             self.guard.cancel()
             self._requests.end()
+
+    def _drop_failures(self) -> None:
+        """Forget the recorded failures of a finished read. Each one's traceback holds this
+        read, so the reference back would keep the landed rows until a garbage collection."""
+        with self.guard._failures_lock:
+            self.guard.failures.clear()
 
     def result(self, future: Future[Any]) -> Any:
         """Wait for the plan-head result without hiding another chunk's failure.
@@ -270,17 +279,21 @@ class ConcurrentChunkRead:
         failures immediately, so the coordinator can report a later chunk's
         error while an earlier worker is stuck before response headers.
         """
-        while True:
-            try:
-                return future.result(timeout=SLOT_POLL_INTERVAL)
-            except TimeoutError:
-                if future.done():
-                    # Return the result or worker error from the completed future.
-                    return future.result()
-                with self.guard._failures_lock:
-                    if self.guard.failures:
-                        self._failure_settled.wait()
-                        raise self.guard.failures[min(self.guard.failures)] from None
+        try:
+            while True:
+                try:
+                    return future.result(timeout=SLOT_POLL_INTERVAL)
+                except TimeoutError:
+                    if future.done():
+                        # Return the result or worker error from the completed future.
+                        return future.result()
+                    with self.guard._failures_lock:
+                        if self.guard.failures:
+                            self._failure_settled.wait()
+                            raise self.guard.failures[min(self.guard.failures)] from None
+        finally:
+            # A worker's error holds this frame through its traceback (`run`).
+            del future
 
     def run[T](
         self,
@@ -301,61 +314,69 @@ class ConcurrentChunkRead:
         guard = self.guard
         bytes_so_far = 0
         pending: list[Future[T]] = []
-        for i in range(min(self._max_workers, len(chunks))):
-            # The coordinator acquires each slot before submit. `wake_when`
-            # lets a completed sibling pre-empt a contended acquire.
-            if not acquire_total_slot(
-                self._semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
-            ):
-                # Pop a completed sibling after a wake or abort.
-                break
-            future = self.submit(
-                lambda slot, chunk=chunks[i]: fetch(chunk, slot),
-                plan_index=i,
-                wake_when=lambda: any(f.done() for f in pending),
-            )
-            if future is None:
-                break
-            pending.append(future)
-        next_chunk = len(pending)
-        for _chunk in chunks:
-            # Pop in plan order so completion timing cannot reorder output.
-            future = pending.pop(0)
-            try:
-                result = self.result(future)
-            except SdmxCapExceededError as exc:
-                # Add bytes from earlier chunks to this worker's byte-cap count.
-                raise rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
-            except ReadStoppedError:
-                # This worker stopped after a sibling failed. Report the earliest
-                # genuine failure recorded by chunk-plan index.
-                with guard._failures_lock:
-                    idx = min(guard.failures) if guard.failures else None
-                if idx is not None:
-                    exc = guard.failures[idx]
-                    if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
-                        exc = rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
-                    raise exc from None
-                raise
-            # Check each landed chunk before submitting another to bound over-read.
-            bytes_so_far = land(result, bytes_so_far)
-            if next_chunk < len(chunks):
+        try:
+            for i in range(min(self._max_workers, len(chunks))):
+                # The coordinator acquires each slot before submit. `wake_when`
+                # lets a completed sibling pre-empt a contended acquire.
                 if not acquire_total_slot(
-                    self._semaphore,
-                    guard,
-                    wake_when=lambda: any(f.done() for f in pending),
+                    self._semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
                 ):
-                    # Pop the completed sibling before submitting another chunk.
-                    continue
+                    # Pop a completed sibling after a wake or abort.
+                    break
                 future = self.submit(
-                    lambda slot, chunk=chunks[next_chunk]: fetch(chunk, slot),
-                    plan_index=next_chunk,
+                    lambda slot, chunk=chunks[i]: fetch(chunk, slot),
+                    plan_index=i,
                     wake_when=lambda: any(f.done() for f in pending),
                 )
                 if future is None:
-                    continue
+                    break
                 pending.append(future)
-                next_chunk += 1
+            next_chunk = len(pending)
+            for _chunk in chunks:
+                # Pop in plan order so completion timing cannot reorder output.
+                future = pending.pop(0)
+                try:
+                    result = self.result(future)
+                except SdmxCapExceededError as exc:
+                    if exc.cap_kind != "bytes":
+                        raise
+                    # Add bytes from earlier chunks to this worker's byte-cap count.
+                    raise rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
+                except ReadStoppedError:
+                    # This worker stopped after a sibling failed. Report the earliest
+                    # genuine failure recorded by chunk-plan index.
+                    with guard._failures_lock:
+                        idx = min(guard.failures) if guard.failures else None
+                    if idx is not None:
+                        exc = guard.failures[idx]
+                        if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
+                            exc = rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
+                        raise exc from None
+                    raise
+                # Check each landed chunk before submitting another to bound over-read.
+                bytes_so_far = land(result, bytes_so_far)
+                if next_chunk < len(chunks):
+                    if not acquire_total_slot(
+                        self._semaphore,
+                        guard,
+                        wake_when=lambda: any(f.done() for f in pending),
+                    ):
+                        # Pop the completed sibling before submitting another chunk.
+                        continue
+                    future = self.submit(
+                        lambda slot, chunk=chunks[next_chunk]: fetch(chunk, slot),
+                        plan_index=next_chunk,
+                        wake_when=lambda: any(f.done() for f in pending),
+                    )
+                    if future is None:
+                        continue
+                    pending.append(future)
+                    next_chunk += 1
+        finally:
+            # A failed chunk's error holds this frame through its traceback, so a reference back
+            # would keep the landed rows in memory until a garbage collection.
+            future = exc = None
+            pending.clear()
 
     def finish(self, *, aborted: bool) -> None:
         if aborted:
@@ -368,6 +389,8 @@ class ConcurrentChunkRead:
             should_end = not self._futures and not self._lifecycle_ended
             if should_end:
                 self._lifecycle_ended = True
+        # A worker still running drops its own failure when it settles (`_settle`).
+        self._drop_failures()
         if should_end:
             self.guard.cancel()
             self._requests.end()

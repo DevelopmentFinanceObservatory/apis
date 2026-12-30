@@ -465,7 +465,8 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         if graph_read_cut(exc):
             note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
-        state.denominator_read_failure = exc
+        # The traceback refers to this frame, and so to the state.
+        state.denominator_read_failure = exc.with_traceback(None)
         return
     if state.quantity_requirement.named:
         state.denominator_kinds = _kinds_of(state.denominator_reads)
@@ -7098,7 +7099,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         else state.binder.bind(request, llm=state.llm)
     )
     bind_task = asyncio.create_task(bind_call)
-    refusal: LLMOutputRefused | None = None
+    refused = False
     breach: str | None = None
     try:
         if state.emit is not None and menu:
@@ -7118,7 +7119,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
             # leaves a schema-refused answer unparsed, which would otherwise read as an
             # infrastructure failure.
             logger.info("bind answer refused at parse for %r: %s", state.variable, exc)
-            refusal = exc
+            # The error itself is not kept: its traceback refers to this frame.
+            refused, _bind_usage = True, exc.usage
             # Noted here because a later pass may replace this one and drop its warnings.
             note_sample_refused()
             if policies.calls:
@@ -7153,7 +7155,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                     )
                 except PolicyContractError as exc:
                     breach = str(exc)
-        if breach is None and refusal is None:
+        if breach is None and not refused:
             state.bind_result = bind_result
             await elect_reply(state, bind_result.chosen_shape_index)
             bind_result = state.bind_result
@@ -7164,6 +7166,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if not bind_task.done():
             bind_task.cancel()
             await asyncio.gather(bind_task, return_exceptions=True)
+        # A failed task holds its error, whose traceback refers to this frame and the state.
+        del bind_task
     bind_ms = now_ms() - t0
     # `bind` books the step's wall time less the bind call's Jev requests, which book apart
     # as `jev_bind`, so a part's `total` counts each millisecond once. The step event
@@ -7175,7 +7179,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     state.timing["bind"] = bind_ms - state.timing.get("jev_bind", 0)
     # A call that broke the house-policy contract logs its breach in place of a decision.
     if breach is None:
-        _log_bind_decision(state, None if refusal is not None else state.bind_decision)
+        _log_bind_decision(state, None if refused else state.bind_decision)
     await _emit_step(
         state.emit,
         state.variable_index,
@@ -7188,9 +7192,10 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         logger.error(
             "part %r: the binder broke the house-policy contract: %s", state.variable, breach
         )
-        usage = refusal.usage if refusal is not None else _bind_usage
-        return state.no_data("variable_not_resolved", llm_usage=sum_usage(state.var_usage, usage))
-    if refusal is not None:
+        return state.no_data(
+            "variable_not_resolved", llm_usage=sum_usage(state.var_usage, _bind_usage)
+        )
+    if refused:
         state.warnings.append(
             Warning(
                 code=DEGENERATE_BINDING_DETECTED,
@@ -7202,7 +7207,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
             )
         )
         return state.no_data(
-            "variable_not_resolved", llm_usage=sum_usage(state.var_usage, refusal.usage)
+            "variable_not_resolved", llm_usage=sum_usage(state.var_usage, _bind_usage)
         )
     _var_usage = state.var_usage = sum_usage(state.var_usage, _bind_usage)
 

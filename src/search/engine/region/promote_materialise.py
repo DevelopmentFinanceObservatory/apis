@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections.abc import Sequence
 
 from dfo_apis.search.families.identity_edit import population_members
@@ -13,6 +14,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
     Materialised,
@@ -22,7 +24,7 @@ from dfo_apis.search.retrieval.materialise.results import (
 )
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets, published
 from dfo_apis.search.retrieval.plans.read_plan import NoYearsToRead, role_years
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError, raise_if
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
@@ -113,21 +115,21 @@ def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> 
         candidates_by_sv = {
             sv: published(datasets, sv, in_years[sv]) for sv in lifetime_candidates_by_sv
         }
-    refusal = candidate_facet_refusal(
-        state.graph,
-        candidates_by_sv,
-        state.inp.identity.facets,
-        provenance_facets_by_sv=lifetime_candidates_by_sv,
-        elected_units=state.elected_units,
-        deadline=state.deadline,
+    raise_if(
+        candidate_facet_refusal(
+            state.graph,
+            candidates_by_sv,
+            state.inp.identity.facets,
+            provenance_facets_by_sv=lifetime_candidates_by_sv,
+            elected_units=state.elected_units,
+            deadline=state.deadline,
+        )
     )
-    if refusal is not None:
-        raise refusal
 
 
-def _graph_labels(state: _PromoteState, dcids: Sequence[str]) -> list[str]:
+def _graph_labels(graph: EngineGraphClient, dcids: Sequence[str]) -> list[str]:
     """Label dcids in one batch. An unlabelled dcid displays as itself."""
-    graph_labels = state.graph.node_labels_batch(list(dcids))
+    graph_labels = graph.node_labels_batch(list(dcids))
     return [graph_labels.get(dcid, dcid) for dcid in dcids]
 
 
@@ -269,7 +271,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
     state.timing["materialise"] = now_ms() - t0
 
     # Interpret draft outcomes and collect warnings derived from a Materialised result.
-    state.opposite_labels = memoised_labels(lambda dcids: _graph_labels(state, dcids))
+    state.opposite_labels = memoised_labels(functools.partial(_graph_labels, state.graph))
     outcome = interpret_materialised(
         mat_result,
         boundary_roles=state.place.roles.roles,

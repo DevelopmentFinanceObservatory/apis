@@ -625,6 +625,25 @@ def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, mon
     assert one_seat.tasks.enqueued == []
 
 
+def test_a_build_whose_thread_cannot_start_goes_to_the_worker(one_seat, monkeypatch):
+    """Its request fails, and its job does not stay `running` until its lease lapses."""
+    start = threading.Thread.start
+
+    def no_build_thread(thread: threading.Thread) -> None:
+        if thread.name.startswith(("build-", "class-build")):
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(threading.Thread, "start", no_build_thread)
+        with contextlib.suppress(RuntimeError):  # The test client raises a server error.
+            assert one_seat.post(headers=_SIGNED_IN).status_code == 503
+
+    [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE dataset = %s", one_seat.dataset)
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert one_seat.tasks.enqueued == [(job_id, 1)]
+
+
 @pytest.mark.parametrize(
     ("seat_wait", "prefer"),
     [

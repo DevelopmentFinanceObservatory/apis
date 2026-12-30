@@ -1,6 +1,7 @@
 """An answer bank names one API and compares the complete cold and warm responses."""
 
 import asyncio
+from collections.abc import Iterator
 from copy import deepcopy
 
 import httpx
@@ -51,7 +52,20 @@ def test_a_native_hit_requires_the_whole_answer_and_a_read_from_the_stored_key()
     assert memo.hits == 1
 
 
-def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, monkeypatch):
+@pytest.fixture
+def identity_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`DFO_V2_IDENTITY` on. The process reads it once, so the value an earlier test left is
+    dropped before the test and this one's after it."""
+    from dfo_apis.stores.specs.runtime import opens_new_definitions
+
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    opens_new_definitions.cache_clear()
+    yield
+    opens_new_definitions.cache_clear()
+
+
+@pytest.mark.usefixtures("identity_on")
+def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path):
     from search.eval.native_replay import native_app
     from tests.apis.v2.answer.test_route import (
         QUERY_A,
@@ -61,8 +75,6 @@ def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, m
         _cell,
         _pinned_date,
     )
-
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
 
     async def exercise():
         memo = ReplayStore()
