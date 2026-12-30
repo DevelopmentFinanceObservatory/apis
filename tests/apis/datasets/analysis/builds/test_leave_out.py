@@ -282,7 +282,7 @@ def test_a_refused_sum_is_a_problem_of_the_step(members, code, named):
         refused.value, definition={"steps": [step]}, lines=_LINES, labels=lambda refs: {}
     )
 
-    assert problem["code"] == code.value
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", code.value)
     assert "leave_out" in str(problem["detail"])
     assert named in str(problem["detail"])
 

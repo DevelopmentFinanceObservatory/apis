@@ -548,7 +548,7 @@ class TestEmptyProbe:
         ("failure", "problem"),
         [
             (GraphReadError("503", upstream_status=503), (502, "upstream_error", True)),
-            (GraphDeadlineExceededError("late"), (504, "timeout", True)),
+            (GraphDeadlineExceededError("late"), (504, "deadline_exceeded", True)),
             (
                 GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2),
                 (502, "upstream_error", True),
@@ -565,7 +565,7 @@ class TestEmptyProbe:
             _check_empty_probe(graph, _request(), deadline=1.0)
 
         assert refused.value is failure or refused.value.__cause__ is failure
-        spec = classify_mint_exception(refused.value)
+        spec = classify_definition_exception(refused.value)
         assert spec is not None
         assert (spec.status, spec.code, spec.retryable) == problem
 

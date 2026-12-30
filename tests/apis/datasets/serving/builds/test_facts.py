@@ -48,6 +48,7 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -135,7 +136,7 @@ def test_the_facts_state_the_one_unit_of_the_rows(cells, unit) -> None:
     stated = unit_facts(
         _statistics(rows),
         fields=labels,
-        price_basis=lambda _: NativeBasis("constant", base_year=2015),
+        units=VersionUnits(basis_of=lambda _: NativeBasis("constant", base_year=2015)),
     )
 
     assert stated == unit
@@ -741,7 +742,7 @@ def test_the_csv_of_a_dac2a_version_is_the_one_the_quickstart_reads():
         enrichment=CsvEnrichment(  # ty: ignore[invalid-argument-type]
             fields=fields,
             code_index=index,
-            price_basis=_CURRENT,
+            units=VersionUnits(basis_of=_CURRENT),
         ),
     )
     written = client.bucket("working").objects[files["csv"].object_name].decode()
