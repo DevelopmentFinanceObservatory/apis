@@ -1,9 +1,10 @@
 """Classify conversion refusals raised while planning a mint or definition materialisation.
 
 Recipe and rate-coverage errors return 422 with their shared `cause` extension. Non-currency
-units return 422 without it. Invalid rate tables return `capability_unavailable` (501). The
-classifier preserves each exception's status and code. The binding comes from the stored identity,
-so the refusal has no pointer.
+units return 422 without it. The classifier preserves the status and code of each. An invalid
+rate table returns `request_invalid`, where Search answers it with the exception's own
+`capability_unavailable`. The binding comes from the stored identity, so the refusal has no
+pointer.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
-from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 
 
 def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
@@ -23,7 +24,7 @@ def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
     `None`.
 
     `RoleAxisNotDeclaredError` follows the `RecipeNotDeclaredError` arm and includes
-    `role_undeclared`. Wire status and code come from the exception's `MaterialisationError`
+    `role_undeclared`. Its status and code come from the exception's `MaterialisationError`
     attributes.
     """
     if isinstance(exc, (RecipeNotDeclaredError, RateCoverageGapError)):
@@ -45,10 +46,5 @@ def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
         )
     if isinstance(exc, RateTableInvalidError):
         detail = exc.detail or str(exc)
-        return ProblemSpec(
-            status=exc.status,
-            code=exc.code,
-            detail=detail,
-            retryable=exc.retryable,
-        )
+        return refused("request_invalid", detail=detail, retryable=exc.retryable)
     return None

@@ -38,7 +38,7 @@ def test_one_over_ceiling_raises_over_ceiling():
     with pytest.raises(MaterialisationError) as excinfo:
         check_ceiling(coverage, ceiling=100)
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.status == 422
     assert excinfo.value.detail is not None
     assert "101" in excinfo.value.detail
@@ -127,7 +127,7 @@ def test_survivor_ceiling_mid_stream_overshoot_bounded_to_one_batch():
             stat_var="dcid:CeilingOvershootBoundTest",
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     survivors_at_abort = sum(consumed)
     assert survivors_at_abort > ceiling
     assert survivors_at_abort <= ceiling + batch_size

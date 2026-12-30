@@ -52,6 +52,7 @@ from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
 from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS, BuildFacts, served_periods
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_apis.stores.database.version_id import derived_version_id
@@ -168,7 +169,7 @@ def test_the_facts_name_the_unit_with_its_prices(basis, unit):
         files=_FILES,
         release="r",
         build=BuildFacts(),
-        price_basis={"dcid:SV": basis}.__getitem__,
+        units=VersionUnits(basis_of={"dcid:SV": basis}.__getitem__),
     )
 
     assert {each["unit"] for each in facts["series"]} == {unit}

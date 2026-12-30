@@ -20,6 +20,7 @@ from dfo_analysis_engine.paired_verbs.share_of import DividedAmounts
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.serving.builds.facts import EntityFields, unit_of_cells
 from dfo_apis.datasets.serving.builds.price_basis import with_written
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 
 
@@ -38,12 +39,14 @@ def share_amounts(
     """What a version states of `divided`. `known` is what is known of the frame of the share, and
     `fields` has the names of the units."""
     prices = known.stored_prices
+    units = VersionUnits(
+        basis_of=with_written(prices, known.written).named_basis(), quotient_prices=prices.one
+    )
     part, whole = (
         unit_of_cells(
             [(stat_var, None if unit is None else unit_cell_to_json(unit))],
             fields=fields,
-            price_basis=with_written(prices, known.written).named_basis(),
-            quotient_prices=prices.one,
+            units=units,
         )
         for stat_var, unit in (
             (divided.part_stat_var, divided.part_unit),

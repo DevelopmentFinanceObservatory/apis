@@ -12,21 +12,27 @@ in this order:
   read no further than that bound.
 - The body is JSON nested at most `x-input-bounds.json_depth` levels, else
   `400 request_invalid`. Depth is counted on the bytes before parsing.
+- No string or member name in the body holds a lone surrogate or the zero character, which the
+  store cannot hold, else `400 request_invalid` with a `pointer` to the string, or to the object
+  with the name (`json_text.loads`).
 
 The media type check runs on every route. The `Origin` check guards against a post from
 another site. Route 5 builds its dependency with `check_origin=False` and stays open to any
 origin.
+
+`refuse_zero_character` checks the path and query of every `/v2` request, as a dependency of the
+app (`mount.build_v2_app`).
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Collection
 
 from fastapi import Request
 
 from dfo_apis.contract import input_bounds
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.wire import json_text
 
 _OPEN = frozenset(b"[{")
 _CLOSE = frozenset(b"]}")
@@ -95,6 +101,25 @@ def check_request_origin(request: Request, origins: frozenset[str]) -> None:
         raise ProblemError("forbidden", detail="This origin may not send this request.")
 
 
+async def refuse_zero_character(request: Request) -> None:
+    """Refuse a path or query value with the zero character (`%00`), which no store statement
+    takes. A lone surrogate cannot reach either: percent-decoding replaces it.
+
+    Raises:
+        ProblemError: `404 not_found` for a path value, as for any id of another form, and
+            `400 request_invalid` naming the parameter for a query value.
+    """
+    if any("\x00" in str(value) for value in request.path_params.values()):
+        raise ProblemError("not_found", detail="The path holds the zero character U+0000.")
+    for name, value in request.query_params.multi_items():
+        if "\x00" in value:
+            raise ProblemError(
+                "request_invalid",
+                detail="A parameter holds the zero character U+0000.",
+                parameter=name,
+            )
+
+
 def json_body(
     *,
     allowed_origins: Collection[str] = (),
@@ -125,7 +150,13 @@ def json_body(
                 "request_invalid", detail=f"The body nests more than {max_depth} levels."
             )
         try:
-            return json.loads(body)
+            return json_text.loads(body)
+        except json_text.UnstorableTextError as bad:
+            raise ProblemError(
+                "request_invalid",
+                detail=f"The body cannot be read: {bad}.",
+                pointer=bad.pointer,
+            ) from None
         except ValueError:
             raise ProblemError("request_invalid", detail="The body is not JSON.") from None
 

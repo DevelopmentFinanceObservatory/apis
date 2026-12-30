@@ -205,11 +205,10 @@ class StoredFiles(Protocol):
 
 
 def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
-    """The problem of an xlsx the writer refused for a column or cell past Excel's limits:
-    v1's code for it, `excel_limit`, with its detail."""
+    """The problem of an xlsx the writer refused for a column or cell past Excel's limits."""
     return {
         "status": 422,
-        "code": refused.code,
+        "code": "too_many_rows",
         "action": "fix",
         "detail": f"The version has no xlsx: {refused}.",
     }

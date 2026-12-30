@@ -182,7 +182,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck, cautions_read
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -204,7 +204,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.stores.database.withheld_rows import RowsChecked
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -222,6 +222,29 @@ def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None
         return None
     definition = json.loads(stored.identity_bytes)
     return definition if "steps" in definition else None
+
+
+def named_row(
+    versions: Mapping[str, InputVersion],
+    *,
+    read_at: datetime,
+    stored_inputs: StoredInputs,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> tuple[WithheldRows | None, RowsChecked]:
+    """A row that an operator named and that lies under the input `versions`, for which a build that
+    began reading at `read_at` is refused (`withheld_inputs.refused_input`), with what the build
+    compared."""
+    with services.store.transaction() as tx:
+        named = withheld_rows.refusing(tx, read_at=read_at)
+    bases = [
+        v2_base(each)
+        for version_id in sorted({version.version_id for version in versions.values()})
+        for each in stored_inputs.under(version_id)
+        if not each.inputs
+    ]
+    rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
+    return rows, checked_rows(named, [base.variables for base in bases])
 
 
 def build_derived(
@@ -257,18 +280,12 @@ def build_derived(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
-    with services.store.transaction() as tx:
-        named = withheld_rows.refusing(tx, read_at=read_at)
-    bases = [
-        v2_base(each)
-        for version_id in sorted({version.version_id for version in versions.values()})
-        for each in stored_inputs.under(version_id)
-        if not each.inputs
-    ]
     lines = stored_inputs.lines(versions)
     if stored_fault is None:
         refuse_added_wholes(definition, lines=lines)
-    rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
+    rows, checked = named_row(
+        versions, read_at=read_at, stored_inputs=stored_inputs, deps=deps, services=services
+    )
     if rows is not None:
         if progress is not None:
             progress.stop()
@@ -334,7 +351,7 @@ def build_derived(
         progress=progress,
         release=release,
         read_at=read_at,
-        rows_checked=checked_rows(named, [base.variables for base in bases]),
+        rows_checked=checked,
     )
     request = derived_request(
         definition,
@@ -897,8 +914,7 @@ class DerivedBuild:
                 enrichment=CsvEnrichment(
                     fields=named.row_fields,
                     code_index=self.deps.code_index,
-                    price_basis=named.prices.named_basis(),
-                    quotient_prices=named.prices.one,
+                    units=named.units,
                     amounts=None if named.share is None else named.share.values,
                 ),
                 progress=self.progress,
@@ -924,7 +940,7 @@ class DerivedBuild:
     ) -> dict[str, object]:
         """The facts of the version, with the cautions `stated`. `left_out` are the group totals its
         inputs were read without, `one_year` its `one_year_members`, and `settled` says that no check of it is left open."""
-        source, prices = self.source, named.prices
+        source = self.source
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
         sentence = None
@@ -949,8 +965,7 @@ class DerivedBuild:
             files=files,
             release=self.release.release_id,
             continuing=made.continuing,
-            price_basis=prices.named_basis(),
-            quotient_prices=prices.one,
+            units=named.units,
             warnings=[each.warning for each in stated],
             party_totals_left_out=left_out,
             one_year_members=one_year,
@@ -963,11 +978,13 @@ class DerivedBuild:
                 declared=declared_digest(declared),
                 check=AmountsCheck.after(stored, settled=settled).stated,
                 amounts=stored_amounts(made.known.stored_prices),
+                units=tuple(named.units.stored.values()),
                 variables=named.variables,
                 names=named.names,
                 years_reported=source.years_reported,
                 left_out=source.left_out,
                 findings=findings_of(stated),
+                input_cautions=cautions_read(map(source.version, self.input_ids)),
             ),
         )
 

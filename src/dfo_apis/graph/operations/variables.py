@@ -116,7 +116,6 @@ import hashlib
 import logging
 import threading
 import time
-import traceback
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
@@ -142,6 +141,7 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     variable_rows,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
+from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
 
 logger = logging.getLogger(__name__)
@@ -520,13 +520,7 @@ class Latest:
         with self._lock:
             if self._running.get(key) is future:
                 del self._running[key]
-        seen: set[int] = set()
-        chained: BaseException | None = exc
-        while chained is not None and id(chained) not in seen:
-            seen.add(id(chained))
-            if chained.__traceback__ is not None:
-                traceback.clear_frames(chained.__traceback__)
-            chained = chained.__cause__ or chained.__context__
+        clear_frames(exc)
         future.set_exception(exc)
 
 

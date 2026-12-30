@@ -25,6 +25,7 @@ from starlette.routing import BaseRoute, Match, Route
 from dfo_apis.contract import code_rules
 from dfo_apis.v2.caching import CacheClass
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.json_body import CheckedBodyRoute
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -247,13 +248,16 @@ def include_routes(app: FastAPI, router: APIRouter) -> None:
     includes.
 
     Raises:
-        ValueError: a router `router` includes has a prefix, which its routes' paths lack.
+        ValueError: a router `router` includes has a prefix, which its routes' paths lack, or a
+            route declares its body as a model outside a `CheckedBodyRoute`, so FastAPI would parse
+            text the store cannot hold.
     """
+    routes = tuple(_leaf_routes(router.routes))
+    for route in routes:
+        if getattr(route, "body_field", None) and not isinstance(route, CheckedBodyRoute):
+            raise ValueError(f"{route} parses its body outside json_body and CheckedBodyRoute")
     app.include_router(router)
-    app.state.offered_routes = (
-        *getattr(app.state, "offered_routes", ()),
-        *_leaf_routes(router.routes),
-    )
+    app.state.offered_routes = (*getattr(app.state, "offered_routes", ()), *routes)
 
 
 def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:

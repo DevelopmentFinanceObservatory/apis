@@ -1188,11 +1188,11 @@ def streaming_ceiling(
     only once every row has arrived, so its survivors are counted after omission and before
     conversion (`check_servable_ceiling`). A constant-price conversion omits rows a deflator
     lacks, so its rows are counted after conversion (`_counts_after_conversion`).
-    `over_ceiling` therefore precedes every conversion refusal on a filtered window of a
+    `too_many_rows` therefore precedes every conversion refusal on a filtered window of a
     current-price member: a rate or recipe gap, which conversion raises, and a failed
     currency read, before which the rows are counted as they arrived. A constant-price
     member, and a `latest` window, convert before they count, so their conversion refusals
-    precede `over_ceiling`. The raw-fetch guard still bounds what the read has."""
+    precede `too_many_rows`. The raw-fetch guard still bounds what the read has."""
     if any(selection.continued_by is not None for selection in selections.values()):
         return None
     if conversion_plan is not None and (

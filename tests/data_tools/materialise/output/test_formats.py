@@ -785,7 +785,7 @@ def test_write_parquet_refuses_over_its_size_bound():
         write_parquet((table,), rendering=_PLAIN_RENDERING, size_bound=64)
     error = exc_info.value
     assert isinstance(error, MaterialisationError)
-    assert error.code == "parquet_size_bound"
+    assert error.code == "too_many_rows"
     assert error.status == 422
     assert "64" in str(error)
 
@@ -802,7 +802,7 @@ def test_write_parquet_refuses_on_an_empty_table_whose_batch_loop_never_runs():
     with pytest.raises(ParquetSizeBoundError) as exc_info:
         write_parquet((table,), rendering=_PLAIN_RENDERING, size_bound=0)
     error = exc_info.value
-    assert error.code == "parquet_size_bound"
+    assert error.code == "too_many_rows"
     assert "0" in str(error)
 
 
@@ -815,7 +815,7 @@ def test_write_parquet_refuses_when_only_the_closing_footer_crosses_the_bound():
     with pytest.raises(ParquetSizeBoundError) as exc_info:
         write_parquet((table,), rendering=_PLAIN_RENDERING, size_bound=bound)
     error = exc_info.value
-    assert error.code == "parquet_size_bound"
+    assert error.code == "too_many_rows"
     assert str(bound) in str(error)
 
 
