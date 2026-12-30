@@ -305,7 +305,7 @@ layers =
     response
     deadline
     results | query
-    errors | slots
+    errors | slots | request_tally
 
 [importlinter:contract:series-coverage-layers]
 name = Series coverage: the loaders on top, the schema and types at the bottom
