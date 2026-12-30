@@ -142,7 +142,6 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.platform.runtime.heap import clear_frames
-from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
 
 logger = logging.getLogger(__name__)

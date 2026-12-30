@@ -97,9 +97,7 @@ class Content:
         can serve other variables than this dataset does, unless it gives this dataset again."""
         if not can_have_one(identity, None, rows):
             return False
-        if self.variables is None or unrecorded_spec_id(identity) != unrecorded_spec_id(
-            self.identity
-        ):
+        if self.variables is None or identity_spec_id(identity) != identity_spec_id(self.identity):
             return True
         return can_have_one(identity, self.variables, rows)
 

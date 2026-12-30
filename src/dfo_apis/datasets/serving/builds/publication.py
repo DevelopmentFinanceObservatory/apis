@@ -1081,7 +1081,7 @@ def finish_as_stored(
     Where a rebuild of a version under it failed since `job` was queued, this one counts as a try of
     the cautions too (`amounts_check`), and waits before the next. So does one that leaves the
     version due: the rebuild of the version under it was answered by an earlier failure."""
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
