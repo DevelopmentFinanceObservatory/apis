@@ -241,6 +241,60 @@ def test_a_whole_read_that_forms_no_frame_drops_every_declared_total():
 
 
 @pytest.mark.parametrize(
+    ("roles", "points"),
+    [
+        pytest.param(_pair(_FRANCE)[1], [("2021", 1.0), ("2021", 2.0)], id="repeated-date"),
+        pytest.param(_pair(_FRANCE)[1], [("2021", float("nan"))], id="not-a-number"),
+        pytest.param(_pair(_FRANCE)[1], [("2021-Q1", 1.0)], id="quarter"),
+        pytest.param((("provider", _FRANCE),), [("2021", 1.0)], id="no-recipient"),
+    ],
+)
+def test_one_read_no_frame_takes_drops_every_declared_total(roles, points):
+    """The DAC total's flows to Ghana stay in a build, since Ghana has no other provider. A read
+    beside it with a point or a role no frame takes drops the total all the same."""
+    total = _pair(_DAC_TOTAL, _GHANA)
+    reads = {total: SeriesRead(points=_points(100.0), total_rows=2, facets=_FACETS)}
+    cut = TotalsCut(roles=("provider",), parties=_PARTIES, dataset_of=_plain)
+    assert list(without_party_totals(reads, cut, whole=True)) == [total]
+
+    reads[_SV, roles] = SeriesRead(points=points, total_rows=len(points), facets=_FACETS)
+
+    assert list(without_party_totals(reads, cut, whole=True)) == [(_SV, roles)]
+
+
+def test_a_whole_monthly_read_past_one_mask_word_keeps_the_months_a_build_keeps():
+    """The total of official donors covers France, an official donor, and stays in the months
+    France has no figure for, the last ones past bit 64."""
+    published = ((_DAC2A, "origin"),)
+    parties = {
+        _DAC_TOTAL: PartyRow(
+            dcid=_DAC_TOTAL,
+            kind="total",
+            party_class="official",
+            published=published,
+            whole=(WholeMarker(dataset=_DAC2A, covers=("official",)),),
+        ),
+        _FRANCE: PartyRow(dcid=_FRANCE, kind="party", party_class="official", published=published),
+    }
+    months = [f"{year}-{month:02d}" for year in range(2015, 2025) for month in range(1, 13)]
+    reported = {_DAC_TOTAL: months, _FRANCE: [*months[10:62], *months[70:118]]}
+    reads = {
+        _pair(party): SeriesRead(
+            points=[(month, 1.0) for month in held], total_rows=len(held), facets=_FACETS
+        )
+        for party, held in reported.items()
+    }
+    cut = TotalsCut(roles=("provider",), parties=parties, dataset_of=_plain)
+
+    kept = without_party_totals(reads, cut, whole=True)
+
+    assert {key: [month for month, _value in read.points] for key, read in kept.items()} == {
+        _pair(_FRANCE): reported[_FRANCE],
+        _pair(_DAC_TOTAL): [*months[:10], *months[62:70], *months[118:]],
+    }
+
+
+@pytest.mark.parametrize(
     ("left_out", "expected"),
     [
         pytest.param(True, _OPEN_PROVIDER, id="left-out"),
