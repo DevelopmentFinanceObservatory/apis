@@ -168,6 +168,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     held_by_one_under,
     lacks_only_newer_data,
     release_moved,
+    restating_reason,
     serves_excluded_head,
     tried_under,
 )
@@ -1062,15 +1063,25 @@ def _write_version(
     return written
 
 
-def finish_as_stored(store: DatasetStore, *, job: Job, version_id: str) -> Publication | None:
+def finish_as_stored(
+    store: DatasetStore,
+    *,
+    job: Job,
+    version_id: str,
+    rows_checked: RowsChecked,
+    read_at: datetime,
+) -> Publication | None:
     """Complete `job`, the rebuild of the stored calculation `version_id` whose inputs were taken,
     with the row as it stands, where a version under it holds it (`staleness.held_by_one_under`).
     `None` where the version is to be computed: that does not hold, the row is gone, has expired or
-    is one no release built, or the version is withdrawn or refused. The caller checks that no file
-    of it is missing (`keeping.lost_files`), and no row an operator named is under it.
+    is one no release built, or the version is withdrawn or refused, also for a row that an operator
+    named since the caller, which began reading at `read_at`, compared those under it
+    (`rows_checked`, `withheld_rows.set_since`). The caller checks that no file of it is missing
+    (`keeping.lost_files`).
 
     Where a rebuild of a version under it failed since `job` was queued, this one counts as a try of
-    the cautions too (`amounts_check`), and waits before the next."""
+    the cautions too (`amounts_check`), and waits before the next. So does one that leaves the
+    version due: the rebuild of the version under it was answered by an earlier failure."""
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
@@ -1089,7 +1100,10 @@ def finish_as_stored(store: DatasetStore, *, job: Job, version_id: str) -> Publi
             tx, job.dataset, version_id=version_id, inputs=inputs, read_at=job.claimed_at
         ):
             return None
-        if tried_under(row, versions=versions, since=job.created_at):
+        if withheld_rows.set_since(tx, rows_checked, read_at=read_at) is not None:
+            return None
+        still_due = restating_reason(row, versions=versions, now=now) is not None
+        if still_due or tried_under(row, versions=versions, since=job.created_at):
             statement = Statement.of(row.facts)
             tried = tried_again(statement.cautions_tried, at=now, began=job.created_at)
             v2_versions.restate(tx, row, replace(statement, cautions_tried=tried))

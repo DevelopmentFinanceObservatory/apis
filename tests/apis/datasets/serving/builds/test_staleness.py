@@ -965,6 +965,7 @@ _ENDED = _QUEUED + _SECOND
         ("input-stuck", True, TriedFacts(tries=1, tried_at=_ENDED)),
         ("input-stuck-again", True, TriedFacts(tries=2, tried_at=_ENDED)),
         ("input-waits", True, TriedFacts()),
+        ("input-not-tried", True, TriedFacts(tries=1, tried_at=_ENDED)),
         ("input-given-again", False, None),
         ("open-check", False, None),
         ("input-restated", False, None),
@@ -975,6 +976,7 @@ _ENDED = _QUEUED + _SECOND
         ("no-release", False, None),
         ("withdrawn", False, None),
         ("refused", False, None),
+        ("row-named-since", False, None),
     ],
 )
 def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck(
@@ -984,7 +986,7 @@ def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck
     base states a caution that its rebuild did not state."""
     base = _cautioned() if state == "input-given-again" else _cautioned(_PARTIAL)
     middle = _over(_cautioned())
-    failed = _QUEUED - _SECOND if state == "input-waits" else _QUEUED
+    failed = {"input-waits": _QUEUED - _SECOND, "input-not-tried": _READ}.get(state, _QUEUED)
     middle["build"]["cautions_tried"] = TriedFacts(tries=1, tried_at=failed).document
     top = _over(_cautioned(), middle)
     build = top["build"]
@@ -1025,7 +1027,12 @@ def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck
     store = cast(Any, SimpleNamespace(transaction=lambda **_: contextlib.nullcontext()))
     before = rows["cv_2"].facts
 
-    ended = publication.finish_as_stored(store, job=job, version_id="cv_2")
+    named = object() if state == "row-named-since" else None
+    monkeypatch.setattr(publication.withheld_rows, "set_since", lambda *_, **__: named)
+
+    ended = publication.finish_as_stored(
+        store, job=job, version_id="cv_2", rows_checked=cast(Any, None), read_at=_QUEUED
+    )
 
     assert (ended is not None, completed) == (ends, ["cv_2"] * ends)
     if tried is None:

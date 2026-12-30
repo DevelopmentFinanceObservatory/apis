@@ -1064,18 +1064,6 @@ def _derived_outcome(
     stored_inputs = StoredInputs(
         store=services.store, code_index=deps.code_index, definitions={job.dataset: definition}
     )
-    if recorded is not None:
-        ended = _ended_as_stored(
-            job,
-            recorded,
-            versions=versions,
-            stored_inputs=stored_inputs,
-            deps=deps,
-            services=services,
-            progress=progress,
-        )
-        if ended is not None:
-            return ended
 
     def build(stored_fault: AnalysisRefused | None = None) -> Publication:
         with phase("build"):
@@ -1092,6 +1080,18 @@ def _derived_outcome(
             )
 
     try:
+        if recorded is not None:
+            ended = _ended_as_stored(
+                job,
+                recorded,
+                versions=versions,
+                stored_inputs=stored_inputs,
+                deps=deps,
+                services=services,
+                progress=progress,
+            )
+            if ended is not None:
+                return ended
         try:
             return build()
         except AnalysisRefused as refused:
@@ -1166,21 +1166,31 @@ def _ended_as_stored(
     """The end of `job`, a rebuild of `recorded` whose input `versions` were taken, with the version
     as it is stored (`publication.finish_as_stored`), where one under it could not be stated again
     and it has nothing to state itself. `None` where the version is to be computed, as one is that
-    lost a file or that a row an operator named refuses."""
+    lost a file or that a row an operator named refuses.
+
+    Raises:
+        InputUnreadable: A version under `recorded` has no row.
+    """
     with services.store.transaction() as tx:
         if not held_by_one_under(recorded, versions=VersionReads(tx, (recorded,))):
             return None
     if lost_files(services.store, services.reads, recorded.version_id) is not None:
         return None
     read_at = began_reading_at(services.store, job)
-    named, _ = named_row(
+    named, checked = named_row(
         versions, read_at=read_at, stored_inputs=stored_inputs, deps=deps, services=services
     )
     if named is not None:
         return None
     # A write after the job has ended would find that another attempt took it.
     progress.stop()
-    ended = finish_as_stored(services.store, job=job, version_id=recorded.version_id)
+    ended = finish_as_stored(
+        services.store,
+        job=job,
+        version_id=recorded.version_id,
+        rows_checked=checked,
+        read_at=read_at,
+    )
     if ended is None:
         progress.start()
     return ended
