@@ -25,12 +25,7 @@ collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers 
 Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
-Every `/v2` request issues identity version 2 (`stores.specs.issued`). New version 2 definitions
-are stored only while `DFO_V2_IDENTITY` is on, a setting fixed per process. With it off, the
-datasets group does not declare route 5, `POST /v2/datasets` (`definitions.definitions_router`),
-and route 4, `POST /v2/search/resolve`, answers a stored `base` alone (`answer.route`). Every
-other route, route 7 among them, only reads stored definitions and is served either way. Stored
-version 2 datasets are read and built either way too, so the app's startup fails when the
+Every `/v2` request issues identity version 2 (`stores.specs.issued`). The app's startup fails when the
 packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the
 missing file, and a revision without it never serves.
 """
@@ -54,7 +49,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
 from dfo_apis.contract import served_openapi_bytes
-from dfo_apis.datasets.admission.classes import install_class_admission
+from dfo_apis.datasets.admission.classes import (
+    WorkClass,
+    current_classes,
+    install_class_admission,
+)
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
@@ -107,7 +106,7 @@ logger = logging.getLogger(__name__)
 
 
 class RouteGroup(StrEnum):
-    """A `/v2` route group. Each group has one mount setting."""
+    """A `/v2` route group, mounted with the surfaces it reads (`app.v2_route_groups`)."""
 
     SERVICE = "service"
     DATASETS = "datasets"
@@ -290,7 +289,6 @@ def build_v2_app(
     search_answers: AnswerServices | None = None,
     edit_checks: Callable[[], EditChecks] | None = None,
     component_store: DatasetStore | None = None,
-    component_writes: bool = False,
     legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
     shared_class_admission: bool = False,
@@ -443,8 +441,7 @@ def build_v2_app(
         include_routes(app, service_router(release_id=release_id))
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
-        if identity_runtime.opens_new_definitions():
-            include_routes(app, definitions_router(cell))
+        include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
     operation_deps = OperationDeps(
@@ -484,6 +481,7 @@ def build_v2_app(
             RESET_KEY_USAGE,
             account_router,
         )
+        from dfo_apis.v2.component_writes import component_writes_router
         from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
 
         app.state.private_paths = frozenset(
@@ -491,7 +489,7 @@ def build_v2_app(
         )
         include_routes(
             app,
-            account_router(presentation=presentation, datasets=cell.get, writes=component_writes),
+            account_router(presentation=presentation, datasets=cell.get),
         )
         include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
         include_routes(
@@ -500,17 +498,12 @@ def build_v2_app(
                 presentation=presentation, datasets=cell.get, legacy_frames=saved_frames
             ),
         )
-        if component_writes:
-            from dfo_apis.v2.component_writes import component_writes_router
-
-            include_routes(
-                app,
-                component_writes_router(
-                    presentation=presentation,
-                    datasets=cell.get,
-                    allowed_origins=origins,
-                ),
-            )
+        include_routes(
+            app,
+            component_writes_router(
+                presentation=presentation, datasets=cell.get, allowed_origins=origins
+            ),
+        )
     include_operations(app, groups, operation_deps)
     app.state.private_prefixes = operation_prefixes(groups)
     app.state.route_groups = frozenset(groups)
@@ -592,7 +585,7 @@ class RequestLine:
 
     The line carries the matched route, method, status, the problem's code and cause, the
     resolved caller's tier, credential and key, the instance's age, the served release, the
-    inline build slots in use and the waits open, the duration, the time to the first byte of
+    build seats in use and the waits open, the duration, the time to the first byte of
     the body, the processor time the process used meanwhile (`process_cpu_ms`, which
     `cpu_shared` says other requests' work is part of), what the route put in its state's
     `answer_fields` (route 4's model use and cache outcome), and each phase the request
@@ -705,8 +698,9 @@ class RequestLine:
         except RuntimeNotStarted:
             return fields
         if isinstance(runtime, DatasetsRuntime):
-            fields["inline_busy"] = runtime.slots.busy
-            fields["open_waits"] = runtime.waits.total
+            classes = current_classes()
+            fields["inline_busy"] = classes.busy(WorkClass.build)
+            fields["open_waits"] = classes.busy(WorkClass.wait)
         return fields
 
 

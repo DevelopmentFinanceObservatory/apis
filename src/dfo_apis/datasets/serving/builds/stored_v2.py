@@ -5,9 +5,8 @@ names (`/api/datasets/{id}/{cv}/files/{digest}`).
 A door reads the v1 records first. When they have no such version (`SnapshotNotFound`, or
 `SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
 `cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`, by
-`frame_record.resolve_frame`). The doors' dependencies bind `V2Files` only while
-`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`), so with
-both off a door answers its v1 refusal and reads no row. A failed read of the row answers
+`frame_record.resolve_frame`). The doors' dependencies bind `V2Files` when the store and the
+artefact store are live, and with none a door answers its v1 refusal. A failed read of the row answers
 `503`, as a failed spec read does. The row's `manifest` gives the version's facts as
 v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
 Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
@@ -107,7 +106,7 @@ def v1_or_v2[T](
 
     Raises:
         SpecRegistryUnavailable: The keyed v2 read had no connection free in time (retryable
-            503), with a v2 setting on (`v2_serving.v2_serving_enabled`).
+            503).
         SpecRegistryStoreError: The keyed v2 read failed otherwise (503), as the door answers a
             failed spec read.
     """

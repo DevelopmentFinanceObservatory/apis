@@ -27,7 +27,7 @@ The legs run in order over both stores, Datasets and Presentation:
    The leg names each task it skips because the previous tree lacks it.
 6. roll forward: the head's `migrate up` applies nothing, and its smoke passes over the rows
    the previous tree wrote.
-7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
+7. v2 refusal: the head seeds one row of each v2 state kind, and its
    check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
    trigger, a migration or a stated protection, the previous image lacks, or exits 0 when it lacks none. The codes are
    written out here, so a state check missing from the head's table fails the leg. The check's
@@ -182,17 +182,6 @@ TASK_ERROR = re.compile(
     r'"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed'
 )
 
-V2_SETTINGS = {
-    "DFO_V2_IDENTITY": "true",
-    "DFO_V2_KEEPING": "true",
-    "DFO_V2_DEFINITION_ROWS": "true",
-    "DFO_V2_COMPONENT_WRITES": "true",
-    "DFO_V2_LIVE_SLOT_PASS": "true",
-    "DFO_V2_MOUNT_SERVICE": "true",
-    "DFO_V2_MOUNT_DATASETS": "true",
-    "DFO_V2_MOUNT_JOBS": "true",
-    "DFO_V2_MOUNT_SEARCH": "true",
-}
 OFFLINE_SETTINGS = {
     "DFO_DATASETS_SURFACE": "1",
     "DFO_PRESENTATION_SURFACE": "1",
@@ -293,17 +282,16 @@ class Rehearsal:
             for store, codes in STATE_CODES.items()
         }
 
-    def env(self, *, v2: bool = False) -> dict[str, str]:
-        settings = {
+    def env(self) -> dict[str, str]:
+        return {
             **OFFLINE_SETTINGS,
             **self.store_env,
             "GRAPH_RELEASE_URI": (self.work / "release" / "releases").as_uri(),
             "RESOLVEKIT_CACHE_DIR": str(self.work / "resolvekit"),
         }
-        return {**settings, **V2_SETTINGS} if v2 else settings
 
-    def call(self, tree: Tree, args: Sequence[str], *, v2: bool = False) -> Ran:
-        return self.run(tree, args, self.env(v2=v2))
+    def call(self, tree: Tree, args: Sequence[str]) -> Ran:
+        return self.run(tree, args, self.env())
 
     def smoke(self, tree: Tree, state: Path, leg: str, *, others: bool = True) -> dict[str, int]:
         ran = self.call(tree, [str(AGENT), "smoke", str(state), tree.name])
@@ -483,7 +471,7 @@ def expect_refusals(
 
 def v2_refusal(r: Rehearsal) -> dict[str, int]:
     leg = "v2 refusal"
-    seeded = r.call(r.head, [str(AGENT), "seed-v2"], v2=True)
+    seeded = r.call(r.head, [str(AGENT), "seed-v2"])
     if seeded.code != 0:
         raise LegFailed(leg, f"the v2 seed failed: {seeded.err[-3000:]}")
     codes = r.state_codes()
@@ -494,7 +482,7 @@ def v2_refusal(r: Rehearsal) -> dict[str, int]:
 
 def queued_job_refusal(r: Rehearsal) -> dict[str, int]:
     leg = "v2 refusal with a queued job"
-    queued = r.call(r.head, [str(AGENT), "queue-v2-job"], v2=True)
+    queued = r.call(r.head, [str(AGENT), "queue-v2-job"])
     if queued.code != 0:
         raise LegFailed(leg, f"the queued v2 job failed: {queued.err[-3000:]}")
     codes = r.state_codes()[DATASETS]

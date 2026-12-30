@@ -289,10 +289,8 @@ def seeded(
         "GOOGLE_APPLICATION_CREDENTIALS": os.devnull,
     }.items():
         monkeypatch.setenv(name, value)
-    identity_runtime.opens_new_definitions.cache_clear()
     with release_service.singleton.isolated(), catalogue_service.singleton.isolated():
         yield names
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 # Slow: it builds and seeds two databases once, then runs every command over them.

@@ -36,8 +36,10 @@ import pytest
 from starlette import testclient
 from starlette.testclient import _TestClientTransport
 
+from dfo_apis.datasets.admission.classes import ClassAdmission
 from tests.apis._inline_reads import InlineReads
 from tests.apis.v2 import conformance
+from tests.class_admission import class_admission
 
 _REPORT = os.environ.get("DFO_V2_CONFORMANCE_REPORT", "")
 try:
@@ -230,6 +232,14 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         for part in parts:
             merged.write(part.read_text(encoding="utf-8"))
             part.unlink()
+
+
+@pytest.fixture(autouse=True)
+def bound_classes() -> Iterator[ClassAdmission]:
+    """Run each test under class admission, as every request of the API app runs. An app
+    `create_app` composed binds its own to its requests."""
+    with class_admission() as admission:
+        yield admission
 
 
 @pytest.fixture

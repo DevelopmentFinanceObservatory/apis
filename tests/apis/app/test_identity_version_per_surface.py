@@ -1,5 +1,4 @@
-"""One process issues identity version 1 on `/api` and version 2 on `/v2`, with
-`DFO_V2_IDENTITY` on. The requests run where no version is stated, so each surface states its
+"""One process issues identity version 1 on `/api` and version 2 on `/v2`. The requests run where no version is stated, so each surface states its
 own (`dfo_apis.stores.specs.issued`)."""
 
 from __future__ import annotations

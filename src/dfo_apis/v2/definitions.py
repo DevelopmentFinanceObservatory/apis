@@ -1,6 +1,5 @@
-"""Route 5, `POST /v2/datasets`: store a dataset definition. Part of the datasets group
-(`DFO_V2_MOUNT_DATASETS`), declared only while identity version 2 is on (`DFO_V2_IDENTITY`),
-since every form stores an identity version 2 id.
+"""Route 5, `POST /v2/datasets`: store a dataset definition. Part of the datasets group.
+Every form stores an identity version 2 id.
 
 The route runs the checks of `checks.json_body` without the `Origin` check, so any origin may
 post: a `Content-Type` other than `application/json` answers `415 unsupported_media_type` with

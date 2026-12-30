@@ -11,5 +11,4 @@ from scripts import contract_examples
 
 def test_the_examples_are_the_answers_the_offline_app_serves(monkeypatch: pytest.MonkeyPatch):
     # `main` sets the flag this process already runs with; the patch restores the environment.
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
     assert contract_examples.main(["--check"]) == 0

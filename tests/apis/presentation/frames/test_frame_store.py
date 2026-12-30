@@ -6833,15 +6833,7 @@ class _UnavailableV2Store:
         raise DatasetStoreConnectionError("the v2 store is down")
 
 
-@pytest.mark.parametrize("setting", ["true", None])
-def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failure_only_when_on(
-    monkeypatch, setting
-):
-    if setting is None:
-        monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    else:
-        monkeypatch.setenv("DFO_V2_KEEPING", setting)
-    monkeypatch.delenv("DFO_V2_MOUNT_DATASETS", raising=False)
+def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failure():
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     reference_writer = FakeReferenceWriter()
     store = build_store(
@@ -6863,14 +6855,9 @@ def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failur
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
     assert key in reference_writer.records
     assert store.load(frame_ref=frame_ref).frame
-    if setting is None:
-        # With both settings off a v1 release reads the id map and goes on as v1 did.
+    with pytest.raises(FrameUnavailable) as raised:
         store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-        assert key not in reference_writer.records
-    else:
-        with pytest.raises(FrameUnavailable) as raised:
-            store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-        assert raised.value.reason == "io"
+    assert raised.value.reason == "io"
 
 
 def posted_frame_fixture():

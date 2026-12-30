@@ -83,12 +83,11 @@ the `recover` task finishes or ends. `datasets-maintenance admin migrate-pins` a
 backfill-cited-frames` keep v1 pairs this way (`dfo_apis.maintenance.pin_migration`,
 `dfo_apis.maintenance.cited_frames`).
 
-`DFO_V2_KEEPING` (`v2_serving.keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
+Presentation's v1 pin and share doors go through `keep` for a v2 version
+(`dfo_apis.presentation.frames.pins`). On a
 v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
-releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
-readable and its `hold` rows end after the setting is turned off.
+releases of a v2 version go through `release`, which ends its `hold` rows.
 """
 
 from __future__ import annotations

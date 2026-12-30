@@ -16,7 +16,7 @@ import pytest
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.background_admission import HeadroomSemaphore
-from dfo_apis.datasets.admission.class_executor import ClassSeats, build_class_executor
+from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_data_tools.indexes.binding.release import bound_release
@@ -50,11 +50,12 @@ def test_acquire_leaving_takes_a_unit_only_above_the_headroom(units, held, headr
 
 
 @pytest.mark.parametrize(("held", "admitted"), [(0, True), (1, False)])
-def test_the_work_executor_seats_a_background_job_only_within_its_background_seats(held, admitted):
-    """With one background seat of three threads and `held` background jobs seated, a
-    background job runs only while its seat is free and is refused at once, never submitted,
+def test_an_executor_seats_a_background_job_only_on_its_background_threads(held, admitted):
+    """With one background thread beside three others and `held` background jobs seated, a
+    background job runs only while that thread is free and is refused at once, never submitted,
     otherwise. A foreground job takes a seat either way."""
-    executor = build_class_executor(3, "background", seats=ClassSeats(outside=2, background=1))
+    background = build_class_executor(1, "background")
+    executor = build_class_executor(3, "build", background=background)
     seats = [executor.take_seat(CallerClass.background) for _ in range(held)]
     ran: list[bool] = []
 
@@ -79,6 +80,7 @@ def test_the_work_executor_seats_a_background_job_only_within_its_background_sea
             assert seat is not None
             seat.release()
         executor.executor.shutdown(wait=True)
+        background.executor.shutdown(wait=True)
 
 
 @pytest.mark.parametrize(

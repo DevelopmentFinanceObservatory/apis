@@ -178,7 +178,7 @@ def test_an_answer_whose_second_pass_was_refused_stays_in_its_instance(refused, 
     """The answer keeps our pass's `no_observations` and warns of no refused bind, since the UN
     pass that was refused does not stand. Neither it nor a repeat in the same instance, with
     the layer-1 entry and the memo row gone, reaches the shared memo. With every bind accepted
-    the one run writes one row, and layer 2 serves the repeat."""
+    each run writes one row."""
     layer1_keys = set()
 
     def noting(**kwargs):
@@ -214,7 +214,7 @@ def test_an_answer_whose_second_pass_was_refused_stays_in_its_instance(refused, 
     for key in layer1_keys & set(cache._store):
         del cache._store[key]
     assert ask().status == part.status
-    assert len(llm.binds) == (4 if refused else 2)
+    assert len(llm.binds) == 4
     assert len(rows.writes) == (0 if refused else 2)
 
 
@@ -469,13 +469,13 @@ def test_foreign_payload_cannot_be_served_under_a_new_pin():
     asyncio.run(run())
 
 
-def test_changed_pin_cannot_reuse_old_layer_two(monkeypatch) -> None:
+def test_changed_pin_cannot_reuse_an_old_entry(monkeypatch) -> None:
     from dfo_apis.search.runtime.config import settings
 
     cache = ResponseCache()
     cache.durable = Memo(Rows())
     _run(make_request(QUERY_A), llm=PinnedReader(), cache=cache)
-    assert cache.stats().entries == 2
+    assert cache.stats().entries == 1
     monkeypatch.setattr(settings(), "engine_model", "new-pin")
     _run(make_request(QUERY_A), llm=PinnedReader(), cache=cache)
     assert cache.stats().hits == 0

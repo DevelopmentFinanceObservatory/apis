@@ -7,7 +7,7 @@ import itertools
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -61,7 +61,6 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_ROW,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
-from dfo_apis.stores.specs.runtime import opens_new_definitions
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.binding.release import current_release
@@ -987,15 +986,6 @@ def test_a_filter_and_a_compare_of_one_row_a_line_read_the_rows_as_stored(monkey
         assert len(summed) == 2
 
 
-@pytest.fixture
-def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Identity version 2 on, over the taxonomy the image ships."""
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    opens_new_definitions.cache_clear()
-    yield
-    opens_new_definitions.cache_clear()
-
-
 _CALCULATIONS_AT = Path(__file__).parents[4] / "fixtures" / "calculations"
 _CALCULATIONS = json.loads((_CALCULATIONS_AT / "several_variables.json").read_text())
 """Seven calculations over bases of several statistical variables: the definition of each input, the
@@ -1102,7 +1092,7 @@ def test_the_two_measures_of_headline_aid_are_one_line():
 
 
 @pytest.mark.parametrize("name", sorted(_CALCULATIONS))
-def test_a_base_of_several_variables_gives_version_1s_figures(name, v2_identity):
+def test_a_base_of_several_variables_gives_version_1s_figures(name):
     case, index = _CALCULATIONS[name], load_index(INDEX_FIXTURE)
     frames = {
         key: _base(definition, case["totals"][key], index)

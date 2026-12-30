@@ -508,25 +508,6 @@ def test_recover_asks_for_no_takedown_of_a_version_issued_again(store, jobs, buc
     assert [each.version_id for each in unwithdrawn_revocations(store)] == [family.root]
 
 
-_REFUSES_LIVE_SLOTS = upkeep._refuses_live_slots
-
-
-def test_a_second_takedown_passes_the_check_of_live_slots(
-    store, jobs, buckets, command, lift, family, monkeypatch
-):
-    """With no component pass scheduled the check plans the takedown by itself."""
-    monkeypatch.setattr(upkeep.component_live, "scheduling_enabled", lambda: False)
-    monkeypatch.setattr(upkeep, "_refuses_live_slots", _REFUSES_LIVE_SLOTS)
-    command(buckets, family.root)
-    lift(family.dataset, "--reissue", family.root, "--apply")
-    assert isinstance(_build(store, jobs, buckets, family.dataset, family.root), Published)
-
-    status, _ = command(buckets, family.root)
-    assert (status, _closed(store, family.root)) == (1, set())
-    command(buckets, family.root, again=True)
-    assert _closed(store, family.root) == {family.root}
-
-
 def _taken(lines: list[dict[str, object]], *, dry_run: bool) -> dict[str, object]:
     event = "datasets_takedown_planned" if dry_run else "datasets_version_taken_down"
     return next(line for line in lines if line["event"] == event)

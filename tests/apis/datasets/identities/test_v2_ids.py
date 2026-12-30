@@ -16,12 +16,6 @@ from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition, project_v
 PANEL = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 
 
-@pytest.fixture(autouse=True)
-def _version_2(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search and a definition post read a version 2 definition while it is enabled."""
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: True)
-
-
 def _definitions(value: object) -> Iterator[dict]:
     if isinstance(value, dict):
         if value.get("identity_version") == identity.IDENTITY_VERSION and "shape" in value:

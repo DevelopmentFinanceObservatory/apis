@@ -14,19 +14,15 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.contract import document
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import runtime_rules
-from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.answer.identity_entry import base_definition
-from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named
@@ -183,59 +179,6 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     named = asyncio.run(call(app, _base(dataset_id))).json()
     assert rig.describes == [False]
     assert "observations_withdrawn" in {w["code"] for w in named["parts"][0]["warnings"]}
-
-
-def test_with_identity_version_2_off_route_4_answers_a_base_alone(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch
-):
-    """The base and route 7 only read what is stored. A question would store the definitions it
-    names, so it is refused before it is charged, and so is an alternative of the base's answer
-    that names another dataset. No route takes an edit then, so neither answer offers one."""
-    other = "spec_" + "b" * 32
-    checked = base_module.project_checked
-
-    async def with_alternatives(*args: Any, **kwargs: Any) -> Projected:
-        projected = await checked(*args, **kwargs)
-        for part in projected.answer["parts"]:
-            part["alternatives"] = [
-                {"relation": "source", "label": "A", "dataset": {"id": other}},
-                {"relation": "ask", "label": "B", "ask": {"question": "ODA to Kenya"}},
-                *part.get("alternatives", []),
-            ]
-        return projected
-
-    dataset_id = GERMANY_TO_GUATEMALA.spec_id
-    on = _app(rig, Definitions(), Ledger())
-    offered = asyncio.run(call(on, _base(dataset_id))).json()["parts"][0]["alternatives"]
-    listed = _page(_options(TestClient(on), GERMANY_TO_GUATEMALA, "recipient"))
-    assert any("edit" in each for each in offered) and any(each["edits"] for each in listed)
-    monkeypatch.setattr(base_module, "project_checked", with_alternatives)
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: False)
-    definitions, ledger = Definitions(), Ledger()
-    app = _app(rig, definitions, ledger)
-
-    base = asyncio.run(call(app, _base(dataset_id)))
-    asked = [
-        asyncio.run(call(app, body, sse=sse))
-        for body in ({"question": "ODA to Kenya"}, {"parts": [{"variable_text": "ODA"}]})
-        for sse in (False, True)
-    ]
-    options = _options(TestClient(app), GERMANY_TO_GUATEMALA, "recipient")
-
-    assert base.status == 200, base.body
-    (part,) = base.json()["parts"]
-    assert part["dataset"]["id"] == dataset_id
-    first, *rest = part["alternatives"]
-    assert first["label"] == "B"
-    assert rest and not any("edit" in each for each in rest)
-    refused = [each for each in rest if each.get("available") is False]
-    assert {each["reason"] for each in refused} >= {"service_unavailable"}
-    assert definitions.written == {dataset_id}
-    assert [(r.status, r.json()["code"]) for r in asked] == [(503, "service_unavailable")] * 4
-    assert {r.headers["retry-after"] for r in asked} == {"3600"}
-    assert (rig.llm.calls, ledger.counted) == ([], [])
-    assert [each["id"] for each in _page(options)] == [each["id"] for each in listed]
-    assert not any(each["edits"] for each in _page(options))
 
 
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):

@@ -1,8 +1,8 @@
 """Compose the API surfaces onto `dfo_data_tools.platform`.
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
-and `DFO_PRESENTATION_SURFACE` gate the other surfaces.
-`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH` mount one `/v2` route group apiece (`dfo_apis.v2`). With all four off, `/v2` is not served. The
+and `DFO_PRESENTATION_SURFACE` gate the other surfaces, and with them the `/v2` route groups that
+read them (`v2_route_groups`). The service group mounts on every API app. The
 search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
@@ -29,7 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Response
 from pydantic import field_validator
@@ -52,7 +52,6 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.serving.operations.jobs import Job
     from dfo_apis.datasets.serving.operations.task_client import TaskClient
     from dfo_apis.graph.reads.deps import GraphDepsCell
-    from dfo_apis.stores.specs.issued import IdentityVersion
 
 logger = logging.getLogger(__name__)
 
@@ -78,13 +77,6 @@ class _SurfaceFlags(BaseSettings):
     warm_before_ready: bool = False
     public_edge: bool = False
     startup_timings: bool = False
-    v2_mount_service: bool = False
-    v2_mount_datasets: bool = False
-    v2_mount_jobs: bool = False
-    v2_mount_search: bool = False
-    v2_mount_graph: bool = False
-    v2_mount_components: bool = False
-    admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
         "datasets_surface",
@@ -95,12 +87,6 @@ class _SurfaceFlags(BaseSettings):
         "warm_cold_fallback",
         "warm_before_ready",
         "startup_timings",
-        "v2_mount_service",
-        "v2_mount_datasets",
-        "v2_mount_jobs",
-        "v2_mount_search",
-        "v2_mount_graph",
-        "v2_mount_components",
         mode="before",
     )
     @classmethod
@@ -131,8 +117,8 @@ class DatasetsLink:
 
         Raises:
             DepsNotStarted: The Datasets surface's lifespan has not started.
-            RuntimeError: The Datasets surface does not keep v2 versions (`DFO_V2_KEEPING`
-                was off at its start).
+            RuntimeError: The Datasets surface has no keeping deps, since its store or artefact
+                store is not live.
         """
         from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
         from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
@@ -237,29 +223,27 @@ _GATED_SURFACES: tuple[_GatedSurface, ...] = (
 )
 
 
-_V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
-    ("v2_mount_service", "service"),
-    ("v2_mount_datasets", "datasets"),
-    ("v2_mount_jobs", "jobs"),
-    ("v2_mount_search", "search"),
-    ("v2_mount_graph", "graph"),
-    ("v2_mount_components", "components"),
+_V2_GROUP_SURFACES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("service", ()),
+    ("datasets", ("datasets_surface",)),
+    ("jobs", ("datasets_surface",)),
+    ("search", ("datasets_surface",)),
+    ("graph", ("graph_surface",)),
+    ("components", ("datasets_surface", "presentation_surface")),
 )
+"""The `/v2` route groups in mount order, each with the surfaces whose dependencies it reads.
+The search group stores definitions and checks edits through the Datasets surface."""
 
 
 def v2_route_groups() -> tuple[str, ...]:
-    """The `/v2` route groups (`dfo_apis.v2.mount.RouteGroup` values) whose mount settings are
-    on, in mount order."""
+    """The `/v2` route groups (`dfo_apis.v2.mount.RouteGroup` values) whose surfaces are all on,
+    in mount order."""
     flags = _SurfaceFlags()
-    return tuple(group for flag, group in _V2_GROUP_FLAGS if getattr(flags, flag))
-
-
-def question_version() -> IdentityVersion:
-    """The identity version new questions are answered at: 2 once `/v2` search is mounted and
-    takes them (`DFO_V2_MOUNT_SEARCH` and `DFO_V2_IDENTITY`), and `spec1` while `/api` does."""
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
-
-    return 2 if "search" in v2_route_groups() and opens_new_definitions() else "spec1"
+    return tuple(
+        group
+        for group, surfaces in _V2_GROUP_SURFACES
+        if all(getattr(flags, surface) for surface in surfaces)
+    )
 
 
 def all_surfaces() -> list[Surface]:
@@ -305,7 +289,6 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
-            first_search_version=question_version(),
             # Cloud Run sets `K_SERVICE` on every service. Local runs, the gates and Cloud Run
             # jobs have none, so they ask no search of their own.
             first_search=bool(os.environ.get("K_SERVICE")),
@@ -373,9 +356,9 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
     share the platform's RFC 9457 envelope, code registry, and trace id, and the API app serves
     `GET /internal/refresh` (`install_serving_refresh`). When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
-    surface resolves callers under, read once. The service app refuses to build with a
-    setting that does nothing (`dfo_apis.v2.runtime.refuse_idle_settings`). `task_client`
-    replaces the live one the Datasets surface creates tasks with.
+    surface resolves callers under, read once. The service app bounds its concurrent work by
+    class (`install_class_admission`). `task_client` replaces the live one the Datasets surface
+    creates tasks with.
 
     Logs `apis_startup_begin` as the process starts building the app and `apis_app_built`
     with the build's duration. The surfaces' startup loads take most of that time.
@@ -405,29 +388,26 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             on_close=close_passes,
         )
     else:
-        from dfo_apis.v2.runtime import refuse_idle_settings
+        from dfo_apis.datasets.admission.classes import install_class_admission
+        from dfo_apis.datasets.admission.principals import Principals
+        from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
+        from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 
         groups = v2_route_groups()
-        refuse_idle_settings(components_mounted="components" in groups)
-        component_writes = False
-        if "components" in groups:
-            from dfo_apis.stores.database.component_live import ComponentWriteSettings
-
-            component_writes = ComponentWriteSettings().v2_component_writes
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None
         graph_deps = None
-        if "graph" in groups and flags.graph_surface:
+        if flags.graph_surface:
             from dfo_apis.graph.reads.deps import GraphDepsCell
 
             graph_deps = GraphDepsCell()
-        if flags.datasets_surface or flags.presentation_surface or flags.v2_mount_search:
+        if flags.datasets_surface or flags.presentation_surface:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
         grant_settings = settings
-        if grant_settings is None and flags.v2_mount_graph:
+        if grant_settings is None and flags.graph_surface:
             from dfo_apis.datasets.runtime.config import PrincipalSettings
 
             grant_settings = PrincipalSettings()
@@ -439,36 +419,23 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             check_settings(principals=grant_settings, caller=edge_caller)
         if flags.datasets_surface:
             link = datasets_link()
-        v2: FastAPI | None = None
-        v2_reads: tuple[str, ...] = ()
-        v2_headers: tuple[str, ...] = ()
-        if groups:
-            from dfo_apis.datasets.admission.principals import Principals
-            from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
-            from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
-
-            # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
-            # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS`
-            # allow-list.
-            v2 = build_v2_app(
-                [RouteGroup(group) for group in groups],
-                datasets_deps=link.cell if link is not None else None,
-                component_writes=component_writes,
-                search_deps=search_deps,
-                read_principals=Principals.resolve(settings=grant_settings)
-                if (flags.v2_mount_search or flags.v2_mount_graph) and grant_settings is not None
-                else None,
-                graph_deps=graph_deps,
-                allowed_origins=parse_cors_origins(),
-                shared_class_admission=True,
-            )
-            # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
-            # OpenAPI documents included, allows any origin, and browser scripts read the
-            # `/v2` rate headers.
-            v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
+        # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
+        # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
+        v2 = build_v2_app(
+            [RouteGroup(group) for group in groups],
+            datasets_deps=link.cell if link is not None else None,
+            search_deps=search_deps,
+            read_principals=Principals.resolve(settings=grant_settings)
+            if ("search" in groups or "graph" in groups) and grant_settings is not None
+            else None,
+            graph_deps=graph_deps,
+            allowed_origins=parse_cors_origins(),
+            shared_class_admission=True,
+        )
+        v2_headers = RATE_LIMIT_HEADERS
         cors_methods = ("GET", "POST", "OPTIONS")
         cors_headers = ("Content-Type", CLIENT_HEADER)
-        if component_writes:
+        if "components" in groups:
             cors_methods = (*cors_methods, "PATCH", "DELETE")
             cors_headers = (*cors_headers, "Authorization", "If-Match", "Idempotency-Key")
             v2_headers = (*v2_headers, "ETag", "Location")
@@ -485,15 +452,17 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             cors_origins=parse_cors_origins(),
             cors_methods=cors_methods,
             cors_headers=cors_headers,
+            # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
+            # OpenAPI documents included, allows any origin, and browser scripts read the
+            # `/v2` rate headers.
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
-            public_paths=v2_reads,
-            # Owner reads still need a visitor token while writes are frozen.
+            public_paths=public_read_paths(v2),
+            # An owner's reads name the visitor by token from any origin.
             public_read_headers=("Authorization",) if "components" in groups else (),
             title="DFO APIs",
             version="1.0",
         )
         if flags.public_edge:
-            from dfo_apis.datasets.admission.principals import Principals
             from dfo_apis.public_edge import RequireServiceAccount
 
             assert grant_settings is not None  # refused above without the settings it needs
@@ -505,14 +474,13 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         if grant_settings is not None and grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
-                Principals,
                 service_account_unavailable_response,
             )
             from dfo_apis.v2.mount import serves_path
             from dfo_apis.v2.problems import problem_response
 
             def service_account_unavailable(path: str, detail: str) -> Response:
-                if v2 is not None and serves_path(v2, path):
+                if serves_path(v2, path):
                     return problem_response("service_unavailable", detail=detail)
                 return service_account_unavailable_response(detail)
 
@@ -521,16 +489,10 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
                 principals=Principals.resolve(settings=grant_settings),
                 unavailable=service_account_unavailable,
             )
-        if v2 is not None:
-            from dfo_apis.v2.mount import mount_v2
-
-            mount_v2(app, v2)
-        if flags.admission == "classes":
-            from dfo_apis.datasets.admission.classes import install_class_admission
-
-            install_class_admission(app)
+        mount_v2(app, v2)
+        install_class_admission(app)
         install_serving_refresh(app)
-        if graph_deps is not None and flags.v2_mount_service and flags.v2_mount_search:
+        if graph_deps is not None and "search" in groups:
             from dfo_apis.readiness import install_readiness_probes
 
             install_readiness_probes(app, graph_deps)

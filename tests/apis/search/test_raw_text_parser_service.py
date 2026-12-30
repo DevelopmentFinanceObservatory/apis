@@ -452,9 +452,9 @@ def test_a_malformed_field_does_not_lose_the_reading(monkeypatch, service) -> No
 
 def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
     """A fallback reading made while the parser failed is stored under no parser key: the
-    next request, which the parser reads, misses both layers, and its repeat hits layer 1.
-    With no service configured, the fallback misses the parser's layer-1 entry and is served
-    its own reading's layer-2 entry, then its own layer-1 entry."""
+    next request, which the parser reads, misses, and its repeat hits layer 1.
+    With no service configured, the fallback misses the parser's layer-1 entry, and its
+    repeat is served its own."""
     sent = _serve(monkeypatch, httpx.Response(503), _ok(_target()))
     cache = ResponseCache()
     outcomes = []
@@ -474,7 +474,7 @@ def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
         ("miss", _FALLBACK_READER),
         ("miss", _PARSER_READER),
         ("hit layer1", _PARSER_READER),
-        ("hit layer2", _FALLBACK_READER),
+        ("miss", _FALLBACK_READER),
         ("hit layer1", _FALLBACK_READER),
     ]
 

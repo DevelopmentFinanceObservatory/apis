@@ -834,7 +834,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     from dfo_apis.maintenance import cli, upkeep
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
-    given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
+    given |= {"source_corrected": True, "time_limit": 90}
     given |= {"serving": _COMMIT, "accept_other_image": True, "again": True}
     analysis, version = "ops_" + "a" * 32, "ocv_" + "b" * 32
     given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
@@ -1156,7 +1156,7 @@ def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
 _FIGURE = "Aid rose to 812"
 
 
-@pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
+@pytest.mark.parametrize("draws", [True, False], ids=["moved", "fell-back"])
 @pytest.mark.usefixtures("saved_card_reader")
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
@@ -1164,8 +1164,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     """The slot pass has moved the share to `_HEAD` and the component pass has not run when
     `_DERIVED` is taken down. The takedown queues that pass and leaves the slot up, closed at its
     own address and absent from the public list. The repeat finds it moved, or withdraws it when
-    the pass could not draw `_HEAD`. With no pass scheduled the takedown refuses with the
-    dry run's count and writes nothing, until the flag accepts the slot's withdrawal.
+    the pass could not draw `_HEAD`.
 
     A pass job that failed did not try the slot, so the repeat queues it again. The share and its
     card have a title stating a figure, which the share's page and the slot's two addresses give
@@ -1202,7 +1201,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         return plan
 
     plan = planned()
-    assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (1, 0)
+    assert plan["live_slots_lost"] == 1
     _publish_head(store, copies)
     slot_deps = _slot_pass_deps(monkeypatch, presentation, store, copies, frames)
     assert slot_pass.switch_slot(share_id, 1, _HEAD, slot_deps) is slot_pass.Switch.SWITCHED
@@ -1213,52 +1212,17 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
         return line
 
-    for writes, count in (("true", 0), ("false", 1)):
-        monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", writes)
-        plan = planned()
-        assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (0, count)
-        assert ("live_slots_unscheduled_next" in plan) is (count > 0)
-    if draws is None:
-        status, [refused] = run(source_corrected=True, time_limit=90)
-        assert (status, refused["event"]) == (1, "datasets_maintenance_failed")
-        assert refused["live_slots_unscheduled"] == 1
-        assert refused["live_slots_unscheduled_next"] == plan["live_slots_unscheduled_next"]
-        # The command keeps every choice the refused run was given.
-        assert " --source-corrected " in refused["command"]
-        assert " --time-limit=90 " in refused["command"]
-        assert refused["command"].endswith(" --withdraw-live-slots")
-        with store.transaction() as tx:
-            assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
-        with monkeypatch.context() as broken:
-            broken.setattr(upkeep, "_drawn_rows", MagicMock(side_effect=OSError))
-            status, [unread] = run()
-        assert (status, unread["live_slots_unscheduled"]) == (1, None)
-        with store.transaction() as tx:
-            assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
-
-        # The slot could be moved only after the check had let the run go on.
-        with monkeypatch.context() as late:
-            late.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
-            status, lines = run()
-        [left] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
-        assert (status, left["live_slots_unscheduled"]) == (1, 1)
-        assert left["failed_component_withdrawals"] == [slot]
-        [unfinished] = [line for line in lines if line["event"] == "datasets_takedown_unfinished"]
-        assert plan["live_slots_unscheduled_next"] in unfinished["next"]
-        assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
-
-        line = taken_down(withdraw_live_slots=True)
-        assert (line["live_slots_unscheduled"], line["components_moving"]) == (1, [])
-        assert slot in line["components_withdrawn"]
-        assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is not None
-        assert taken_down()["live_slots_unscheduled"] == 0
+    plan = planned()
+    assert plan["live_slots_lost"] == 0
+    with monkeypatch.context() as broken:
+        broken.setattr(upkeep, "_drawn_rows", MagicMock(side_effect=OSError))
+        status, lines = run(dry_run=True)
+    [unread] = [line for line in lines if line["event"] == "datasets_takedown_planned"]
+    assert (status, unread["live_slots_lost"]) == (1, None)
+    assert "OSError" in unread["live_slots_unread"]
 
     with store.transaction() as tx:
         assert not tx.fetch_all("SELECT 1 FROM datasets.operation WHERE kind = 'component_pass'")
-    if draws is None:
-        return
-
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.v2_component SET listed = true WHERE id = %s", (page,))
     client = _component_client(store, presentation, tmp_path)
@@ -1272,7 +1236,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         assert client.get(f"/v2/components/{component}").json()["title"] == _FIGURE
     assert listed_titles() == {page: _FIGURE}
     line = taken_down()
-    assert (line["live_slots_unscheduled"], line["components_moving"]) == (0, [slot])
+    assert line["components_moving"] == [slot]
     assert slot not in line["components_withdrawn"]
     assert line["failed_component_withdrawals"] == []
     assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
@@ -1336,7 +1300,6 @@ def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdra
     names the first takedown."""
     from dfo_apis.maintenance import upkeep
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     share_id = "liveOneA"
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -1852,7 +1815,6 @@ def _component_client(store, presentation, tmp_path):
             [RouteGroup.COMPONENTS],
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
-            component_writes=True,
             legacy_frames=SavedFrames(),
         )
     )
@@ -2431,7 +2393,7 @@ def test_a_list_leaves_out_the_titles_that_the_shares_routes_leave_out(
     assert _listed_titles(client) == {pages[share]: given[share] for share in shares}
 
     if by == "takedown":
-        run(withdraw_live_slots=True)
+        run()
     else:
         _withdraw_lines(capsys, mapping.mapped_component_id(presentation, map_fixtures._CARD))
     listed = _listed_titles(client)
@@ -2599,7 +2561,7 @@ def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
 
     assert titles() == (title, title)
     if by == "takedown":
-        _, lines = run(withdraw_live_slots=True)
+        _, lines = run()
         named = {
             share
             for line in lines

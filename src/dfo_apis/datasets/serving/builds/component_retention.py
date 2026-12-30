@@ -519,20 +519,10 @@ def _update_live_subscription(
     )
     dataset = v2_versions.get_dataset(tx, dataset_id)
     latest = dataset.latest_version if dataset else None
-    if component_live.scheduling_enabled() and latest and latest not in (drawn_on, checked_on):
+    if latest and latest not in (drawn_on, checked_on):
         insert_pass_job(
             tx, dataset=dataset_id, version_id=latest, kind="component_pass", rewind_to=cursor - 1
         )
-
-
-@dataclass(frozen=True, slots=True)
-class SlotMoves:
-    """The live slots a takedown need not withdraw. The component pass moves the `moving` ones.
-    It could move the `unscheduled` ones too, but no pass is scheduled
-    (`component_live.scheduling_enabled`), so a takedown withdraws them."""
-
-    moving: frozenset[str] = frozenset()
-    unscheduled: frozenset[str] = frozenset()
 
 
 def moving_components(
@@ -541,7 +531,7 @@ def moving_components(
     *,
     versions: Collection[str],
     job: Literal["add", "plan", "live"],
-) -> SlotMoves:
+) -> frozenset[str]:
     """Which of the live `component_ids`, drawn on one of the `versions` a takedown withdraws, the
     component pass can move to their dataset's head. The head must stand and be none of
     `versions`, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor
@@ -549,11 +539,10 @@ def moving_components(
     is queued again.
 
     `add` adds the pass job of each head, or joins the live one. `plan` answers as `add` would and
-    writes nothing, before the withdrawal too. With `live` only a component whose job is live is
-    `moving`. No job is added while passes are not scheduled."""
+    writes nothing, before the withdrawal too. With `live` only a component whose job is live
+    counts."""
     if not component_ids or not component_live.present(tx):
-        return SlotMoves()
-    scheduled = component_live.scheduling_enabled()
+        return frozenset()
     rows = tx.fetch_all(
         "SELECT s.component_id, s.pass_id, s.dataset_id, s.drawn_on, "
         "d.latest_version AS head "
@@ -589,9 +578,9 @@ def moving_components(
                 ),
             )
             assert found is not None
-            if not found["live"] and (found["tried"] or (scheduled and job == "live")):
+            if not found["live"] and (found["tried"] or job == "live"):
                 continue
-            if scheduled and job == "add":
+            if job == "add":
                 # The first row of a dataset has its lowest cursor, so the job visits them all.
                 insert_pass_job(
                     tx,
@@ -602,8 +591,7 @@ def moving_components(
                 )
                 added.add((dataset, head))
         movable.add(cast(str, row["component_id"]))
-    found_slots = frozenset(movable)
-    return SlotMoves(moving=found_slots) if scheduled else SlotMoves(unscheduled=found_slots)
+    return frozenset(movable)
 
 
 def waiting_components(tx: Transaction, versions: Collection[str]) -> list[str]:

@@ -261,7 +261,6 @@ def deployed_principal_client(monkeypatch, source):
         return _ACCOUNT
 
     monkeypatch.setattr(LiveOidcVerifier, "verified_email", verify)
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", source)
     monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", _AUDIENCE)

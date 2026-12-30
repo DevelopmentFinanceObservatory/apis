@@ -550,9 +550,7 @@ def _publish(
                 pass_job = insert_pass_job(
                     tx, dataset=built.dataset_id, version_id=built.version_id
                 )
-            if component_live.scheduling_enabled() and component_live.has_subscribers(
-                tx, built.dataset_id
-            ):
+            if component_live.has_subscribers(tx, built.dataset_id):
                 component_pass_job = insert_pass_job(
                     tx, dataset=built.dataset_id, version_id=built.version_id, kind="component_pass"
                 )

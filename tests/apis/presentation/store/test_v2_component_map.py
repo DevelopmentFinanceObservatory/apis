@@ -101,13 +101,6 @@ pg = pytest.mark.skipif(
 _CARD = "cmp_legacy"
 
 
-def test_periodic_mapping_is_off_by_default(monkeypatch):
-    monkeypatch.delenv("DFO_V2_MOUNT_COMPONENTS", raising=False)
-    assert not mapping.mapping_enabled()
-    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
-    assert mapping.mapping_enabled()
-
-
 def _card_revision(
     presentation,
     revision,

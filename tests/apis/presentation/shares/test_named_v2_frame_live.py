@@ -1,5 +1,5 @@
 """Test a share's named reads and history on a frame only `datasets.v2_version` records, with
-the v1 records and the v2 row in the same live dataset store and `DFO_V2_KEEPING` off."""
+the v1 records and the v2 row in the same live dataset store."""
 
 from __future__ import annotations
 
@@ -32,12 +32,10 @@ pytestmark = [
 
 @pytest.fixture
 def door(
-    release_registry: FakeReleaseRegistry, monkeypatch
+    release_registry: FakeReleaseRegistry,
 ) -> Iterator[tuple[ShareOperations, LiveDatasetStore]]:
     """The shares door reading retention through a live snapshot reader over a dataset store
-    whose v1 records hold no version, with every v2 setting off."""
-    for name in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS", "DFO_V2_LIVE_SLOT_PASS"):
-        monkeypatch.delenv(name, raising=False)
+    whose v1 records hold no version."""
     pool = ConnectionPool(connect=connect_live, size=2)
     try:
         store = LiveDatasetStore(connections=pool)

@@ -62,7 +62,7 @@ from typing import Any, NamedTuple
 
 from dfo_apis.datasets.execution.v2_jobs import ANONYMOUS_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
-from dfo_apis.datasets.serving.builds.share_holds import live_shares, live_slot_pass_enabled
+from dfo_apis.datasets.serving.builds.share_holds import live_shares
 from dfo_apis.stores.database import component_live, dataset_blocks, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -293,12 +293,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         stale = _with_followers(to_mark, followers)
         shares = live_shares(tx, stale)
         components = component_live.subscribed(tx, stale)
-    live: set[str] = set()
-    if live_slot_pass_enabled():
-        live.update(shares)
-    if component_live.scheduling_enabled():
-        live.update(components)
-    live -= blocked
+    live = {*shares, *components} - blocked
     return Plan(
         selected=len(to_mark & matched),
         derived=len(to_mark - matched),

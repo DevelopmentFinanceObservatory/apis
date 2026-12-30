@@ -47,7 +47,6 @@ from tests.apis.presentation.shares.test_slot_pass_live import (
     _DATASET,
     _O,
     World,
-    _KeepingPins,
 )
 from tests.apis.retention.invariants import gate_sound, slot_violations
 from tests.apis.retention.operations import SLOT_OPERATIONS, SlotEnv
@@ -448,21 +447,17 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert kept == []
 
 
-@pytest.mark.parametrize("unkept", ["setting-off", "v1-card-frame"])
 def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_holds(
-    world: World, monkeypatch: pytest.MonkeyPatch, unkept: str
+    world: World, monkeypatch: pytest.MonkeyPatch
 ):
-    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot:
-    with the setting off, or a card frame the slot pass reads as no v2 version. The slot's
+    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot,
+    whose card frame it reads as no v2 version. The slot's
     served frame is then cited under no holder of its own and kept for `cited-frames`. After
     `reconcile-slot-holds` ends the slot's holds, the gate still passes every pair."""
     [holder] = world.live_slots(1)
     job = world.publish(_A, minutes=1).pass_job
     assert job is not None and world.run(job).completed
-    if unkept == "setting-off":
-        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "0")
-    else:
-        monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
+    monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
 
     backfill = _backfill(world)
 
@@ -473,7 +468,6 @@ def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_ho
         copies=world.copies,
         task_client=FakeTaskClient(),
         presentation=world.presentation,
-        pins=lambda: _KeepingPins(world),
         job_store=world.jobs,
     )
     assert world.holds()[holder] == []

@@ -1,5 +1,5 @@
-"""The datasets and versions route group: routes 6 and 8 to 11, mounted by
-`DFO_V2_MOUNT_DATASETS`.
+"""The datasets and versions route group: routes 6 and 8 to 11, mounted with the Datasets
+surface.
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
@@ -52,8 +52,8 @@
   count of files (`admission.Admission.count_file`), and past the limit the file answers `429
   allowance_exhausted`. A page of rows and a refusal add nothing. A recorded object missing
   from the bucket answers
-  `410 version_expired` with the rebuild request before any URL is signed, and a page past the
-  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. Each format is read
+  `410 version_expired` with the rebuild request before any URL is signed, and a request that
+  finds every page seat of the instance busy (`work.page_handler`) `503 capacity_exhausted`. Each format is read
   from the stored file `v2_versions.STORED_KEYS` names: `parquet` is the named Parquet, and `frame`
   the canonical frame whose rows the version id is computed from. `parquet`, `json` and `xlsx` of a
   version with no named Parquet answer `503 service_unavailable` with cause `file_pending`
@@ -114,7 +114,6 @@ import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_analysis_engine.definition.as_input import as_input
-from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.builds.base_definitions import variables_between_parties
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
@@ -205,7 +204,6 @@ PAGE_SIZE_MAX = 500
 # A version reference needs a purge tag. Keep the header below 8 KiB even for a
 # request for 500 references. The next link retains the requested page size.
 _VERSION_REFS_PER_PAGE = 200
-PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -475,7 +473,7 @@ def datasets_router(
             # The build of a request with no free wait goes to the worker.
             nonlocal held
             if not background and deadline is not None and time.monotonic() < deadline:
-                held = waiting.enter_context(wait_slot(runtime.waits, caller))
+                held = waiting.enter_context(wait_slot(caller))
             return deadline if held else None
 
         try:
@@ -519,7 +517,7 @@ def datasets_router(
                         headers["Preference-Applied"] = f"wait={wait}"
                 elif not background and deadline is None:
                     # `wait=0` holds an open wait only to say it applied it.
-                    with wait_slot(runtime.waits, caller) as admitted_wait:
+                    with wait_slot(caller) as admitted_wait:
                         if admitted_wait:
                             headers["Preference-Applied"] = "wait=0"
             finally:
@@ -1002,27 +1000,17 @@ def _frame_view(
         raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
     size = version.files["parquet"].bytes
-    pages = (
-        runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
-    )
     try:
-        with pages as admitted:
-            if not admitted:
-                raise ProblemError(
-                    "capacity_exhausted",
-                    detail="Every frame reader is busy.",
-                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
-                )
-            with runtime.request_scope(), runtime.files.open(tier, name, size=size) as stream:
-                return frame_view(
-                    stream,
-                    version=version,
-                    dimension=dimension,
-                    query=query,
-                    datasets=runtime.store,
-                    enrichment=runtime.enrichment,
-                    price_basis=version_price_basis(version),
-                )
+        with runtime.request_scope(), runtime.files.open(tier, name, size=size) as stream:
+            return frame_view(
+                stream,
+                version=version,
+                dimension=dimension,
+                query=query,
+                datasets=runtime.store,
+                enrichment=runtime.enrichment,
+                price_basis=version_price_basis(version),
+            )
     except ObjectMissing:
         raise _expired(version, what="frame") from None
     except MemoryError:
@@ -1099,30 +1087,17 @@ def _json_rows(
 ) -> Response:
     """A page of the version's rows, read from the row groups of its named Parquet that contain
     them, so every page states the names the file has and no page reads the graph. A Parquet
-    object missing from the bucket answers `410 version_expired` with the rebuild request, and a
-    read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
+    object missing from the bucket answers `410 version_expired` with the rebuild request."""
     offset = _row_offset(page_token, version)
     tier, object_name = file_location(version, "data")
     size = version.files["data"].bytes
     try:
-        pages = (
-            runtime.page_reads.holding()
-            if current_classes() is None
-            else contextlib.nullcontext(True)
-        )
-        with pages as admitted:
-            if not admitted:
-                raise ProblemError(
-                    "capacity_exhausted",
-                    detail="Every row-page read on this instance is busy.",
-                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
-                )
-            with (
-                runtime.request_scope(),
-                runtime.files.open(tier, object_name, size=size) as source,
-            ):
-                table, total = page_table(source, offset=offset, page_size=page_size)
-                rows = table.to_pylist()
+        with (
+            runtime.request_scope(),
+            runtime.files.open(tier, object_name, size=size) as source,
+        ):
+            table, total = page_table(source, offset=offset, page_size=page_size)
+            rows = table.to_pylist()
     except ObjectMissing:
         raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}

@@ -1344,16 +1344,13 @@ def _store_v2(store, definition: dict) -> str:
 
 @pytest.fixture
 def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Identity version 2 on, over the contract's fixture taxonomy."""
+    """The identity rules over the contract's fixture taxonomy."""
     taxonomy = identity_runtime.Taxonomy.model_validate_json(
         (_CONTRACT / "taxonomy.fixture.json").read_bytes()
     )
     rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
     yield
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 @pytest.mark.parametrize(
@@ -1372,8 +1369,6 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     packaged = Path(identity_runtime.__file__).with_name("taxonomy")
     rules = identity_runtime.load_rules(packaged)
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
     aid = composite_mint._dac2a_oda_identity("Net") | {
         "facets": {"provenance": {"state": "value", "ref": composite}},
         "requested_window": {"kind": "latest"},

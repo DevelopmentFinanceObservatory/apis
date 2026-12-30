@@ -1,7 +1,7 @@
 """Read the scope a user states in words: explicit scope entries and the total intent.
 
 Pure and deterministic: the same text always reads the same entries, which the response
-cache's layer-2 keys rely on (`response_cache_keys.interpreted_key`, `parsed_key`).
+cache's layer-2 key relies on (`response_cache_keys.parsed_key`).
 
 Two axes are read:
 
@@ -351,8 +351,7 @@ def part_scope_intakes(
     request of several reads each part's text. The text is read normalised
     (`normalise.normalise_query`), and every text origin of the part indexes it
     (`ScopeIntake.text`), so requests the response cache serves alike (layer 1 by the
-    normalised query, layer 2 by a single part's whitespace-collapsed query or by each
-    part's text) point at the same words. Every part also takes every `carried` entry,
+    normalised query, layer 2 by each part's text) point at the same words. Every part also takes every `carried` entry,
     which attaches to it by axis and concept once its binders have run
     (`ScopeState.attached`)."""
     raw = [message] if len(part_texts) == 1 and message is not None else part_texts

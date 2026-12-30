@@ -508,8 +508,7 @@ jobs:
           # Head's code registers the datasets the corpus posts back, in each
           # database.
           seed() {
-            DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
-              uv run python scripts/stage_eval_resubmits.py
+            DATASET_STORE_DATABASE="$1" uv run python scripts/stage_eval_resubmits.py
           }
           if ! seed datasets_head; then
             echo "::error::The corpus resubmits did not register in the head database."
@@ -574,6 +573,7 @@ jobs:
             fi
           done
 
+          # The base tree can be a build that reads these. The head tree reads none.
           export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
           export DFO_V2_IDENTITY=true
           export RECORDS_PRINCIPAL=eval-records-ci-only

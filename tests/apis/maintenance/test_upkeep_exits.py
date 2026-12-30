@@ -176,8 +176,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         return run
 
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
-    monkeypatch.setattr(upkeep, "live_slot_pass_enabled", lambda: True)
-    monkeypatch.setattr(upkeep, "mapping_enabled", lambda: True)
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
     for name in _RECOVER_STEPS:
         monkeypatch.setattr(upkeep, name, recorded(name))
     return ran

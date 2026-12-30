@@ -13,7 +13,6 @@ import re
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
-from urllib.parse import quote
 
 from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
@@ -51,7 +50,6 @@ from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
-from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from dfo_data_tools.platform.vocabulary.roles import (
     COUNTRY_NOUN,
     FlowFamily,
@@ -394,7 +392,7 @@ def _open_dimension(
         wire["undeclared_variables"] = dimension.undeclared_variables
     wire["top"] = top
     wire["more"] = len(dimension.values) - len(top)
-    wire["values"] = values_link(record, dimension.property)
+    wire["values"] = version_link(record.id, record.content_version)
     if (kinds := _party_kinds(record, dimension, words, path)) is not None:
         wire["party_kinds"] = kinds
     return wire
@@ -939,7 +937,7 @@ def _read_inputs(record: DescriptionRecord, variable: str | None) -> set[str]:
 
 def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     """A computed version's input as a source at `path`: its id as `ref`, its label, its
-    content version and the link to its description, which on `/v2` is the version itself. An input
+    content version and the link to the version, which has its description. An input
     whose id is unknown has `ref: null` with a gap and no link."""
     source: Wire = {
         "ref": version.id,
@@ -949,8 +947,7 @@ def input_source(version: InputVersion, words: Words, *, path: str) -> Wire:
     if version.id is None:
         words.gap(f"{path}.ref")
     else:
-        link = version_link(version.id, version.content_version, v2=words.v2)
-        source["description"] = link if words.v2 or emits_v2_paths() else f"{link}/description"
+        source["description"] = version_link(version.id, version.content_version)
     return source
 
 
@@ -1062,7 +1059,7 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
         "publisher": words.known(_publisher(source.ref, words.vocabulary), f"{path}.publisher"),
         "licence": words.known(source.licence, f"{path}.licence"),
         "series": words.known(series, f"{path}.series"),
-        "documentation": documentation_link(source.ref, v2=words.v2),
+        "documentation": documentation_link(source.ref),
     }
 
 
@@ -1130,9 +1127,9 @@ def party_counts(records: Iterable[DescriptionRecord], vocabulary: Vocabulary) -
     }
 
 
-def documentation_link(ref: str, *, v2: bool = False) -> str:
+def documentation_link(ref: str) -> str:
     """The Graph API route of the document of the source `ref` names."""
-    return source_documentation_path(ref, v2=v2 or emits_v2_paths())
+    return source_documentation_path(ref)
 
 
 def source_name(source: SourceEvidence, words: Words) -> str:
@@ -1395,26 +1392,6 @@ def caveats(
 # Links
 
 
-def version_link(id: str, content_version: str, *, v2: bool = False) -> str:
-    """The route of a version's data, that of `/v2` with `v2` or `DFO_EMIT_V2_PATHS`."""
-    if v2 or emits_v2_paths():
-        return f"/v2/datasets/{id}/versions/{content_version}"
-    return f"/api/datasets/{id}/{content_version}"
-
-
-def data_link(record: DescriptionRecord, *, v2: bool = False) -> str:
-    """The route of a version's data: the Datasets snapshot for a dataset version, the
-    Presentation frame for a computed version, which no Datasets route of `/api` serves. With `v2`
-    or `DFO_EMIT_V2_PATHS` both are versions of `/v2`."""
-    if v2 or emits_v2_paths() or record.computed is None:
-        return version_link(record.id, record.content_version, v2=v2)
-    return f"/api/presentation/frames/{record.id}/{record.content_version}"
-
-
-def values_link(record: DescriptionRecord, prop: str) -> str:
-    """The route that pages one dimension's values. No `/v2` route does, so with
-    `DFO_EMIT_V2_PATHS` it is that of the version whose values they are."""
-    base = version_link(record.id, record.content_version)
-    if emits_v2_paths():
-        return base
-    return f"{base}/description/values?property={quote(prop, safe='')}"
+def version_link(id: str, content_version: str) -> str:
+    """The `/v2` route of a version, dataset or computed."""
+    return f"/v2/datasets/{id}/versions/{content_version}"

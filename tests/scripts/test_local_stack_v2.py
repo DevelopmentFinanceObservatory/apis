@@ -176,7 +176,7 @@ def test_native_seed_refuses_a_mismatched_registered_id(smoke, monkeypatch):
         seed.seed(client, [reading])
 
 
-def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypatch):
+def test_local_app_mounts_the_route_groups_of_its_surfaces(monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
 
@@ -188,7 +188,6 @@ def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypat
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setenv("STORAGE_EMULATOR_HOST", "http://local.invalid")
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(
         module, "datasets_link", lambda: SimpleNamespace(cell=object(), running_analyses=object())
     )
@@ -214,25 +213,25 @@ def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypat
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets", "components"))
     module.create_app()
     assert module.RouteGroup.COMPONENTS in captured[0][0]
-    assert captured[0][1]["component_writes"] is True
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets"))
     module.create_app()
-    assert captured[1][1]["component_writes"] is False
+    assert module.RouteGroup.COMPONENTS not in captured[1][0]
 
 
 def test_the_local_launcher_mounts_the_routes_its_seed_and_smoke_use(monkeypatch):
     from dfo_apis.app import datasets_link, v2_route_groups
     from dfo_apis.v2.mount import RouteGroup, build_v2_app
+    from search.engine.deps import SearchDepsCell
 
     launcher = (_LOCAL / "stack.sh").read_text()
-    flags = launcher.split("V2_SETTINGS=(", 1)[1].split(")", 1)[0].split()
-    monkeypatch.delenv("DFO_V2_IDENTITY", raising=False)
-    for name in flags:
-        monkeypatch.setenv(name, "1")
+    for line in (_LOCAL / "local.env").read_text().splitlines():
+        name, _, value = line.partition("=")
+        if name.endswith("_SURFACE"):
+            monkeypatch.setenv(name, value)
     app = build_v2_app(
         [RouteGroup(group) for group in v2_route_groups()],
         datasets_deps=datasets_link().cell,
-        component_writes="DFO_V2_COMPONENT_WRITES" in flags,
+        search_deps=SearchDepsCell(),
     )
     offered = {
         (method, route.path) for route in app.state.offered_routes for method in route.methods

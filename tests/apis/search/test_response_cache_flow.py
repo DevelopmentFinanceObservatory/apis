@@ -1254,7 +1254,7 @@ def test_the_gemini_route_keys_on_the_gemini_binder_and_the_engine_model(search_
 
 
 def test_an_answer_that_read_words_its_key_lacks_serves_no_other_wording():
-    """A raw-text request of several parts keys layer 2 on its extraction alone. One whose
+    """A parsed request keys layer 2 on its posted input alone. One whose
     answer asked a model about a part's own text (`degraded_reads.note_words_read`, the
     house move's questions) abandons its layer-2 lease: a follower of another wording
     waiting on it gets no answer and leads its own run, and a later wording finds nothing

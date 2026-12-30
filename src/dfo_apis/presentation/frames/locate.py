@@ -2,7 +2,7 @@
 
 Which store records a ref is decided by `frame_record.resolve_frame`: the v1 records first, and
 on a v1 miss the `datasets.v2_version` row of the ref's `content_version` under its `spec_id`,
-read by key with the store's keeping deps, whatever `DFO_V2_KEEPING` says.
+read by key with the store's keeping deps.
 
 A v1 ref resolves through the version record and the artefact locations linked to it
 (`read_servable_version`), and its bytes are read by digest.
@@ -11,8 +11,7 @@ A v2 ref resolves from its row: its `manifest` gives the version's facts as v1's
 stores them (`snapshot.manifest_facts_from_document`), and its canonical Parquet, read by object
 name from the bucket `keeping.file_location` gives, is its stored frame (`NamedFileLocation`). A
 `withdrawal` row refuses `revoked`, and a version past its `expires_at`, or whose Parquet has
-gone, refuses `expired`. A failed keyed read refuses `io` while a v2 setting is on
-(`v2_serving.v2_serving_enabled`), and leaves the v1 refusal with both off.
+gone, refuses `expired`. A failed keyed read refuses `io`.
 """
 
 from __future__ import annotations
@@ -55,7 +54,6 @@ __all__ = [
     "fetch_bytes",
     "resolve",
     "revoked_ids",
-    "v1_location",
 ]
 
 # The definition schema version a v2 version's `StoredVersion` states. No frame read reads it.
@@ -170,7 +168,7 @@ def resolve(
     Raises:
         FrameUnavailable: `unknown` or `ops_unsupported` for a ref neither store records,
             `revoked` for a revoked v1 version or base version, and `io` for a failed keyed
-            read while a v2 setting is on.
+            read.
     """
     kept: KeepingDeps | None = deps.keeping
     try:
@@ -184,21 +182,6 @@ def resolve(
         raise _not_found(frame_ref) from None
     except frame_record.V2RecordUnreadable as exc:
         raise FrameUnavailable(reason="io", detail=str(exc)) from None
-
-
-def v1_location(
-    deps, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
-) -> tuple[ServableVersion, StoredArtifactLocation]:
-    """`canonical_location` on the v1 records alone, with no v2 query: the path of a pin
-    that does not keep a v2 version, as every pin while `DFO_V2_KEEPING` is off, and of a
-    release of a ref v1 records."""
-    now = deps.now()
-    under = revoked_ids(deps, frame_ref.spec_id) if revoked_under is None else revoked_under
-    try:
-        stored = _v1_servable(deps, frame_ref, revoked_under=under, now=now)
-    except SnapshotNotFound:
-        raise _not_found(frame_ref) from None
-    return stored, drawable_frame(stored, now=now)
 
 
 def _v1_servable(

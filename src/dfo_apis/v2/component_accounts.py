@@ -50,9 +50,8 @@ def account_router(
     *,
     presentation: Callable[[], DatasetStore],
     datasets: Callable[[], DatasetsRuntime],
-    writes: bool,
 ) -> APIRouter:
-    """Account cleanup stays available while writes are frozen."""
+    """The website's account operations: delete an account, move a guest and count key use."""
 
     def authorize(request: Request) -> Principal:
         principal = datasets().principals.parse(request)
@@ -121,8 +120,6 @@ def account_router(
 
     @router.post(MOVE_GUEST, include_in_schema=False)
     async def move(request: Request) -> Response:
-        if not writes:
-            raise ProblemError("service_unavailable", detail="Guest moves are paused.")
         data = await subjects(request, move=True)
         runtime = datasets()
         copies = runtime.build_services.copies

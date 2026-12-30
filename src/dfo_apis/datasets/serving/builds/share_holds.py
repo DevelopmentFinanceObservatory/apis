@@ -8,11 +8,8 @@ Every writer of a slot's `hold` rows or check takes the slot's lock first (`lock
 transaction advisory lock keyed on the holder id, taken in a dataset store transaction the writer
 keeps open across its steps. A process that dies frees it with its connection.
 
-`DFO_V2_LIVE_SLOT_PASS` (`live_slot_pass_enabled`, default off, read on each call) turns the slot
-pass on, and counts as off unless `DFO_V2_KEEPING` is on (`v2_serving.keeping_enabled`). With it on,
-a slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the pass moves it. With it
-off, a pass job finishes without moving any slot, share writes place no `hold` row, and
-`datasets-maintenance reconcile-slot-holds` ends every slot's `hold` rows.
+A slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the slot pass moves it.
+`datasets-maintenance reconcile-slot-holds` brings every slot's `hold` rows in line with its share.
 
 The reads here are SQL alone: the `hold` rows a pass visits in id order (`pass_batch`), a
 holder's live `hold` rows (`holder_holds`), the holders a stopped switch left two or more
@@ -30,10 +27,6 @@ from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import (
     VERSION_LIFETIME,
     Holder,
@@ -41,7 +34,6 @@ from dfo_apis.datasets.serving.builds.keeping import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 # The `hold` rows one batch of a pass reads.
@@ -62,31 +54,10 @@ class ShareHold(NamedTuple):
     created_at: datetime
 
 
-class _SlotPassSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_live_slot_pass: bool = False
-
-    @field_validator("v2_live_slot_pass", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def live_slot_pass_enabled() -> bool:
-    """Whether `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_KEEPING` are both on, read on each call.
-    Only `1` and `true` turn either on."""
-    return _SlotPassSettings().v2_live_slot_pass and keeping_enabled()
-
-
 def slot_pass_keeps(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
-    """Whether the slot pass keeps a live slot over the frame `version_id` of `dataset_id`:
-    the setting is on (`live_slot_pass_enabled`) and the frame is a v2 version of the dataset,
-    read by key. With the setting off this reads nothing, and with it on a v1 frame costs one
-    read."""
-    return live_slot_pass_enabled() and is_v2_version(
-        store, dataset_id=dataset_id, version_id=version_id
-    )
+    """Whether the slot pass keeps a live slot over the frame `version_id` of `dataset_id`: the
+    frame is a v2 version of the dataset, read by key. A v1 frame costs one read."""
+    return is_v2_version(store, dataset_id=dataset_id, version_id=version_id)
 
 
 def slot_holder(share_id: str, slot: int) -> Holder:
@@ -270,7 +241,6 @@ __all__ = [
     "holder_slot",
     "holders_to_repair",
     "live_shares",
-    "live_slot_pass_enabled",
     "lock_slot",
     "pass_batch",
     "share_holders",

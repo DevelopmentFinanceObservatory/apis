@@ -94,7 +94,6 @@ from dfo_apis.stores.database.stored_facts import (
     cautions_of,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -172,9 +171,6 @@ from tests.apis.v2.test_versions_live import (
 from tests.data_tools.release.support import release_with
 from tests.version_2 import with_no_admission_policy
 
-# Route 8's inline start, kept before `_held_inline` replaces it.
-_START_INLINE = builds._start_inline
-
 pytestmark = [
     pytest.mark.live,
     pytest.mark.usefixtures("live_database"),
@@ -197,10 +193,9 @@ def store() -> Iterator[LiveDatasetStore]:
 
 @pytest.fixture
 def rig(store, tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
-    """The versions rig, with identity version 2 on after its version 1 definition."""
+    """The versions rig, whose own definition is of version 1, over the contract's taxonomy."""
     made = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
-    # Route 5 is declared when identity version 2 is on as the app is built.
     app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=made.runtime)
     made.client = TestClient(app, follow_redirects=False)
     return made
@@ -1602,10 +1597,8 @@ def test_a_stale_version_2_dataset_is_rebuilt_after_a_version_1_search(rig):
         assert not _stale(rig, dataset)
 
 
-def test_a_worker_with_identity_version_2_off_builds_and_bundles_version_2_datasets(
-    rig, monkeypatch
-):
-    """The bundle was queued with it on. The build is of a stale calculation, whose base is a
+def test_a_worker_builds_and_bundles_version_2_datasets(rig):
+    """The build is of a stale calculation, whose base is a
     stale version 2 dataset too."""
     base = _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
@@ -1617,8 +1610,6 @@ def test_a_worker_with_identity_version_2_off_builds_and_bundles_version_2_datas
         "WHERE kind = 'bundle' AND dataset = %s AND state = 'pending'",
         derived,
     )
-    monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.opens_new_definitions.cache_clear()
 
     run_file_job(
         job=rig.runtime.job_store.claim(bundle, submission_count=submitted),
@@ -3048,7 +3039,6 @@ def test_the_daily_refresh_checks_an_earlier_version_that_a_card_is_fixed_to(rig
         later,
         faulty,
     )
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     tasks = FakeTaskClient()
 
     def refresh() -> tuple[int, int]:
@@ -4963,7 +4953,7 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert accepted.status_code == 202, accepted.text
     job = accepted.json()
     assert job["status"] == "queued"
-    _wait_until(lambda: rig.runtime.slots.busy == 0)
+    _wait_until(lambda: rig.builds_running == 0)
     [(state, submissions, claimed)] = _sql(
         "SELECT state, submission_count, claimed_at FROM datasets.operation WHERE id = %s",
         job["id"],
@@ -5374,10 +5364,24 @@ def test_a_fixed_derive_to_build_again_is_priced_over_its_recorded_inputs(rig, m
     ) == [(0,)]
 
 
-def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:
-    """Route 8's inline runs, held unstarted until the test starts them (`_start_inline`)."""
-    held: list = []
-    monkeypatch.setattr(builds, "_start_inline", lambda runtime, run: held.append(run))
+class _Held(list):
+    """Route 8's inline runs, each waiting on its seat's thread until the test sets `go`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.go = threading.Event()
+
+
+def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> _Held:
+    """Hold each inline build route 8 starts before it does any work (`_inline_build`)."""
+    held, build = _Held(), builds._inline_build
+
+    def held_build(runtime, run) -> None:
+        held.append(run)
+        assert held.go.wait(60)
+        build(runtime, run)
+
+    monkeypatch.setattr(builds, "_inline_build", held_build)
     return held
 
 
@@ -5403,7 +5407,7 @@ def _waiting_post(rig, dataset_id: str, headers: dict[str, str]) -> Callable[[],
     return answer
 
 
-def _first_held(held: list):
+def _first_held(held: _Held):
     deadline = time.monotonic() + 30
     while not held:
         assert time.monotonic() < deadline
@@ -5411,9 +5415,10 @@ def _first_held(held: list):
     return held[0]
 
 
-def _run_held(rig, run) -> None:
-    """Start the held inline `run` as route 8 would, and wait for its job to end."""
-    _START_INLINE(rig.runtime, run)
+def _run_held(rig, held: _Held) -> None:
+    """Let the held inline runs go on, and wait for the first one's job to end."""
+    run = held[0]
+    held.go.set()
     deadline = time.monotonic() + 30
     while rig.runtime.job_store.get(run.job.id).status not in ("succeeded", "failed"):
         assert time.monotonic() < deadline
@@ -5441,7 +5446,7 @@ def test_a_signed_in_caller_joining_an_anonymous_callers_job_gets_its_result(
     joined = rig.client.post(
         f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
     )
-    _run_held(rig, run)
+    _run_held(rig, held)
     built = started()
 
     assert built.status_code == 201, built.text
@@ -5537,7 +5542,7 @@ def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
     run = _first_held(held)
     _stored_rows(first, 250)
 
-    _run_held(rig, run)
+    _run_held(rig, held)
     answered = started()
     job = run.job
     again = rig.client.post(
@@ -5586,7 +5591,7 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
         content="{}",
         headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=1"},
     )
-    _wait_until(lambda: rig.runtime.slots.busy == 0)
+    _wait_until(lambda: rig.builds_running == 0)
 
     assert accepted.status_code == 202, accepted.text
     assert accepted.json()["status"] == "queued"
@@ -6141,8 +6146,6 @@ def test_a_new_mark_replaces_an_older_one_and_a_build_begun_before_it_does_not_c
 def test_a_mark_reaches_followers_and_live_readers_and_a_cut_run_goes_on(
     rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     base = _base(rig)
     follower = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     outer = _derived(rig, {"inputs": {"inner": follower}, "steps": [_rank("inner")]})
@@ -6311,8 +6314,6 @@ def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
     """Its takedown was of an older version, so it answers with the latest until it is stale, and
     then with the block's `410`. A dataset derived from it is refused with it. After the lift the
     same command marks both."""
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     base = _base(rig)
     growth, empty = _faulty_growth(rig, monkeypatch, base)
     _sql(_STALE_MARK, growth)

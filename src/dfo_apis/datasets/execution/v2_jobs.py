@@ -1957,7 +1957,6 @@ def _run_file(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
                 data_built_at=data_built_at,
-                emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:
             with phase("write_files"):

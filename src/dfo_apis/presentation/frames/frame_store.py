@@ -295,8 +295,8 @@ class LiveFrameStore:
     recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike. `keeping` is what a pin of a v2 version keeps through
-    under `DFO_V2_KEEPING` (`dfo_apis.presentation.frames.pins`), what a release of one ends
-    its `hold` row through with the setting on or off, and what a load of one reads its row and
+    (`dfo_apis.presentation.frames.pins`), what a release of one ends
+    its `hold` row through, and what a load of one reads its row and
     files through (`dfo_apis.presentation.frames.locate`). `None` pins, releases and loads
     every version on the v1 path.
     """

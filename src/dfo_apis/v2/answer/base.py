@@ -10,9 +10,6 @@ so every rule axis's active option is `settled_by: held`. It calls no model and 
 spend, and route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
 
-The base is stored already, so this answer is served whatever `DFO_V2_IDENTITY` says. With it
-off, no new version 2 definition is stored, so the answer leaves out the alternatives that name
-another dataset (`_naming_the_base_alone`).
 """
 
 from __future__ import annotations
@@ -29,7 +26,6 @@ from dfo_apis.contract import code_rules, document
 from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Expanded
@@ -132,18 +128,7 @@ async def base_answer(
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
         for part in projected.answer["parts"]
     ]
-    if not identity_runtime.opens_new_definitions():
-        for part in projected.answer["parts"]:
-            _naming_the_base_alone(part, request.base)
     return projected
-
-
-def _naming_the_base_alone(part: dict[str, Any], base: str) -> None:
-    """Leave out of `part`, and of its refusal, each alternative that names a dataset other than
-    `base`: sending its id would store its definition."""
-    for holder in (part, part.get("refusal") or {}):
-        if "alternatives" in holder:
-            holder["alternatives"] = [a for a in holder["alternatives"] if named_ids(a) <= {base}]
 
 
 _CHECKS_S = 5.0

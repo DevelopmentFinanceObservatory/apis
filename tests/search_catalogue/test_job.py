@@ -19,7 +19,6 @@ import dfo_data_tools.release.serving.service as release_service
 from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import IdentityVersion, admits_version_2
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -186,7 +185,7 @@ def _run(
     engine: FakeEngine,
     *,
     commit: str = "c1",
-    identity_version: IdentityVersion = "spec1",
+    identity_version: IdentityVersion = job.IDENTITY_VERSION,
     coverage: Any = None,
     now: float = _NOW,
 ) -> None:
@@ -529,10 +528,11 @@ def test_a_new_build_commit_rebuilds(setup, capsys):
 
 
 def test_taking_questions_at_version_2_rebuilds_once(setup, monkeypatch):
-    """The same image, catalogue and release: only `DFO_V2_IDENTITY` moved."""
-    assert _main_building(monkeypatch, setup)[0] == 0
+    """The published catalogue holds the same image, catalogue and release, built at version 1."""
+    with monkeypatch.context() as earlier:
+        earlier.setattr(job, "IDENTITY_VERSION", "spec1")
+        assert _main_building(monkeypatch, setup)[0] == 0
     first = load_published(setup.out.as_uri())
-    monkeypatch.setattr("dfo_apis.app.question_version", lambda: 2)
     code, _, engine = _main_building(monkeypatch, setup)
     second = load_published(setup.out.as_uri())
     assert code == 0
@@ -550,19 +550,21 @@ def test_nothing_to_build_answers_from_the_pointers_alone(setup, capsys):
         examples_digest=load_examples(EXAMPLES).digest,
         un_system_enabled=True,
     )
-    assert not nothing_to_build(setup.settings, inputs=inputs, identity_version="spec1")
+    assert not nothing_to_build(
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION
+    )
     _run(setup, _engine())
     capsys.readouterr()
 
     assert nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: _NOW
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: _NOW
     )
     assert [event["event"] for event in _events(capsys)] == [
         "search_catalogue_job_noop",
         "search_catalogue_job_heartbeat",
     ]
     moved = inputs.model_copy(update={"coverage_build_id": "another-build"})
-    assert not nothing_to_build(setup.settings, inputs=moved, identity_version="spec1")
+    assert not nothing_to_build(setup.settings, inputs=moved, identity_version=job.IDENTITY_VERSION)
 
 
 def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, capsys):
@@ -578,7 +580,7 @@ def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, c
     capsys.readouterr()
 
     assert nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: _NOW
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: _NOW
     )
     assert [event["event"] for event in _events(capsys)] == [
         "search_catalogue_job_still_refused",
@@ -586,7 +588,7 @@ def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, c
     ]
     late = _NOW + REFUSAL_RETRY_SECONDS
     assert not nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: late
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: late
     )
 
 
@@ -687,25 +689,13 @@ def test_a_release_failure_is_reported_as_a_failed_job(
     assert (failed["severity"], failed.get("reason"), failed["error"]) == ("ERROR", reason, error)
 
 
-@pytest.mark.parametrize(
-    ("mounted", "version", "profile"),
-    [
-        ("false", "spec1", answer_profile.API),
-        ("true", 2, replace(answer_profile.V2, unshown_left_out=False)),
-    ],
-    ids=["api", "v2"],
-)
-def test_the_examples_run_as_the_surface_that_answers_them_does(
-    monkeypatch, mounted, version, profile
-):
+def test_the_examples_run_as_the_surface_that_answers_them_does(monkeypatch):
     """Under `/v2`'s profile the check still reads every preview, which `judge` needs."""
     asked = []
 
     async def resolve(_request, *, identity_version, **_deps):
         asked.append((identity_version, admits_version_2(), answer_profile.current()))
 
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", mounted)
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: mounted == "true")
     monkeypatch.setattr("search.engine.core.resolve_async", resolve)
     clients = "dfo_apis.search.retrieval.clients"
     entities = "dfo_data_tools.indexes.entity_resolution"
@@ -723,7 +713,7 @@ def test_the_examples_run_as_the_surface_that_answers_them_does(
     with job._live_engine() as (ask, _):
         asyncio.run(ask(request))
 
-    assert asked == [(version, version == 2, profile)]
+    assert asked == [(2, True, replace(answer_profile.V2, unshown_left_out=False))]
 
 
 def _hold_lease(setup: Setup, *, ttl_seconds: float) -> None:
@@ -754,7 +744,7 @@ def _holder_publishes(
         done.append(True)
         artifact = sample_catalogue().model_copy(
             update={
-                "key": build_key(inputs, identity_version="spec1"),
+                "key": build_key(inputs, identity_version=job.IDENTITY_VERSION),
                 "inputs": inputs,
                 "started_at": datetime.fromtimestamp(started, UTC),
             }
@@ -844,7 +834,7 @@ def test_a_lapsed_lease_is_taken_over_and_the_run_builds(setup, monkeypatch, cap
     assert _named(_events(capsys), "search_catalogue_job_published")
     assert ended - _NOW < LEASE_WAIT_SECONDS
     assert load_published(setup.out.as_uri()).key == build_key(
-        _inputs(setup), identity_version="spec1"
+        _inputs(setup), identity_version=job.IDENTITY_VERSION
     )
     assert not (setup.out / FORMAT_ROOT / LEASE_FILE).exists()
 
@@ -890,7 +880,9 @@ def test_a_run_started_during_a_build_publishes_its_inputs_once_the_lease_frees(
     events = _events(capsys)
     assert code == 0
     assert not _named(events, "search_catalogue_job_skipped")
-    expected = build_key(_inputs(setup, release_id=released[-1]), identity_version="spec1")
+    expected = build_key(
+        _inputs(setup, release_id=released[-1]), identity_version=job.IDENTITY_VERSION
+    )
     [published] = _named(events, "search_catalogue_job_published")
     assert published["key"] == expected
     assert load_published(setup.out.as_uri()).key == expected
@@ -919,5 +911,7 @@ def test_a_run_that_waited_builds_nothing_its_holder_settled(
     [skipped] = _named(events, "search_catalogue_job_skipped")
     assert skipped["reason"] == reason
     assert engine.queries == []
-    assert load_published(setup.out.as_uri()).key == build_key(built, identity_version="spec1")
+    assert load_published(setup.out.as_uri()).key == build_key(
+        built, identity_version=job.IDENTITY_VERSION
+    )
     assert events[-1]["event"] == "search_catalogue_job_heartbeat"

@@ -1,10 +1,9 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
-same readers whose pins spend nothing, which maintenance pins through. Both stores have
+ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). The store has
 the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
-artefact store's buckets: with `DFO_V2_KEEPING` on they keep a v2 version they pin, and once any
-v2 version exists they load a v2 version and release its `hold` row with the setting on or off. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
+artefact store's buckets: it keeps a v2 version it pins, loads one, and releases its `hold` row
+through them. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
 Each door borrows the ref-counted dataset pool independently. This function closes the pool
 borrow and graph client if construction fails.
@@ -46,13 +45,10 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 @dataclass(frozen=True)
 class LiveFrames:
     """A live frame store, the graph client to close at teardown, and the readers over the
-    datasets pool the frame store was built on. `unmetered_frame_store` pins over the same
-    readers and spends no limit or budget, for maintenance; it reads no graph.
-    `keeping` is what the frame stores keep v2 versions through, which the slot pass keeps
+    datasets pool the frame store was built on. `keeping` is what the frame store keeps v2 versions through, which the slot pass keeps
     through too."""
 
     frame_store: LiveFrameStore
-    unmetered_frame_store: LiveFrameStore
     graph: OriginGraphClient
     snapshot_reader: SnapshotReader
     recipe_reader: RecipeReader
@@ -91,7 +87,7 @@ def build_live_frame_store(
         )
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
-        # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on, read per pin. A load or
+        # A pin of a v2 version keeps it. A pin, a load or a
         # release reads the v2 store on a v1 miss (`frame_record.resolve_frame`).
         keeping = KeepingDeps(
             store=store,
@@ -114,17 +110,6 @@ def build_live_frame_store(
             frame1_max_bytes=settings.frame1_decode_max_bytes,
             keeping=keeping,
         )
-        unmetered_frame_store = LiveFrameStore(
-            snapshots=snapshot_reader,
-            artifacts=artifacts,
-            graph=None,
-            reference_writer=reference_writer,
-            allowances=None,
-            spec_reader=spec_reader,
-            recipe_reader=recipe_reader,
-            frame1_max_bytes=settings.frame1_decode_max_bytes,
-            keeping=keeping,
-        )
     except BaseException:
         if graph is not None:
             graph.close()
@@ -132,7 +117,6 @@ def build_live_frame_store(
         raise
     return LiveFrames(
         frame_store=frame_store,
-        unmetered_frame_store=unmetered_frame_store,
         graph=graph,
         snapshot_reader=snapshot_reader,
         recipe_reader=recipe_reader,

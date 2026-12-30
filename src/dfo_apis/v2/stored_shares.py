@@ -119,8 +119,6 @@ def stored_shares_router(
         with _operation(request, datasets()) as deps:
             if not body.write_token:
                 raise ProblemError("request_invalid", pointer="/write_token")
-            if body.answer is not None and not deps.answer_shares:
-                raise ProblemError("request_invalid", pointer="/answer")
             return await shares.create_answer_share(body, request, deps, private_reply=True)
 
     @router.delete(_SHARE)

@@ -857,6 +857,8 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
             return DirectoryCopies(rig.files.objects, rig.files.pinned.root)
 
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+    # The test holds only the Dataset store, whatever the caller's environment names.
+    monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
 
     def recover() -> tuple[int, list[dict[str, object]]]:
         lines.clear()
@@ -1622,11 +1624,7 @@ def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(
     assert seen == [continuing]
 
 
-def test_the_reference_gate_refuses_a_failed_keyed_read_with_every_setting_off(
-    store, tmp_path: Path, monkeypatch
-):
-    for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
-        monkeypatch.delenv(setting, raising=False)
+def test_the_reference_gate_refuses_a_failed_keyed_read(store, tmp_path: Path, monkeypatch):
     rig = _rig(store, tmp_path)
 
     def failing(*_args, **_kwargs):

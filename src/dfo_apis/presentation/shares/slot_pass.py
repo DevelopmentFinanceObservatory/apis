@@ -44,13 +44,12 @@ Presentation commit, so no takedown commits between the fence's read and the wri
    check names `target`, and the switch starts over once.
 6. It ends the slot's `hold` rows on every other version.
 
-A check the pass writes is due at once (`next_check_at` = `checked_at`), so a read-time check
-runs at the first read once the setting is off.
+A check the pass writes is due at once (`next_check_at` = `checked_at`).
 
 `settle_slot` brings one slot's `hold` rows in line with its share, after the shares door writes
 the share and for `reconcile-slot-holds`. The slot's version is its check's frame, else its
 card's frame, and none for a share taken down or a snapshot, an empty slot, a note and a v1
-frame, and none for every slot while the setting is off. It keeps that version and ends the
+frame. It keeps that version and ends the
 slot's other `hold` rows. A keep that is refused ends them too, so the slot then holds that
 version, when it held it already, or none. When the version is the dataset's head and the slot has no check it
 writes one `current`, inside a dataset store transaction fenced by `unservable`, so a takedown
@@ -72,8 +71,7 @@ version, completes the job, in the transaction that locked the job row (`jobs.fe
 its cursor and read the batch. `settle_slot` commits a slot's `hold` row before it inserts its
 pass job, and that insert joins a live job through the job row. So either the pass's batch
 read sees the new `hold` row, or the insert waits for the pass to commit, finds the job
-terminal and inserts a new one: no slot settled during a pass is left behind it. With `DFO_V2_LIVE_SLOT_PASS` off the job completes without
-a switch. `LiveSlotPass` runs it over the Presentation stores it opens at its first job.
+terminal and inserts a new one: no slot settled during a pass is left behind it. `LiveSlotPass` runs it over the Presentation stores it opens at its first job.
 """
 
 from __future__ import annotations
@@ -103,7 +101,6 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     ShareHold,
     holder_holds,
     holder_slot,
-    live_slot_pass_enabled,
     lock_slot,
     pass_batch,
     slot_digest,
@@ -159,7 +156,6 @@ __all__ = [
     "Switch",
     "repair_slot",
     "run_pass_job",
-    "settle_locked_slot",
     "settle_slot",
     "switch_slot",
     "unservable",
@@ -499,8 +495,6 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
 def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, str] | None:
     """The slot and the version it keeps, or `None` when it keeps none, by the rule of the
     module docstring."""
-    if not live_slot_pass_enabled():
-        return None
     card = _read_card(share_id, slot, deps.share_store)
     if (
         card is None
@@ -512,8 +506,7 @@ def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, s
         )
     ):
         return None
-    # The share store's check is read only for a slot the pass keeps, so a write of a slot
-    # over a v1 frame reads what it read with the setting off.
+    # The share store's check is read only for a slot the pass keeps.
     read = _read_slot(share_id, slot, deps.share_store)
     if read is None or read.card != card:
         return None
@@ -531,12 +524,12 @@ def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     """
     with deps.locks.transaction() as lock_tx:
         lock_slot(lock_tx, slot_holder(share_id, slot).id)
-        return settle_locked_slot(share_id, slot, deps)
+        return _settle_locked(share_id, slot, deps)
 
 
-def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
+def _settle_locked(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     """`settle_slot` for a caller that holds the slot's lock (`share_holds.lock_slot`) in a
-    transaction of `deps.locks`, so it can read or pin the slot under the same lock.
+    transaction of `deps.locks`.
 
     Raises:
         Whatever a store raises.
@@ -648,9 +641,6 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
     assert target is not None, f"job {job.id!r} is no pass job"
     outcomes = dict.fromkeys(Switch, 0)
     store = deps.slots.keeping.store
-    if not live_slot_pass_enabled():
-        job_store.complete(job.id, attempt=job.attempt_count, version_id=target)
-        return PassRun(outcomes=outcomes, completed=True)
     while True:
         with store.transaction() as tx:
             # The job row stays locked until the batch is read and, when it is empty, the job

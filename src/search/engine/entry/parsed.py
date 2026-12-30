@@ -1342,8 +1342,7 @@ async def _answer(
             ),
         )
 
-    # A client's post keys layer 2 on what it posts. A reader's request keys it on what
-    # its fan-out reads, once it is read (`CacheScope.lookup_interpreted`).
+    # A client's post keys layer 2 on what it posts. A reader's request has layer 1 alone.
     if scope is not None and reader is None:
         cached = await scope.lookup_parsed_input(inp, stated_scopes=scope_intakes)
         if cached is not None:
@@ -1364,20 +1363,6 @@ async def _answer(
         deadline=params.deadline,
     )
     parts, alone, request = read.parts, read.alone, read.request
-    if scope is not None and reader is not None:
-        cached = await scope.lookup_interpreted(
-            request,
-            reader=reader.reader,
-            sources_alone=alone is not None,
-            read_warnings=_read_warnings(params),
-            query=inp.raw_query or "",
-            llm_usage=_read_usage(params),
-        )
-        if cached is not None:
-            async with aclosing(hit_events(cached)) as hit:
-                async for ev in hit:
-                    yield ev
-            return
     request.timing.update(_read_timing(params))
     legs = request.parts
 

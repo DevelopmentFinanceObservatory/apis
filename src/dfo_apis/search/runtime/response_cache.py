@@ -13,10 +13,7 @@ from asyncio import Event, Lock
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, NamedTuple
-
-from pydantic import ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import NamedTuple
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 import dfo_data_tools.platform.generation.config as generation_config  # the constructor's unknown-generation TTL default
@@ -107,11 +104,8 @@ class ResponseCache:
         max_bytes: int | None = None,
         max_entry_bytes: int | None = None,
         ttl_s: float | None = None,
-        reduced_layers: bool | None = None,
     ) -> None:
         self.durable: Memo | None = None
-        # Whether this cache runs reduced cache layers (`reduced_cache_layers`), read once.
-        self.reduced_layers = reduced_cache_layers() if reduced_layers is None else reduced_layers
         # Whether a search entry stores its source rows' identities and ids, which `/v2` and the
         # check for withdrawn datasets read. Set at startup by the cell that gives `/v2` this
         # cache (`SearchDepsCell.set`) and where the check is on (`deps.search_deps`).
@@ -381,30 +375,3 @@ class ResponseCache:
             _evicted_key, evicted = self._store.popitem(last=False)
             self._release_bytes_locked(evicted)
             self._evictions += 1
-
-
-class _CacheLayerSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_SEARCH_")
-
-    cache_layers: Literal["all", "reduced"] = "all"
-
-
-def reduced_cache_layers() -> bool:
-    """Whether `DFO_SEARCH_CACHE_LAYERS` is `reduced`.
-
-    `all`, the default, runs every layer. `reduced` skips the
-    layer 2 of a raw_text query (`CacheScope.lookup_interpreted`). Layer 1 and the parsed-input
-    layer 2 (`CacheScope.lookup_parsed_input`) keep serving, since the parsed-input layer
-    is the only cache a parsed request has. Search's startup reads it once, into
-    `ResponseCache.reduced_layers`.
-
-    Raises:
-        ValueError: the setting is neither `all` nor `reduced`.
-    """
-    try:
-        layers = _CacheLayerSettings().cache_layers
-    except ValidationError as exc:
-        raise ValueError(
-            f"DFO_SEARCH_CACHE_LAYERS must be 'all' or 'reduced': {exc.errors()[0]['input']!r}"
-        ) from exc
-    return layers == "reduced"

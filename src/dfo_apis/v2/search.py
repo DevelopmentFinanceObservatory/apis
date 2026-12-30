@@ -1,4 +1,4 @@
-"""The search route group, mounted by `DFO_V2_MOUNT_SEARCH`.
+"""The search route group, mounted with the Datasets surface.
 
 The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
 lifespan fills. They bind every request through `bound_search_deps`: the surface's request scope,

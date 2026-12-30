@@ -52,7 +52,12 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import env_validation_errors
 from dfo_data_tools.release.serving.service import Release
-from tests.apis.datasets._app_factories import make_app, offline_allowances, offline_recipe_stores
+from tests.apis.datasets._app_factories import (
+    ledger_sized,
+    make_app,
+    offline_allowances,
+    offline_recipe_stores,
+)
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
@@ -257,33 +262,12 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"{_FRAME1}\b.*{_FLAT}",
             id="decode-cap-past-a-lowered-flat-charge",
         ),
-        pytest.param(
-            {"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "6"},
-            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
-            id="outside-seats-leave-studio-none",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY": "5"},
-            r"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY\b",
-            id="background-seats-past-outside",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_MAX_CONCURRENCY": "1"},
-            r"DATASETS_WORK_MAX_CONCURRENCY\b",
-            id="one-work-thread",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_MAX_CONCURRENCY": "2", "DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "2"},
-            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
-            id="two-threads-all-outside",
-        ),
     ],
 )
-def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
+def test_ledger_settings_refuse_what_the_ledger_cannot_admit(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str | None
 ) -> None:
-    """Every class cap covers a build, the pool serves every build the budget admits, the work
-    seats leave Studio one, a render folding `groupby_fold_max_rows` rows fits the outside
+    """Every class cap covers a build, the pool serves every build the budget admits, a render folding `groupby_fold_max_rows` rows fits the outside
     class's cap, and a frame1 decode at `frame1_decode_max_bytes` fits the flat charge."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
@@ -680,19 +664,19 @@ def test_the_datasets_surface_refuses_to_build_without_the_public_site_url(
 
 def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
     """`make_app` and `settings_with` validate the settings they build, so a test cannot run on
-    one work thread, which the service refuses to load, while a valid update applies."""
+    a ledger with no room for an outside build, which the service refuses to load, while a valid update applies."""
     registry = LiveSpecRegistry(store=FakeDatasetStore())
     with pytest.raises(ValidationError) as from_make_app:
-        make_app(registry=registry, work_max_concurrency=1)
+        make_app(registry=registry, materialise_builds=0)
     base = DatasetsBuildSettings.from_env()
     with pytest.raises(ValidationError) as from_settings_with:
-        settings_with(base, update={"work_max_concurrency": 1})
+        settings_with(base, update=ledger_sized(0))
     for refused in (from_make_app.value, from_settings_with.value):
         [error] = refused.errors()
         assert error["type"] == "value_error"
-        assert "DATASETS_WORK_MAX_CONCURRENCY" in str(error["ctx"]["error"])
-    updated = settings_with(base, update={"work_max_concurrency": 3, "store_pool_size": 12})
-    assert (updated.work_max_concurrency, updated.store_pool_size) == (3, 12)
+        assert "DATASETS_MATERIALISE_BUDGET_BYTES" in str(error["ctx"]["error"])
+    updated = settings_with(base, update={"store_pool_size": 12})
+    assert updated.store_pool_size == 12
 
 
 @pytest.mark.parametrize(

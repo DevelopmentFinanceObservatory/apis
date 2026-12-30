@@ -14,8 +14,8 @@ leg, at most `SWEEP_NAMES_PER_LEG` of them, under `<leg>_sample`. The report rep
 reads `DATASETS_ARTIFACT_BUCKET_WORKING`, `DATASETS_ARTIFACT_BUCKET_PINNED` and the runtime
 database settings `dfo_apis.stores.database.provider.shared_pool` reads.
 
-`reconcile-slot-holds` runs daily from Cloud Scheduler, and by hand before
-`DFO_V2_LIVE_SLOT_PASS` goes on and after a roll forward (`dfo_apis.maintenance.slot_holds`). It
+`reconcile-slot-holds` runs daily from Cloud Scheduler, and by hand after
+a roll forward (`dfo_apis.maintenance.slot_holds`). It
 settles every live share slot's `hold` rows and builds the stale datasets only live shares read.
 
 `sweep-export-claims` runs every five minutes from Cloud Scheduler. It settles each claim an
@@ -33,8 +33,8 @@ Search memo rows across versions. Only the count is logged. The daily
 
 `admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
 [--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N]
-[--accept-standing ID]... [--accept-uncovered ID]... [--search-limit SECONDS]
-[--withdraw-live-slots]` runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
+[--accept-standing ID]... [--accept-uncovered ID]... [--search-limit SECONDS]`
+runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
 before it opens a store, in a dry run too, when that is not the commit of its own image, unless
 `--accept-other-image` is given. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
@@ -94,12 +94,9 @@ Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and
 `old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
 when they cannot be read. A live share slot that showed a version before and shows a clean one now is
 not withdrawn. One that a component pass can still move to newer, clean data stays up as well
-(`components_moving`). While `DFO_V2_COMPONENT_WRITES` is off no pass is scheduled, and a run
-would withdraw it for good. The dry run counts such slots as `live_slots_unscheduled`, and the run
-refuses before it writes anything, with one `datasets_maintenance_failed` line and exit 1, unless
-`--withdraw-live-slots` accepts it. Either exits 1 with `live_slots_unread` when it cannot count
-them, and the flag skips that check. `live_slots_lost` on the dry run counts the slots that no pass
-can move, since their dataset has no clean newer version. A takedown always withdraws those.
+(`components_moving`). `live_slots_lost` on the dry run counts the slots that no pass
+can move, since their dataset has no clean newer version. A takedown withdraws those for good. The dry
+run exits 1 with `live_slots_unread` when it cannot count them.
 
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
@@ -278,8 +275,8 @@ takedown blocked them after the count. It exits 1 when `locked` is above 0 or a 
 its time limit, and the same command then marks the rest. It refuses, with exit 1, one
 `datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
 `INSTANT` is in the future or no option selects heads. A run cut short keeps its committed
-batches and the same command marks the rest. It reads the runtime database settings,
-`DatasetsBuildSettings`, `DFO_V2_LIVE_SLOT_PASS`, `DFO_V2_KEEPING` and `DFO_V2_COMPONENT_WRITES`.
+batches and the same command marks the rest. It reads the runtime database settings
+and `DatasetsBuildSettings`.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -308,7 +305,7 @@ import hashes to the target, registers the target and writes its dataset row
 `spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
 `IdMapLoad` counts, and a `datasets_way_back_ended` warning once the store holds a version 2
-definition. The load registers them whatever `DFO_V2_IDENTITY` says, and beside one no rollback to
+definition. Beside one no rollback to
 an image from before `/v2` is possible. It exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, a snapshot whose cutover taxonomy or aliases differ from those the image
 serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
@@ -1390,11 +1387,6 @@ def build_parser() -> argparse.ArgumentParser:
         f"{int(SEARCH_LIMIT.total_seconds())} when not given; give more when "
         "`other_versions_incomplete` says `timed_out`",
     )
-    takedown.add_argument(
-        "--withdraw-live-slots",
-        action="store_true",
-        help="withdraw for good the live share slots no component pass is scheduled to move",
-    )
     takedown.set_defaults(run=takedown_command)
     mark = admin_tasks.add_parser(
         "mark-stale",
@@ -1479,8 +1471,8 @@ def build_parser() -> argparse.ArgumentParser:
         "load-id-map",
         help="load an identity rehearsal's publishable spec_ mappings into the id map; an "
         "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
-        "unproven, and the load writes no ops_ mapping; registers version 2 definitions whatever "
-        "DFO_V2_IDENTITY says, after which no image from before /v2 can be rolled back to",
+        "unproven, and the load writes no ops_ mapping; registers version 2 definitions, "
+        "after which no image from before /v2 can be rolled back to",
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)

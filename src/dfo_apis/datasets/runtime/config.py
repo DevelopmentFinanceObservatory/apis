@@ -43,10 +43,6 @@ from dfo_data_tools.platform.runtime.config import (
 DEFAULT_OPERATION_DEADLINE_SECONDS = 33_000
 DEFAULT_MATERIALISE_WAIT_SECONDS = 30
 _MIB = 2**20
-# The work threads Studio keeps when the outside seats are unset, and the most of the outside
-# seats background mints take then (`DatasetsBuildSettings.work_outside_seats`).
-_STUDIO_WORK_SEATS = 2
-_BACKGROUND_WORK_SEATS = 2
 # Resident bytes a render from a stored frame has, measured on Linux with the image's
 # allocator settings (`pricing.stored_render_charge`): a base and a share per frame row. Head-hit
 # renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet,
@@ -387,17 +383,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     async_max_rows: int = Field(default=DEFAULT_ASYNC_MAX_ROWS, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
-    # Work executor threads: mints, rebuilds, and frame refreshes. Kept apart from the
-    # read executor, so a queue of materialisations cannot delay a poll or a download. A
-    # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
-    # (`class_executor.ClassSeats`): callers other than Studio have at most
-    # `work_outside_seats` of them, background mints at most `work_background_seats`, and Studio
-    # may take any. Unset, outside callers get all but `_STUDIO_WORK_SEATS` of the threads
-    # (4 of the default 6, at least 1) and background mints at most 2 of those. A seated job still needs a byte reservation to load a frame (`materialise_budget_bytes`).
-    work_max_concurrency: int = Field(default=6, ge=1)
-    work_outside_max_concurrency: int | None = Field(default=None, ge=1)
-    work_background_max_concurrency: int | None = Field(default=None, ge=0)
-
     # Concurrent SDMX member fetches per mint. The surface's one mint SDMX client allows as many
     # GETs in flight, so mints running at once on one instance share them.
     mint_member_max_concurrency: int = Field(default=DEFAULT_MEMBER_CONCURRENCY, ge=1)
@@ -705,42 +690,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
             render,
             with_file,
         )
-
-    @property
-    def work_outside_seats(self) -> int:
-        """The work threads callers other than Studio may occupy (`work_max_concurrency`)."""
-        if self.work_outside_max_concurrency is not None:
-            return self.work_outside_max_concurrency
-        return max(1, self.work_max_concurrency - _STUDIO_WORK_SEATS)
-
-    @property
-    def work_background_seats(self) -> int:
-        """The work threads background mints may occupy (`work_max_concurrency`)."""
-        if self.work_background_max_concurrency is not None:
-            return self.work_background_max_concurrency
-        return min(_BACKGROUND_WORK_SEATS, self.work_outside_seats)
-
-    @model_validator(mode="after")
-    def _check_work_seats_leave_studio_one(self) -> DatasetsBuildSettings:
-        """Require at least two work threads, outside seats (set or derived) that leave Studio
-        one of them, and background seats within the outside ones."""
-        if self.work_max_concurrency < 2:
-            raise ValueError(
-                "DATASETS_WORK_MAX_CONCURRENCY must be >= 2, so outside callers and Studio "
-                f"each keep a work thread, got {self.work_max_concurrency}"
-            )
-        if self.work_outside_seats >= self.work_max_concurrency:
-            raise ValueError(
-                "DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY must be < DATASETS_WORK_MAX_CONCURRENCY "
-                f"({self.work_max_concurrency}), so Studio keeps a seat, got "
-                f"{self.work_outside_seats}"
-            )
-        if self.work_background_seats > self.work_outside_seats:
-            raise ValueError(
-                "DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY must be <= the outside work seats "
-                f"({self.work_outside_seats}), got {self.work_background_seats}"
-            )
-        return self
 
 
 def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:

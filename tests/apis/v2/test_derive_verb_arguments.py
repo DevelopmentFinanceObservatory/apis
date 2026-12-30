@@ -7,7 +7,6 @@ as route 5 stores them and the derived build compiles them."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 
 import pytest
 
@@ -16,7 +15,6 @@ from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
@@ -40,14 +38,6 @@ _MEMBERS = {
     "observationAbout": ("country/KEN", "country/UGA"),
     "reporter": ("KEN", "USA", "GBR"),
 }
-
-
-@pytest.fixture(autouse=True)
-def _v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
-    yield
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 def _frame(roles: tuple[str, ...], *, seed: int) -> object:

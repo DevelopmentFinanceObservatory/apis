@@ -35,10 +35,8 @@ from dfo_data_tools.platform.generation.protocol import (
 from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
 )
-from search.engine import response_cache_flow
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.response_cache_keys import interpreted_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import FakeAsk, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -344,14 +342,14 @@ class _FailingRelatedSubjects(FakeGraph):
 
 @pytest.mark.parametrize(
     ("graph_type", "entries"),
-    [(FakeGraph, 2), (_FailingRelatedSubjects, 0)],
+    [(FakeGraph, 1), (_FailingRelatedSubjects, 0)],
     ids=["related-read", "related-read-failed"],
 )
 def test_a_first_answer_whose_related_read_failed_is_not_stored(
     graph_type, entries, search_settings
 ):
     """A failed related-measures read leaves the answer without related measures and no
-    warning, so it marks the part degraded and neither layer stores it."""
+    warning, so it marks the part degraded and the cache does not store it."""
     search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
     cache = ResponseCache()
     response = _run(
@@ -388,12 +386,9 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     assert stats.entries == 0
 
 
-@pytest.mark.parametrize("layers", ["all", "reduced"])
-def test_identical_parsed_requests_hit_layer2(monkeypatch, layers):
+def test_identical_parsed_requests_hit_layer2():
     """A parsed request keys layer 2 on its whole input: the second identical request
-    reads no model, keeps the parsed echo and equals the first. Reduced cache layers keep
-    this parsed-input lookup."""
-    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", layers)
+    reads no model, keeps the parsed echo and equals the first."""
     cache = ResponseCache()
     llm = CountingLLM(reader())
     request = ResolveRequest(
@@ -417,50 +412,16 @@ def test_identical_parsed_requests_hit_layer2(monkeypatch, layers):
     assert (stats.hits, stats.entries) == (1, 1)
 
 
-@pytest.mark.parametrize(("layers", "layer2_keys"), [("all", 1), ("reduced", 0)])
-def test_reduced_cache_layers_skip_the_reading_keyed_layer2(monkeypatch, layers, layer2_keys):
-    """Reduced cache layers build no layer-2 key from a reading, so a raw-text request stores
-    only its layer-1 entry, and layer 1 still serves the identical repeat with no model call."""
-    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", layers)
-    built = _interpreted_keys(monkeypatch)
+def test_a_raw_text_request_stores_only_its_layer1_entry():
+    """Layer 1 serves the identical repeat with no model call."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     assert llm.calls == ["Target", "_UniversalBindOutput"]
-    assert len(built) == layer2_keys
-    assert cache.stats().entries == 1 + layer2_keys
+    assert cache.stats().entries == 1
     assert "response_cache_layer1" in (r2.diagnostics.timing_ms.by_step or {})
     assert wire_parts(r2) == wire_parts(r1)
-
-
-def test_a_cache_keeps_the_cache_layers_it_was_built_under(monkeypatch):
-    """The setting is read once, when the cache is built: a cache built under `reduced`
-    keeps skipping the reading-keyed layer 2 after the environment says `all`."""
-    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "reduced")
-    cache = ResponseCache()
-    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "all")
-    built = _interpreted_keys(monkeypatch)
-    _run(make_request(QUERY_A), llm=CountingLLM(reader()), cache=cache)
-    assert built == []
-
-
-def _interpreted_keys(monkeypatch) -> list[str]:
-    """Each layer-2 key built from a reading, in order."""
-    built: list[str] = []
-
-    def recording_key(**kwargs):
-        built.append(key := interpreted_key(**kwargs))
-        return key
-
-    monkeypatch.setattr(response_cache_flow, "interpreted_key", recording_key)
-    return built
-
-
-def test_a_cache_layers_value_outside_all_and_reduced_is_refused(monkeypatch):
-    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "Reduced")
-    with pytest.raises(ValueError, match="DFO_SEARCH_CACHE_LAYERS"):
-        ResponseCache()
 
 
 def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
@@ -738,47 +699,6 @@ class _ReadingLLM(_FixedReadingLLM):
         return Target.model_validate(self._readings[query])
 
 
-def _repeated_measure_reading(measures: list[str]) -> dict:
-    """Kenya, the destination, on the measure at position 1 of `measures`, and Uganda on
-    the one at position 2."""
-    return {
-        "kind": "resolution",
-        "parts": [
-            {"measure": measures[0], "entities": [{"text": "Senegal"}]},
-            {"measure": measures[1], "entities": [{"text": "Kenya", "role": "destination"}]},
-            {"measure": measures[2], "entities": [{"text": "Uganda"}]},
-        ],
-    }
-
-
-@pytest.mark.parametrize(
-    ("second", "same_key"),
-    [
-        pytest.param(["ODA", "ODA", "GDP"], True, id="same-scoping"),
-        # Kenya scopes ODA in the first reading and GDP in the second.
-        pytest.param(["ODA", "GDP", "GDP"], False, id="other-scoping"),
-    ],
-)
-def test_the_layer2_key_states_the_parts_each_place_scopes(monkeypatch, second, same_key):
-    """Two readings of one query with the same distinct measures and the same entities,
-    whose repeated measure moves Kenya onto another part, key apart; the same reading
-    shares its key."""
-    keys: list[str] = []
-
-    def recording_key(**kwargs):
-        keys.append(interpreted_key(**kwargs))
-        return keys[-1]
-
-    monkeypatch.setattr(response_cache_flow, "interpreted_key", recording_key)
-    query = "ODA to Senegal and Kenya and GDP of Uganda"
-    for measures in (["ODA", "ODA", "GDP"], second):
-        llm = _ReadingLLM({query: _repeated_measure_reading(measures)})
-        _run(make_request(query), llm=llm, cache=ResponseCache())
-
-    first, other = keys
-    assert (first == other) is same_key
-
-
 class _RecentDateLLM(_FixedReadingLLM):
     """`_FixedReadingLLM`, adding a recent date to a query holding the word "lately"."""
 
@@ -836,8 +756,8 @@ def test_same_query_under_the_same_token_still_hits():
     assert wire_parts(r1) == wire_parts(r2)
 
 
-def test_advancing_the_token_between_requests_misses_both_layers():
-    """Advancing the generation token changes both keys and reruns the pipeline."""
+def test_advancing_the_token_between_requests_misses():
+    """Advancing the generation token changes the key and reruns the pipeline."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
@@ -849,8 +769,8 @@ def test_advancing_the_token_between_requests_misses_both_layers():
     assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
-    # Both requests retain separate layer-1 and layer-2 entries.
-    assert cache.stats().entries == 4
+    # The requests retain separate entries.
+    assert cache.stats().entries == 2
 
 
 def test_unknown_and_known_stamps_never_share_an_entry():

@@ -40,7 +40,6 @@ from dfo_apis.datasets.serving.builds.expiry import (
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
-    live_slot_pass_enabled,
     slot_digest,
 )
 from dfo_apis.datasets.serving.builds.staleness import (
@@ -121,7 +120,6 @@ from dfo_apis.presentation.components.mapping import (
     layout_counts,
     map_components,
     map_scheduled_components,
-    mapping_enabled,
     outcome_counts,
     reconcile_owners,
     stated_counts,
@@ -327,7 +325,7 @@ def run_recover(
     `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
     dispatch was lost, ask the queues about the jobs left unclaimed, and restart the failed
     file jobs that may run again and insert the file jobs a live version lacks
-    (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
+    (`dispatch.recover_jobs`). It
     then repairs each live share slot a stopped switch left with more than one `hold` row
     (`repair_slots`). It finishes the account deletions that were cut off
     (`accounts.finish_deletions`). Then it checks the objects of withdrawn
@@ -386,17 +384,12 @@ def run_recover(
         ),
         fallback=RecoveredJobs(dispatched=0, failed=0, undispatched=0),
     )
-    no_repairs = SlotRepairs(repaired=0, ended=0, failed=0)
-    slots = (
-        step(
-            step="repair_slots",
-            run=lambda: repair_slots(
-                store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
-            ),
-            fallback=no_repairs,
-        )
-        if live_slot_pass_enabled()
-        else no_repairs
+    slots = step(
+        step="repair_slots",
+        run=lambda: repair_slots(
+            store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+        ),
+        fallback=SlotRepairs(repaired=0, ended=0, failed=0),
     )
     # Before the write repair: the release of an account's last withdrawal would hide the account
     # from this step while its daily counts remain.
@@ -408,7 +401,7 @@ def run_recover(
     component_writes = _repair_component_writes(store)
     mapping_failed = 0
     mapped = Mapped(0, 0, None)
-    if mapping_enabled():
+    if os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
         try:
             mapped = _map_legacy_period(store, artifact_store)
         except Exception as exc:
@@ -1022,8 +1015,6 @@ def run_refresh_live_components(
 ) -> tuple[int, int]:
     """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
     the checks that kept versions are due (`enqueue_pinned_checks`)."""
-    if not component_live.scheduling_enabled():
-        return 0, 0
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     builds, failed = enqueue_live_refresh(
         stale_live_datasets(store, component_live.datasets), jobs=jobs, task_client=task_client
@@ -1054,8 +1045,6 @@ def live_task_client() -> Generator[TaskClient]:
 
 def refresh_live_components_command() -> int:
     """Run the daily refresh after the v1 reconciler is retired."""
-    if not component_live.scheduling_enabled():
-        return 0
     settings = TaskClientSettings.from_env()
     task_client = build_live_task_client(
         queue=settings.tasks_queue,
@@ -1496,46 +1485,33 @@ def _drawn_on(store: DatasetStore, versions: Sequence[str]) -> list[Mapping[str,
     on one of `versions`, as `withdraw_drawn_on` finds them, without the live slots a queued
     component pass will move (`component_retention.moving_components`)."""
     rows = _drawn_rows(versions)
-    moving = _slot_moves(store, rows, versions, job="live").moving
+    moving = _moving_slots(store, rows, versions, job="live")
     return [row for row in rows if row["id"] not in moving]
 
 
-def _slot_moves(
+def _moving_slots(
     store: DatasetStore,
     rows: Iterable[Mapping[str, object]],
     versions: Sequence[str],
     *,
     job: Literal["plan", "live"],
-) -> component_retention.SlotMoves:
+) -> frozenset[str]:
+    """The live slots among `rows` that the component pass moves off `versions`
+    (`component_retention.moving_components`)."""
     slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
     if not slots:
-        return component_retention.SlotMoves()
+        return frozenset()
     with store.transaction() as tx:
         return component_retention.moving_components(tx, slots, versions=versions, job=job)
 
 
-# What an operator does about live slots a takedown withdraws because no component pass runs.
-_UNSCHEDULED_NEXT = (
-    "a takedown would withdraw these live share slots for good while DFO_V2_COMPONENT_WRITES is "
-    "off: turn component writes on first, so that a pass moves them to newer data, or accept it "
-    "with --withdraw-live-slots"
-)
-
-
 _SLOTS_UNREAD = (
     "the live share slots this takedown would withdraw for good could not be counted: correct the "
-    "cause, or accept them uncounted with --withdraw-live-slots"
+    "cause and repeat the dry run"
 )
 
 
-def _unscheduled_fields(count: int) -> dict[str, object]:
-    """The count of live slots a takedown withdraws because no component pass is scheduled, with
-    what to do about them when there are any."""
-    fields: dict[str, object] = {"live_slots_unscheduled": count}
-    return fields | ({"live_slots_unscheduled_next": _UNSCHEDULED_NEXT} if count else {})
-
-
-# What an operator can do about live slots a takedown withdraws whatever the settings.
+# What an operator can do about live slots a takedown withdraws.
 _LOST_NEXT = (
     "a takedown withdraws these live share slots for good, since their dataset has no clean newer "
     "version they can move to: publish the correction first, if the incident allows the wait, and "
@@ -1544,13 +1520,14 @@ _LOST_NEXT = (
 
 
 def _planned_slots(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
-    """`_unscheduled_fields` for a takedown of `versions` that has not withdrawn components, and
-    the count of the live slots it withdraws although passes are scheduled (`live_slots_lost`)."""
+    """The count of the live slots a takedown of `versions` that has not withdrawn components
+    would withdraw for good (`live_slots_lost`), with what to do about them when there are
+    any."""
     _require_presentation_user()
     rows = _drawn_rows(versions)
-    moves = _slot_moves(store, rows, versions, job="plan")
-    lost = {row["id"] for row in rows if row["live_slot"]} - moves.moving - moves.unscheduled
-    fields = _unscheduled_fields(len(moves.unscheduled)) | {"live_slots_lost": len(lost)}
+    moving = _moving_slots(store, rows, versions, job="plan")
+    lost = {row["id"] for row in rows if row["live_slot"]} - moving
+    fields: dict[str, object] = {"live_slots_lost": len(lost)}
     return fields | ({"live_slots_lost_next": _LOST_NEXT} if lost else {})
 
 
@@ -1577,55 +1554,7 @@ def _waiting_fields(store: DatasetStore, versions: Sequence[str]) -> dict[str, o
 
 def _unread_slots(exc: Exception) -> dict[str, object]:
     """The fields of `_planned_slots` when the slots could not be counted."""
-    return {
-        "live_slots_unscheduled": None,
-        "live_slots_lost": None,
-        "live_slots_unread": _unread(exc),
-    }
-
-
-def _refuses_live_slots(
-    store: DatasetStore, *, version: str, reason: str, by: str, **options: _Option
-) -> bool:
-    """Whether a takedown of `version` must stop because it would withdraw live slots for good
-    while no component pass is scheduled, or cannot count them. It writes nothing, and says so on
-    one `datasets_maintenance_failed` line with the count and the command that accepts it.
-
-    Raises:
-        TakedownRefused: `take_down` would refuse the run."""
-    if component_live.scheduling_enabled():
-        return False
-    replaced_by = cast("str | None", options["replaced_by"])
-    closure = planned_closure(
-        store, version_id=version, replaced_by=replaced_by, again=bool(options["again"])
-    )
-    try:
-        slots = _planned_slots(store, _reached_versions(store, version, closure))
-    except Exception as exc:
-        slots = _unread_slots(exc)
-        problem = _SLOTS_UNREAD
-    else:
-        problem = _UNSCHEDULED_NEXT
-    if slots["live_slots_unscheduled"] == 0:
-        return False
-    emit(
-        "datasets_maintenance_failed",
-        severity="ERROR",
-        task="takedown",
-        version=version,
-        error=f"nothing was written: {problem}",
-        **slots,
-        command=_command_line(
-            "admin",
-            "takedown",
-            version,
-            reason=reason,
-            by=by,
-            **options,
-            withdraw_live_slots=True,
-        ),
-    )
-    return True
+    return {"live_slots_lost": None, "live_slots_unread": _unread(exc)}
 
 
 def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
@@ -3083,7 +3012,6 @@ def _plan_takedown(
     source_corrected: bool,
     again: bool,
     components_on: bool,
-    withdraw_live_slots: bool,
     search_limit: int | None,
     next_run: _NextTakedown,
     options: Mapping[str, _Option],
@@ -3091,8 +3019,8 @@ def _plan_takedown(
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
     write nothing to a store. It exits as the takedown would for what these reports leave undone
-    (`_left_undone`), for component takedown that is off, and for live slots that make it refuse
-    (`_refuses_live_slots`), and names each in `not_done`."""
+    (`_left_undone`), for component takedown that is off, and for live slots that
+    could not be counted, and names each in `not_done`."""
     store = LiveDatasetStore(connections=shared_pool())
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by, again=again)
@@ -3183,12 +3111,9 @@ def _plan_takedown(
     standing = _standing_report(found, others, accept_standing, next_run, ids)
     not_covered = _report_uncovered(version, uncovered, accept_uncovered)
     not_closed = _report_ids(version, ids, closes, accept_standing, standing, next_run, options)
-    unscheduled = slots["live_slots_unscheduled"]
     not_done = [] if components_on else _components_left(drawn)
-    if components_on and unscheduled is None:
+    if components_on and slots["live_slots_lost"] is None:
         not_done.append(_NotDone(_SLOTS_UNREAD, status=1))
-    elif components_on and unscheduled and not withdraw_live_slots:
-        not_done.append(_NotDone(_UNSCHEDULED_NEXT, status=1))
     not_done += _left_undone(cards, files_read, others, standing, not_covered, not_closed, shares)
     status = _exit_status(not_done)
     emit(
@@ -3198,7 +3123,6 @@ def _plan_takedown(
         else "WARNING"
         if not_done
         or others.check
-        or unscheduled
         or slots["live_slots_lost"]
         or waiting["live_slots_waiting"] != []
         else "INFO",
@@ -3430,7 +3354,6 @@ def _takedown_impact(
     root: str,
     by: str,
     edge: EdgePurge | None,
-    withdraw_live_slots: bool,
 ) -> tuple[TakedownImpact, int, bool]:
     with store.transaction() as tx:
         # The gateway caches both v2 version URLs and their v1 aliases.
@@ -3448,7 +3371,6 @@ def _takedown_impact(
                 versions=versions,
                 cause=f"takedown:{root}",
                 by=by,
-                withdraw_live_slots=withdraw_live_slots,
             )
         finally:
             close_presentation_pool()
@@ -3774,7 +3696,6 @@ def takedown_command(
     accept_unnamed: int = 0,
     accept_standing: Sequence[str] = (),
     accept_uncovered: Sequence[str] = (),
-    withdraw_live_slots: bool = False,
     time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
     search_limit: int | None = None,
 ) -> int:
@@ -3817,9 +3738,7 @@ def takedown_command(
     and are not withdrawn (`_report_old_cards`), and exits 1 when they could not be read. A run
     that leaves anything undone writes `datasets_takedown_unfinished` last: what it did, what it did
     not, and the command to repeat. That line and the exit status come from one list
-    (`_finish_takedown`), so a run that writes it never exits 0. While component takedown is on and no component pass is scheduled, a run that would
-    withdraw live slots a pass could move stops before it writes anything and exits 1, unless
-    `withdraw_live_slots` accepts it (`_refuses_live_slots`).
+    (`_finish_takedown`), so a run that writes it never exits 0.
 
     A `version` that is an analysis is refused with the versions it was computed from
     (`_refuse_analysis`). Another one written `DATASET@VERSION` is behind `/api`
@@ -3861,7 +3780,6 @@ def takedown_command(
             accept_unnamed=accept_unnamed,
             accept_standing=accept_standing,
             accept_uncovered=accept_uncovered,
-            withdraw_live_slots=withdraw_live_slots,
             time_limit=time_limit,
             search_limit=search_limit,
         )
@@ -3919,7 +3837,6 @@ def _take_down(
     accept_unnamed: int,
     accept_standing: Sequence[str],
     accept_uncovered: Sequence[str],
-    withdraw_live_slots: bool,
     time_limit: int,
     search_limit: int | None,
 ) -> int:
@@ -3987,10 +3904,9 @@ def _take_down(
             source_corrected=source_corrected,
             again=again,
             components_on=components_on,
-            withdraw_live_slots=withdraw_live_slots,
             search_limit=search_limit,
             next_run=next_run,
-            options={**accepted, "withdraw_live_slots": withdraw_live_slots},
+            options=accepted,
         )
     store = LiveDatasetStore(connections=shared_pool())
     aftermath: dict[str, object] = {
@@ -4000,12 +3916,6 @@ def _take_down(
     aftermath_failed = False
     withdrawn = overlaps.WithdrawnRows()
     try:
-        if (
-            components_on
-            and not withdraw_live_slots
-            and _refuses_live_slots(store, version=version, reason=reason, by=by, **accepted)
-        ):
-            return 1
         artifacts = _live_artifacts(store, settings)
         next_run = next_run.knowing_reopened(store)
 
@@ -4044,12 +3954,10 @@ def _take_down(
                 root=version,
                 by=by,
                 edge=edge,
-                withdraw_live_slots=withdraw_live_slots,
             )
             aftermath = {
                 "components_withdrawn": impact.components,
                 "components_moving": impact.moving,
-                "live_slots_unscheduled": len(impact.unscheduled),
                 "pages_affected": impact.pages,
                 "failed_component_withdrawals": impact.failed,
                 "purge_tags": impact.tags,
@@ -4124,9 +4032,6 @@ def _take_down(
         elif aftermath_failed:
             said = "withdrawing the components or purging the edge failed"
             not_done.append(_NotDone(said, status=1))
-        if impact.unscheduled and not withdraw_live_slots:
-            # They became movable after the check that refuses such a run, so they were left up.
-            steps.append(_UNSCHEDULED_NEXT)
     else:
         not_done += _components_left(cast("int | None", aftermath["drawn_components"]))
     not_done += _left_undone(cards, files_read, others, standing, not_covered, not_closed, shares)
@@ -4180,7 +4085,6 @@ def _take_down(
             accepted,
             # The repeat finds the version closed, so a later one is not to close it again.
             again=None,
-            withdraw_live_slots=withdraw_live_slots,
         ),
     )
 

@@ -1,5 +1,5 @@
 """Keeping a v2 version (`keeping.keep`, `release`, `recover_keeps`), and Presentation's pin and
-the datasets pin door's pin of a v2 version under `DFO_V2_KEEPING`, against a migrated Postgres clone. Buckets are
+the datasets pin door's pin of a v2 version, against a migrated Postgres clone. Buckets are
 directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
 (`_keep_crash_child`) leaves the objects it copied."""
 
@@ -730,30 +730,17 @@ def _frame_store(store: LiveDatasetStore, copies: DirectoryCopies) -> LiveFrameS
     )
 
 
-@pytest.mark.parametrize("on_at_release", [True, False])
-def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
-    store, working, copies, monkeypatch, on_at_release
-):
+def test_a_v1_pin_of_a_v2_version_keeps_it_until_its_release(store, working, copies):
     _publish(store, working)
     frames = _frame_store(store, copies)
     frame_ref = FrameRef(spec_id=_DATASET, content_version=_VERSION)
 
-    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    with pytest.raises(FrameUnavailable) as refused:
-        frames.pin(frame_ref=frame_ref, component_id="cmp_a")
-    assert refused.value.reason == "unknown"
-    assert _read(store)[1] == []
-
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     assert frames.pin(frame_ref=frame_ref, component_id="cmp_a")
     assert not frames.pin(frame_ref=frame_ref, component_id="cmp_a")
     version, holds = _read(store)
     assert version.kept_at is not None
     assert [(h.holder_kind, h.holder_id) for h in holds] == [("component", "cmp_a")]
 
-    # A hold placed while the setting was on is released after it is turned off.
-    if not on_at_release:
-        monkeypatch.delenv("DFO_V2_KEEPING")
     frames.release_pin(frame_ref=frame_ref, component_id="cmp_a")
     assert _read(store)[1] == []
 
@@ -762,7 +749,6 @@ def test_a_presentation_keep_spends_for_its_caller_once_and_refuses_past_its_lim
     store, working, copies, monkeypatch
 ):
     _publish(store, working)
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     caller = Caller(kind="address", key="ip:abc")
     frame_ref = FrameRef(spec_id=_DATASET, content_version=_VERSION)
     no_v1 = NoV1Artifacts()
@@ -796,7 +782,6 @@ def test_a_presentation_keep_spends_for_its_caller_once_and_refuses_past_its_lim
 
 def test_a_v1_pin_of_an_expired_v2_version_refuses_expired(store, working, copies, monkeypatch):
     _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
 
     with pytest.raises(FrameUnavailable) as raised:
         _frame_store(store, copies).pin(
@@ -873,7 +858,6 @@ def test_the_stored_manifest_validates_as_v1_s_manifest(store, working):
 def test_a_load_of_a_withdrawn_v2_version_refuses_revoked(
     store, working, copies, monkeypatch, replaced
 ):
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     version = _built(store, working)
     with store.transaction() as tx:
         v2.insert_withdrawal(
@@ -893,7 +877,6 @@ def test_a_load_of_a_withdrawn_v2_version_refuses_revoked(
 def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
     store, working, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     version = _built(store, working)
     with store.transaction() as tx:
         tx.execute(
@@ -907,7 +890,7 @@ def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
     assert raised.value.reason == "expired"
 
 
-# -- `list-frame-references` over a v2 version, with `DFO_V2_KEEPING` unset ----------------------
+# -- `list-frame-references` over a v2 version ---------------------------------------------------
 
 
 def _disposition(store, working, copies, version) -> references.FrameReferenceDisposition:
@@ -924,7 +907,6 @@ def _disposition(store, working, copies, version) -> references.FrameReferenceDi
 
 @pytest.fixture
 def buckets(monkeypatch):
-    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
 
@@ -1209,7 +1191,6 @@ def test_a_free_keep_during_a_paid_copy_takes_no_charge(
     """A keep that pays nothing, placed while a paid copy runs, records no charge, and when
     the payer releases before the copy finishes the payer's units come back."""
     _publish(store, working)
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
 
     def free_keep_and_release() -> None:
         free_keep(store, copies)
@@ -1361,11 +1342,9 @@ class _FailingStore:
         (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
     ],
 )
-@pytest.mark.parametrize("setting", ["DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"])
-def test_a_failed_v2_lookup_after_a_v1_miss_raises_the_error_a_failed_spec_read_does_when_on(
-    copies, monkeypatch, error, raised, setting
+def test_a_failed_v2_lookup_after_a_v1_miss_raises_the_error_a_failed_spec_read_does(
+    copies, error, raised
 ):
-    monkeypatch.setenv(setting, "1")
     files = V2Files(
         store=_FailingStore(error),  # ty: ignore[invalid-argument-type]
         objects={Tier.working: copies.source, Tier.pinned: copies.target},

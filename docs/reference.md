@@ -146,9 +146,8 @@ Configuration variables load from environment variables or `.env` at boot.
 | `DFO_GRAPH_SURFACE`        | `""`    | Mounts `/api/graph` when set to `true` or `1`.                                                         |
 | `DFO_PRESENTATION_SURFACE` | `""`    | Mounts `/api/presentation` when set to `true` or `1`.                                                  |
 | `DFO_SKILLS_SURFACE`       | `""`    | Mounts `/api/skills` when set to `true` or `1`.                                                        |
-| `DFO_V2_MOUNT_SERVICE`     | `""`    | Mounts `/v2` routes 1 and 2, the service document and the OpenAPI document, when set to `true` or `1`. |
-| `DFO_V2_MOUNT_DATASETS`    | `""`    | Mounts the `/v2` datasets and versions route group when set to `true` or `1`.                          |
-| `DFO_V2_MOUNT_JOBS`        | `""`    | Mounts the `/v2` jobs route group when set to `true` or `1`.                                           |
+
+Every deployment serves the `/v2` service document and its OpenAPI document. The other `/v2` route groups follow the surfaces: datasets, jobs and search need `DFO_DATASETS_SURFACE`, graph needs `DFO_GRAPH_SURFACE`, and components need `DFO_PRESENTATION_SURFACE` beside `DFO_DATASETS_SURFACE`.
 
 ### Datasets API and persistence
 

@@ -5,7 +5,7 @@ caller waits on yet, so it is admitted as the background caller class
 (`ledger.CallerClass.background`), only without waiting and only while it leaves a place for
 the callers that do. Where a foreground mint would wait or be refused, it is refused at once with
 `MintBackgroundDeclined` and nothing queues. Its work seat (`class_executor.ClassExecutor.run`)
-comes only from the background seats of the work executor (`class_executor.ClassSeats`). Its ledger
+comes only from the background executor (`classes.build_class_executors`). Its ledger
 bytes (`admission.bounded_materialise_slot`) are reserved for the whole fetch, only within the
 background cap and while no ask is queued (`ledger.ByteLedger.try_reserve`). A release replaced
 under it refuses.
@@ -14,7 +14,7 @@ Once admitted, it runs as a foreground mint does. A head that already links the 
 answers it with no ledger bytes.
 
 The door binds the background class to the request's context (`ledger.admitting_as`), which the
-work executor passes into the mint's thread, and each limit reads it (`ledger.caller_class`). A
+executor passes into the mint's thread, and each limit reads it (`ledger.caller_class`). A
 request without the header binds none and takes every limit as a foreground mint does.
 """
 
@@ -43,6 +43,12 @@ class HeadroomSemaphore(threading.BoundedSemaphore):
                 return False
             self._value -= 1
             return True
+
+    @property
+    def free(self) -> int:
+        """The units free now."""
+        with self._cond:
+            return self._value
 
     def has_leaving(self, headroom: int) -> bool:
         """Whether `acquire_leaving` would take a unit now. It takes none."""

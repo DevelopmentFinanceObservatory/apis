@@ -1,4 +1,4 @@
-"""`/v2` on the composed app: mounted only by its settings, behind the platform's outer
+"""`/v2` on the composed app: mounted by the surfaces it reads, behind the platform's outer
 layers, and with its lifespan inside the app's."""
 
 from __future__ import annotations
@@ -37,12 +37,7 @@ from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
 from tests.apis.v2.support import WITH_V1, fake_graph_checks
 
-_SETTINGS = (
-    "DFO_V2_MOUNT_SERVICE",
-    "DFO_V2_MOUNT_DATASETS",
-    "DFO_V2_MOUNT_JOBS",
-    "DFO_V2_MOUNT_SEARCH",
-)
+_SURFACES = ("DFO_DATASETS_SURFACE", "DFO_GRAPH_SURFACE", "DFO_PRESENTATION_SURFACE")
 
 
 class _CountedGeneration(FakeGeneration):
@@ -56,7 +51,7 @@ class _CountedGeneration(FakeGeneration):
 
 @pytest.fixture
 def composed(monkeypatch: pytest.MonkeyPatch):
-    """`create_app` with a fake Search surface and no `/v2` setting on."""
+    """`create_app` with a fake Search surface and no other surface on."""
     from search.engine.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -74,15 +69,17 @@ def composed(monkeypatch: pytest.MonkeyPatch):
         )
 
     monkeypatch.setattr(dfo_apis_app, "search_surface", _fake_search_surface)
-    for name in (*_SETTINGS, "DFO_WORKER_SURFACE", "DFO_WARM_BEFORE_READY"):
+    for name in (*_SURFACES, "DFO_WORKER_SURFACE", "DFO_WARM_BEFORE_READY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
     return lambda: dfo_apis_app.create_app()
 
 
-def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have the composed app's `/v2` build pass the empty graph's edit checks by name, since
-    `composed` runs no Datasets surface for the search group's default checks."""
+def _search_checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mount the search group on the composed app, whose `/v2` build passes the empty graph's
+    edit checks by name, since `composed` runs no Datasets surface for the group's default
+    checks."""
+    monkeypatch.setattr(dfo_apis_app, "v2_route_groups", lambda: ("service", "search"))
     build = v2_mount.build_v2_app
 
     def checked(*args, **kwargs):
@@ -91,17 +88,9 @@ def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(v2_mount, "build_v2_app", checked)
 
 
-@pytest.mark.conformance_exempt("the v2 group is unmounted, so v1 answers its paths")
-def test_the_service_group_is_unmounted_without_its_setting(composed) -> None:
-    unmounted = TestClient(composed()).get("/v2/openapi.json")
-    assert unmounted.status_code == 404
-    assert "action" not in unmounted.json()
-
-
-def test_the_service_group_answers_behind_the_platform_layers_only_when_set(
+def test_the_service_group_answers_behind_the_platform_layers(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     client = TestClient(composed())
     for path in ("/v2", "/v2/openapi.json"):
         response = client.get(path)
@@ -120,7 +109,6 @@ def test_any_origin_reads_the_service_and_openapi_documents_and_the_rate_headers
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DFO_CORS_ORIGINS", raising=False)
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     client = TestClient(composed())
     origin = {"Origin": "https://elsewhere.example"}
     for path in ("/v2", "/v2/openapi.json"):
@@ -147,16 +135,6 @@ def test_any_origin_reads_the_service_and_openapi_documents_and_the_rate_headers
         assert preflight.headers["access-control-allow-origin"] == "*"
 
 
-def test_another_group_alone_leaves_the_service_routes_unmounted(
-    composed, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DFO_V2_MOUNT_DATASETS", "1")
-    response = TestClient(composed()).get("/v2")
-    assert response.status_code == 404
-    assert response.json()["code"] == "not_found"
-    assert response.headers["x-dfo-commit"] == "c0ffee"
-
-
 def test_the_v2_lifespan_runs_inside_the_app_lifespan() -> None:
     events: list[str] = []
 
@@ -181,7 +159,7 @@ def test_the_v2_lifespan_runs_inside_the_app_lifespan() -> None:
 def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _checked_by_fake_graph(monkeypatch)
+    _search_checked_by_fake_graph(monkeypatch)
     cells: list[SearchDepsCell | None] = []
     build = v2_mount.build_v2_app
 
@@ -199,7 +177,6 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
 
     monkeypatch.setattr(search_app, "_request_scope", recording_scope)
     monkeypatch.setattr(v2_mount, "build_v2_app", recording_build)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     app = composed()
     (cell,) = cells
     assert cell is not None
@@ -227,14 +204,13 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
 def test_the_search_group_refuses_to_start_with_an_unpriced_configured_model(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _checked_by_fake_graph(monkeypatch)
+    _search_checked_by_fake_graph(monkeypatch)
     monkeypatch.delitem(PRICES, search_config.settings().engine_model)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     with pytest.raises(UnpricedModel), TestClient(composed()):
         pass
 
 
-def test_the_search_group_is_unmounted_without_its_setting(
+def test_the_search_group_is_unmounted_without_the_datasets_surface(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cells: list[SearchDepsCell | None] = []
@@ -245,7 +221,6 @@ def test_the_search_group_is_unmounted_without_its_setting(
         return build(*args, **kwargs)
 
     monkeypatch.setattr(v2_mount, "build_v2_app", recording_build)
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     with TestClient(composed()) as client:
         assert client.get("/v2").status_code == 200
     assert cells == [None]
@@ -272,14 +247,6 @@ def test_the_search_group_refuses_to_build_without_a_datasets_runtime_or_edit_ch
         build_v2_app([RouteGroup.SEARCH], search_deps=SearchDepsCell(), datasets=datasets)
 
 
-def test_the_composed_search_group_refuses_to_build_without_the_datasets_surface(
-    composed, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
-    with pytest.raises(RuntimeError, match="edit checks"):
-        composed()
-
-
 def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell() -> None:
     v2 = build_v2_app(
         [RouteGroup.SEARCH], search_deps=SearchDepsCell(), edit_checks=fake_graph_checks()
@@ -288,15 +255,12 @@ def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell(
         pass
 
 
-@pytest.mark.parametrize("opens", [False, True])
 def test_startup_loads_the_identity_rules_before_the_first_request(
-    monkeypatch: pytest.MonkeyPatch, opens: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first reader of a new instance would otherwise wait for the load, whether or not the
-    process stores new version 2 definitions. The test session loads the rules too, so only the
+    """The first reader of a new instance would otherwise wait for the load. The test session loads the rules too, so only the
     call shows it."""
     loads: list[int] = []
-    monkeypatch.setattr(v2_mount.identity_runtime, "opens_new_definitions", lambda: opens)
     monkeypatch.setattr(v2_mount.identity_runtime, "runtime_rules", lambda: loads.append(1))
     with TestClient(build_v2_app([RouteGroup.SERVICE])):
         assert loads == [1]
@@ -542,20 +506,10 @@ def test_requests_that_overlap_say_their_processor_time_is_shared(caplog) -> Non
     assert [line["cpu_shared"] for line in _lines(caplog)] == [True, True]
 
 
-def test_the_service_app_refuses_to_build_with_a_setting_that_does_nothing(
-    composed, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    with pytest.raises(RuntimeError, match="DFO_V2_COMPONENT_WRITES"):
-        composed()
-
-
-def _every_group(monkeypatch: pytest.MonkeyPatch, *, writes: bool = True, off=()) -> FastAPI:
-    """The `/v2` app of every group but `off`, with identity version 2 on for route 5."""
+def _every_group(monkeypatch: pytest.MonkeyPatch, *, off=()) -> FastAPI:
+    """The `/v2` app of every group but `off`."""
     from dfo_apis.graph.reads.deps import GraphDepsCell
-    from dfo_apis.stores.specs import runtime as identity_runtime
 
-    monkeypatch.setattr(identity_runtime, "opens_new_definitions", lambda: True)
     groups = [group for group in RouteGroup if group not in off]
     return build_v2_app(
         groups,
@@ -563,7 +517,6 @@ def _every_group(monkeypatch: pytest.MonkeyPatch, *, writes: bool = True, off=()
         search_deps=SearchDepsCell(),
         graph_deps=GraphDepsCell(),
         edit_checks=fake_graph_checks(),
-        component_writes=writes,
     )
 
 
@@ -627,19 +580,6 @@ def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
     assert all(paths[path] == every[path] for path in paths)
 
 
-def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_items(
-    monkeypatch,
-) -> None:
-    every = _served(_every_group(monkeypatch))
-    paths = _served(_every_group(monkeypatch, writes=False))
-    assert every["/v2/components"].keys() >= {"get", "post"}
-    assert paths["/v2/components"].keys() == {"get"}
-    assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
-    assert paths["/v2/components/{id}"].keys() == {"get"}
-    assert "post" in every["/v2/components/{id}/fix"] and "/v2/components/{id}/fix" not in paths
-    assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]
-
-
 @pytest.mark.parametrize(
     "path",
     [
@@ -685,12 +625,11 @@ def test_a_foreign_origin_is_refused_before_the_content_type(monkeypatch, method
 def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_path):
     from tests.search_catalogue.support import publish_catalogue
 
-    _checked_by_fake_graph(monkeypatch)
+    _search_checked_by_fake_graph(monkeypatch)
     principals = Principals(
         header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
     )
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
     published = publish_catalogue(tmp_path.as_uri())
     path = "/internal/search/catalogue"
@@ -748,12 +687,11 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
-    _checked_by_fake_graph(monkeypatch)
+    _search_checked_by_fake_graph(monkeypatch)
     principals = Principals(
         header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
     )
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
     with TestClient(composed()) as client:
         response = client.get("/internal/search/catalogue", headers={"x-dfo-principal": "refresh"})

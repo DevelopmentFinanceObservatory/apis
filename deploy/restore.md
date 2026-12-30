@@ -15,7 +15,7 @@ After a database loss, stop new writes and isolate the replacement instance from
 
 Use a separate queue and worker for recovery. Set `DFO_TASKS_QUEUE`, `DFO_WORKER_URL`, and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT` on the recovery job. If it uses `DFO_TASKS_BACKGROUND_QUEUE`, isolate that queue too. Bind the worker and job to the restored databases and to recovery copies of the working and pinned buckets. Verify the queue targets, invoker, and bucket permissions before starting. A copied job can still send retries to the live worker or write to the live pinned bucket. Removing the queue settings prevents recovery from starting.
 
-Run `datasets-maintenance recover` with both store identities on the isolated target. Verify outstanding intents, hold releases, and daily counts. Check current and fixed drawings, citations, downloads, and an expanded page against recorded examples. Include a withdrawn example. Keep `DFO_V2_COMPONENT_WRITES=false` during read verification. Once durable IDs exist, keep their readers and repair job available through any rollback. Resume writes and schedules only after the recovery owner accepts the evidence.
+Run `datasets-maintenance recover` with both store identities on the isolated target. Verify outstanding intents, hold releases, and daily counts. Check current and fixed drawings, citations, downloads, and an expanded page against recorded examples. Include a withdrawn example. Send the isolated target no component write during read verification. Once durable IDs exist, keep their readers and repair job available through any rollback. Resume writes and schedules only after the recovery owner accepts the evidence.
 
 ## Undo a recipe migration
 

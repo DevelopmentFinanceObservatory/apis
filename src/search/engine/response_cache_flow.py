@@ -14,12 +14,11 @@ from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveRequest,
@@ -54,7 +53,6 @@ from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
     from_entry,
-    interpreted_key,
     is_bundle_storable,
     is_storable,
     layer1_key,
@@ -64,9 +62,6 @@ from search.engine.response_cache_keys import (
     to_bundle,
     to_entry,
 )
-
-if TYPE_CHECKING:
-    from search.engine.entry.interpreted import InterpretedRequest
 
 logger = logging.getLogger(__name__)
 
@@ -210,9 +205,9 @@ class CacheScope:
     A request without trailing events publishes layer 2 at `response` and layer 1 at `done`. Cache clearing belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
     stores its answer only when that reader read it (`note_reader`), and so does the durable
-    memo. Layer 2 keys a reading on the reader that made it (`lookup_interpreted`). A
-    fallback reading therefore never serves a request the parser reads, nor a parser reading
-    one the fallback reads.
+    memo. A fallback reading therefore never serves a request the parser reads, nor a parser
+    reading one the fallback reads. A raw_text query has no layer-2 entry: layer 2 keys a
+    client's parsed request alone (`lookup_parsed_input`).
     `mixer_verified` is whether the live mixer serves the revision `generation`'s stamp names,
     as the caller awaited it (`mixer_verified`) when it took the stamp. Without it a durable
     memo admits nothing.
@@ -532,67 +527,12 @@ class CacheScope:
         )
         if value is None:
             return None
-        return self._hit_layer2(value, query=None, llm_usage=dict(_NO_USAGE))
-
-    async def lookup_interpreted(
-        self,
-        request: InterpretedRequest,
-        *,
-        reader: str,
-        sources_alone: bool,
-        read_warnings: Sequence[Warning],
-        query: str,
-        llm_usage: dict | None = None,
-    ) -> ResolveResponse | None:
-        """Look up layer 2 for a request the `reader` read from the raw_text `query`, by
-        what its fan-out reads and the `read_warnings` its answer states
-        (`interpreted_key`). A hit keeps the stored answer and
-        echoes this request's `query`, the one place the answer quotes it whole; it
-        reports `llm_usage`, the tokens the read spent. The texts the key contains are each
-        part's measure, role query and bind query and the request's query text and unclaimed
-        stretches, so an answer whose model call read any other words of the query is not
-        stored. The first miss owns the layer-2 lease (`_acquire`). A request under
-        reduced cache layers looks up nothing here (`ResponseCache.reduced_layers`)."""
-        if not self._local:
-            return None
-        assert self._cache is not None and self._scope is not None
-        if self._cache.reduced_layers or not self._can_share():
-            return None
-        self._keyed_texts = _held_texts(
-            (
-                *(
-                    text
-                    for part in request.parts
-                    for text in (part.variable_text, part.role_query, part.bind_query)
-                ),
-                *((request.query_text,) if request.query_text else ()),
-                *request.unclaimed,
-            ),
-            [part.scope_intake for part in request.parts],
-        )
-        value, self._layer2_lease = await self._acquire(
-            interpreted_key(
-                request=request,
-                scope=self._scope,
-                reader=reader,
-                sources_alone=sources_alone,
-                read_warnings=read_warnings,
-            )
-        )
-        if value is None:
-            return None
-        usage = llm_usage if llm_usage is not None else dict(_NO_USAGE)
-        return self._hit_layer2(value, query=query, llm_usage=usage)
-
-    def _hit_layer2(
-        self, value: bytes, *, query: str | None, llm_usage: dict[str, int] | None
-    ) -> ResolveResponse:
         self._outcome = "hit layer2"
         return self._restore(
             zlib.decompress(value),
-            query=query,
+            query=None,
             extract_skipped=False,
-            llm_usage=llm_usage,
+            llm_usage=dict(_NO_USAGE),
             step="response_cache_layer2",
         )
 

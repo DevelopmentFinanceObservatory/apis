@@ -17,7 +17,7 @@ world R01 (`contract/v2/fixtures/R01.json`), whose `answered` datasets are the o
 examples reach: each dataset an answer names, each `base` of an edit and each dataset a `next`
 reads, as route 6 serves it.
 
-The app runs at identity version 2 (`DFO_V2_IDENTITY`), where route 5 serves. `--write`
+`--write`
 replaces each example's `value` with the answered body, and R01's composed answers and its
 `answered` datasets with the served ones. `--check` exits 1 when an example, a composed answer
 or R01's `answered` datasets differ from what the app serves, naming them. Both exit 2, naming the routes, when a route an
@@ -301,9 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
-    # The examples' edits post to route 5, which serves at identity version 2 only. The
-    # engine's settings need a graph base, which the offline app never reads.
-    os.environ["DFO_V2_IDENTITY"] = "true"
+    # The engine's settings need a graph base, which the offline app never reads.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
     from fastapi.testclient import TestClient

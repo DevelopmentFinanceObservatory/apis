@@ -73,6 +73,7 @@ class FakeTrees:
 
     def run(self, tree: Tree, args: Sequence[str], env: Mapping[str, str]) -> Ran:
         self.calls.append((tree.name, tuple(args)))
+        assert not any(name.startswith("DFO_V2") for name in env)
         if args[0] == "-c":
             return Ran(self.imports, "", "ModuleNotFoundError: dfo_apis" if self.imports else "")
         if args[-1] == "up":
@@ -94,10 +95,8 @@ class FakeTrees:
             self.queued = True
             return Ran(0, '{"queued": 1}', "")
         if args[1] == "seed-v2":
-            assert env["DFO_V2_IDENTITY"] == "true"
             self.seeded = True
             return Ran(0, '{"seeded": 7}', "")
-        assert not any(name.startswith("DFO_V2") for name in env)
         report = {"tree": tree.name, "counts": SMOKE_COUNTS, "failures": []}
         return Ran(0, json.dumps(report), "")
 

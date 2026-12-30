@@ -281,7 +281,6 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(
         upkeep, "withdraw_drawn_on", lambda *, versions, **_: TakedownImpact(tuple(versions))
     )
-    monkeypatch.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
     monkeypatch.setattr(upkeep, "configured_purge", lambda: None)
     monkeypatch.setattr(upkeep, "_purge_edge", lambda versions, edge: 0)
     monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 0)
@@ -791,6 +790,8 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
     def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
         lines.clear()
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
+        # These tests hold only the Dataset store, whatever the caller's environment names.
+        monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
         monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
         monkeypatch.setattr(
             upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})

@@ -49,8 +49,6 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
     monkeypatch.setattr(service, "search_surface", search)
     for name, value in {
         "DFO_PUBLIC_EDGE": "true",
-        "DFO_V2_MOUNT_SERVICE": "true",
-        "DFO_V2_MOUNT_GRAPH": "true",
         "DFO_GRAPH_SURFACE": "true",
         "DFO_CALLER_HMAC_KEY": _KEY,
         "DFO_CALLER_PRINCIPAL": _RELAY,
