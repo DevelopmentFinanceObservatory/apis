@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from functools import partial
+from typing import Final
 
 import cachetools
 import httpx
@@ -13,10 +17,48 @@ from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTr
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 
 logger = logging.getLogger(__name__)
 
 _OBSERVATION_PATH = "/v2/observation"
+
+_DATED_PART_ENTITIES: Final = 500
+"""The most entities a dated POST read names in one request while it fits in
+`_DATED_MAX_PARTS` parts. Past that, the parts grow."""
+
+_DATED_MAX_PARTS: Final = 4
+"""The most requests one dated POST read is cut into."""
+
+_DATED_REQUESTS: Final = 16
+"""The most requests of cut reads in flight at once, process-wide, across every client."""
+
+
+class _FreeRequests:
+    """How many more requests of cut reads can be sent now. Nothing waits for one."""
+
+    def __init__(self, count: int) -> None:
+        self._count = count
+        self._lock = threading.Lock()
+
+    def take(self, count: int) -> bool:
+        """Take `count`, or none and answer `False` where fewer are free."""
+        with self._lock:
+            if self._count < count:
+                return False
+            self._count -= count
+            return True
+
+    def give_back(self, count: int) -> None:
+        with self._lock:
+            self._count += count
+
+
+_free_requests: Final = _FreeRequests(_DATED_REQUESTS)
+_DATED_PARTS: Final = ThreadPoolExecutor(
+    max_workers=_DATED_REQUESTS, thread_name_prefix="graph-observations"
+)
+"""Runs the requests of cut reads. `_free_requests` admits no more than it has threads."""
 
 
 class ObservationReads:
@@ -72,7 +114,8 @@ class ObservationReads:
         adds per-observation dates and values. `domains` filters facets by provenance hostname.
         `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
 
-        One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
+        One read covers the statistical variables and entities of the missed pairs, in up to
+        four requests when it is dated and large (`_read_dated_parts`). `max_bytes` caps that
         read's response bytes and raises the cap error while reading, and `deadline` bounds it
         as `post` does. A cache hit is returned whatever the cap and deadline.
 
@@ -183,7 +226,8 @@ class ObservationReads:
     ) -> dict[str, dict[str, list[Facet]]]:
         """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
         "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
-        input returns `{}`. This read is uncached. `deadline` follows `post`; `needs_dates`,
+        input returns `{}`. This read is uncached, and by POST it is one request, so a caller can
+        limit its requests by its reads. `deadline` follows `post`; `needs_dates`,
         `max_bytes` and `domains` follow `observation_facets_batch`.
         """
         if not stat_vars or not entities:
@@ -192,6 +236,7 @@ class ObservationReads:
             stat_vars,
             entities,
             with_dates=needs_dates,
+            whole=True,
             max_bytes=max_bytes,
             deadline=deadline,
             domains=domains,
@@ -203,20 +248,31 @@ class ObservationReads:
         entities: Sequence[str],
         *,
         with_dates: bool,
+        whole: bool = False,
         max_bytes: int | None = None,
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged."""
-        body = self._read_observations(
+        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged. A dated
+        POST read of many entities goes as `_read_dated_parts`, unless it is to go `whole` or too
+        few requests are free, since a read never waits for one. One with `max_bytes` goes whole,
+        so that the cap judges one reply."""
+        read = partial(
+            self._read_observations,
             stat_vars,
-            entities,
             select=_facet_select(with_dates),
             all_dates=with_dates,
             max_bytes=max_bytes,
             deadline=deadline,
             domains=domains,
         )
+        whole = whole or max_bytes is not None or self._observation_get_url_budget_bytes is not None
+        cut = with_dates and not whole and len(entities) > _DATED_PART_ENTITIES
+        parts = _entity_parts(entities) if cut else []
+        if parts and _free_requests.take(len(parts)):
+            body = self._read_dated_parts(read, parts)
+        else:
+            body = read(entities)
         top_facets_map: dict = body.get("facets", {})
         by_variable = body.get("byVariable", {})
         return {
@@ -233,6 +289,40 @@ class ObservationReads:
             }
             for stat_var in stat_vars
         }
+
+    def _read_dated_parts(
+        self, read: Callable[[Sequence[str]], dict], parts: Sequence[Sequence[str]]
+    ) -> dict:
+        """The body `read` gives for the entities of `parts`, from one request a part, run side by
+        side. The caller took a free request for each, and each part gives its own back as it
+        ends. Each follows `read`'s absolute deadline. The first part to fail fails the read at
+        once, and the parts still running are left to finish unread.
+
+        The mixer states every block per variable and entity, so the parts' `byEntity` entries
+        join unchanged. The `facets` map alone spans entities. A facet id leaves the
+        provenance out of its hash, so two provenances can share one, and a reply names one of
+        them for all its entities. Here the first part that has the id names it.
+        """
+
+        def read_part(part: Sequence[str]) -> dict:
+            try:
+                return read(part)
+            finally:
+                _free_requests.give_back(1)
+
+        reads: list[Future[dict]] = []
+        queued = 0
+        try:
+            for part in parts:
+                # The executor queues a part before it starts a thread, so a part whose thread
+                # cannot start still runs later, on another.
+                queued += 1
+                reads.append(submit_with_context(_DATED_PARTS, read_part, part))
+        finally:
+            _free_requests.give_back(len(parts) - queued)
+        for done in as_completed(reads):
+            done.result()
+        return _merge_parts([each.result() for each in reads])
 
     def _read_observations(
         self,
@@ -436,6 +526,28 @@ class ObservationReads:
         if self._obs_cache is not None:
             self._obs_cache.clear()
         self._blocked_observation_entities = ("", frozenset())
+
+
+def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
+    """`entities` in order, in the fewest even parts of at most `_DATED_PART_ENTITIES`, and at
+    most `_DATED_MAX_PARTS` parts."""
+    count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / _DATED_PART_ENTITIES))
+    size = math.ceil(len(entities) / count)
+    return [entities[start : start + size] for start in range(0, len(entities), size)]
+
+
+def _merge_parts(bodies: Sequence[dict]) -> dict:
+    """One observation body from the bodies of reads that name the same variables and different
+    entities. The first body with a facet id gives its metadata."""
+    by_variable: dict[str, dict] = {}
+    facets: dict[str, dict] = {}
+    for body in bodies:
+        for facet_id, metadata in body.get("facets", {}).items():
+            facets.setdefault(facet_id, metadata)
+        for stat_var, entry in body.get("byVariable", {}).items():
+            by_entity = by_variable.setdefault(stat_var, {"byEntity": {}})["byEntity"]
+            by_entity.update(entry.get("byEntity", {}))
+    return {"byVariable": by_variable, "facets": facets}
 
 
 def _facet_select(with_dates: bool) -> list[str]:

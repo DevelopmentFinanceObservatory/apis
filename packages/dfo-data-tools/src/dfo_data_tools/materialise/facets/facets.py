@@ -67,6 +67,7 @@ from dfo_data_tools.materialise.facets.candidates import (
     reads_dates,
     request_scope_key,
     role_bearing_probe,
+    role_bearing_probes,
     union_count,
 )
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
@@ -462,11 +463,9 @@ def probe_collection_candidates(
         # Missing `RoleNames` yields no candidates.
         # The earlier group check guarantees `coverage` is present.
         assert coverage is not None
-        resolved: dict[str, MemberProbe] = {}
-        for bare_stat_var in group_stat_vars:
-            resolved[bare_stat_var] = role_bearing_probe(
-                stat_var=bare_stat_var, role_bindings=first.role_bindings, coverage=coverage
-            )
+        resolved = role_bearing_probes(
+            stat_vars=group_stat_vars, role_bindings=first.role_bindings, coverage=coverage
+        )
         for index in indices:
             members_by_index[index] = resolved[member_specs[index][0]]
 

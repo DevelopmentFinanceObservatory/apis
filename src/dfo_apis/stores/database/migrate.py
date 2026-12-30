@@ -364,6 +364,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1039_v2_version_facts_form.sql"): RollbackApproval(
         "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54"
     ),
+    # A new table the prior image never names. It compares no source row with those named there, so it
+    # publishes them in any dataset that no block covers, which `withheld_rows_present` refuses.
+    (_BOOKKEEPING_TABLE, "1040_v2_withheld_rows.sql"): RollbackApproval(
+        "f8197906dab8af67e63aeaf1d900acbbf8634798e7404a50e747924a82c15772"
+    ),
     # One more class of daily count. The prior image writes and reads no row of it.
     (_BOOKKEEPING_TABLE, "1041_daily_count_call.sql"): RollbackApproval(
         "c054cf0f9de894e4d0b9bcc706f9abde757c5bd629d700b842b82964c2e2871a"
@@ -434,6 +439,12 @@ _ROLLBACK_SAFE = {
     # saved v1 card, whether or not its state has an intent.
     (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
         "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
+    ),
+    # One new nullable column with a unique index. The earlier image stores pages without a code, and
+    # they keep the address of their component id. A page made from a v1 share has that share's id as its
+    # code, which the earlier image answers. It answers 404 to the codes of other pages stored before.
+    (_PRESENTATION_TABLE, "1010_v2_share_code.sql"): RollbackApproval(
+        "ff8266aef2bd584be622b8c31eb6c33b9f2927818f0d27c2c76c576e733b3e3c"
     ),
 }
 
@@ -628,6 +639,15 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             ") AS withheld GROUP BY dataset_id ORDER BY dataset_id",
             created_by="1029_v2_dataset_block.sql",
         ),
+        # The earlier image compares no source row, so it would publish the withdrawn figures in every
+        # dataset with another year or place. Rows whose blocks are all lifted refuse nothing.
+        StateCheck(
+            "withheld_rows_present",
+            "1040_v2_withheld_rows.sql",
+            "SELECT count(*) FROM datasets.withheld_rows w WHERE EXISTS "
+            "(SELECT 1 FROM datasets.dataset_block b "
+            "WHERE b.version_id = w.version_id AND b.lifted_at IS NULL)",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -784,6 +804,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "dataset_blocks_in_api_present": 44,
     "api_row_withdrawals_present": 45,
     "withheld_contents_present": 46,
+    "withheld_rows_present": 47,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 

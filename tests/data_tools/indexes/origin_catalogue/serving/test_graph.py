@@ -1920,6 +1920,32 @@ def test_the_factory_doubles_lone_reads_for_the_backends_its_settings_name(
     assert sent == {OURS_HOST: ours_sent, UN_HOST: un_sent}
 
 
+def test_the_factory_reads_the_types_of_un_nodes_in_smaller_requests() -> None:
+    """The UN front door refuses some batches, so its client names 50 nodes a request."""
+    sent: dict[str, list[int]] = {OURS_HOST: [], UN_HOST: []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        sent[request.url.host].append(len(nodes))
+        arcs = {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}
+        return httpx.Response(200, json={"data": dict.fromkeys(nodes, arcs)})
+
+    nodes = [f"country/{index}" for index in range(120)]
+    with build_graph_client(
+        base_url=f"https://{OURS_HOST}/core/api",
+        token=None,
+        un_base_url=f"https://{UN_HOST}/core/api",
+        transport=httpx.MockTransport(handler),
+    ) as origin:
+        origin._ours.node_arcs_many(nodes, properties=("typeOf",))
+        origin._un.node_arcs_many(nodes, properties=("typeOf",))
+
+    assert {host: sorted(sizes) for host, sizes in sent.items()} == {
+        OURS_HOST: [120],
+        UN_HOST: [20, 50, 50],
+    }
+
+
 def test_the_factory_refuses_a_lone_read_setting_it_cannot_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

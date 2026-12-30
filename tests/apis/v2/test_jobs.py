@@ -158,6 +158,27 @@ def test_no_read_starts_past_the_deadline(monkeypatch: pytest.MonkeyPatch):
     assert all(start < deadline for start in started)
 
 
+def test_a_hand_off_goes_back_to_the_poll(monkeypatch: pytest.MonkeyPatch):
+    """The build has ended with its job still queued for the worker: one read at once, then one
+    a poll."""
+    started, _ = _reads(monkeypatch, status="queued")
+
+    async def wait():
+        ended = asyncio.Event()
+        ended.set()
+        return await jobs.wait_for_job(
+            None,  # ty: ignore[invalid-argument-type]
+            _job("running"),
+            deadline=jobs.wait_deadline(0.6),
+            ended=ended,
+        )
+
+    job = asyncio.run(wait())
+
+    assert job.status == "queued"
+    assert 2 <= len(started) <= 3
+
+
 def test_a_sleep_to_the_deadline_that_ends_early_starts_no_read(monkeypatch: pytest.MonkeyPatch):
     """An event loop can end a sleep a fraction of a millisecond before its time. Here each does,
     so the last one ends with the deadline still ahead."""

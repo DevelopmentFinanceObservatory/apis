@@ -49,7 +49,7 @@ from dfo_data_tools.indexes.binding.release import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import holding_threads
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import until_deadline
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web import refusal
@@ -277,7 +277,7 @@ async def _event_source(
 
     `hard_deadline`, an absolute `time.monotonic()` value, caps the stream. The producer
     cancels the pipeline then and ends the stream with the 504 `timeout` error event. It also
-    bounds every read the pipeline makes (`request_deadline`). The cap wraps the producer's
+    bounds every read the pipeline makes (`until_deadline`). The cap wraps the producer's
     loop, so it never fires inside a `yield` the consumer resumes.
 
     The producer serialises each event, so a frame that cannot serialise fails as the pipeline
@@ -297,29 +297,28 @@ async def _event_source(
     async def enqueue_frames() -> None:
         last_queued = False
         try:
-            with request_deadline(hard_deadline):
-                async with asyncio.timeout(hard_deadline - time.monotonic()), aclosing(stream):
-                    async for ev in stream:
-                        if metrics is not None and ev.kind in {
-                            "interpretation",
-                            "response",
-                            "done",
-                        }:
-                            metrics.mark(f"{ev.kind}_ms")
-                        if (
-                            metrics is not None
-                            and isinstance(ev, ResponseEvent)
-                            and isinstance(ev.response, Resolution)
-                            and any(part.status == "definite" for part in ev.response.parts)
-                        ):
-                            metrics.mark("first_definite_ms")
-                        if metrics is not None and isinstance(ev, ObservationsEvent):
-                            metrics.mark("observations_ms")
-                            if _has_preview_data(ev):
-                                metrics.mark("preview_data_ms")
-                        is_done = isinstance(ev, DoneEvent)
-                        queue.put_nowait(_Frame(serialize_sse(ev), last=is_done))
-                        last_queued = last_queued or is_done
+            async with until_deadline(hard_deadline), aclosing(stream):
+                async for ev in stream:
+                    if metrics is not None and ev.kind in {
+                        "interpretation",
+                        "response",
+                        "done",
+                    }:
+                        metrics.mark(f"{ev.kind}_ms")
+                    if (
+                        metrics is not None
+                        and isinstance(ev, ResponseEvent)
+                        and isinstance(ev.response, Resolution)
+                        and any(part.status == "definite" for part in ev.response.parts)
+                    ):
+                        metrics.mark("first_definite_ms")
+                    if metrics is not None and isinstance(ev, ObservationsEvent):
+                        metrics.mark("observations_ms")
+                        if _has_preview_data(ev):
+                            metrics.mark("preview_data_ms")
+                    is_done = isinstance(ev, DoneEvent)
+                    queue.put_nowait(_Frame(serialize_sse(ev), last=is_done))
+                    last_queued = last_queued or is_done
         except Exception as exc:
             # This is the sole conversion of a pipeline failure into a terminal ErrorEvent. A
             # failure after `done` is logged and sends nothing: the stream has ended.
@@ -554,24 +553,23 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
     async with resolve_line(
         body, record, caller=caller, transport="buffered", served_code=_served_code
     ):
-        with request_deadline(budget.hard):
-            async with asyncio.timeout(budget.hard - time.monotonic()):
-                result: ResolveResponse = await resolve_async(
-                    body,
-                    identity_version="spec1",
-                    budget=budget,
-                    record=record,
-                    definition_rows=deps.definition_rows,
-                    withdrawn_datasets=deps.withdrawn_datasets,
-                    **bound,
-                )
-            # The degraded-leg flag rides in a header so the body contract stays unchanged.
-            degraded = record.done is not None and record.done.degraded_leg
-            # An HTTP cache would keep figures past a takedown, or their absence past a failed check.
-            headers = {"Cache-Control": "no-store"}
-            if degraded:
-                headers[DEGRADED_LEG_HEADER] = "1"
-            return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
+        async with until_deadline(budget.hard):
+            result: ResolveResponse = await resolve_async(
+                body,
+                identity_version="spec1",
+                budget=budget,
+                record=record,
+                definition_rows=deps.definition_rows,
+                withdrawn_datasets=deps.withdrawn_datasets,
+                **bound,
+            )
+        # The degraded-leg flag rides in a header so the body contract stays unchanged.
+        degraded = record.done is not None and record.done.degraded_leg
+        # An HTTP cache would keep figures past a takedown, or their absence past a failed check.
+        headers = {"Cache-Control": "no-store"}
+        if degraded:
+            headers[DEGRADED_LEG_HEADER] = "1"
+        return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
 async def list_options(

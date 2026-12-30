@@ -258,6 +258,29 @@ def _read_inputs(
     return roots
 
 
+_NAMED_BY_RECIPE = """EXISTS (
+    SELECT 1 FROM datasets.frame_recipe r
+    WHERE r.subject_id = frame.dataset AND r.content_version = frame.version
+    AND jsonb_path_exists(r.recipe, '$.roots[*]')
+    AND NOT EXISTS (
+        SELECT 1 FROM jsonb_path_query(r.recipe, '$.roots[*]') AS named
+        WHERE named -> 'dataset' ->> 'spec_id' IS NULL
+        OR named -> 'dataset' ->> 'content_version' IS NULL
+    )
+)"""
+"""Whether a stored recipe of `frame` names the dataset and version of each of its roots."""
+
+
+def _frames_without_recipe(tx: Transaction, frames: Set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The analysis `frames` for which `_NAMED_BY_RECIPE` is false."""
+    rows = tx.fetch_all(
+        "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version) "
+        f"WHERE NOT {_NAMED_BY_RECIPE}",
+        ([dataset for dataset, _ in frames], [version for _, version in frames]),
+    )
+    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
+
+
 def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[tuple[str, str]]:
     """The analysis `frames` whose inputs the store cannot name in full: the version record is
     missing or lists none, and no stored recipe names the version of each of its roots."""
@@ -265,26 +288,83 @@ def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[
         return set()
     datasets, versions = zip(*sorted(frames), strict=True)
     rows = tx.fetch_all(
-        """
+        f"""
         SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
         WHERE NOT EXISTS (
             SELECT 1 FROM datasets.version_record v
             WHERE v.subject_id = frame.dataset AND v.content_version = frame.version
             AND jsonb_array_length(v.input_content_versions) > 0
-        ) AND NOT EXISTS (
-            SELECT 1 FROM datasets.frame_recipe r
-            WHERE r.subject_id = frame.dataset AND r.content_version = frame.version
-            AND jsonb_path_exists(r.recipe, '$.roots[*]')
-            AND NOT EXISTS (
-                SELECT 1 FROM jsonb_path_query(r.recipe, '$.roots[*]') AS named
-                WHERE named -> 'dataset' ->> 'spec_id' IS NULL
-                OR named -> 'dataset' ->> 'content_version' IS NULL
-            )
-        )
+        ) AND NOT {_NAMED_BY_RECIPE}
         """,
         (list(datasets), list(versions)),
     )
     return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
+
+
+@dataclass(frozen=True)
+class ComputedFrom:
+    """The `versions` an analysis frame was computed from, at any depth, each by the name a takedown
+    takes: `cv_...` for a version 2 one, `spec_...@cv_...` for one behind `/api`. They are not all
+    of them unless `in_full`."""
+
+    versions: Sequence[str]
+    in_full: bool
+
+
+def name_inputs(
+    tx: Transaction, frames: Set[tuple[str, str]]
+) -> dict[tuple[str, str], ComputedFrom]:
+    """What each of the analysis `frames` was computed from (`recipe_roots_of`), with the versions
+    that a v2 one among those was made from (`v2_version.inputs`). The analyses among its inputs are
+    left out, since what they were computed from is there. It is `in_full` only when a stored recipe
+    of the frame, and of each of those, names the dataset and version of every root, and each v2
+    version has its row. A version record alone can leave an input out, which nothing tells, so
+    `frames_without_inputs`, which accepts one that lists any, does not answer this."""
+    roots = recipe_roots_of(tx, frames)
+    analyses = {pair for found in roots.values() for pair in found if pair[1].startswith("ocv_")}
+    unnamed = _frames_without_recipe(tx, frames | analyses)
+    ids = sorted({version for found in roots.values() for _, version in found})
+    made_from: dict[str, set[str]] = {}
+    unrecorded: set[str] = set()
+    for row in tx.fetch_all(
+        "WITH RECURSIVE under(root, id) AS ("
+        "SELECT id, id FROM datasets.v2_version WHERE id = ANY(%s) "
+        "UNION SELECT version_id, version_id FROM datasets.withdrawal WHERE version_id = ANY(%s) "
+        "UNION SELECT under.root, i.value FROM under "
+        "JOIN datasets.v2_version v ON v.id = under.id "
+        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i) "
+        "SELECT under.root, under.id, v.id IS NOT NULL AS recorded "
+        "FROM under LEFT JOIN datasets.v2_version v ON v.id = under.id",
+        (ids, ids),
+    ):
+        root = cast(str, row["root"])
+        made_from.setdefault(root, set()).add(cast(str, row["id"]))
+        if not row["recorded"]:
+            unrecorded.add(root)
+    named: dict[tuple[str, str], ComputedFrom] = {}
+    for frame, found in roots.items():
+        versions: set[str] = set()
+        for dataset, version in found - analyses:
+            versions |= made_from.get(version, {f"{dataset}@{version}" if dataset else version})
+        named[frame] = ComputedFrom(
+            sorted(versions),
+            in_full=not unnamed & {frame, *found}
+            and unrecorded.isdisjoint(version for _, version in found),
+        )
+    return named
+
+
+def is_recorded(tx: Transaction, frame: tuple[str, str]) -> bool:
+    """Whether the store has a version record or a recipe of the analysis `frame`."""
+    return bool(
+        tx.fetch_all(
+            "SELECT 1 FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s "
+            "UNION ALL SELECT 1 FROM datasets.frame_recipe "
+            "WHERE subject_id = %s AND content_version = %s LIMIT 1",
+            (*frame, *frame),
+        )
+    )
 
 
 def withdrawn_frame(
@@ -373,12 +453,15 @@ def insert_proven_mapping(
 
 
 __all__ = [
+    "ComputedFrom",
     "OpsProof",
     "StoredRecipe",
     "frames_without_inputs",
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",
+    "is_recorded",
+    "name_inputs",
     "recipe_roots_of",
     "recipes_of",
     "trace_frames",

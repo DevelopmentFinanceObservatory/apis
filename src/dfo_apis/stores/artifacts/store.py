@@ -45,8 +45,9 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
-from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects
+from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects, NamedReads
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
 from dfo_data_tools.platform.telemetry.timings import count
@@ -660,6 +661,19 @@ class _Landing:
         )
 
 
+def file_location(
+    version: v2_versions.Version, format_: v2_versions.FileFormat
+) -> tuple[Tier, str]:
+    """The bucket tier and object name to read the version's `format_` file from: the pinned
+    bucket for a kept version, else the working bucket, under the name `files` records.
+
+    Raises:
+        KeyError: The version has no `format_` file.
+    """
+    tier = Tier.pinned if version.kept_at is not None else Tier.working
+    return tier, version.files[format_].object_name
+
+
 class LiveArtifactStore:
     """GCS-backed `ArtifactStore`. `buckets` must map both tiers.
 
@@ -1081,6 +1095,13 @@ class LiveArtifactStore:
             blob.name
             for blob in self._client.list_blobs(self._buckets[tier], match_glob="sha256:*")
         )
+
+
+def named_reads(store: ArtifactStore) -> Mapping[Tier, NamedReads]:
+    """The reads by object name of each bucket of `store`, none for a store with no buckets."""
+    if not isinstance(store, LiveArtifactStore):
+        return {}
+    return {tier: store.named_objects(tier) for tier in Tier}
 
 
 @dataclass(frozen=True)

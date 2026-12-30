@@ -2,7 +2,7 @@
 
 `Admission.admit` takes one token from the caller's per-minute bucket of the class
 (`minute.MinuteBuckets`) and, for a class counted per request, adds one to the caller's daily
-count of it (`SpendLedger.count`). Route 4 admits a question or parts as `answer`, whose daily
+count of it (`SpendLedger.take`). Route 4 admits a question or parts as `answer`, whose daily
 count adds the answer's parts with its first reservation (`spend.RequestSpend`), and a `base`
 as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 every definition
 post as `write`, and route 8 every version request by the minute alone as `read-heavy`
@@ -170,7 +170,7 @@ class Admission:
             CountExhausted: the daily count is at its limit.
         """
         if metered_class != ANSWER_CLASS:
-            await asyncio.to_thread(self.ledger().count, caller, 1, metered_class=metered_class)
+            await asyncio.to_thread(self.ledger().take, caller, 1, metered_class=metered_class)
 
     def take_build(self, caller: V2Caller) -> date | None:
         """Take a per-minute `build` token for the build a request is about to start and add it
@@ -204,7 +204,7 @@ class Admission:
             CountExhausted: the daily count is at its limit.
         """
         if caller.anonymous:
-            self.ledger().count(caller, 1, metered_class=FILE_CLASS)
+            self.ledger().take(caller, 1, metered_class=FILE_CLASS)
 
 
 __all__ = ["Admission", "Admitted"]

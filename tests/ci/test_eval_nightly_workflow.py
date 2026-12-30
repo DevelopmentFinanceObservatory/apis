@@ -143,6 +143,52 @@ def test_the_upload_skips_with_a_notice_when_no_record_was_written(tmp_path):
     assert "::notice::The nightly wrote no run record" in done.stdout
 
 
+@pytest.mark.parametrize("alert", ["", "true"])
+@pytest.mark.parametrize(
+    ("code", "recorded", "quiet_exit"),
+    [
+        (0, True, 0),
+        (1, True, 0),
+        (3, True, 0),
+        (1, False, 1),
+        (3, False, 1),
+        (2, False, 2),
+    ],
+)
+def test_a_nightly_that_judged_no_case_fails_without_alerting_too(
+    tmp_path, alert, code, recorded, quiet_exit
+):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    record = tmp_path / "eval-records/apis-search/nightly-1"
+    write = f'mkdir -p "{record}" && echo "{{}}" > "{record}/manifest.json"\n' if recorded else ""
+    for name, body in (("uv", f"{write}exit {code}\n"), ("gh", "exit 0\n")):
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}")
+        (bin_dir / name).chmod(0o755)
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-c", _step("Run the nightly eval")["run"]],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            "SEARCH_API_URL": "https://dev.invalid",
+            "EVAL_API_VERSION": "2",
+            "TIER": "full",
+            "ALERT": alert,
+            "ISSUE_TITLE": "title",
+            "RUN_URL": "https://ci.invalid/run",
+        },
+    )
+    alerted = 1 if alert and code in (1, 3) else quiet_exit
+    assert result.returncode == alerted, result.stdout + result.stderr
+    judged = output.exists() and "judged=true" in output.read_text()
+    assert judged is (recorded and code in (0, 1))
+
+
 def test_the_nightly_and_the_corpus_sync_never_run_at_once():
     """Both write the Langfuse datasets, and a sync during the nightly would change the
     item inputs its push checks."""
@@ -559,11 +605,11 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     run = _step("Run the nightly eval")
 
     assert run["id"] == "eval"
-    assert 'echo "code=$rc" >> "$GITHUB_OUTPUT"' in run["run"]
+    assert 'echo "judged=true" >> "$GITHUB_OUTPUT"' in run["run"]
     assert save["if"] == (
         "${{ !cancelled() && github.ref == 'refs/heads/dev' && "
         "steps.decide.outputs.written == 'true' && "
-        "(steps.eval.outputs.code == '0' || steps.eval.outputs.code == '1') }}"
+        "steps.eval.outputs.judged == 'true' }}"
     )
     assert save["uses"].startswith("actions/cache/save@")
     assert save["with"]["path"] == _step("Restore the last judged fingerprint")["with"]["path"]

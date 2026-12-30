@@ -108,7 +108,7 @@ def _backfill(
     ai: DirectoryObjects,
     *,
     gone: Collection[str] = (),
-    inventory: Collection[tuple[str, str]] = (),
+    inventory: Collection[CitingReference | tuple[str, str]] = (),
     export: ConversationExport | None = None,
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
@@ -156,10 +156,11 @@ def _files(root: Path) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp_path: Path):
+@pytest.mark.parametrize("rule", ["cv1", "cv2"])
+def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp_path: Path, rule):
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
-    old, kept = _pin(store, rig, target=target, pinned=False)
+    old, kept = _pin(store, rig, target=target, pinned=False, rule=rule)
     ai = _ai_copy(rig, old)
     ai_before = _files(ai.root)
 
@@ -631,9 +632,11 @@ def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
     assert "does not restore" in failing.action_detail
 
 
-@pytest.mark.parametrize("ai_copy", ["absent", "unproven"])
+@pytest.mark.parametrize(
+    ("ai_copy", "rule"), [("absent", "cv2"), ("unproven", "cv2"), ("unproven", "cv1")]
+)
 def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinned_frame(
-    store, tmp_path: Path, ai_copy
+    store, tmp_path: Path, ai_copy, rule
 ):
     """A conversation cites a kept version whose last hold ended and whose expiry passed, and
     `ai`'s bucket has no copy, or one whose rows do not mint the old `cv_`. `migrate-pins` never
@@ -641,7 +644,9 @@ def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinn
     record's canonical frame in apis' pinned bucket, and the gate passes it. A rerun writes
     nothing."""
     rig = _rig(store, tmp_path)
-    old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=True)
+    old, imported = _pin(
+        store, rig, target=_other_dataset(rig), principals=(), pinned=True, rule=rule
+    )
     empty_ai = DirectoryObjects(tmp_path / "empty-ai")
     ai = empty_ai if ai_copy == "absent" else _ai_copy(rig, old, drop_rows=1)
     export = _export((_OLD, old, _SERVED))
@@ -716,13 +721,14 @@ def _gate_classes(
     return {gate_class.value: n for gate_class, n in gate.classes.items() if n}
 
 
-def test_a_conversation_only_pair_is_imported_then_kept_and_passes(store, tmp_path: Path):
+@pytest.mark.parametrize("rule", ["cv1", "cv2"])
+def test_a_conversation_only_pair_is_imported_then_kept_and_passes(store, tmp_path: Path, rule):
     """A v1 version no pin holds, cited by a conversation alone, is imported to the working
     bucket with its map row, then kept for `cited-frames`: its objects are in the pinned bucket,
     it has no expiry, `/v2` redirects the old pair to it, and the gate passes it."""
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
-    old, kept = _pin(store, rig, target=target, principals=(), pinned=False)
+    old, kept = _pin(store, rig, target=target, principals=(), pinned=False, rule=rule)
     ai = _ai_copy(rig, old)
     export = _export((_OLD, old, _SERVED))
     assert _gate_classes(store, rig, export) == {"unresolved": 1}
@@ -1397,7 +1403,7 @@ class _Inputs:
     """What a scenario hands the backfill and the gate alike."""
 
     ai: DirectoryObjects
-    inventory: tuple[tuple[str, str], ...] = ()
+    inventory: tuple[CitingReference | tuple[str, str], ...] = ()
     export: ConversationExport | None = None
     gone: tuple[str, ...] = ()
 
@@ -1510,6 +1516,26 @@ def _unmapped_referenced(store, rig: _Rig, tmp_path: Path) -> _Inputs:
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
     return _Inputs(ai=_empty_ai(tmp_path), inventory=((_OLD, old),))
+
+
+def _card_aged_out(*, mapped: bool = True):
+    """A card head and the export name a pair no pin holds and whose frames are gone."""
+
+    def scenario(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+        old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+        _sql(
+            "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+            "stored_at = now() - interval '31 days'"
+        )
+        if not mapped:
+            _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
+        return _Inputs(
+            ai=_empty_ai(tmp_path),
+            inventory=(CitingReference((_OLD, old), Holder(kind="component", id=_COMPONENT)),),
+            export=_export((_OLD, old, _SERVED)),
+        )
+
+    return scenario
 
 
 def _exported(roles: frozenset[Role] = _SERVED, *, referenced: bool = False, aged: bool = False):
@@ -1628,6 +1654,8 @@ _SCENARIOS: dict[str, Callable[[LiveDatasetStore, _Rig, Path], _Inputs]] = {
     "conversation-only": _exported(),
     "requested-only": _exported(frozenset({Role.REQUESTED})),
     "aged-out": _exported(aged=True),
+    "card-aged-out": _card_aged_out(),
+    "card-aged-out-unmapped": _card_aged_out(mapped=False),
     "never-served": _never_served,
     "referenced-requested": _exported(frozenset({Role.REQUESTED}), referenced=True),
     "referenced-aged-out": _exported(referenced=True, aged=True),
