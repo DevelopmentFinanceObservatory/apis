@@ -756,12 +756,13 @@ def _close(
     reason: str,
     withdrawn_by: str,
     waits: list[str],
-    then: Callable[[], None] = lambda: None,
+    then: Callable[[], Collection[str]] = tuple,
     again: bool = False,
 ) -> None:
     """Withdraw and revoke what `closure` has, for the takedown of `outcome.root`, and record it in
     `outcome`. `rows_of` are those closed for their rows, and the rest is made from one of them.
-    `then` runs once the withdrawals are written and before why each id closed is recorded. Each lock
+    `then` runs once the withdrawals are written and before why each id closed is recorded. It
+    returns the datasets to mark stale with those whose latest version is withdrawn. Each lock
     it is about to wait for is appended to `waits`, so the last entry names the one a timeout met."""
     root = outcome.root
     versions = sorted(closure.versions)
@@ -789,10 +790,12 @@ def _close(
     revoked = pinned_map.revoke_pairs(tx, [(*pair, reason) for pair in sorted(closure.pairs)])
     outcome.revoked = sorted(revoked)
     outcome.already_revoked = sorted(closure.pairs - revoked)
-    then()
-    if outcome.withdrawn:
+    open_now = then()
+    if outcome.withdrawn or open_now:
         waits.append("the dataset rows whose latest version the closure has")
-        outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
+        outcome.stale = v2_versions.mark_stale_where_latest(
+            tx, outcome.withdrawn, datasets=open_now
+        )
     takedown_causes.record(
         tx,
         {
@@ -828,8 +831,10 @@ def _some(ids: Sequence[str]) -> str:
 
 def _block(
     tx: Transaction, outcome: Takedown, *, set_by: str, source_corrected: bool, again: bool
-) -> None:
-    """Block the dataset of the root, for as long as its rows are in force."""
+) -> frozenset[str]:
+    """Block the dataset of the root, for as long as its rows are in force. Return every id of a v1
+    dataset whose block is written lifted: only a build of its `/v2` dataset that begins from now
+    on lets Search show the figures again (`api_heads.REVOKED_BEHIND_API`)."""
     pair, version = _pair(outcome.root), content_version(outcome.root)
     pairs = dataset_blocks.v2_pairs(tx, [version]) if pair is None else [pair]
     names = _names_of(tx, pairs)
@@ -844,6 +849,9 @@ def _block(
     )
     outcome.names_added = dataset_blocks.add_names(tx, pairs, names)
     _read_blocks(tx, outcome)
+    if pair is None or not (source_corrected and now):
+        return frozenset()
+    return frozenset(dataset_blocks.ids_of(tx, [pair[0]])[pair[0]])
 
 
 def _read_blocks(tx: Transaction, outcome: Takedown) -> None:
@@ -959,8 +967,10 @@ def lift_block(
 ) -> LiftedBlock:
     """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
-    withdrawn is marked stale. The blocks of a v1 dataset and of the v2 ids its definition imports
-    to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back.
+    withdrawn is marked stale, and so is the dataset itself, under each `/v2` id it has. The blocks
+    of a v1 dataset and of the v2 ids its definition imports to are lifted together, whichever of
+    them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled
+    back.
     `serving` is the release `next_build` compares with, `None` when it could not be read. The ids
     of `LiftedBlock.figures` need the graph release bound.
 
@@ -1025,7 +1035,10 @@ def lift_block(
                 # The line of the command says that the release was not read.
                 alike = set[str]()
             versions = {*(block.version_id for block in (*own, *derived)), *freed}
-            v2_versions.mark_stale_where_latest(tx, sorted(versions))
+            # A `/v2` version from before the takedown does not end what a v1 id withholds.
+            v2_versions.mark_stale_where_latest(
+                tx, sorted(versions), datasets={dataset_id, *also} if own else ()
+            )
             lifted = LiftedBlock(
                 blocks=own,
                 derived=derived,
