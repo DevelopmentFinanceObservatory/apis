@@ -25,11 +25,9 @@ import pg8000.exceptions
 import pytest
 
 from dfo_apis.datasets.admission.allowance import (
-    RUNNING_CLAIM_RETRY_SECONDS,
-    SWEEP_INTERVAL_SECONDS,
+    UNFINISHED_KEEP_RETRY_SECONDS,
     AllowanceExhausted,
     AllowanceKind,
-    ClaimState,
     LiveAllowanceLedger,
     Spend,
 )
@@ -689,7 +687,7 @@ def test_a_pin_blocked_behind_an_uncommitted_rerender_refuses_once_it_commits(li
         pin = _Call(
             lambda: LiveArtifactReferenceWriter(
                 store=LiveDatasetStore(connections=pin_pool)
-            ).record_reference_unless_revoked(
+            ).claim_reference_unless_revoked(
                 principal="first-party",
                 artifact_digest=old,
                 subject_id=subject_id,
@@ -2762,17 +2760,16 @@ def _seed_reference_fk_targets(live_store, *, digest: str, subject_id: str) -> N
         )
 
 
-@pytest.mark.parametrize("writer_method", ["record_reference", "record_reference_unless_revoked"])
-def test_artifact_reference_upsert_inserts_a_fresh_pin(live_store, writer_method):
-    # Postgres parses the full upsert on insert, so this exercises SQLSTATE 42702 on both writers.
-    # The unseeded revocation table also checks that the guarded writer inserts an active version.
-    digest = f"sha256:test-live-reference-upsert-fresh-{writer_method}"
-    subject_id = f"spec:test-live-reference-upsert-fresh-{writer_method}"
+def test_artifact_reference_upsert_inserts_a_fresh_pin(live_store):
+    # Postgres parses the full upsert on insert, so this exercises SQLSTATE 42702.
+    # The unseeded revocation table also checks that the writer inserts an active version.
+    digest = "sha256:test-live-reference-upsert-fresh"
+    subject_id = "spec:test-live-reference-upsert-fresh"
     _seed_reference_fk_targets(live_store, digest=digest, subject_id=subject_id)
     now = datetime(2026, 1, 1, tzinfo=UTC)
 
     writer = LiveArtifactReferenceWriter(store=live_store)
-    write = getattr(writer, writer_method)
+    write = writer.claim_reference_unless_revoked
     returned = write(
         principal="first-party",
         artifact_digest=digest,
@@ -2782,7 +2779,7 @@ def test_artifact_reference_upsert_inserts_a_fresh_pin(live_store, writer_method
         now=now,
     )
 
-    assert returned == now
+    assert returned.created_at == now
     with live_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT created_at, removed_at FROM datasets.artifact_reference "
@@ -2795,19 +2792,17 @@ def test_artifact_reference_upsert_inserts_a_fresh_pin(live_store, writer_method
     assert row["removed_at"] is None
 
 
-@pytest.mark.parametrize("writer_method", ["record_reference", "record_reference_unless_revoked"])
 def test_artifact_reference_upsert_repeat_pin_of_a_live_row_keeps_the_original_created_at(
-    live_store, writer_method
+    live_store,
 ):
-    # Both writers must preserve `created_at` when pinning a live row again.
-    digest = f"sha256:test-live-reference-upsert-repeat-{writer_method}"
-    subject_id = f"spec:test-live-reference-upsert-repeat-{writer_method}"
+    digest = "sha256:test-live-reference-upsert-repeat"
+    subject_id = "spec:test-live-reference-upsert-repeat"
     _seed_reference_fk_targets(live_store, digest=digest, subject_id=subject_id)
     first_pin = datetime(2026, 1, 1, tzinfo=UTC)
     later = datetime(2026, 2, 1, tzinfo=UTC)
 
     writer = LiveArtifactReferenceWriter(store=live_store)
-    write = getattr(writer, writer_method)
+    write = writer.claim_reference_unless_revoked
     kwargs = {
         "principal": "first-party",
         "artifact_digest": digest,
@@ -2818,7 +2813,7 @@ def test_artifact_reference_upsert_repeat_pin_of_a_live_row_keeps_the_original_c
     first = write(now=first_pin, **kwargs)
     second = write(now=later, **kwargs)
 
-    assert first == second == first_pin
+    assert first.created_at == second.created_at == first_pin
     with live_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT created_at, removed_at FROM datasets.artifact_reference "
@@ -2847,12 +2842,8 @@ def test_concurrent_allowance_spends_stop_at_the_limit(live_store, together: boo
     def spend() -> None:
         try:
             if together:
-                ledger.begin_pin_copy(
-                    f"pin_{uuid4().hex}",
-                    [budget, Spend(caller.key, AllowanceKind.pin)],
-                    "sha256:a",
-                    clock=lambda: now,
-                    lease=timedelta(minutes=2),
+                ledger.spend_units(
+                    [budget, Spend(caller.key, AllowanceKind.pin)], clock=lambda: now
                 )
             else:
                 ledger.spend(caller, AllowanceKind.pin, now)
@@ -2905,146 +2896,7 @@ def test_a_card_unit_refund_takes_one_back_and_deletes_a_day_left_at_zero(live_s
     assert held() is None
 
 
-_CLAIMED_AT = datetime(2026, 6, 1, 12, 0, 0, 123456, tzinfo=UTC)
-_CLAIM_LEASE = _CLAIMED_AT + timedelta(minutes=2)
-_AFTER_LEASE = _CLAIM_LEASE + timedelta(seconds=1)
-
-
-def _claim_rig(live_store, *, limit: int = 2):
-    """A ledger, an export id and one unit of a caller of its own, so runs do not meet."""
-    suffix = uuid4().hex
-    ledger = LiveAllowanceLedger(store=live_store, limits={AllowanceKind.pin: limit})
-    return ledger, f"exp_{suffix}", Spend(f"ip:{suffix}", AllowanceKind.pin)
-
-
-def _held_claim(ledger, export, spend):
-    claim = ledger.claim(export, now=_CLAIMED_AT, expires_at=_CLAIM_LEASE)
-    return ledger.hold_claim(claim, [spend], clock=lambda: _CLAIMED_AT)
-
-
-def _unit_count(live_store, spend) -> int:
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT count FROM datasets.caller_allowance WHERE caller_key = %s AND kind = %s",
-            (spend.key, spend.kind.value),
-        )
-    return 0 if row is None else row["count"]
-
-
-def test_an_export_claim_holds_units_and_refunds_them_once_under_real_postgres(live_store):
-    """`spends` round-trips as jsonb, and a limit reads it with `->>` in its own transaction."""
-    ledger, export, spend = _claim_rig(live_store, limit=1)
-
-    held = _held_claim(ledger, export, spend)
-
-    assert held.state == ClaimState.held
-    assert held.spends == (spend,)
-    assert ledger.claim(export, now=_CLAIMED_AT, expires_at=_CLAIM_LEASE) is None
-    with pytest.raises(AllowanceExhausted) as refused:
-        ledger.spend(Caller(kind="address", key=spend.key), spend.kind, _CLAIMED_AT)
-    assert refused.value.held_for == 10
-    ledger.close_claim(held)
-    ledger.close_claim(held)
-    assert ledger.read_claim(export) is None
-    assert _unit_count(live_store, spend) == 0
-
-
-def test_a_sweep_behind_a_hold_changes_nothing_under_real_postgres(live_store):
-    ledger, export, spend = _claim_rig(live_store)
-    opened = ledger.claim(export, now=_CLAIMED_AT, expires_at=_CLAIM_LEASE)
-    swept = next(c for c in ledger.expired_claims(_AFTER_LEASE) if c.key == export)
-
-    held = ledger.hold_claim(opened, [spend], clock=lambda: _CLAIMED_AT)
-    ledger.close_claim(swept)
-
-    assert ledger.read_claim(export) == held
-    assert _unit_count(live_store, spend) == 1
-
-
-@pytest.mark.parametrize("landed", [False, True], ids=["copy-running", "copy-landed"])
-def test_a_sweep_behind_a_copy_refunds_nothing_under_real_postgres(live_store, landed: bool):
-    """The sweep read the claim before the copy began, so its bucket read says nothing."""
-    ledger, export, spend = _claim_rig(live_store)
-    held = _held_claim(ledger, export, spend)
-    swept = next(c for c in ledger.expired_claims(_AFTER_LEASE) if c.key == export)
-
-    current = ledger.begin_copy(
-        held, "sha256:a", clock=lambda: _CLAIMED_AT, lease=_CLAIM_LEASE - _CLAIMED_AT
-    )
-    if landed:
-        current = ledger.settle_copy(current, landed=True, expires_at=_CLAIM_LEASE)
-    ledger.close_claim(swept)
-
-    assert ledger.read_claim(export) == current
-    assert _unit_count(live_store, spend) == 1
-
-
-def test_a_sweep_refunds_a_copying_claim_once_against_a_settling_holder_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store)
-    copying = ledger.begin_copy(
-        _held_claim(ledger, export, spend),
-        "sha256:a",
-        clock=lambda: _CLAIMED_AT,
-        lease=_CLAIM_LEASE - _CLAIMED_AT,
-    )
-    swept = next(c for c in ledger.expired_claims(_AFTER_LEASE) if c.key == export)
-
-    ledger.settle_copy(copying, landed=False, expires_at=_CLAIM_LEASE)
-    ledger.close_claim(swept)
-    ledger.settle_copy(copying, landed=False, expires_at=_CLAIM_LEASE)
-
-    assert ledger.read_claim(export).state == ClaimState.open
-    assert _unit_count(live_store, spend) == 0
-
-
-def test_a_takeover_by_another_caller_refunds_and_fences_the_first_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store)
-    other = Spend(f"ip:{uuid4().hex}", AllowanceKind.pin)
-    first = _held_claim(ledger, export, spend)
-
-    taken = ledger.claim(export, now=_AFTER_LEASE, expires_at=_AFTER_LEASE + timedelta(minutes=2))
-    second = ledger.hold_claim(taken, [other], clock=lambda: _AFTER_LEASE)
-
-    assert _unit_count(live_store, spend) == 0
-    assert (
-        ledger.begin_copy(
-            first, "sha256:a", clock=lambda: _CLAIMED_AT, lease=_CLAIM_LEASE - _CLAIMED_AT
-        )
-        is None
-    )
-    ledger.close_claim(first)
-    ledger.free_claim(first, _CLAIMED_AT)
-    assert ledger.read_claim(export) == second
-    assert _unit_count(live_store, other) == 1
-
-
-def test_a_freed_claim_keeps_its_units_for_the_retry_that_takes_it_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store)
-    copying = ledger.begin_copy(
-        _held_claim(ledger, export, spend),
-        "sha256:a",
-        clock=lambda: _CLAIMED_AT,
-        lease=_CLAIM_LEASE - _CLAIMED_AT,
-    )
-
-    ledger.free_claim(copying, _CLAIMED_AT)
-    taken = ledger.claim(export, now=_CLAIMED_AT, expires_at=_CLAIM_LEASE)
-
-    assert (taken.state, taken.spends, taken.digest) == (
-        ClaimState.copying,
-        (spend,),
-        "sha256:a",
-    )
-    assert taken.generation != copying.generation
-    assert _unit_count(live_store, spend) == 1
-    ledger.settle_copy(copying, landed=False, expires_at=_CLAIM_LEASE)
-    assert _unit_count(live_store, spend) == 1
+_CHARGED_AT = datetime(2026, 6, 1, 12, 0, 0, 123456, tzinfo=UTC)
 
 
 def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_real_postgres(
@@ -3052,7 +2904,8 @@ def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_
 ):
     # A limit reads unfinished keeps while a v2 setting is on.
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
-    ledger, _, spend = _claim_rig(live_store, limit=1)
+    ledger = LiveAllowanceLedger(store=live_store, limits={AllowanceKind.pin: 1})
+    spend = Spend(f"ip:{uuid4().hex}", AllowanceKind.pin)
     dataset, version = f"spec_{uuid4().hex}", f"cv_{uuid4().hex}"
     with live_store.transaction() as tx:
         tx.execute(
@@ -3071,7 +2924,7 @@ def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_
             "VALUES (%s, %s, now(), now(), 'rel', now(), %s, '{}')",
             (version, dataset, facts_of()),
         )
-        charged_at = ledger.spend_units_in(tx, [spend], clock=lambda: _CLAIMED_AT)
+        charged_at = ledger.spend_units_in(tx, [spend], clock=lambda: _CHARGED_AT)
         tx.execute(
             "INSERT INTO datasets.hold (version_id, holder_kind, holder_id, charge, charged_at) "
             "VALUES (%s, 'pin', 'someone', %s, %s)",
@@ -3080,42 +2933,13 @@ def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_
     caller = Caller(kind="address", key=spend.key)
 
     with pytest.raises(AllowanceExhausted) as unkept:
-        ledger.spend(caller, spend.kind, _AFTER_LEASE)
+        ledger.spend(caller, spend.kind, _CHARGED_AT + timedelta(minutes=2))
     with live_store.transaction() as tx:
         tx.execute("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", (version,))
     with pytest.raises(AllowanceExhausted) as kept:
-        ledger.spend(caller, spend.kind, _AFTER_LEASE)
+        ledger.spend(caller, spend.kind, _CHARGED_AT + timedelta(minutes=2))
 
-    assert (unkept.value.held_for, kept.value.held_for) == (RUNNING_CLAIM_RETRY_SECONDS, None)
-
-
-def test_a_stale_claims_unit_reads_as_held_until_the_sweep_settles_it_under_real_postgres(
-    live_store,
-):
-    ledger, export, spend = _claim_rig(live_store, limit=1)
-    _held_claim(ledger, export, spend)
-
-    with pytest.raises(AllowanceExhausted) as refused:
-        ledger.spend(Caller(kind="address", key=spend.key), spend.kind, _AFTER_LEASE)
-    assert refused.value.held_for == SWEEP_INTERVAL_SECONDS
-
-    swept = next(c for c in ledger.expired_claims(_AFTER_LEASE) if c.key == export)
-    ledger.close_claim(swept)
-    ledger.spend(Caller(kind="address", key=spend.key), spend.kind, _AFTER_LEASE)
-    assert _unit_count(live_store, spend) == 1
-
-
-def test_a_stale_held_claim_reaching_its_copy_copies_nothing_under_real_postgres(live_store):
-    ledger, export, spend = _claim_rig(live_store)
-    held = _held_claim(ledger, export, spend)
-
-    began = ledger.begin_copy(
-        held, "sha256:a", clock=lambda: _AFTER_LEASE, lease=timedelta(minutes=2)
-    )
-
-    assert began is None
-    assert ledger.read_claim(export) == held
-    assert _unit_count(live_store, spend) == 1
+    assert (unkept.value.held_for, kept.value.held_for) == (UNFINISHED_KEEP_RETRY_SECONDS, None)
 
 
 def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
@@ -3181,7 +3005,7 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
     reactivated_at = datetime(2026, 3, 1, tzinfo=UTC)
 
     writer = LiveArtifactReferenceWriter(store=live_store)
-    writer.record_reference(
+    writer.claim_reference_unless_revoked(
         principal="first-party",
         artifact_digest=digest,
         subject_id=subject_id,
@@ -3198,7 +3022,7 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
             (removed_at, "first-party", digest, subject_id, "cv1", PIN_REFERENCE_KIND),
         )
 
-    returned = writer.record_reference(
+    returned = writer.claim_reference_unless_revoked(
         principal="first-party",
         artifact_digest=digest,
         subject_id=subject_id,
@@ -3207,7 +3031,7 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
         now=reactivated_at,
     )
 
-    assert returned == reactivated_at
+    assert returned.created_at == reactivated_at
     with live_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT created_at, removed_at FROM datasets.artifact_reference "
@@ -3225,7 +3049,7 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
     [("cv1", False), ("cv_base", False), ("cv1", True), ("cv_base", True)],
     ids=["own", "base", "own-under-other-id", "base-under-other-id"],
 )
-def test_record_reference_unless_revoked_refuses_a_revoked_version_or_base(
+def test_claim_reference_refuses_a_revoked_version_or_base(
     live_store, revoked_version, revoked_under_other
 ):
     """A revocation of the version or its base version, under the subject id or another id
@@ -3259,7 +3083,7 @@ def test_record_reference_unless_revoked_refuses_a_revoked_version_or_base(
         )
 
     with pytest.raises(SnapshotRevoked, match="takedown"):
-        LiveArtifactReferenceWriter(store=live_store).record_reference_unless_revoked(
+        LiveArtifactReferenceWriter(store=live_store).claim_reference_unless_revoked(
             principal="first-party",
             artifact_digest=digest,
             subject_id=subject_id,
@@ -3274,54 +3098,6 @@ def test_record_reference_unless_revoked_refuses_a_revoked_version_or_base(
             "SELECT 1 FROM datasets.artifact_reference WHERE subject_id = %s", (subject_id,)
         )
     assert references == []
-
-
-def test_record_reference_unless_revoked_reactivates_a_soft_deleted_row(live_store):
-    # Exercise this writer's upsert independently from `record_reference`.
-    digest = "sha256:test-live-reference-unless-revoked-reactivate"
-    subject_id = "spec:test-live-reference-unless-revoked-reactivate"
-    _seed_reference_fk_targets(live_store, digest=digest, subject_id=subject_id)
-    first_pin = datetime(2026, 1, 1, tzinfo=UTC)
-    removed_at = datetime(2026, 2, 1, tzinfo=UTC)
-    reactivated_at = datetime(2026, 3, 1, tzinfo=UTC)
-
-    writer = LiveArtifactReferenceWriter(store=live_store)
-    writer.record_reference_unless_revoked(
-        principal="first-party",
-        artifact_digest=digest,
-        subject_id=subject_id,
-        content_version="cv1",
-        reference_kind=PIN_REFERENCE_KIND,
-        now=first_pin,
-    )
-    with live_store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_reference SET removed_at = %s "
-            "WHERE principal = %s AND artifact_digest = %s AND subject_id = %s "
-            "AND content_version = %s AND reference_kind = %s",
-            (removed_at, "first-party", digest, subject_id, "cv1", PIN_REFERENCE_KIND),
-        )
-
-    returned = writer.record_reference_unless_revoked(
-        principal="first-party",
-        artifact_digest=digest,
-        subject_id=subject_id,
-        content_version="cv1",
-        reference_kind=PIN_REFERENCE_KIND,
-        now=reactivated_at,
-    )
-
-    assert returned == reactivated_at
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT created_at, removed_at FROM datasets.artifact_reference "
-            "WHERE principal = %s AND artifact_digest = %s AND subject_id = %s "
-            "AND content_version = %s AND reference_kind = %s",
-            ("first-party", digest, subject_id, "cv1", PIN_REFERENCE_KIND),
-        )
-    assert row is not None
-    assert row["created_at"] == reactivated_at
-    assert row["removed_at"] is None
 
 
 def test_0002_spec_registry_migration_creates_tables_and_constraints():
@@ -4245,7 +4021,7 @@ def test_a_version_revocation_wins_over_a_base_revocation_under_another_id(
         subject_id, "cv1", revoked_under=[other_id]
     )
     with pytest.raises(SnapshotRevoked) as refused:
-        LiveArtifactReferenceWriter(store=live_store).record_reference_unless_revoked(
+        LiveArtifactReferenceWriter(store=live_store).claim_reference_unless_revoked(
             principal="first-party",
             artifact_digest=digest,
             subject_id=subject_id,

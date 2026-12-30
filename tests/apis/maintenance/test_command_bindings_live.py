@@ -113,7 +113,6 @@ COMMANDS: dict[str, Run | str] = {
         because="the store holds no component",
     ),
     "sweep": Run(idle="no object has expired"),
-    "sweep-export-claims": Run(idle="no claim is open"),
     "recover": Run(),
     "reconcile-slot-holds": Run(idle="no share is live"),
     "age-operations": Run(idle="no row is old enough"),

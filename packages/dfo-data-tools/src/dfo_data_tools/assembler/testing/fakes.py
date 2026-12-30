@@ -38,17 +38,15 @@ class FakeFrameStore:
     """Stores frames by `FrameRef`, registered with `put`.
 
     `pin` is idempotent and records pins for assertions. Unknown frames raise
-    `FrameUnavailable`. `release_pin_error` makes `release_pin` raise."""
+    `FrameUnavailable`."""
 
     def __init__(
         self,
         *,
         frames: Mapping[FrameRef, ResolvedFrame] | None = None,
-        release_pin_error: Exception | None = None,
     ) -> None:
         self._frames: dict[FrameRef, ResolvedFrame] = dict(frames or {})
         self._pins: list[tuple[FrameRef, str]] = []
-        self.release_pin_error = release_pin_error
 
     def put(self, *, resolved_frame: ResolvedFrame) -> None:
         self._frames[resolved_frame.frame_ref] = resolved_frame
@@ -69,13 +67,6 @@ class FakeFrameStore:
             return False
         self._pins.append(entry)
         return True
-
-    def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
-        if self.release_pin_error is not None:
-            raise self.release_pin_error
-        entry = (frame_ref, component_id)
-        if entry in self._pins:
-            self._pins.remove(entry)
 
     @property
     def pins(self) -> tuple[tuple[FrameRef, str], ...]:

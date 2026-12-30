@@ -35,11 +35,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import (
-    VERSION_LIFETIME,
+    HeldVersion,
     Holder,
     is_v2_version,
+    settle_holds,
 )
-from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
@@ -120,22 +120,21 @@ def answer_holder(share_id: str) -> Holder:
     return Holder(kind="pin", id=f"{_ANSWER_HOLDER_PREFIX}{share_id}")
 
 
-def answer_holds(tx: Transaction, *, older_than: timedelta) -> list[tuple[str, str]]:
-    """The share id and version of every live `hold` row an `answer_holder` placed more than
-    `older_than` ago, in share id then version order."""
+def answer_holds(tx: Transaction, *, older_than: timedelta) -> dict[str, list[HeldVersion]]:
+    """The live `hold` rows an `answer_holder` placed more than `older_than` ago, by share id."""
     rows = tx.fetch_all(
-        "SELECT holder_id, version_id FROM datasets.hold "
+        "SELECT id, holder_id, version_id FROM datasets.hold "
         "WHERE holder_kind = 'pin' AND starts_with(holder_id, %s) AND released_at IS NULL "
-        "AND created_at <= now() - make_interval(secs => %s) ORDER BY holder_id, version_id",
+        "AND created_at <= now() - make_interval(secs => %s) ORDER BY holder_id, id",
         (_ANSWER_HOLDER_PREFIX, older_than.total_seconds()),
     )
-    return [
-        (
-            cast(str, row["holder_id"]).removeprefix(_ANSWER_HOLDER_PREFIX),
-            cast(str, row["version_id"]),
+    holds: dict[str, list[HeldVersion]] = {}
+    for row in rows:
+        share_id = cast(str, row["holder_id"]).removeprefix(_ANSWER_HOLDER_PREFIX)
+        holds.setdefault(share_id, []).append(
+            HeldVersion(cast(int, row["id"]), cast(str, row["version_id"]), answer_holder(share_id))
         )
-        for row in rows
-    ]
+    return holds
 
 
 def lock_slot(tx: Transaction, holder_id: str) -> None:
@@ -183,22 +182,10 @@ def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -
     """Release every slot's `hold` row after the share's deletion has committed."""
     with store.transaction() as tx:
         # Fence a pass or replace even if it has not yet written its slot's `hold` row.
-        for slot in range(1, max_slots + 1):
-            lock_slot(tx, slot_holder(share_id, slot).id)
-        holds = tx.fetch_all(
-            f"{_SHARE_HOLDS} AND starts_with(h.holder_id, %s) ORDER BY h.version_id, h.id",
-            (share_id + ":",),
-        )
-        versions = sorted({cast(str, hold["version_id"]) for hold in holds})
-        v2_versions.lock_versions(tx, versions)
-        for hold in holds:
-            v2_versions.release_hold(
-                tx,
-                version_id=cast(str, hold["version_id"]),
-                holder_kind="share",
-                holder_id=cast(str, hold["holder_id"]),
-            )
-        v2_versions.end_keeps(tx, versions, lifetime=VERSION_LIFETIME)
+        holders = [slot_holder(share_id, slot) for slot in range(1, max_slots + 1)]
+        for holder in holders:
+            lock_slot(tx, holder.id)
+        settle_holds(tx, dict.fromkeys(holders, ()))
 
 
 def holders_to_repair(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:

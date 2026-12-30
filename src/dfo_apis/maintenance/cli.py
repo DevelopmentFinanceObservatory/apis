@@ -3,9 +3,8 @@
 `datasets-maintenance <task>` runs one task and exits non-zero when it fails. Each task is a
 subcommand registered in `main`.
 
-`sweep` runs daily from Cloud Scheduler. It settles pin claims past their lease as
-`sweep-export-claims` does, then sweeps both artefact tiers with the read-only
-`reconciliation.sweep` at the current time, whatever the claims did, and writes one structured
+`sweep` runs daily from Cloud Scheduler. It sweeps both artefact tiers with the read-only
+`reconciliation.sweep` at the current time, and writes one structured
 `datasets_reconciliation_sweep` line per tier with its orphaned, missing, expired working and
 unreferenced counts. Missing objects count only rows that should have bytes, so a working row
 past `WORKING_TIER_RETENTION` counts as expired. For each non-empty orphaned, missing or
@@ -17,15 +16,6 @@ database settings `dfo_apis.stores.database.provider.shared_pool` reads.
 `reconcile-slot-holds` runs daily from Cloud Scheduler, and by hand before
 `DFO_V2_LIVE_SLOT_PASS` goes on and after a roll forward (`dfo_apis.maintenance.slot_holds`). It
 settles every live share slot's `hold` rows and builds the stale datasets only live shares read.
-
-`sweep-export-claims` runs every five minutes from Cloud Scheduler. It settles each claim an
-export or a pin left past its lease by itself (`retention_admission.sweep_copy_claims`), `held`
-ones before `copying` ones, so a claim that fails leaves the rest settled. It starts no claim
-whose worst case, a bucket read included, would run past `retention_admission.sweep_budget`, so
-one run ends before the next. It writes one `datasets_copy_claims_swept` line with the settled,
-failed and deferred counts, and exits non-zero when any failed or were deferred, so a backlog
-alerts. Every settlement names the claim's generation, so a second run changes nothing. A refund
-lands on the UTC day that spent the unit.
 
 `admin purge --question TEXT` and `admin purge --dataset ID` delete matching
 Search memo rows across versions. Only the count is logged. The daily
@@ -1070,7 +1060,6 @@ from dfo_apis.maintenance.upkeep import (
     recover_command,
     refresh_live_components_command,
     sweep_command,
-    sweep_copy_claims_command,
     withdraw_component_command,
 )
 from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
@@ -1198,10 +1187,6 @@ def build_parser() -> argparse.ArgumentParser:
     tasks.add_parser(
         "sweep", help="report orphaned and missing artifact objects per tier"
     ).set_defaults(run=sweep_command)
-    tasks.add_parser(
-        "sweep-export-claims",
-        help="settle the pin claims of exports and pins past their lease, refunding where no copy stands",
-    ).set_defaults(run=sweep_copy_claims_command)
     tasks.add_parser(
         "recover",
         help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at, "

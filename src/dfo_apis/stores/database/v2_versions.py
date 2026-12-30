@@ -1716,6 +1716,38 @@ def release_hold(
     )
 
 
+def live_hold_rows(
+    tx: Transaction, holders: Collection[tuple[HolderKind, str]]
+) -> list[tuple[int, str, HolderKind, str]]:
+    """The live `hold` rows of `holders`, each a kind and an id, in row id order: the row's id, its
+    version, and the holder's kind and id."""
+    if not holders:
+        return []
+    named = sorted(set(holders))
+    rows = tx.fetch_all(
+        "SELECT h.id, h.version_id, h.holder_kind, h.holder_id "
+        "FROM unnest(%s::text[], %s::text[]) AS w(kind, id) "
+        "JOIN datasets.hold h ON h.holder_kind = w.kind AND h.holder_id = w.id "
+        "WHERE h.released_at IS NULL ORDER BY h.id",
+        ([kind for kind, _ in named], [holder_id for _, holder_id in named]),
+    )
+    return [
+        (
+            cast(int, row["id"]),
+            cast(str, row["version_id"]),
+            cast(HolderKind, row["holder_kind"]),
+            cast(str, row["holder_id"]),
+        )
+        for row in rows
+    ]
+
+
+def end_hold_rows(tx: Transaction, hold_ids: Collection[int]) -> int:
+    """End the `hold` rows of `hold_ids` that are live, refunding as `_end_holds` does, and return
+    how many. The caller locks their version rows first (`lock_versions`)."""
+    return _end_holds(tx, "h.id = ANY(%s)", (sorted(hold_ids),)) if hold_ids else 0
+
+
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
     """End the live `hold` rows `where` selects, as `h`, and return how many. Each one on a
     version with no `kept_at` gives back its charge in this transaction and keeps none, since

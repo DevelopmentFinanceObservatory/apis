@@ -22,7 +22,7 @@ version: the version its pinned map row names, else the pair itself when it is a
 `datasets.v2_version` row of its dataset. It must be a kept version that each live citer holds,
 the union of `Sources.required_holders`: a pin with a live holder needs a `hold` row of each of
 those holders. A live reference needs the `hold` row of its own holder: a `component` holder's,
-which `pins.release_pin` ends, or a share slot's `share_holds.slot_holder`, which the slot's
+which `component_retention` ends, or a share slot's `share_holds.slot_holder`, which the slot's
 next switch or the share's delete ends. A conversation role other than `requested`, and a
 reference that names no holder of its own, need the `hold` row of `CITED_FRAMES_HOLDER`, a `pin`
 holder no door releases: neither a conversation nor a slot the slot pass does not keep has a

@@ -33,7 +33,6 @@ from dfo_apis.datasets.admission.allowance import (
 )
 from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
@@ -507,21 +506,25 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
-def _release_answer_keeps(versions: Iterable[str], share_id: str, *, deps: SharesDeps) -> None:
-    """End the `hold` rows the answer share `share_id` has on `versions` (`answer_holder`), for a
-    create that did not commit or a share taken down. Releasing a version it has not kept
-    changes nothing. A release that fails is logged, and `reconcile-slot-holds` ends the keep
-    once its share is gone."""
+def _settle_answer_keeps(share_id: str, *, deps: SharesDeps) -> None:
+    """Bring the `hold` rows of the answer share `share_id` (`answer_holder`) in line with the share
+    as it is stored now: the versions its parts name, or none when it was not stored or was taken
+    down. A create that raised can have stored its share, and the id of one that was refused
+    belongs to another share, so both are read here. A failure is logged and leaves the rows to
+    `reconcile-slot-holds`, which ends those whose share is gone."""
     if deps.dataset_store is None:
         return
-    holder = answer_holder(share_id)
-    for version_id in versions:
+    try:
         try:
-            keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
-        except Exception:
-            logger.exception(
-                "releasing %s for share digest %s failed", version_id, key_digest("share", share_id)
-            )
+            needs = _answer_keeps(deps.share_store.read_share(share_id=share_id))
+        except ShareNotFound:
+            needs = []
+        with deps.dataset_store.transaction() as tx:
+            keeping.settle_holds(tx, {answer_holder(share_id): needs})
+    except Exception:
+        logger.exception(
+            "settling the keeps of share digest %s failed", key_digest("share", share_id)
+        )
 
 
 def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
@@ -637,7 +640,7 @@ def _answer_share(
     `create`, given the share id the door minted or `None` and the payload, by the rules of the
     module docstring. `read` is `search_parts.read_answer`'s.
 
-    A minted id another share took (`ShareIdTaken`) releases the keeps and pins every version
+    A minted id another share took (`ShareIdTaken`) ends the keeps and pins every version
     again under the next id, so that retry can spend pin budget twice for one version.
 
     Raises:
@@ -660,11 +663,8 @@ def _answer_share(
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
-        # Every version whose keep started, the one whose pin raised included.
-        kept: list[str] = []
         try:
             for version in versions:
-                kept.append(version.version_id)
                 pins.pin(
                     frame_ref=FrameRef(
                         spec_id=version.dataset_id, content_version=version.version_id
@@ -675,10 +675,10 @@ def _answer_share(
                 )
             return create(share_id, payload)
         except ShareIdTaken:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             continue
         except BaseException:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             raise
     raise GeneratedIdCollision(subject_kind="share")
 
@@ -817,7 +817,7 @@ def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
         return
     for slot in range(1, slots + 1):
         try:
-            job = settle_slot(share_id, slot, deps.slot_pass)
+            job = settle_slot(share_id, slot, deps.slot_pass).job
         except Exception:
             logger.warning(
                 "Share digest %s slot %s: settling its holds failed; "
@@ -869,7 +869,8 @@ async def delete_share(
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
         _settle_slots(share_id, len(current.slots), deps=deps)
-        _release_answer_keeps(_answer_keeps(current), share_id, deps=deps)
+        if _answer_keeps(current):
+            _settle_answer_keeps(share_id, deps=deps)
         return Response(status_code=204)
 
     return await run_share_job(deps, job)
@@ -1288,9 +1289,7 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
         return refused("frame_expired", detail=str(exc), retryable=False)
     if isinstance(exc, RetentionUnavailable):
         return refused("service_unavailable", detail=str(exc), retryable=True)
-    if isinstance(
-        exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld | CopyClaimUnsettled
-    ):
+    if isinstance(exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld):
         return refused(
             "service_unavailable",
             detail=exc.detail or str(exc),

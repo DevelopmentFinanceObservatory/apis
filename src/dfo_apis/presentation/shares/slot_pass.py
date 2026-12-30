@@ -48,7 +48,8 @@ A check the pass writes is due at once (`next_check_at` = `checked_at`), so a re
 runs at the first read once the setting is off.
 
 `settle_slot` brings one slot's `hold` rows in line with its share, after the shares door writes
-the share and for `reconcile-slot-holds`. The slot's version is its check's frame, else its
+the share, for `reconcile-slot-holds`, and for the `recover` task where a stopped switch left a slot
+with `hold` rows on two versions. It returns how many rows it placed and ended. The slot's version is its check's frame, else its
 card's frame, and none for a share taken down or a snapshot, an empty slot, a note and a v1
 frame, and none for every slot while the setting is off. It keeps that version and ends the
 slot's other `hold` rows. A keep that is refused ends them too, so the slot then holds that
@@ -56,11 +57,7 @@ version, when it held it already, or none. When the version is the dataset's hea
 writes one `current`, inside a dataset store transaction fenced by `unservable`, so a takedown
 commits before the fence, which then writes no check, or after the check. When it is not the head it inserts a pass job to the head
 (`jobs.insert_pass_job`) that visits the slot's `hold` row again, and returns it for the caller
-to dispatch.
-
-`repair_slot` ends a holder's `hold` rows on every version other than its check's, for the
-`recover` task, once a stopped switch left more than one. A holder with none on its check's
-version is left alone and logged at ERROR.
+to dispatch. A job no caller dispatches waits for the next `recover` run.
 
 `run_pass_job` is the worker's entry point for a `pass` job. It reads 100 `hold` rows at a time
 (`share_holds.pass_batch`), from the job's cursor, switches each slot, then moves the cursor
@@ -84,7 +81,7 @@ import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as DrawTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
@@ -155,9 +152,9 @@ __all__ = [
     "LiveSlotPass",
     "PassDeps",
     "PassRun",
+    "SettledSlot",
     "SlotDeps",
     "Switch",
-    "repair_slot",
     "run_pass_job",
     "settle_locked_slot",
     "settle_slot",
@@ -204,7 +201,7 @@ class Switch(StrEnum):
 
 @dataclass(frozen=True)
 class SlotDeps:
-    """What `settle_slot`, `repair_slot` and `switch_slot` run on: the dataset store and the
+    """What `settle_slot` and `switch_slot` run on: the dataset store and the
     copies a keep makes (`keeping`), the share store, and the clock a check is dated by.
     `locks` is a second dataset store over the same pool, whose transaction keeps a slot's lock
     while the steps run in transactions of `keeping.store`, since a store runs one transaction
@@ -297,16 +294,11 @@ def _read_slot(share_id: str, slot: int, share_store: ShareStore) -> _Slot | Non
     return _Slot(card=card, frame=card.frame, check=check)
 
 
-def _end_other_holds(holder: Holder, *, kept: str | None, deps: SlotDeps) -> int:
-    """End `holder`'s `hold` rows on every version but `kept`. Returns how many ended."""
-    store = deps.keeping.store
-    with store.transaction() as tx:
-        holds = holder_holds(tx, holder.id)
-    ended = 0
-    for hold in holds:
-        if hold.version_id != kept:
-            ended += keeping.release(store, version_id=hold.version_id, holder=holder)
-    return ended
+def _settle_holds(holder: Holder, *, needs: str | None, deps: SlotDeps) -> keeping.SettledHolds:
+    """Bring `holder`'s `hold` rows in line with `needs`, the one version its slot keeps, or none
+    (`keeping.settle_holds`)."""
+    with deps.keeping.store.transaction() as tx:
+        return keeping.settle_holds(tx, {holder: () if needs is None else (needs,)})
 
 
 def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exception | None:
@@ -399,7 +391,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
             if not again.same(read):
                 continue
             if read.on == target_frame:
-                _end_other_holds(holder, kept=target, deps=deps.slots)
+                _settle_holds(holder, needs=target, deps=deps.slots)
                 return Switch.CURRENT
             now = deps.slots.now()
             if failure is not None:
@@ -488,7 +480,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                 return refused
             assert switched is not None
             if switched:
-                _end_other_holds(holder, kept=target, deps=deps.slots)
+                _settle_holds(holder, needs=target, deps=deps.slots)
                 return Switch.SWITCHED
             held = share_store.slot_check(share_id=share_id, slot=slot, card=read.card)
             if held is None or held.frame != target_frame:
@@ -520,11 +512,19 @@ def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, s
     return read, read.on.content_version
 
 
-def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
+@dataclass(frozen=True)
+class SettledSlot:
+    """What a settle did: the `hold` rows it placed and ended, and the pass job it inserted, for
+    the caller to dispatch."""
+
+    placed: int = 0
+    ended: int = 0
+    job: Job | None = None
+
+
+def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> SettledSlot:
     """Bring the `hold` rows of slot `slot` of share `share_id` in line with the share, by the
-    rule of the module docstring. Returns the pass job it inserted, for the caller to
-    dispatch, else `None`. A version that cannot be kept is logged and leaves the slot's `hold`
-    rows as they were.
+    rule of the module docstring. A version that cannot be kept is logged.
 
     Raises:
         Whatever a store raises.
@@ -534,7 +534,7 @@ def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
         return settle_locked_slot(share_id, slot, deps)
 
 
-def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
+def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> SettledSlot:
     """`settle_slot` for a caller that holds the slot's lock (`share_holds.lock_slot`) in a
     transaction of `deps.locks`, so it can read or pin the slot under the same lock.
 
@@ -545,11 +545,10 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     store = deps.keeping.store
     settled = _settled_version(share_id, slot, deps)
     if settled is None:
-        _end_other_holds(holder, kept=None, deps=deps)
-        return None
+        return SettledSlot(ended=_settle_holds(holder, needs=None, deps=deps).ended)
     read, version = settled
     try:
-        keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
+        kept = keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
     except _KEEP_REFUSALS:
         logger.warning(
             "Share digest %s slot %s cannot keep %s; it keeps no other version",
@@ -558,25 +557,27 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
             version,
             exc_info=True,
         )
-        _end_other_holds(holder, kept=version, deps=deps)
-        return None
-    _end_other_holds(holder, kept=version, deps=deps)
+        return SettledSlot(ended=_settle_holds(holder, needs=version, deps=deps).ended)
+    done = SettledSlot(
+        placed=int(kept.placed), ended=_settle_holds(holder, needs=version, deps=deps).ended
+    )
     with store.transaction() as tx:
         # The fence: a takedown commits before this read or after the check below.
         refused = bool(unservable(tx, {holder.id: version}))
         dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
         if dataset is None or dataset.latest_version is None:
-            return None
+            return done
         if dataset.latest_version != version:
-            kept = min(hold.hold_id for hold in holder_holds(tx, holder.id))
-            return insert_pass_job(
+            placed = min(hold.hold_id for hold in holder_holds(tx, holder.id))
+            job = insert_pass_job(
                 tx,
                 dataset=read.frame.spec_id,
                 version_id=dataset.latest_version,
-                rewind_to=kept - 1,
+                rewind_to=placed - 1,
             )
+            return replace(done, job=job)
         if read.check is not None:
-            return None
+            return done
         if refused:
             logger.warning(
                 "Share digest %s slot %s: %s was withdrawn or is no longer held; no check is "
@@ -585,7 +586,7 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
                 slot,
                 version,
             )
-            return None
+            return done
         now = deps.now()
         deps.share_store.set_slot_check(
             share_id=share_id,
@@ -596,45 +597,7 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
             ),
             read=None,
         )
-    return None
-
-
-def repair_slot(holder_id: str, deps: SlotDeps) -> int:
-    """End the `hold` rows of `holder_id` on every version but its check's, by the rule of the
-    module docstring. Returns how many ended.
-
-    Raises:
-        Whatever a store raises.
-    """
-    parsed = holder_slot(holder_id)
-    if parsed is None:
-        logger.error(
-            "Share holder digest %s names no share slot; its holds are left",
-            slot_digest(holder_id),
-        )
-        return 0
-    share_id, slot = parsed
-    holder = slot_holder(share_id, slot)
-    store = deps.keeping.store
-    with deps.locks.transaction() as lock_tx:
-        lock_slot(lock_tx, holder.id)
-        read = _read_slot(share_id, slot, deps.share_store)
-        if read is None:
-            return 0
-        version = read.on.content_version
-        with store.transaction() as tx:
-            holds = holder_holds(tx, holder.id)
-        if not any(hold.version_id == version for hold in holds):
-            logger.error(
-                "Share digest %s slot %s has no hold on %s, the version its check names; its "
-                "holds on %s are left",
-                key_digest("share", share_id),
-                slot,
-                version,
-                sorted({hold.version_id for hold in holds}),
-            )
-            return 0
-        return _end_other_holds(holder, kept=version, deps=deps)
+    return done
 
 
 def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:

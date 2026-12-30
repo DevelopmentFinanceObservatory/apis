@@ -20,11 +20,9 @@ from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import finish_search, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import pin_migration, upkeep
@@ -37,7 +35,6 @@ from dfo_apis.maintenance.references import (
     ObjectCheck,
     stored_disposition,
 )
-from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -50,7 +47,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     manifest_facts_from_document,
 )
-from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets.serving.builds._support import (
@@ -932,64 +928,6 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
         assert v2.get_version(tx, kept) is not None
 
 
-def _frames(store: LiveDatasetStore, rig: _Rig) -> LiveFrameStore:
-    return LiveFrameStore(
-        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
-        artifacts=None,  # ty: ignore[invalid-argument-type]
-        graph=None,
-        reference_writer=LiveArtifactReferenceWriter(store=store),
-        allowances=None,
-        keeping=KeepingDeps(
-            store=store,
-            copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
-            objects={Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
-        ),
-    )
-
-
-def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
-    rig = _rig(store, tmp_path)
-    old, kept = _pin(store, rig, target=_other_dataset(rig))
-    _migrate(store, rig)
-
-    _frames(store, rig).release_pin(
-        frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
-    )
-
-    with store.transaction() as tx:
-        holds = v2.live_holds(tx, kept)
-    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
-    assert _sql(
-        "SELECT reference_kind FROM datasets.artifact_reference "
-        "WHERE content_version = %s AND removed_at IS NULL",
-        old,
-    ) == [("pin",)]
-
-
-def test_an_unpin_through_a_revoked_old_id_still_ends_the_hold_on_the_kept_version(
-    store, tmp_path: Path
-):
-    rig = _rig(store, tmp_path)
-    old, kept = _pin(store, rig, target=_other_dataset(rig))
-    _migrate(store, rig)
-    _sql(
-        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-        "revoked_at) VALUES (%s, %s, 'licence', now())",
-        _OLD,
-        old,
-    )
-
-    with pytest.raises(FrameUnavailable) as refused:
-        _frames(store, rig).release_pin(
-            frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
-        )
-
-    with store.transaction() as tx:
-        holds = v2.live_holds(tx, kept)
-    assert refused.value.reason == "revoked"
-    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
-
-
 def test_the_reference_gate_judges_a_pair_both_stores_record_by_its_v1_record(
     store, tmp_path: Path, monkeypatch
 ):
@@ -1062,13 +1000,13 @@ def test_two_datasets_with_the_same_rows_keep_a_version_each_and_redirect_to_the
         assert response.headers["location"] == f"/v2/datasets/{dataset}/versions/{kept}"
 
 
-def test_an_unpin_and_a_takedown_of_one_subject_leave_the_other(store, tmp_path: Path):
+def test_an_ended_hold_and_a_takedown_of_one_subject_leave_the_other(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     old, _, kept_a, kept_b = _two_subjects(store, rig)
     _migrate(store, rig)
 
-    _frames(store, rig).release_pin(
-        frame_ref=FrameRef(spec_id=_OLD_B, content_version=old), component_id=_COMPONENT
+    keeping.release(
+        store, version_id=kept_b, holder=keeping.Holder(kind="component", id=_COMPONENT)
     )
     outcome = take_down(
         store,

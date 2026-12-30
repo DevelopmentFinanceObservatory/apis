@@ -47,10 +47,10 @@ registrations `write_grants.delete_orphaned` removes. A stored, unkept row expir
 other. A `hold` on that row is a pending keep the `recover` task finishes from the staged
 objects, or ends with a refund once they have gone.
 
-After the run the two ledgers have the same rows. A Presentation component's v1 release of a
-pin ends the component's `hold` row on the kept version too, through the pair's map row
-(`dfo_apis.presentation.frames.pins.release_pin`). A datasets pin has no release, and its
-`pin` `hold` is permanent until takedown. Each ledger keeps the other's objects:
+After the run the two ledgers have the same rows. A component's `hold` row ends with its next
+revision, its deletion or its expiry (`component_retention`), and its v1 reference stays. A
+datasets pin has no release, and its `pin` `hold` is permanent until takedown. Each ledger
+keeps the other's objects:
 
 - The expiry passes (`v2_versions.mark_expired_kept`) skip a kept version while a live v1
   `artifact_reference` row is for the canonical frame of a pair the pinned map maps to the

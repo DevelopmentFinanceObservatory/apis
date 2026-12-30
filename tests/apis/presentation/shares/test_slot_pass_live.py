@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import NamedTuple, cast
 from urllib.parse import urlsplit
 
 import pytest
@@ -30,6 +30,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import Reconciled, run_reconcile_slot_holds
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.presentation.shares import operations
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
     PassRun,
@@ -69,6 +70,7 @@ from dfo_data_tools.assembler.testing.fakes import (
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from dfo_data_tools.platform.telemetry.job_output import key_digest
+from dfo_data_tools.platform.wire.caller import Caller
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -212,7 +214,7 @@ class World:
                 cards=[card],
                 renderings={(card.component_id, 1): _frame(STORED).rendering},
             )
-            assert settle_slot(share.id, 1, self.deps.slots) is None
+            assert settle_slot(share.id, 1, self.deps.slots).job is None
             self.holders.append(slot_holder(share.id, 1).id)
         return list(self.holders)
 
@@ -547,7 +549,7 @@ def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypat
     world.holders.append(slot_holder(late.id, 1).id)
     settled: list[Job | None] = []
     settling = threading.Thread(
-        target=lambda: settled.append(settle_slot(late.id, 1, world.deps.slots))
+        target=lambda: settled.append(settle_slot(late.id, 1, world.deps.slots).job)
     )
     real = slot_pass.pass_batch
 
@@ -866,6 +868,12 @@ def test_a_switch_killed_part_way_keeps_its_checks_version_and_recover_repairs_i
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: world.presentation.connections)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
 
+    # With the pass off a settle would end both rows, so nothing is repaired.
+    assert upkeep.repair_slots(world.store, world.copies).repaired == 0
+    assert world.holds()[killed] == [_O, _A]
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
+
     repaired = upkeep.repair_slots(world.store, world.copies)
 
     assert repaired == upkeep.SlotRepairs(repaired=1, ended=1, failed=0)
@@ -910,6 +918,21 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
     done = reconcile()
 
     assert (done.builds, done.passes, done.failed) == (1, 0, 0)
+    # The database has other tests' shares, whose slots this run may settle too.
+    assert done.placed >= 1 and done.ended >= 1
+
+    def rows() -> list[tuple[object, ...]]:
+        with world.store.transaction() as tx:
+            found = tx.fetch_all(
+                "SELECT * FROM datasets.hold WHERE holder_id = ANY(%s) ORDER BY id",
+                (world.holders,),
+            )
+        return [tuple(row.values()) for row in found]
+
+    # A second run finds nothing left to do for these slots.
+    before = rows()
+    assert reconcile().passes == 0
+    assert rows() == before
     world.holders.remove(taken_down)
     _all_on(world, _O)
     world.holders.append(taken_down)
@@ -1047,6 +1070,114 @@ def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_gr
         }
     assert {name for name, holder in holders.items() if holder in held} == {"standing", "recent"}
     assert (done.released, done.failed) == (2, 0)
+
+
+class _AnswerVersion(NamedTuple):
+    dataset_id: str
+    version_id: str
+
+
+class _AnswerPins:
+    """Keeps each version for the holder it is given, as `LiveFrameStore.pin` does."""
+
+    def __init__(self, world: World) -> None:
+        self.world = world
+
+    def pin(self, *, frame_ref, component_id, caller, holder) -> bool:
+        keeping.keep(
+            self.world.store,
+            self.world.copies,
+            version_id=frame_ref.content_version,
+            holder=holder,
+        )
+        return True
+
+
+@pytest.mark.parametrize("fails", ["id-taken", "before-commit", "after-commit"])
+def test_a_create_of_an_answer_share_that_fails_ends_only_the_keeps_no_stored_share_needs(
+    world, monkeypatch, fails
+):
+    """The keeps go by the share stored under the id: another share that took the id keeps its
+    versions, and so does a share whose create raised once it had committed."""
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    world.publish(_A, minutes=1)
+
+    def payload(*versions: str) -> dict[str, object]:
+        return {"identity_version": 2, "version_parts": [{"version": v} for v in versions]}
+
+    def store_share(share_id: str, stored: object):
+        return world.shares.create_share(
+            kind="search",
+            mode="snapshot",
+            title=None,
+            write_token_sha256=None,
+            cards=[],
+            renderings={},
+            payload=stored,
+            share_id=share_id,
+        )
+
+    minted = [world.shares.mint_share_id(), world.shares.mint_share_id()]
+    first, second = minted
+    if fails == "id-taken":
+        store_share(first, payload(_O))
+        keeping.keep(world.store, world.copies, version_id=_O, holder=answer_holder(first))
+    ids = iter(minted)
+    monkeypatch.setattr(world.shares, "mint_share_id", lambda: next(ids))
+    monkeypatch.setattr(operations, "answer_payload", lambda *_args, **_kwargs: payload(_O, _A))
+    deps = cast(
+        "operations.SharesDeps",
+        SimpleNamespace(
+            dataset_store=world.store, share_store=world.shares, slot_pins=_AnswerPins(world)
+        ),
+    )
+    read = SimpleNamespace(
+        versions={
+            part: _AnswerVersion(dataset_id=_DATASET, version_id=version)
+            for part, version in enumerate((_O, _A))
+        }
+    )
+
+    def create(share_id: str | None, stored: object):
+        assert share_id is not None
+        if fails == "before-commit":
+            raise ConnectionError("the database did not answer")
+        share = store_share(share_id, stored)
+        if fails == "after-commit":
+            raise ConnectionError("the reply was lost")
+        return share
+
+    def run():
+        return operations._answer_share(
+            cast("operations.SearchAnswerBody", None),
+            cast("operations.AnswerRead", read),
+            live=False,
+            caller=Caller(kind="address", key="ip:a"),
+            deps=deps,
+            create=create,
+        )
+
+    if fails == "id-taken":
+        assert run().id == second
+    else:
+        with pytest.raises(ConnectionError):
+            run()
+
+    with world.store.transaction() as tx:
+        held = {
+            share_id: sorted(
+                row.version_id for row in keeping.held_versions(tx, [answer_holder(share_id)])
+            )
+            for share_id in minted
+        }
+    assert (
+        held
+        == {
+            "id-taken": {first: [_O], second: sorted([_O, _A])},
+            "before-commit": {first: [], second: []},
+            "after-commit": {first: sorted([_O, _A]), second: []},
+        }[fails]
+    )
 
 
 def test_the_reconcile_command_builds_the_frame_store_only_for_a_slot_with_a_version_to_pin(
@@ -1334,7 +1465,7 @@ def test_a_live_share_keeps_its_slot_for_the_slot_alone_so_a_component_release_l
 
     share = reads.share(card, latest=True)
     created = _all_holds(store)
-    slot_pins.release_pin(frame_ref=STORED, component_id=card)
+    keeping.release(store, version_id=_O, holder=Holder(kind="component", id=card))
     after_release = _all_holds(store)
     deleted = reads.delete(share["id"], token=share["write_token"])
 
@@ -1547,7 +1678,7 @@ def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world
         cards=[above],
         renderings={(above.component_id, 1): _frame(STORED).rendering},
     )
-    joined = settle_slot(after.id, 1, world.deps.slots)
+    joined = settle_slot(after.id, 1, world.deps.slots).job
     assert joined is not None and joined.id == pass_a.id
     world.holders.extend([slot_holder(after.id, 1).id, late_holder])
     real = slot_pass.switch_slot

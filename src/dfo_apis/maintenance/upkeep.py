@@ -16,8 +16,6 @@ from dfo_spec_kit import identity
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
-from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
@@ -33,6 +31,7 @@ from dfo_apis.datasets.serving.builds.expiry import (
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
 from dfo_apis.datasets.serving.builds.share_holds import (
+    holder_slot,
     holders_to_repair,
     live_slot_pass_enabled,
     slot_digest,
@@ -112,7 +111,7 @@ from dfo_apis.presentation.components.write import (
     age_component_writes,
     recover_component_writes,
 )
-from dfo_apis.presentation.shares.slot_pass import SlotDeps, repair_slot
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
 from dfo_apis.presentation.shares.withdrawn_cards import (
     shares_with_component,
 )
@@ -180,35 +179,10 @@ SWEEP_NAMES_PER_LEG = 20
 """The most object names, or digests, a sweep line carries for one leg."""
 
 
-def run_copy_claim_sweep(
-    *, store: DatasetStore, artifact_store: ArtifactStore, now: Clock = utc_now
-) -> int:
-    """Settle the pin claims past their lease (`retention_admission.sweep_copy_claims`), emit
-    the counts and return how many failed or were left for the next run, so a backlog fails the
-    task."""
-    settled, failed, deferred = sweep_copy_claims(
-        allowances=LiveAllowanceLedger(store=store, limits={}),
-        artifacts=artifact_store,
-        now=now(),
-    )
-    emit(
-        "datasets_copy_claims_swept",
-        settled_claims=settled,
-        failed_claims=failed,
-        deferred_claims=deferred,
-    )
-    return failed + deferred
-
-
 def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock = utc_now) -> int:
-    """Settle expired pin claims, then sweep both tiers whatever that did, emit one line per
+    """Sweep both tiers and emit one line per
     tier with each leg's count and, for each non-empty leg, its first `SWEEP_NAMES_PER_LEG`
-    names in sorted order, and return how many claims failed or were left."""
-    try:
-        failed = run_copy_claim_sweep(store=store, artifact_store=artifact_store, now=now)
-    except Exception as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="sweep", error=failure_text(exc))
-        failed = 1
+    names in sorted order. Return 0: what a sweep finds is reported and fails nothing."""
     for report in sweep(store=store, artifact_store=artifact_store, now=now()):
         legs = {
             "orphaned_objects": report.orphaned_objects,
@@ -226,15 +200,11 @@ def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock 
                 if names
             },
         )
-    return failed
+    return 0
 
 
 def sweep_command() -> int:
     return run_over_artifacts("sweep", run_sweep)
-
-
-def sweep_copy_claims_command() -> int:
-    return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
 
 
 UNPURGED_ERROR_AFTER = timedelta(hours=24)
@@ -341,17 +311,12 @@ def run_recover(
         ),
         fallback=RecoveredJobs(dispatched=0, failed=0, undispatched=0),
     )
-    no_repairs = SlotRepairs(repaired=0, ended=0, failed=0)
-    slots = (
-        step(
-            step="repair_slots",
-            run=lambda: repair_slots(
-                store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
-            ),
-            fallback=no_repairs,
-        )
-        if live_slot_pass_enabled()
-        else no_repairs
+    slots = step(
+        step="repair_slots",
+        run=lambda: repair_slots(
+            store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+        ),
+        fallback=SlotRepairs(repaired=0, ended=0, failed=0),
     )
     # Before the write repair: the release of an account's last withdrawal would hide the account
     # from this step while its daily counts remain.
@@ -703,8 +668,13 @@ class SlotRepairs(NamedTuple):
 def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
     """Repair up to `RECOVER_JOBS_BATCH` holders with more than one live `hold` row of kind
     `share` on one dataset, the oldest placed `KEEP_RETRY_AFTER` ago, where the dataset has no
-    live pass job (`share_holds.holders_to_repair`), each by `slot_pass.repair_slot`. It opens
-    the Presentation pool only when one is found. A repair that raises is logged and counted."""
+    live pass job (`share_holds.holders_to_repair`), each by `slot_pass.settle_slot`. It opens
+    the Presentation pool only when one is found. A repair that raises is logged and counted. A
+    pass job a settle inserts is dispatched by the next run's `recover_jobs`. With the slot pass
+    off this does nothing: a settle would then end every row of a slot, and `reconcile-slot-holds`
+    pins the slot's frame for its component first."""
+    if not live_slot_pass_enabled():
+        return SlotRepairs(repaired=0, ended=0, failed=0)
     with store.transaction() as tx:
         holders = holders_to_repair(tx, older_than=KEEP_RETRY_AFTER, limit=RECOVER_JOBS_BATCH)
     if not holders:
@@ -717,8 +687,17 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
         )
         ended = failed = 0
         for holder_id in holders:
+            if (named := holder_slot(holder_id)) is None:
+                # No pass can settle it, so it does not fail every run.
+                emit(
+                    "datasets_slot_repair_failed",
+                    severity="ERROR",
+                    holder_digest=slot_digest(holder_id),
+                    error="the holder names no share slot",
+                )
+                continue
             try:
-                ended += repair_slot(holder_id, deps)
+                ended += settle_slot(*named, deps).ended
             except Exception as exc:
                 failed += 1
                 emit(
