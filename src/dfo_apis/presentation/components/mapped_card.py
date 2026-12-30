@@ -65,6 +65,7 @@ type DeferralCode = Literal[
     "too_many_items",
     "slot_not_shown",
     "frame_unmapped",
+    "calculation_unbuilt",
     "frame_gone",
     "intent_unsupported",
     "drawing_refused",
@@ -270,6 +271,11 @@ def _visible(item: object) -> str:
     return json.dumps(strip(item), sort_keys=True)
 
 
+type Originals = Callable[[RevisionRecord], Mapping[str, object] | None]
+"""Gives the `saved_on.original_values` of a card made on a v1 calculation, and `None` for any other
+card and for a frame that is gone. Raises `MappingDeferred` for one that did not answer."""
+
+
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
     `frame`, v1's name for the same data, and returns what the two state differently."""
@@ -369,6 +375,23 @@ class LiveCardCheck:
             )
         return stated_differences(saved, drawn)
 
+    def originals(self, record: RevisionRecord) -> Mapping[str, object] | None:
+        """The `Originals` over the live frame store."""
+        from dfo_apis.presentation.components.saved_on import original_values
+
+        frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
+        if frame is None or not frame["spec_id"].startswith("ops_"):
+            return None
+        try:
+            loaded = self._open().frames.frame_store.load(frame_ref=FrameRef(**frame))
+        except FrameUnavailable as exc:
+            if exc.reason in TRANSIENT_FRAME_REASONS:
+                raise MappingDeferred(
+                    "frame_unread", f"v1 cannot read {frame['content_version']}"
+                ) from exc
+            return None
+        return original_values(loaded)
+
     def _difference(
         self,
         record: RevisionRecord,
@@ -445,6 +468,7 @@ class LiveCardCheck:
                         self._datasets,
                         lambda tier, name, size: objects[tier].open_reader(name, size=size),
                         lambda: live.code_index,
+                        values=self.originals(record),
                     ),
                 )
             served_rows(
