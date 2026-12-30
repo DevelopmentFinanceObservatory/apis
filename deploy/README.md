@@ -159,7 +159,7 @@ Neither value passes a code the table marks **Never override**, a dropped protec
 
 Once the clients use `/v2`, the way back is to move the clients and leave the API as it is. The previous assistant and the website's `/api` pages search and build at version 1 beside `/v2`.
 
-1. Turn off the six website switches that "Going back from v2" in dfo-website's `docs/development.md` names. The website's image and its other v2 switches stay.
+1. Restore the last website image that can read `/api`, with the settings that "Going back from v2" in that release's `docs/development.md` names. A later image reads `/v2` alone and has no setting to go back.
 1. To take the assistant back too, follow "A rollback after the `/v2` revision has served", under [Cited frames](#cited-frames). Keep its Graph, Presentation, and component reader settings together.
 
 Verify the previous read path after each change.
@@ -739,7 +739,7 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between. Run it again at three points, each time followed by [`admin write-names`](#files-with-the-names):
 
 1. Just before the second pass of `admin backfill-cited-frames`.
-1. After the website's switches to `/v2` are on, since Presentation writes v1 pins until then.
+1. After the website image that reads `/v2` alone serves, since Presentation writes v1 pins until then.
 1. Last, before `/api` is removed.
 
 A version that the command writes itself has no named files, and `/v2` answers its JSON, Parquet and Excel files with `503` until `admin write-names` has run.
@@ -1150,7 +1150,7 @@ A rollback after the `/v2` revision has served uses the jobs of dfo-ai's "Rollin
 
 1. Record the `/v2` image's digest, as `NEW_REVISION` and `NEW_DIGEST` above, while its revision is still the latest created, since serving the previous image creates a newer one.
 
-1. Turn off the six website switches that "Going back from v2" in dfo-website's `docs/development.md` names. The website's image and its other v2 switches stay.
+1. Restore the last website image that can read `/api`, with the settings that "Going back from v2" in that release's `docs/development.md` names. A later image reads `/v2` alone and has no setting to go back.
 
 1. Leave the apis image and its settings as they are. The previous `ai` image and the website's `/api` pages search and build at version 1. The website still reads component pages, their files and the citation links on `/v2`, and `ai`'s conversations cite versions stored there.
 
@@ -1187,7 +1187,7 @@ A rollback after the `/v2` revision has served uses the jobs of dfo-ai's "Rollin
 
 1. Check with the `curl` command above that the app answers, then reopen `ai` with the reopen block above.
 
-Before rolling forward again, close `ai` as in the cutover above. Then put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. Then deploy the `/v2` release as in the cutover, and turn the website's six switches on last, after [the files with the names](#files-with-the-names). A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
+Before rolling forward again, close `ai` as in the cutover above. Then put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. Then deploy the `/v2` release as in the cutover, and release the website image that reads `/v2` last, after [the files with the names](#files-with-the-names). A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
 
 #### Find a holder from its digest
 
