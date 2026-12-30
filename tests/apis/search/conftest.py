@@ -54,7 +54,7 @@ def _pin_extract_date():
     message names and relative dates resolve against, and the clock a mint's open-ended
     election ends at (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
-        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+        patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime),
         patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,
     ):
         election_date.today.return_value = PINNED_DATE

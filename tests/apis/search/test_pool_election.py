@@ -51,6 +51,7 @@ from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
     GraphCapExceededError,
     GraphInfraError,
+    LLMOutputRefused,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import SourceScope
@@ -687,6 +688,24 @@ def test_a_un_pass_that_also_ends_no_data_keeps_our_refusal(caplog) -> None:
     assert [sv.ref for sv in result.elected_stat_vars or []] == [OURS]
     assert _named(llm, _UN) == [False, True]
     assert "un_pass=ran:no_data/" in _gap_fill_line(caplog)
+
+
+def test_a_un_pass_whose_bind_the_schema_refuses_keeps_our_refusal_unwarned() -> None:
+    """The refused UN pass does not stand, so the part carries no warning of its bind."""
+
+    class RefusedUnPass(ElectLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            answer = await super().generate_structured(prompt=prompt, system=system, schema=schema)
+            if issubclass(schema, _UniversalBindOutput) and _named(self, OURS)[-1] is False:
+                raise LLMOutputRefused("a binding that names no value")
+            return answer
+
+    llm = RefusedUnPass(_UN)
+    result = resolve(_graph(), llm=llm)
+
+    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
+    assert _named(llm, _UN) == [False, True]
+    assert _codes(result) == ["membership_unverified"]
 
 
 def test_a_un_fallback_answers_where_the_bound_member_of_ours_reads_zero() -> None:

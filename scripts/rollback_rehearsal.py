@@ -178,9 +178,7 @@ ROLES = {
 
 MAINTENANCE_TASKS = ("age-operations", "recover")
 """The maintenance tasks a rollback runs, of which leg 5 runs those the previous tree has."""
-TASK_ERROR = re.compile(
-    r'"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed'
-)
+TASK_ERROR = re.compile(r'"severity": "(ERROR|CRITICAL)"|datasets_maintenance_failed')
 
 V2_SETTINGS = {
     "DFO_V2_IDENTITY": "true",

@@ -95,7 +95,6 @@ COMMANDS: dict[str, Run | str] = {
         exits=1, because="the graph refuses the names of the kept version, which has none"
     ),
     "admin map-components": Run("--drain", idle="no card or share is saved"),
-    "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run(
         f"{{kept}} --reason test --rows variable=SV --serving {_COMMIT} --dry-run",

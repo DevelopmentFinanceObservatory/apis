@@ -91,7 +91,6 @@ def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -
         coverage=empty_coverage_snapshot(),
         trailing=False,
         skills_index_incomplete=False,
-        mixer_verified=True,
     )
 
 
@@ -295,7 +294,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
         return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         r1, r2 = asyncio.run(asyncio.wait_for(_run_both(), timeout=10))
 
     assert llm.calls.count("_UniversalBindOutput") == 2

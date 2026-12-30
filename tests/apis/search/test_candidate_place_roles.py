@@ -3302,7 +3302,7 @@ def _resolve_gni_request(
         finally:
             reset_trace_id(token)
 
-    with mock.patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with mock.patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(_resolve())
 
 

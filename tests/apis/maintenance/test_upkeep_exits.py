@@ -65,7 +65,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "delete_terminal_operations",
         "delete_aged_sum_refusals",
         "delete_aged_file_reads",
-        "delete_expired_memos",
         "delete_aged_daily_counts",
         "age_component_writes",
         "run_v2_retention",
@@ -83,7 +82,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         ("run_age_operations", "datasets_maintenance_failed"),
         ("run_recheck_place_lists", "datasets_maintenance_failed"),
         ("fail_abandoned_operations", "datasets_maintenance_failed"),
-        ("delete_expired_memos", "datasets_memo_cleanup_failed"),
         ("delete_aged_daily_counts", "datasets_daily_count_cleanup_failed"),
         ("age_component_writes", "datasets_component_write_cleanup_failed"),
     ],
@@ -93,7 +91,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "operation-ageing",
         "place-list-recheck",
         "first-operation-step",
-        "memo-cleanup",
         "daily-count-cleanup",
         "component-write-cleanup",
     ],
@@ -116,7 +113,7 @@ def test_age_operations_exits_1_when_any_step_fails_and_runs_the_rest(
     if event == "datasets_maintenance_failed":
         [failed] = [line for line in lines if line["event"] == event]
         assert (failed["task"], failed["step"]) == ("age-operations", failing)
-    later = ["delete_expired_memos", "delete_aged_daily_counts", "age_component_writes"]
+    later = ["delete_aged_daily_counts", "age_component_writes"]
     assert [name for name in ran if name in later] == [name for name in later if name != failing]
     if failing == "fail_abandoned_operations":
         assert ran[:3] == [

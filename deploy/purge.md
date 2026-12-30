@@ -1,14 +1,4 @@
-# Purge a saved answer or a cached file
-
-## Search memo
-
-Use one selector to invalidate a wrong reading or answer across memo versions. Confirm the environment and use the smallest applicable scope. Set `DATASET` to the stored `spec_` ID followed by its 32 hexadecimal digits. A version ID (`cv_`) matches no memo and can give a misleading zero count. Avoid putting private question text into job arguments or shell history.
-
-```sh
-datasets-maintenance admin purge --dataset "$DATASET"
-```
-
-For an approved question use `--question "$QUESTION"` in place of the dataset option. Check `datasets_memo_purged.deleted_memos`. A repeat may find zero entries. Check the next uncached reading against the corrected source. Memo deletion leaves published data and website caches intact.
+# Purge a cached file
 
 ## Website dataset files
 

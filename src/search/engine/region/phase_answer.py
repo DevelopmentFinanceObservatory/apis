@@ -148,7 +148,6 @@ from search.engine.region.headline_word import (
     stated_headline_phrases,
     unread_headline,
 )
-from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     family_total_absent_departure,
     lone_breakdown_absent,
@@ -695,8 +694,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         _admission = FacetAdmission(axes=_answer_unit_filter(state, mat_result))
     try:
         raise_if(code_unit_unservable(state, mat_result.read_plan))
-        _filtered = await read_index(
-            filter_answer,
+        _filtered = filter_answer(
             mat_result,
             _admission,
             date_request=state.date_request,

@@ -353,8 +353,8 @@ def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tupl
 
     The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
     they also include every source row's `identity` and the other fields `ROW_IDENTITY` names, which
-    the `/v2` projection of a restored answer reads. The durable memo stores these bytes, and the
-    response cache compresses them (`response_cache_flow._Final`).
+    the `/v2` projection of a restored answer reads. The response cache
+    compresses them (`response_cache_flow._Final`).
     """
     context = ROW_IDENTITY_CONTEXT if row_identities else None
     encoded = response.model_dump_json(context=context).encode("utf-8")

@@ -215,7 +215,7 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.units.departures import qualifier_property
-from dfo_apis.search.runtime import answer_profile, durable_memo
+from dfo_apis.search.runtime import answer_profile, request_clock
 from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -226,7 +226,6 @@ from dfo_apis.search.runtime.degraded_reads import (
     note_words_read,
     recording_degraded_reads,
 )
-from dfo_apis.search.runtime.durable_memo import note_sample_refused
 from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMOutputRefused,
@@ -308,7 +307,6 @@ from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
 from search.engine.region.headline_word import headline_positions, waits_for_the_scope
-from search.engine.region.index_reads import read_part_index
 from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
@@ -1702,7 +1700,7 @@ async def _prune_and_rank(
     # eligible readings, and stays open when none does (`settle_undirected_axis`), so the
     # rules below, the house policies and the measure basis read the part as its directed
     # twin.
-    state.undirected = await read_part_index(settle_undirected_axis, state, eligible_shapes)
+    state.undirected = settle_undirected_axis(state, eligible_shapes)
     # A ratio that divides by the party on the other axis answers another question, as it
     # does for a place named with a direction (`place_roles.lacks_query_axis`).
     if state.undirected is not None:
@@ -1726,9 +1724,7 @@ async def _prune_and_rank(
     # the part (`_read_offer`), and writes them to it only once the menu seats one, so a
     # part that offers none contains nothing they read.
     with timed_step(state, "shape_rank"):
-        offer, ranked_shapes = await read_part_index(
-            _read_offer, state, eligible_shapes, sources, reading_owned_phrases
-        )
+        offer, ranked_shapes = _read_offer(state, eligible_shapes, sources, reading_owned_phrases)
     refused_on_pinned = _refused_on_pinned(judged, excluding)
     top_k = settings().bind_top_k
     # The menu seats the hits in rank order under ``bind_top_k``, a topic root with every
@@ -1751,8 +1747,7 @@ async def _prune_and_rank(
             # does not offer them, so they leave nothing on it: the offer is read from the
             # eligible shapes less every leaf of those roots.
             unseated = {shape.expansion_root for shape in ranked_shapes}
-            offer, _ = await read_part_index(
-                _read_offer,
+            offer, _ = _read_offer(
                 state,
                 [
                     shape
@@ -1973,7 +1968,7 @@ async def _held_instead_refusal(
     """The ``denominator_not_available`` refusal of a part whose ratio is held only otherwise
     than it asks, naming what is held (`_held_instead`) and flagging no series, since none
     was elected. `None` for any other part."""
-    held = await read_part_index(_held_instead, state, nearest)
+    held = _held_instead(state, nearest)
     if held is None:
         return None
     return replace(
@@ -4461,7 +4456,7 @@ def _unread_runs(
         else:
             runs.append((position, position))
 
-    current_year = durable_memo.today().year
+    current_year = request_clock.today().year
     unread: list[_UnreadWords] = []
     for first, last in runs:
         dates, warning = parse_time_text(
@@ -7028,8 +7023,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     menu = state.capped_shapes
     state.bind_menu_size = len(menu)
     await read_held_families([*menu, *state.basis_siblings])
-    per_shape, availability, candidate_menus, state.binding_elsewhere = await read_part_index(
-        _initial_bind_menu, state, menu
+    per_shape, availability, candidate_menus, state.binding_elsewhere = _initial_bind_menu(
+        state, menu
     )
     series = series_at_places(state) if names_a_place(state) else None
     _apply_bind_menu(state, per_shape, availability)
@@ -7121,8 +7116,6 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
             logger.info("bind answer refused at parse for %r: %s", state.variable, exc)
             # The error itself is not kept: its traceback refers to this frame.
             refused, _bind_usage = True, exc.usage
-            # Noted here because a later pass may replace this one and drop its warnings.
-            note_sample_refused()
             if policies.calls:
                 breach = f"house policies ran {policies.calls} times on a refusal"
         except PolicyContractError as exc:

@@ -1,14 +1,10 @@
-"""Definition rows in `datasets.memo` against a migrated Postgres clone: the write, its
-renewal, and the memo cleanup that leaves them alone."""
+"""Definition rows in `datasets.memo` against a migrated Postgres clone: the write and its
+renewal."""
 
-import asyncio
 import os
-from contextlib import aclosing
 
 import pytest
 
-from dfo_apis.stores.database import answer_memo
-from dfo_apis.stores.database.answer_memo import AnswerMemo, delete_expired_memos, purge
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
     read_definition_row,
@@ -160,24 +156,3 @@ def test_a_row_is_served_until_its_expiry_and_not_after_before_cleanup(store):
         write_definition_rows(tx, {_FIRST: row})
         assert read_definition_row(tx, _FIRST) == row
         assert _lasts_a_year(tx, _FIRST)
-
-
-def test_purge_and_ageing_leave_definition_rows(store, monkeypatch):
-    # The memo's 0.1 s budget would race the worker thread's start and a cold dial.
-    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
-
-    async def write() -> None:
-        async with aclosing(AnswerMemo()) as memo:
-            await memo.put("d" * 64, b"answer", question="aid to Kenya", datasets=(_FIRST,))
-
-    asyncio.run(write())
-    with store.transaction() as tx:
-        write_definition_rows(
-            tx, {_FIRST: DefinitionRow(identity_version=2, definition=_DEFINITION)}
-        )
-        tx.execute("UPDATE datasets.memo SET expires_at = now() - interval '1 second'")
-
-    assert purge(store, question=None, dataset=_FIRST) == 1
-    assert purge(store, question="aid to Kenya", dataset=None) == 0
-    assert delete_expired_memos(store) == 0
-    assert [row["key_hash"] for row in _rows(store)] == [_FIRST]
