@@ -18,7 +18,7 @@ class _Ledger:
     def __init__(self) -> None:
         self.counted: list[str] = []
 
-    def count(self, caller, amount, *, metered_class):
+    def take(self, caller, amount, *, metered_class):
         self.counted.append(metered_class)
 
     def count_call(self, caller):
