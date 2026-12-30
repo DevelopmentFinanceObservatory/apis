@@ -36,9 +36,9 @@ from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_sl
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
-from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit_request import _identity_slots_to_wire
+from search.engine.region.definition_request import _identity_slots_to_wire
+from search.engine.region.definition_results import _no_data_region, _scope_too_broad_region
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.result import RegionResult
 
 
@@ -51,7 +51,7 @@ def _family_measurement_qualifier(arcs: dict) -> str | None:
     return UNRESOLVED_NODE if nodes else None
 
 
-def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str] | RegionResult:
+def _index_family_members(state: _DefinitionState, query: FamilyQuery) -> list[str] | RegionResult:
     """The rows of the family the code index resolves for `query`, an index-decided
     identity's query, read through `dfo_data_tools.indexes.code_index.views.members.index_family` as the mint reads
     it (`shape_member_facts`), or `no_matching_slice` when the family has no row."""
@@ -67,7 +67,7 @@ def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str]
     return list(members)
 
 
-def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
+def _elected_members(state: _DefinitionState) -> list[str] | RegionResult:
     """The members of the family the posted identity resolves, as the Datasets mint elects
     them: the code index's family when it decides the identity, binding each open measure axis to the value the measure-family
     election chooses, else the
@@ -144,7 +144,7 @@ def _members_absent_warning(absent: list[str]) -> Warning:
     )
 
 
-def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
+def _phase_reread_arcs(state: _DefinitionState) -> RegionResult | None:
     """Elect the identity's members, re-read their arcs, verify the shared five-tuple, and
     regenerate the shape.
 

@@ -12,24 +12,24 @@ import pytest
 from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from search.engine.region import (
+    definition_bindings,
+    definition_edits,
+    definition_finalize,
+    definition_ground,
+    definition_materialise,
+    definition_phases,
+    definition_places,
+    definition_reread,
+    definition_shape,
+    definition_survivors,
+    definition_validate,
     phase_timing,
-    promote_bindings,
-    promote_edits,
-    promote_finalize,
-    promote_ground,
-    promote_materialise,
-    promote_places,
-    promote_reread,
-    promote_shape,
-    promote_survivors,
-    promote_validate,
-    resubmit_promote,
 )
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
+from search.engine.region.definition_phases import _DEFINITION_PHASES
+from search.engine.region.definition_read import (
+    resolve_definition,
 )
-from search.engine.region.resubmit_promote import _PROMOTE_PHASES
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
@@ -57,9 +57,9 @@ _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _ENTITY_DCID = "country/IND"
 
 
-def _standard_promote_input() -> ResubmitIdentityPayload:
+def _standard_promote_input() -> DefinitionPayload:
     entities = [subject_entity(_ENTITY_DCID)]
-    return ResubmitIdentityPayload(
+    return DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
             # activitySource is this SV's only shape-declared what/how slot
@@ -99,21 +99,21 @@ def _assert_coverage_probes(graph: FakeMintGraphReader, sdmx: FakeSdmxClient, pr
 
 
 # Every module holding a promote-path phase that stamps its own
-# state.timing entry (region/resubmit_promote.py's own module docstring
+# state.timing entry (region/definition_phases.py's own module docstring
 # names each phase's home module). now_ms is patched in all of them so a
 # single strictly increasing tick counter reads as every phase's own
 # deterministic elapsed time, regardless of which module now owns the phase.
 _PROMOTE_PHASE_MODULES = (
-    promote_validate,
-    promote_reread,
-    promote_edits,
-    promote_survivors,
-    promote_shape,
-    promote_places,
-    promote_bindings,
-    promote_materialise,
-    promote_ground,
-    promote_finalize,
+    definition_validate,
+    definition_reread,
+    definition_edits,
+    definition_survivors,
+    definition_shape,
+    definition_places,
+    definition_bindings,
+    definition_materialise,
+    definition_ground,
+    definition_finalize,
     phase_timing,
 )
 
@@ -130,7 +130,7 @@ def _patch_promote_now_ms(monkeypatch, tick: itertools.count) -> None:
 
 
 def test_standard_promote_resubmit_with_coverage_populates_materialise_answer_options():
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
@@ -150,9 +150,9 @@ def test_standard_promote_resubmit_probes_option_coverage_only_when_asked(
     include: bool, probes: int
 ):
     graph, sdmx = member_walk_reader(), FakeSdmxClient()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=_uncounted_menu_identity()),
+        inp=DefinitionPayload(identity=_uncounted_menu_identity()),
         graph=FakeGraph(),
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -171,7 +171,7 @@ def test_standard_promote_resubmit_times_every_phase(monkeypatch):
     tick = itertools.count(1_000)
     _patch_promote_now_ms(monkeypatch, tick)
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
@@ -219,9 +219,9 @@ def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
 
     for module in _PROMOTE_PHASE_MODULES:
         monkeypatch.setattr(module, "now_ms", tick)
-    monkeypatch.setattr(resubmit_promote, "now_ms", lambda: clock[0])
+    monkeypatch.setattr(definition_phases, "now_ms", lambda: clock[0])
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_standard_promote_input(),
         graph=FakeGraph(),
@@ -232,7 +232,7 @@ def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
 
     assert region.status == "definite"
     by_step = region.timing_by_step
-    phases = {f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in _PROMOTE_PHASES}
+    phases = {f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in _DEFINITION_PHASES}
     assert phases <= set(by_step)
     assert by_step["phase_ground_build"] >= 1 and by_step["phase_finalize"] >= 1
     assert sum(by_step.values()) == clock[0] - 1_000
@@ -245,13 +245,13 @@ def test_standard_promote_early_no_data_exit_times_ran_phases(monkeypatch):
     _patch_promote_now_ms(monkeypatch, tick)
 
     entities = [subject_entity(_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             {**GDP_SHAPE, "population_type": "NoSuchActivity"}, entities=entities
         ),
     )
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -277,7 +277,7 @@ def test_window_no_observations_answer_times_every_ran_phase(monkeypatch):
     _patch_promote_now_ms(monkeypatch, tick)
 
     inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),

@@ -306,7 +306,7 @@ facet, then timed_out, which only a part whose search did not finish carries: on
 request's deadline cut short, or one a data source that did not answer might have filled. When several reasons could apply, the first
 one in this order is what `reason` reports. This documents the contract sequence; it is not the
 enforcement mechanism. Each failure site in the pipeline returns immediately
-(region/pipeline.py, region/resubmit.py), so this constant can drift from
+(region/pipeline.py, region/definition_read.py), so this constant can drift from
 actual behaviour if a check is reordered without updating it. Every site that picks one
 reason from several applies it through `elect_no_data_reason`."""
 

@@ -220,10 +220,10 @@ def test_enabled_service_round_trip():
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
         from dfo_apis.search.models.terms.identity import legacy_read_identity
-        from search.engine.region.resubmit import _member_query_payload
-        from search.engine.region.resubmit_request import ResubmitIdentityPayload
+        from search.engine.region.definition_read import _member_query_payload
+        from search.engine.region.definition_request import DefinitionPayload
 
-        read = _member_query_payload(ResubmitIdentityPayload(identity=document, entity_groups=None))
+        read = _member_query_payload(DefinitionPayload(identity=document, entity_groups=None))
         assert read.identity == legacy_read_identity(document)
         assert read.identity.identity_version == "spec1"
         assert read.minted_as == document

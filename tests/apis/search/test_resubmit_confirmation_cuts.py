@@ -10,9 +10,9 @@ import pytest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
+from search.engine.region import definition_request
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -47,7 +47,7 @@ def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport,
     )
     payload = _group_payload()
     with recording_degraded_reads() as lost, fail_open_reads("outer", budget_s=0):
-        assert resubmit_named_groups(payload, graph=graph, deadline=None) == ()
+        assert definition_named_groups(payload, graph=graph, deadline=None) == ()
     names = [f"named group {read}"]
     assert lost.reads == (names if transport else [])
     assert lost.cut == names
@@ -61,10 +61,10 @@ def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport,
 @pytest.mark.parametrize("read", ["labels", "types", "members"])
 def test_a_confirmation_cut_marks_the_region_degraded(monkeypatch, read) -> None:
     # Let the 2.5 s transport cap expire before the optional metadata budget.
-    settings = resubmit_request.settings().model_copy(update={"fail_open_read_budget_s": 5.0})
-    monkeypatch.setattr(resubmit_request, "settings", lambda: settings)
+    settings = definition_request.settings().model_copy(update={"fail_open_read_budget_s": 5.0})
+    monkeypatch.setattr(definition_request, "settings", lambda: settings)
     _, identity = group_identity(TRIANGLE)
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity, entity_groups={"observationAbout": CONFIRMED["observationAbout"]}
     )
     graph = FakeGraph(nodes=nodes(TRIANGLE), obs=OBS)
@@ -77,7 +77,7 @@ def test_a_confirmation_cut_marks_the_region_degraded(monkeypatch, read) -> None
         return original(dcids, **kwargs)
 
     monkeypatch.setattr(graph, method, cut)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=payload,
         graph=graph,

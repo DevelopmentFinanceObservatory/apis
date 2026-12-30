@@ -33,9 +33,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -269,9 +269,9 @@ def _served(spec: Spec) -> list[str]:
 
 
 def _resubmit(graph: LiveGraphClient, spec: Spec) -> RegionResult:
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=spec.definition.identity),
+        inp=DefinitionPayload(identity=spec.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

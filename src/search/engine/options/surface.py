@@ -120,6 +120,12 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from search.engine.region.definition_request import (
+    _source_dcids_from_facets_provenance,
+    options_definition_plan,
+    pinned_provenance_scope,
+    plan_scoped_reads,
+)
 from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
@@ -127,12 +133,6 @@ from search.engine.region.observations.party_totals import (
     plan_party_totals,
 )
 from search.engine.region.probe_results import lost_probe
-from search.engine.region.resubmit_request import (
-    _source_dcids_from_facets_provenance,
-    options_definition_plan,
-    pinned_provenance_scope,
-    plan_scoped_reads,
-)
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 
 from .resolve import ResolvedOptionsTarget
@@ -180,7 +180,7 @@ _CHILD_TYPES: dict[str, str] = {
 
 def _date_request_from_window(window: RequestedWindow | None) -> DateRequest | None:
     """The target's requested_window, re-expressed as the DateRequest
-    option coverage plans with. Mirrors region/resubmit_request.py's
+    option coverage plans with. Mirrors region/definition_request.py's
     posted_date_request, which this module cannot reuse directly (it
     reads an identity's window). The options door derives its
     window from the posted identity in options/resolve.py, which folds the
@@ -1060,12 +1060,12 @@ def compute_options(
     observationAbout reads honour. The supplied snapshot is shared across both
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
-    provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
+    provenance pin scopes every read (`definition_request.pinned_provenance_scope`), so a
     base pin answers at a place a DFO table also contains. `directional_coverage` gives every
     flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
     whose flow-axis options have no coverage, leave it unset. `plan` is the definition plan
-    of an identity version 2 `req.identity` (`resubmit_request.options_definition_plan`),
-    `None` for a spec1 one; every read runs under its scope (`resubmit_request.
+    of an identity version 2 `req.identity` (`definition_request.options_definition_plan`),
+    `None` for a spec1 one; every read runs under its scope (`definition_request.
     plan_scoped_reads`). The caller passes the same plan to the options response cache key,
     so a result is keyed on the plan it was computed under.
     """
@@ -1131,7 +1131,7 @@ def build_options_response(
     coverage: CoverageSnapshot,
 ) -> OptionsResponse:
     """`compute_options` in the response envelope, under the definition plan of
-    `req.identity` (`resubmit_request.options_definition_plan`). The diagnostics time this
+    `req.identity` (`definition_request.options_definition_plan`). The diagnostics time this
     call alone. `timing_by_step` is empty."""
     start_ms = now_ms()
     computed = compute_options(

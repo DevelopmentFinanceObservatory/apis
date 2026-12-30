@@ -1,4 +1,4 @@
-"""Per-call state for the standard-promote phase sequence.
+"""Per-call state for the definition-read phase sequence.
 
 Phase modules import this leaf module to avoid importing the sequence driver."""
 
@@ -64,13 +64,13 @@ from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.place_context import PlaceContext
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import FacetAxisFilter
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
-    # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
+    # TYPE_CHECKING avoids the runtime cycle through options.population and definition_phases.
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_apis.stores.specs.definition_plan import DefinitionPlan
@@ -81,12 +81,12 @@ if TYPE_CHECKING:
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)
-class _PromoteState:
+class _DefinitionState:
     """Request context is fixed at construction. Later fields store phase outputs."""
 
     # --- (a) request context -------------------------------------------------
     identity_version: IdentityVersion
-    inp: ResubmitIdentityPayload
+    inp: DefinitionPayload
     graph: EngineGraphClient
     sdmx: EngineSdmxClient
     deadline: float | None
@@ -97,18 +97,18 @@ class _PromoteState:
     rate_cache: RateTableCache | None = None
     # Shared coverage snapshot for materialise, unit decisions, and observations; required.
     coverage: CoverageSnapshot
-    # The composite the Spec is minted as (`ResubmitIdentityPayload.composite`), None when it
+    # The composite the Spec is minted as (`DefinitionPayload.composite`), None when it
     # answers its identity.
     composite: CompositeMint | None = None
     # The years the preview reads rows in (`fetch._build_observations`), None for the years
     # its read plan elected under. A composite's component read sets the years it serves.
     preview_years: frozenset[int] | None = None
-    # The definition plan of the posted definition (`resubmit_request.posted_definition_plan`),
+    # The definition plan of the posted definition (`definition_request.posted_definition_plan`),
     # whose datasets limit `facet_filter`'s provenance axis. None for a spec1 read.
     definition_plan: DefinitionPlan | None = None
 
     # --- (b) evolving state ----------------------------------------------------
-    # The members the identity elects (`promote_reread._elected_members`).
+    # The members the identity elects (`definition_reread._elected_members`).
     stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
     # Constraint properties forced by a named-family election. Empty for any other election
     # and disjoint from the posted bindings.
@@ -143,7 +143,7 @@ class _PromoteState:
     # A code requirement (`region.state.Requirement`) on each set of posted values the
     # answer cannot apply: those unbinding removed (`unrealisable.unbind_posted`), the
     # values of an edited posted do not set any elected member includes, and a single edited value no
-    # elected member includes (`promote_bindings._phase_build_bindings`). The resubmit
+    # elected member includes (`definition_bindings._phase_build_bindings`). The resubmit
     # refuses on each it leaves unmet (`requirements.settle_posted`). A value of an unedited
     # posted do not set any survivor includes is a requirement no answer is judged on, which departs
     # (`unrealisable.disclose_posted_values`).
@@ -232,7 +232,7 @@ class _PromoteState:
     # definite return stamps them with spec.spec_id.
     ground_warnings: list[Warning] = dataclasses.field(default_factory=list)
     # The departure facts raised beside warnings this resubmit made (`depart`), each under
-    # its warning's key. The resolved region contains them (`resubmit_promote`), and a part
+    # its warning's key. The resolved region contains them (`definition_phases`), and a part
     # keeps one while it keeps the warning.
     departure_facts: dict[WarningKey, DepartureFact] = dataclasses.field(default_factory=dict)
     # Entity objects assembled from _ground_answer's grounded entity data.
@@ -258,7 +258,7 @@ class _PromoteState:
     measure_partition: MeasurePartition | None = None
     measure_siblings: tuple[MeasurePartition, ...] = ()
     # The related-measures reads started as grounding starts (`related_read`), which
-    # finalisation joins and `_resolve_standard_promote` waits for on every exit. None when the
+    # finalisation joins and `_read_by_phases` waits for on every exit. None when the
     # answer does not qualify.
     related_read: PendingRelated | None = None
     # Open constraint axes and served-member values, published on RegionResult.

@@ -4,7 +4,7 @@ reads, and state their result on its Spec.
 A read starts once materialisation names the elected shape's members. On the single-shape
 path it starts as grounding does (`phase_answer._ground_elected_answer`), on the candidates
 path before candidates are grounded (`candidate_collapse.assemble_candidates`), and on the
-resubmit door as grounding starts (`promote_ground._phase_ground_build`). On the first two
+resubmit door as grounding starts (`definition_ground._phase_ground_build`). On the first two
 it runs in a task, which the definite answer takes when it reads the same `StatVar`, starting
 its otherwise (`related_read_for`). The resubmit door runs synchronously, so its read
 runs on a separate thread and the answer joins it as it finalises (`submit_related_read`).
@@ -12,7 +12,7 @@ runs on a separate thread and the answer joins it as it finalises (`submit_relat
 
 The pass that starts a read owns it: however the pass ends, it waits for every read it
 started before it returns (`settle_related_reads` in `pipeline._run_phases`,
-`settle_pending_related` in `resubmit_promote._resolve_standard_promote`), so no read outlives
+`settle_pending_related` in `definition_phases._read_by_phases`), so no read outlives
 the answer. A cancelled pass cancels its tasks instead, since waiting would have the
 cancellation.
 

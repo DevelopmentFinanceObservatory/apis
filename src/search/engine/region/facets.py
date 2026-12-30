@@ -419,7 +419,7 @@ def facet_admitted(
 ) -> bool:
     """The request's facet matching rule: whether every axis predicate of `facet_filter`
     admits `facet`'s provenance, method and unit. Each predicate tests one axis value
-    through `resubmit_request._facet_binding_admits`. Coverage, the headline, discovery and
+    through `definition_request._facet_binding_admits`. Coverage, the headline, discovery and
     the preview all narrow their candidates through here before they elect."""
     if not facet_filter:
         return True

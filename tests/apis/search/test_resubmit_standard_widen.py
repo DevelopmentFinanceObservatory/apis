@@ -6,8 +6,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -73,12 +73,12 @@ class TestWidening:
 
     def test_an_unbound_axis_widens(self):
         entities = [subject_entity(GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -96,12 +96,12 @@ class TestWidening:
 
     def test_a_bound_axis_promotes_its_member(self):
         entities = [subject_entity(GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 GDP_SHAPE, [ACTIVITY_SOURCE_BOUND, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -124,14 +124,14 @@ class TestBoundAxes:
 
     def test_two_bound_axes_promote_the_member_asserting_both(self):
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [GENDER_FEMALE, _PLACE_URBAN, *where_slots_for(entities)],
                 entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),
@@ -149,12 +149,12 @@ class TestMixedPresenceAndPlurality:
 
     def test_a_bound_gender_promotes_beside_a_folded_total(self):
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE, [GENDER_FEMALE, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),
@@ -167,12 +167,12 @@ class TestMixedPresenceAndPlurality:
     def test_a_gender_set_promotes_both_members(self):
         entities = [subject_entity(REFINE_ENTITY_DCID)]
         gender_set_slot = _set_slot("how", "gender", "gender", ["Female", "Male"])
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE, [gender_set_slot, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=standard_refine_graph(),

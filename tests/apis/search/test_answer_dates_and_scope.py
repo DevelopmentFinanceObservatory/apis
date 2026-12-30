@@ -23,8 +23,8 @@ import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
 import dfo_apis.search.retrieval.materialise.role_scope as role_scope
 import search.engine.region.candidate_collapse as candidate_collapse
 import search.engine.region.candidate_options as candidate_options
+import search.engine.region.definition_ground as definition_ground
 import search.engine.region.phase_answer as phase_answer
-import search.engine.region.promote_ground as promote_ground
 import search.engine.region.related_read as related_read
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
@@ -62,8 +62,8 @@ from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -354,7 +354,7 @@ def test_a_dateless_role_answer_names_the_years_its_plan_serves(
     assert requests == first_requests
     requests.clear()
 
-    resubmit_plans = spy_plans(monkeypatch, promote_ground)
+    resubmit_plans = spy_plans(monkeypatch, definition_ground)
     again = resubmit(spec, index)
 
     assert again.status == "definite", (again.status, again.no_data_reason)
@@ -590,7 +590,7 @@ def test_a_discovered_scope_lists_the_members_its_plan_serves(
     assert count == len(expected)
     assert "covers both debtors with data" in warning
 
-    resubmit_plans = spy_plans(monkeypatch, promote_ground)
+    resubmit_plans = spy_plans(monkeypatch, definition_ground)
     again = resubmit(first.specs[0], index)
 
     assert again.status == "definite", (again.status, again.no_data_reason)
@@ -1089,7 +1089,7 @@ def test_an_answer_over_the_series_cap_reads_in_bulk_without_building_a_series(
         assert first.status == "definite", (first.status, first.no_data_reason)
         assert requests == first_requests
         requests.clear()
-        resubmit_plans = spy_plans(monkeypatch, promote_ground)
+        resubmit_plans = spy_plans(monkeypatch, definition_ground)
         again = resubmit(first.specs[0], index)
         assert again.status == "definite", (again.status, again.no_data_reason)
         assert requests == resubmit_requests
@@ -1474,9 +1474,9 @@ def _resubmit_window(spec: Spec, index, window: TimeWindow):
             )
         }
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=edited.definition.identity,
         ),
         graph=FakeGraph(nodes=cited_sources.nodes(), detect={}, resolve={}, obs={}),
@@ -1544,9 +1544,9 @@ def test_a_standard_window_without_points_names_the_span_a_dateless_answer_serve
     identity = dateless.definition.identity.model_copy(
         update={"requested_window": IdentityWindowRange(start_year=2023, end_year=2025)}
     )
-    edited = resolve_spec_resubmit(
+    edited = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=parsed.graph_with_two_unit_facets_on_fertility_kenya(),

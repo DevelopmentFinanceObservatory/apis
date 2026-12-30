@@ -12,12 +12,12 @@ from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
 )
 from search.engine.envelope import now_ms
+from search.engine.region.definition_request import _reject_inexpressible_unit
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.place_roles import place_order
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit_request import _reject_inexpressible_unit
 
 
-def _phase_validate(state: _PromoteState) -> None:
+def _phase_validate(state: _DefinitionState) -> None:
     """Validate the posted identity, then derive place roles.
 
     Read the identity in its canonical form (`canonicalise_identity`), so a pin posted

@@ -122,7 +122,7 @@ class EngineInfraError(Exception):
 
 class MintedQueryMismatch(Exception):
     """An answer whose member query differs from that of the identity it is minted as
-    (`ResubmitIdentityPayload.minted_as`): the engine read another dataset than the one the
+    (`DefinitionPayload.minted_as`): the engine read another dataset than the one the
     Spec would name, so it answers no Spec. `spec_id` is the dataset's id and `members` the
     identity members whose reading differs. No refusal maps it, so it is an internal error."""
 

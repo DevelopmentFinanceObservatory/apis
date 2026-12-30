@@ -29,9 +29,9 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.core import resolve_async
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -618,9 +618,9 @@ class TestGroupRoleBearingExpansion:
         assert served.resolved.group_totals == {group_role: total}
 
         wire = json.loads(served.model_dump_json(exclude_none=True))
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=BaseIdentity.model_validate(wire["definition"]["identity"]),
                 entity_groups={
                     role: EntityGroup.model_validate(posted)

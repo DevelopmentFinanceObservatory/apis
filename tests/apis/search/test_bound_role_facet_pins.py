@@ -21,9 +21,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
@@ -151,12 +151,12 @@ def _fresh():
 def _resubmit(facets: dict, *, include_option_coverage: bool = False, window: dict | None = None):
     fresh = _fresh()
     identity = fresh.definition.identity.model_dump(mode="python")
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {**identity, "facets": facets, **({"requested_window": window} if window else {})}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=_graph(),
@@ -210,16 +210,16 @@ def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
     """The bound-pin check reads each member's lifetime candidates, and their candidates in
     the answer's years only where a method or unit pin is judged on them, so a source pin
     alone, as on every source-menu click, reads the coverage index once."""
-    import search.engine.region.promote_materialise as promote_materialise
+    import search.engine.region.definition_materialise as definition_materialise
 
-    read = promote_materialise.role_bearing_facet_candidates_of
+    read = definition_materialise.role_bearing_facet_candidates_of
     first_years: list[int | None] = []
 
     def counted(**kwargs):
         first_years.append(kwargs.get("first_year"))
         return read(**kwargs)
 
-    monkeypatch.setattr(promote_materialise, "role_bearing_facet_candidates_of", counted)
+    monkeypatch.setattr(definition_materialise, "role_bearing_facet_candidates_of", counted)
     result = _resubmit(facets, window={"kind": "range", "start_year": 2020, "end_year": 2021})
 
     assert result.status == "definite", result.no_data_reason

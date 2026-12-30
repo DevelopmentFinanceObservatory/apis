@@ -28,9 +28,9 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import _is_unstorable_warning
@@ -234,9 +234,9 @@ def _describe(
         ],
         entities=[destination_entity(_KEN) if role_bearing else subject_entity(_KEN)],
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=FakeCoverageService(coverage).snapshot(),

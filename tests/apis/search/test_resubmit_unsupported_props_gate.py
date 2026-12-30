@@ -13,8 +13,8 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     SlotValue,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -113,12 +113,12 @@ class TestRatioBackedNarrowAnswersFromFullAssertingSurvivor:
             binding=BindingValue(value=SlotValue(ref=_gref("Infant"), value_kind="enum_value")),
         )
         gender_slot = _value_slot("how", "gender", "gender", "Female")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 _RATIO_SHAPE, [age_group_narrowed, gender_slot], entities=entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_ratio_gate_graph(),
@@ -205,14 +205,14 @@ class TestASetBindingElectsEveryMemberAssertingTheBoundValues:
         gender_set_slot = _set_slot("how", "gender", "gender", ["Male", "Female"])
         age_value_slot = _value_slot("how", "age", "age", "Years18Onwards")
 
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
                 [residence_slot, gender_set_slot, age_value_slot],
                 entities=entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_adult_graph(),
@@ -284,12 +284,12 @@ class TestAResidenceSetElectsTheMembersAssertingTheBoundAge:
         residence_set_slot = _set_slot(
             "how", "placeOfResidenceClassification", "place of residence", ["Urban", "Rural"]
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE, [residence_set_slot, age_slot], entities=entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_mv_gate_graph(),

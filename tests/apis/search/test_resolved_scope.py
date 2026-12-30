@@ -18,13 +18,13 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import (
     resolve_variable,
 )
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
 )
@@ -455,7 +455,7 @@ def test_candidates_each_carry_their_own_scope():
 
 
 # ---------------------------------------------------------------------------
-# resolve_spec_resubmit: scope is rediscovered fresh
+# resolve_definition: scope is rediscovered fresh
 # ---------------------------------------------------------------------------
 
 _RESUBMIT_SHAPE: dict = {
@@ -484,8 +484,8 @@ _RESUBMIT_NODES: dict = {
 }
 
 
-def _entity_less_resubmit_input() -> ResubmitIdentityPayload:
-    return ResubmitIdentityPayload(
+def _entity_less_resubmit_input() -> DefinitionPayload:
+    return DefinitionPayload(
         identity=make_identity(_RESUBMIT_SHAPE, entities=[]),
     )
 
@@ -508,7 +508,7 @@ def test_resubmit_of_the_same_definition_carries_scope_again():
         },
         scope_availability=graph.scope_availability,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_entity_less_resubmit_input(),
         graph=graph,
@@ -526,8 +526,8 @@ def test_resubmit_of_the_same_definition_carries_scope_again():
     assert graph.types_batch_calls == 1
 
 
-def _entity_less_resubmit_input_with_unit_binding(ref: str) -> ResubmitIdentityPayload:
-    return ResubmitIdentityPayload(
+def _entity_less_resubmit_input_with_unit_binding(ref: str) -> DefinitionPayload:
+    return DefinitionPayload(
         identity=make_identity(
             _RESUBMIT_SHAPE,
             entities=[],
@@ -575,7 +575,7 @@ def test_resubmit_scope_narrows_to_admitted_entities_when_unit_is_bound():
     sdmx = FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_entity_less_resubmit_input_with_unit_binding("CurrencyUSD"),
         graph=graph,

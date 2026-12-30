@@ -6,7 +6,7 @@ when a decision consulted a `StatVar`'s default scope while it was a countries f
 this request alone took (`note_unsettled_scope`, called by `place.ConsultedPresence`). Two
 examples include a dated read checking a sparse observation group and a re-read that names
 the provenances under which a no-data answer is withheld. `recording_degraded_reads` binds a record for one region's
-resolution (`pipeline.resolve_variable`, `resubmit.resolve_spec_resubmit`). Any site in its
+resolution (`pipeline.resolve_variable`, `definition_read.resolve_definition`). Any site in its
 extent notes what it lost with `note_degraded_read`, and the resolution marks its region
 `RegionResult.degraded`. The record travels in the context, so the worker threads a
 resolution starts with `asyncio.to_thread` or `submit_with_context` note into it. A record

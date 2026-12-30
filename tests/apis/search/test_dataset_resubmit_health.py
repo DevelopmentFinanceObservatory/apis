@@ -2,7 +2,7 @@
 
 Those reads keep the request deadline unless the promote's member walk ran the full read, and a
 part whose answer stands on less than a later request may read marks the `DoneEvent`
-`degraded_leg`, as the parsed door does. `resolve_spec_resubmit` and `listed_sources` are
+`degraded_leg`, as the parsed door does. `resolve_definition` and `listed_sources` are
 patched at their call sites.
 """
 
@@ -27,7 +27,7 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.core import resolve_async
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent
 from search.engine.region.pipeline import resolve_variable
@@ -73,7 +73,7 @@ def _run(region: RegionResult, *, deadline: float) -> tuple[list[float], list[Do
 
     async def _drain() -> list[DoneEvent]:
         async with scoped_concurrency():
-            events = dataset_resubmit.handle(
+            events = described_dataset.handle(
                 describe_request(gdp_identity()).input,
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -85,8 +85,8 @@ def _run(region: RegionResult, *, deadline: float) -> tuple[list[float], list[Do
             return [event async for event in events if isinstance(event, DoneEvent)]
 
     with (
-        patch.object(dataset_resubmit, "resolve_spec_resubmit", lambda **_: region),
-        patch.object(dataset_resubmit, "listed_sources", _fake_listed_sources),
+        patch.object(described_dataset, "resolve_definition", lambda **_: region),
+        patch.object(described_dataset, "listed_sources", _fake_listed_sources),
     ):
         done = asyncio.run(_drain())
     return listed, done
@@ -119,7 +119,7 @@ def _stall_the_promote_gather(monkeypatch: pytest.MonkeyPatch) -> None:
         coro.close()
         raise TimeoutError("promote gather exceeded the pipeline deadline")
 
-    monkeypatch.setattr(dataset_resubmit, "await_bounded", timed_out)
+    monkeypatch.setattr(described_dataset, "await_bounded", timed_out)
 
 
 def _fail_the_second_parsed_leg(monkeypatch: pytest.MonkeyPatch) -> None:

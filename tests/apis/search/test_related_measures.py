@@ -60,8 +60,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.core import resolve_async
 from search.engine.region import related_read
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import RegionResult
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -600,9 +600,9 @@ def test_a_resubmit_waits_for_its_related_read_however_it_answers(
     identity = BaseIdentity.model_validate(posted)
 
     try:
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=identity,
             ),
             graph=_pakistan_graph(),
@@ -632,9 +632,9 @@ def test_a_resubmit_logs_a_failed_related_read_it_answers_without(monkeypatch, c
     identity = BaseIdentity.model_validate(posted)
 
     with caplog.at_level(logging.WARNING, logger=related_read.__name__):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=identity,
             ),
             graph=_pakistan_graph(),
@@ -693,9 +693,9 @@ def _mint_graph(nodes: Mapping[str, dict]) -> FakeMintGraphReader:
 def _resubmit(measure: RelatedMeasure, graph: FakeGraph) -> RegionResult:
     """`measure` posted back as its identity, as a client switching to it does."""
     definition = measure.definition
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=definition.identity,
         ),
         graph=graph,

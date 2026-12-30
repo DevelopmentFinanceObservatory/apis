@@ -52,11 +52,11 @@ from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_caps
 from search.engine.core import ResolveRecord
 from search.engine.events import ResponseEvent
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import (
     resolve_variable,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
     stating_lost_reads,
@@ -1725,9 +1725,9 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     )
     if door == "resubmitted":
         answered = asyncio.run(resolving)
-        menus = resolve_spec_resubmit(
+        menus = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(identity=answered.spec.definition.identity),
+            inp=DefinitionPayload(identity=answered.spec.definition.identity),
             graph=graph,
             sdmx=scope_sdmx(graph),
             coverage=empty_coverage_snapshot(),

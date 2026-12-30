@@ -30,9 +30,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.promote_bindings import _covered_by_posted_binding
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_bindings import _covered_by_posted_binding
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
@@ -186,10 +186,10 @@ def _round_trip(*, name: str, identity, expect_label: str, monkeypatch) -> None:
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -386,8 +386,8 @@ def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_tha
     )
     materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=_narrowed_identity(leaf))
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=_narrowed_identity(leaf))
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -452,8 +452,8 @@ def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypa
     )
     materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

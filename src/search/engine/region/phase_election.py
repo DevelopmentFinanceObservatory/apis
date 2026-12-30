@@ -1439,7 +1439,7 @@ def _narrow_to_breakdown(
     A `Narrow` decision leaves every other what or how slot out of the shape's slot keys
     (`ShapeDraft.omitted_slots`), so every reader after it mints, walks, admits and reads
     from the slots the decision keeps, as a resubmit of the identity does from its posted
-    slots (`promote_shape._phase_build_shape`): a mint of the definition serves exactly the
+    slots (`definition_shape._phase_build_shape`): a mint of the definition serves exactly the
     members the answer reads. Any other decision, a family with a total among them, leaves
     `shape` as it stands.
     """

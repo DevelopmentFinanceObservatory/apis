@@ -7,10 +7,10 @@ from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms
-from search.engine.region.promote_state import _PromoteState
+from search.engine.region.definition_state import _DefinitionState
 
 
-def _phase_detect_edits(state: _PromoteState) -> None:
+def _phase_detect_edits(state: _DefinitionState) -> None:
     """Record the elected members' constraints and the identity's bound what/how values.
 
     Each bound property's requested values are kept. A property whose elected members

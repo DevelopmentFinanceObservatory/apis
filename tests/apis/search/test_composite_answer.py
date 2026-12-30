@@ -83,7 +83,7 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import same_shape
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.entry.describe import DescribeRequest
 from search.engine.events import (
     DoneEvent,
@@ -102,8 +102,8 @@ from search.engine.region.composite_answer import (
     composite_served,
     read_composite_preview,
 )
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.search.scope import test_basis as basis
@@ -143,7 +143,7 @@ def _provenance(identity: BaseIdentity) -> str | None:
 
 
 class _Components:
-    """`resolve_spec_resubmit` for the inclusive composite's components: each answers
+    """`resolve_definition` for the inclusive composite's components: each answers
     `template` with one series named for its table, holding a point in each year of `_WINDOW`
     and estimates where `estimated`, or raises its entry of `failures`, and answers degraded
     where named in `degraded`, and serves a continuation where named in `continued`. The
@@ -162,7 +162,7 @@ class _Components:
         self.warned: dict[str, tuple[Warning, ...]] = {}
         # The components answering a status other than definite.
         self.statuses: dict[str, str] = {}
-        self.calls: list[tuple[ResubmitIdentityPayload, EngineOptions]] = []
+        self.calls: list[tuple[DefinitionPayload, EngineOptions]] = []
         self.scopes: list[frozenset[str] | None] = []
         # Whether each preview read ran leaving the unshown out.
         self.left_out: list[bool] = []
@@ -178,7 +178,7 @@ class _Components:
         self,
         *,
         identity_version: object,
-        inp: ResubmitIdentityPayload,
+        inp: DefinitionPayload,
         graph: object,
         sdmx: object,
         coverage: object,
@@ -240,7 +240,7 @@ def previewed_composite(
     provider._cover(monkeypatch, provider._ALL_YEARS)
     first = provider._ask(QUESTION, time="2015-2020")
     components = _Components(first, estimated=estimated)
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
+    monkeypatch.setattr(composite_answer, "resolve_definition", components)
     return first, components
 
 
@@ -357,14 +357,14 @@ def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, do
 
 def test_a_composite_resubmit_reads_its_table_identity_with_no_preview(monkeypatch):
     first, _ = previewed_composite(monkeypatch)
-    real = dataset_resubmit.resolve_spec_resubmit
+    real = described_dataset.resolve_definition
     seen: list[EngineOptions] = []
 
     def recording(**kwargs: Any) -> RegionResult:
         seen.append(kwargs["options"])
         return real(**kwargs)
 
-    monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", recording)
+    monkeypatch.setattr(described_dataset, "resolve_definition", recording)
 
     composite_events(_resubmit(first))
 
@@ -479,7 +479,7 @@ def test_an_unread_composite_resolves_the_component_its_narrowed_plan_cannot_sta
     patch_coverage(monkeypatch, rows, **extra)
     first = provider._ask(QUESTION, time="2015-2020")
     components = _Components(first, estimated=False)
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
+    monkeypatch.setattr(composite_answer, "resolve_definition", components)
     if narrowing == "conversion-period":
         monkeypatch.setattr(phase_answer, "_over_conversion_period", _narrowed_to(2016, 2019))
         request = _fresh(ResolveOptions())
@@ -504,7 +504,7 @@ def test_an_unread_composite_resolves_the_component_its_narrowed_plan_cannot_sta
 
 
 class _Spliced:
-    """`resolve_spec_resubmit` for the OECD headline's components, named by the measured
+    """`resolve_definition` for the OECD headline's components, named by the measured
     property each reads: each answers a definite Spec serving a continuation where named in
     `continued`, or raises where named `lost`, after waiting on `together` where given. Each
     call records the measured property, whether it embeds a preview and its preview years."""
@@ -525,7 +525,7 @@ class _Spliced:
         self.calls: list[tuple[str, bool, frozenset[int] | None]] = []
 
     def __call__(
-        self, *, inp: ResubmitIdentityPayload, options: EngineOptions, **_: object
+        self, *, inp: DefinitionPayload, options: EngineOptions, **_: object
     ) -> RegionResult:
         shape = inp.identity.shape
         assert isinstance(shape, IdentityShapeSchema)
@@ -569,7 +569,7 @@ def test_an_unread_spliced_composite_states_modelled_values_from_its_component_p
     of them serves a continuation there. A lost resolve states none."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS)
     components = _Spliced(continued=continued, lost=lost)
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
+    monkeypatch.setattr(composite_answer, "resolve_definition", components)
 
     part = basis._resolve_part(_headline(), "aid")
 
@@ -595,7 +595,7 @@ def test_a_component_the_answer_read_states_its_own_plan_and_is_not_resolved(mon
     reads = _reads(facts.coverage)
     net, grant_equivalent = composite_served(identity, reads=reads)
     components = _Spliced()
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
+    monkeypatch.setattr(composite_answer, "resolve_definition", components)
     resolved = components.template.resolved.stating_component_continued(
         [
             (
@@ -621,7 +621,7 @@ def test_an_unread_composite_resolves_its_components_together(monkeypatch):
     so the request answers only when they run together."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS)
     components = _Spliced(together=threading.Barrier(2, timeout=10))
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
+    monkeypatch.setattr(composite_answer, "resolve_definition", components)
 
     basis._resolve_part(_headline(), "aid")
 
@@ -653,7 +653,7 @@ def test_an_unread_composite_s_component_resolves_take_the_request_s_continuatio
             with lock:
                 running[0] -= 1
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", counted)
+    monkeypatch.setattr(composite_answer, "resolve_definition", counted)
 
     basis._resolve_part(_headline(), "aid")
 
@@ -665,7 +665,7 @@ def test_an_unread_composite_resolves_each_component_plan_once_and_reads_no_row(
     """The OECD headline over 2015 to 2020, asked with no preview, resolves each of its two
     components once with no preview, and nothing reads SDMX."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS)
-    real = composite_answer.resolve_spec_resubmit
+    real = composite_answer.resolve_definition
     calls: list[tuple[bool, frozenset[int] | None]] = []
 
     def counted(**kwargs: Any) -> RegionResult:
@@ -673,7 +673,7 @@ def test_an_unread_composite_resolves_each_component_plan_once_and_reads_no_row(
         calls.append((options.include_observations, options.preview_years))
         return real(**kwargs)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", counted)
+    monkeypatch.setattr(composite_answer, "resolve_definition", counted)
     sdmx = FakeSdmxClient(observations={}, availability={})
 
     response = offline_resolve(
@@ -1262,7 +1262,7 @@ def test_the_spliced_headline_under_latest_reads_and_states_each_component_in_it
         )
         return SpecObservations(series=[series], total_obs=1, truncated=False), ()
 
-    monkeypatch.setattr(composite_answer, "_resubmit_preview", resubmit)
+    monkeypatch.setattr(composite_answer, "_definition_preview", resubmit)
 
     reads = _reads(facts.coverage)
     served = composite_served(identity, reads=reads)
@@ -1429,7 +1429,7 @@ def test_a_described_composite_whose_walk_ran_the_full_read_previews_to_its_dead
     reads its components to the full read's deadline, so its preview holds both and warns
     no timeout. A component read bound by the request deadline finds it passed."""
     first, components = previewed_composite(monkeypatch)
-    real = dataset_resubmit.resolve_spec_resubmit
+    real = described_dataset.resolve_definition
     request_deadlines: set[float | None] = set()
 
     def full_read(**kwargs: Any) -> RegionResult:
@@ -1444,8 +1444,8 @@ def test_a_described_composite_whose_walk_ran_the_full_read_previews_to_its_dead
             raise TimeoutError
         return components(**kwargs)
 
-    monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", full_read)
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", component)
+    monkeypatch.setattr(described_dataset, "resolve_definition", full_read)
+    monkeypatch.setattr(composite_answer, "resolve_definition", component)
     part, *_ = _answered_parts(offline_resolve(_resubmit(first), **composite_clients()))
 
     assert dates(part.spec.resolved.observations) == BOTH
@@ -1761,7 +1761,7 @@ def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(mo
             raise GraphInfraError("down")
         return components(**kwargs)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", losing_previews)
+    monkeypatch.setattr(composite_answer, "resolve_definition", losing_previews)
 
     region = _composite_region(_reads(_coverage(monkeypatch)), first, series=1)
     with caplog.at_level("INFO", logger=composite_answer.__name__):

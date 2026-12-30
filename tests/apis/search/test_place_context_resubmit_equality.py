@@ -59,17 +59,17 @@ from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from search.engine.region import (
     candidate_grounding,
+    definition_finalize,
+    definition_ground,
     grounding,
     phase_answer,
     phase_place_materialise,
-    promote_finalize,
-    promote_ground,
 )
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
@@ -816,9 +816,9 @@ def _resubmit(
     identity = spec.definition.identity
     arcs = graph.member_arcs()
     walked = {sv: arcs[sv] for sv in stat_vars or _stat_vars(spec)}
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=graph,
@@ -981,7 +981,7 @@ def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
                 assert read_over == list(expected.scope.places), (case.id, read_over)
 
         with monkeypatch.context() as patch:
-            resubmit_record = _record_door(patch, [promote_ground, promote_finalize])
+            resubmit_record = _record_door(patch, [definition_ground, definition_finalize])
             resubmit_graph = _Graph(case)
             replay = _resubmit(case, spec, resubmit_graph)
         replayed = _answered(replay)

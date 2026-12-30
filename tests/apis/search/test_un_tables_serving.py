@@ -1055,8 +1055,8 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
     from dfo_apis.search.retrieval.materialise.standard_members import Narrow
     from search.engine.region.materialise_step import (
+        definition_family_total_absent_departure,
         lone_breakdown_absent,
-        resubmit_family_total_absent_departure,
     )
 
     slots = tuple(
@@ -1082,7 +1082,7 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     fact = lone_breakdown_absent(decision, shape=shape, bindings=bindings, served=[FEMALE])
 
     assert fact is not None
-    warning, _departure = resubmit_family_total_absent_departure(
+    warning, _departure = definition_family_total_absent_departure(
         fact, spec=None, label_of=lambda dcids: list(dcids)
     )
     assert (warning.code, warning.message) == ("family_total_absent", message)
@@ -1251,16 +1251,16 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     it reads its slots as posted, so it serves the same five quintiles under the same
     spec_id. The slot it leaves open counts as named, as the first answer's phrase named
     it, so neither states that the family has no total."""
-    from search.engine.region.resubmit import resolve_spec_resubmit
-    from search.engine.region.resubmit_request import ResubmitIdentityPayload
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
     result = resolve_by_wealth_quintile(graph)
     (answer,) = result.specs
 
-    resubmitted = resolve_spec_resubmit(
+    resubmitted = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=answer.definition.identity),
+        inp=DefinitionPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1317,8 +1317,8 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
     mortality by sex" states over the same series: no `family_total_absent` warning and no
     `closest_match` departure, though the lone-breakdown first answer, which named none,
     states both."""
-    from search.engine.region.resubmit import resolve_spec_resubmit
-    from search.engine.region.resubmit_request import ResubmitIdentityPayload
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
 
     if answer == "lone_breakdown":
         result, graph = _resolve_one_breakdown(bind_catalogue)
@@ -1333,9 +1333,9 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
         assert result.status == "candidates"
         first = result.specs[0]
 
-    resubmitted = resolve_spec_resubmit(
+    resubmitted = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=first.definition.identity),
+        inp=DefinitionPayload(identity=first.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

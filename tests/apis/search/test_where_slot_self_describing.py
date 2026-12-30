@@ -21,11 +21,11 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,
@@ -74,7 +74,7 @@ class TestStandardWhereSlot:
 
     def test_round_trip_without_entity_dcids_fully_rematerialises(self):
         """The posted where slot supplies the entity when the base identity omits it."""
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
@@ -82,7 +82,7 @@ class TestStandardWhereSlot:
             )[1],
             # The where slot supplies the omitted base entity.
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -227,7 +227,7 @@ class TestLatestWindowSentinel:
         """The latest sentinel resolves to 2024 despite the posted 2015 window: the latest
         point of the facet a preview serves, the 65-observation series to 2024, rather than
         the 2026 end of a 12-observation facet."""
-        inp_latest = ResubmitIdentityPayload(
+        inp_latest = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
@@ -235,7 +235,7 @@ class TestLatestWindowSentinel:
                 requested_window="latest",
             )[1],
         )
-        region_latest = resolve_spec_resubmit(
+        region_latest = resolve_definition(
             identity_version="spec1",
             inp=inp_latest,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -248,7 +248,7 @@ class TestLatestWindowSentinel:
         assert spec_latest.resolved.coverage.window == TimeWindow(start_year=2024, end_year=2024)
         assert spec_latest.resolved.trace.requested_window == "latest"
 
-        inp_no_sentinel = ResubmitIdentityPayload(
+        inp_no_sentinel = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
@@ -256,7 +256,7 @@ class TestLatestWindowSentinel:
                 requested_window=TimeWindow(start_year=2015, end_year=2015),
             )[1],
         )
-        region_pinned = resolve_spec_resubmit(
+        region_pinned = resolve_definition(
             identity_version="spec1",
             inp=inp_no_sentinel,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),

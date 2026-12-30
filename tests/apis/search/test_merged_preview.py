@@ -54,8 +54,8 @@ from search.engine import same_shape
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import composite_answer
 from search.engine.region.composite_answer import ComponentReads
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -120,17 +120,17 @@ _MERGED_READ = _preview(
 
 
 class _Resubmits:
-    """`resolve_spec_resubmit`: records each payload and answers it with a region of
+    """`resolve_definition`: records each payload and answers it with a region of
     `status` embedding `_MERGED_READ`, `degraded` when set, and warning under a preview code
     and a resolve code, or raises `failure`."""
 
     def __init__(self) -> None:
-        self.calls: list[ResubmitIdentityPayload] = []
+        self.calls: list[DefinitionPayload] = []
         self.failure: Exception | None = None
         self.status = "definite"
         self.degraded = False
 
-    def __call__(self, *, inp: ResubmitIdentityPayload, **_clients: object) -> RegionResult:
+    def __call__(self, *, inp: DefinitionPayload, **_clients: object) -> RegionResult:
         self.calls.append(inp)
         if self.failure is not None:
             raise self.failure
@@ -151,7 +151,7 @@ class _Resubmits:
 @pytest.fixture
 def resubmits(monkeypatch: pytest.MonkeyPatch) -> _Resubmits:
     fake = _Resubmits()
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", fake)
+    monkeypatch.setattr(composite_answer, "resolve_definition", fake)
     return fake
 
 
@@ -366,8 +366,8 @@ def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcom
     the merged identity where the merge rebuilds none. When that read stands on a read it
     swallowed, or is itself lost, `done` reports a degraded leg, so no cache stores the
     answer; with a whole read the leg is whole."""
-    real = composite_answer.resolve_spec_resubmit
-    merged_reads: list[ResubmitIdentityPayload] = []
+    real = composite_answer.resolve_definition
+    merged_reads: list[DefinitionPayload] = []
 
     def merged_read(**kwargs: Any) -> RegionResult:
         merged_reads.append(kwargs["inp"])
@@ -375,7 +375,7 @@ def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcom
             raise GraphInfraError("down")
         return dataclasses.replace(real(**kwargs), degraded=outcome == "degraded")
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", merged_read)
+    monkeypatch.setattr(composite_answer, "resolve_definition", merged_read)
     plan_reads = _PlanReads(outcome)
     monkeypatch.setattr(composite_answer, "PreviewReader", plan_reads)
     if path == "resubmit":
@@ -406,7 +406,7 @@ def test_merges_read_their_previews_together(monkeypatch):
     reads one after the other would never reach."""
     both = threading.Barrier(2, timeout=5)
 
-    def waiting(*, inp: ResubmitIdentityPayload, **_clients: object) -> RegionResult:
+    def waiting(*, inp: DefinitionPayload, **_clients: object) -> RegionResult:
         both.wait()
         return RegionResult(
             variable_text=None,
@@ -417,7 +417,7 @@ def test_merges_read_their_previews_together(monkeypatch):
             timing_by_step={},
         )
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", waiting)
+    monkeypatch.setattr(composite_answer, "resolve_definition", waiting)
     groups = [
         _merged(
             _member("kenya", 0, _KEN_OWN),
@@ -451,7 +451,7 @@ def test_a_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
         time.sleep(0.3)
         return resubmits(**kwargs)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", slow)
+    monkeypatch.setattr(composite_answer, "resolve_definition", slow)
     reads = dataclasses.replace(_reads(), deadline=time.monotonic() + deadline_s)
     members = [
         _member("kenya", 0, _KEN_OWN),

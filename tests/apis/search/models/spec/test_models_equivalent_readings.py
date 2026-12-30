@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.models.spec.spec import ResolvedSpec
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
 pytestmark = pytest.mark.usefixtures(
@@ -80,7 +80,7 @@ def test_populated_entry_carries_everything_a_resubmit_identity_requires() -> No
     assert entry.resolved.slots
     assert entry.resolved.members
 
-    resubmit_input = ResubmitIdentityPayload(
+    resubmit_input = DefinitionPayload(
         identity=entry.definition.identity,
     )
 

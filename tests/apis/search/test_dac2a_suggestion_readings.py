@@ -60,12 +60,12 @@ from tests.apis.search.test_dac2a_destination_populations import (
     _coverage,  # noqa: F401 (autouse fixture)
     base_identity,
     counted,
+    definition_request,
     ended_state,
     fake_sdmx,
     graph_with_parties,
     patched_coverage,
     resolve_resubmit,
-    resubmit_request,
     table_reads,
     years_short,
 )
@@ -356,7 +356,7 @@ def test_a_resubmit_refusal_s_flagged_match_is_the_composite() -> None:
     )
 
     response = offline_resolve(
-        resubmit_request(posted),
+        definition_request(posted),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),

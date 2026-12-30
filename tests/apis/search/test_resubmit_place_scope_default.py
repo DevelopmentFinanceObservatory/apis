@@ -22,10 +22,10 @@ from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
+from search.engine.region.definition_read import (
+    resolve_definition,
 )
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -86,11 +86,11 @@ def _listed_catalogue(bind_catalogue) -> None:
     bind_catalogue(listing({"dc/base/Src": "Src"}))
 
 
-def entity_less_input() -> ResubmitIdentityPayload:
+def entity_less_input() -> DefinitionPayload:
     """An unedited resubmit of the SAME identity a fresh unbound query would
     have minted: no where-slot posted at all (BaseIdentity.entities == {}),
     resolved_stat_var_dcids echoing the single confirmed member back."""
-    return ResubmitIdentityPayload(
+    return DefinitionPayload(
         identity=make_identity(_SHAPE),
     )
 
@@ -126,7 +126,7 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
         },
         scope_availability=graph.scope_availability,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
@@ -181,7 +181,7 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
 
     monkeypatch.setattr(default_presence, "read_default_presence", _unsettled_read)
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
@@ -204,7 +204,7 @@ def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
     country carries any observation: honest no_data (genuine data gap), never
     a fabricated definite from StatVar existence alone."""
     graph = FakeGraph(nodes=NODES, obs={}, children=EARTH_CHILDREN)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
@@ -248,7 +248,7 @@ def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
     sdmx = FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=entity_less_input(),
         graph=graph,
@@ -323,9 +323,9 @@ def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_s
     graph = FakeGraph(nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=EARTH_CHILDREN)
     base_identity = make_identity(_SHAPE, [unbound_slot("how", "gender", "gender")], entities=[])
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=base_identity,
         ),
         graph=graph,
@@ -355,9 +355,9 @@ def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
         _SHAPE, [unbound_slot("how", "gender", "gender")], entities=[]
     )
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=base_identity,
         ),
         graph=graph,
@@ -479,9 +479,9 @@ def test_a_resubmitted_member_is_counted_and_grounded_at_its_own_scope():
         entities=[],
     )
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=base_identity,
         ),
         graph=graph,

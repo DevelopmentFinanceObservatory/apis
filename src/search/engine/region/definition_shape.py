@@ -47,9 +47,9 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import declared_props_from_arcs
 from search.engine.region.bound_options import read_bound_options
+from search.engine.region.definition_results import _no_data_region, _scope_too_broad_region
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.grounding import _shape_with_taxonomy, membership_unverified_warning
-from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult
 
 logger = logging.getLogger(__name__)
@@ -106,7 +106,9 @@ def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
     return not shape.slot_taxonomy_index_sourced
 
 
-def _listed_axis_values(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]] | None:
+def _listed_axis_values(
+    state: _DefinitionState, axes: Sequence[str]
+) -> dict[str, list[str]] | None:
     """The values of `axes` across the shape's whole five-tuple family
     (`measure_election.listed_axis_values`, whose rows are those the filters of
     `_family_axis_sample` read, in the order a graph sample gives), or None where the code
@@ -124,7 +126,7 @@ class _FamilyAxisValues(NamedTuple):
     whole: bool
 
 
-def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> _FamilyAxisValues:
+def _family_axis_sample(state: _DefinitionState, axes: Sequence[str]) -> _FamilyAxisValues:
     """The non-empty values of `axes` across the shape's five-tuple family: those of the whole
     family when the code index lists it (`_listed_axis_values`), else those its first
     `resubmit_axis_sample` variables confirm (`_confirm_axes_against_family`), read with one
@@ -139,7 +141,7 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> _FamilyAxi
             "this shape's own five-tuple family"
         )
     logger.info(
-        "promote family axis sample %s",
+        "definition family axis sample %s",
         json.dumps(
             {
                 "family_lead": logged_five_tuple(state.ft).measured_property or "",
@@ -185,7 +187,7 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> _FamilyAxi
     )
 
 
-def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
+def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
     """Rebuild the ShapeDraft from resolved members' arcs.
 
     Fold constraints across resolved statistical variables, limited to posted slot properties. Preserve

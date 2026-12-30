@@ -1,4 +1,4 @@
-"""Tests of a described dataset end to end (`entry.dataset_resubmit`), and of described
+"""Tests of a described dataset end to end (`entry.described_dataset`), and of described
 datasets answered together. Requests use offline fixtures and fake model clients.
 """
 
@@ -22,9 +22,9 @@ from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.engine.entry import dataset_resubmit
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.entry import described_dataset
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -113,9 +113,9 @@ def test_a_resubmit_drops_a_label_only_group():
     """A group naming no graph node drops from the Spec, since nothing ties its label to the
     role's entities."""
     graph = FakeGraph()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=gdp_identity(_INDIA),
             entity_groups={
                 "observationAbout": EntityGroup(ref=None, label="South Asia's largest economy")
@@ -262,9 +262,9 @@ def test_a_describe_answers_the_spec_its_identity_resolves_to():
     part = described(identity)
     assert part.status == "definite"
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
         coverage=empty_coverage_snapshot(),
@@ -342,7 +342,7 @@ def test_a_region_s_members_are_posted_as_the_graph_region(monkeypatch, composit
         seen.append(inp)
         raise _Captured
 
-    monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", _capture)
+    monkeypatch.setattr(described_dataset, "resolve_definition", _capture)
 
     with pytest.raises(_Captured):
         described(identity)

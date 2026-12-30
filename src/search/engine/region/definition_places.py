@@ -9,16 +9,16 @@ from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
+from search.engine.region.definition_results import _no_data_region
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.place_context import place_context
 from search.engine.region.place_roles import PlaceRoles, shape_flow_family
-from search.engine.region.promote_results import _no_data_region
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
 from search.engine.region.result import RegionResult
-from search.engine.region.state import identity_served_stat_vars, resubmit_stat_vars
+from search.engine.region.state import definition_stat_vars, identity_served_stat_vars
 
 
-def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
+def _posted_entities(state: _DefinitionState) -> dict[str, list[str]] | None:
     """Map the posted entities to the shape's role names, or `None` when one has no role.
 
     A directional shape reads the destination and origin refs. An observationAbout ref on it
@@ -69,7 +69,7 @@ def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
 
 
 def _posted_place_roles(
-    state: _PromoteState, resolved_entities: dict[str, list[str]]
+    state: _DefinitionState, resolved_entities: dict[str, list[str]]
 ) -> PlaceRoles:
     """The posted identity's binding of its places to the shape.
 
@@ -102,7 +102,7 @@ def _posted_place_roles(
     )
 
 
-def _phase_where_places(state: _PromoteState) -> RegionResult | None:
+def _phase_where_places(state: _DefinitionState) -> RegionResult | None:
     """Bind the posted places to the shape and derive its place context (`place_context`).
 
     Every read the context drives names the posted dcids themselves. A posted continent or
@@ -153,7 +153,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
             read_default_presence(
                 graph=state.graph,
                 sdmx=state.sdmx,
-                stat_vars=resubmit_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
+                stat_vars=definition_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
                 consulted=served,
                 deadline=state.deadline,
             )

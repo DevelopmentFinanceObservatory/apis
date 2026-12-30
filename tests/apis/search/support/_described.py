@@ -24,7 +24,7 @@ from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.scope.whole import WholeRefusal, derive_whole
 from tests.apis.search.support._harness import offline_resolve
@@ -115,6 +115,6 @@ def described_edit(
 @contextmanager
 def roles_asked_as(groups: Mapping[str, EntityGroup]) -> Iterator[None]:
     """Describes a dataset with its roles asked for as `groups`, in place of the regions the
-    code index names for them (`resubmit_request.resubmit_named_groups` reads either)."""
-    with patch.object(dataset_resubmit, "stored_region_groups", lambda *_, **__: dict(groups)):
+    code index names for them (`definition_request.definition_named_groups` reads either)."""
+    with patch.object(described_dataset, "stored_region_groups", lambda *_, **__: dict(groups)):
         yield

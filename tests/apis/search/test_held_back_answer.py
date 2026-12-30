@@ -27,11 +27,11 @@ from dfo_apis.search.retrieval.units.departures import DepartureFact, spec_depar
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit_request import (
+from search.engine.region.definition_request import (
     _requested_window_from_identity,
     posted_date_request,
 )
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -521,8 +521,8 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-    from search.engine.region.resubmit import resolve_spec_resubmit
-    from search.engine.region.resubmit_request import ResubmitIdentityPayload
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
     from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
     from tests.apis.search.support._harness import walk_options
@@ -555,9 +555,9 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
         facet_metadata={"f1": FacetMetadata(provenance_id=CRS, observation_period="P1Y")},
     )
     with bound_catalogue(catalogue()):
-        result = resolve_spec_resubmit(
+        result = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(identity=parsed.definition.identity),
+            inp=DefinitionPayload(identity=parsed.definition.identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=FakeCoverageService(index).snapshot(),

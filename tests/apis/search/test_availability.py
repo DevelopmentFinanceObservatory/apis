@@ -35,10 +35,10 @@ from search.engine.region.availability import (
     read_coverage,
     read_menu_availability,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fail_open_deadline import (
@@ -482,11 +482,11 @@ class TestEntityLessDefiniteConfidenceResubmitPath:
             },
             children={"Earth": {"Country": [_NO_ENTITY_COUNTRY]}},
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(self._SHAPE, []),
         )
 
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,

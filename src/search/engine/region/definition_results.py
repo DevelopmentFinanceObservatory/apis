@@ -1,4 +1,4 @@
-"""Shared `no_data` and `scope_too_broad` result builders for the standard-promote phases."""
+"""Shared `no_data` and `scope_too_broad` result builders for the definition-read phases."""
 
 from __future__ import annotations
 

@@ -22,8 +22,8 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
 )
 from search.engine.region.arcs import inapplicable_slots_from_arcs
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -153,7 +153,7 @@ def _assert_never_bound_and_inapplicable(spec) -> None:
 
 
 # ---------------------------------------------------------------------------
-# TestEndToEndResubmit: both resubmit call sites, through resolve_spec_resubmit
+# TestEndToEndResubmit: both resubmit call sites, through resolve_definition
 # ---------------------------------------------------------------------------
 
 
@@ -163,10 +163,10 @@ class TestEndToEndResubmit:
         no extra axes, so no inapplicable slot is reported."""
         entities = [subject_entity("country/IND")]
         base_identity = make_identity(PERSON_COUNT_SHAPE, entities=entities)
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=base_identity,
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -183,10 +183,10 @@ class TestEndToEndResubmit:
         """Widened activitySource remains unbound but is not inapplicable
         because the GDP member still asserts it."""
         entities = [subject_entity(GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -216,10 +216,10 @@ class TestHashNeutrality:
         """Repeated inapplicable-slot recomputation leaves spec_id unchanged."""
         entities = [subject_entity("country/IND")]
         base_identity = make_identity(PERSON_COUNT_SHAPE, entities=entities)
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=base_identity,
         )
-        region_a = resolve_spec_resubmit(
+        region_a = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -227,7 +227,7 @@ class TestHashNeutrality:
             coverage=empty_coverage_snapshot(),
             options=walk_options(FakeGraph()),
         )
-        region_b = resolve_spec_resubmit(
+        region_b = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -248,10 +248,10 @@ class TestHashNeutrality:
         widen scenario, since inapplicable_slots is excluded from the
         identity projection."""
         entities = [subject_entity(GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),

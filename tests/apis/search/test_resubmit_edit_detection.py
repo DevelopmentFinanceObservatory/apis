@@ -13,8 +13,8 @@ from dfo_apis.search.families.values.measure_families import measure_family_part
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     ROLE_NAMES,
@@ -171,8 +171,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=base_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=base_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -212,8 +212,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -245,8 +245,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _ETH)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -285,8 +285,8 @@ class TestRollupLeafEditDetectionBothDirections:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -324,8 +324,8 @@ class TestRollupLeafEditDetectionBothDirections:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,

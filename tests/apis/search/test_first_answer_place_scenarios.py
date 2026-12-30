@@ -81,10 +81,10 @@ from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region import (
     candidate_grounding,
+    definition_request,
     phase_answer,
     phase_place_materialise,
     refs,
-    resubmit_request,
 )
 from search.engine.region.observations import fetch as observation_fetch
 from search.engine.region.pipeline import resolve_variable
@@ -136,7 +136,7 @@ _RECORDED_CLASSES: tuple[type, ...] = (
     FakeMintGraphReader,
 )
 # The modules whose thread pools fan requests out inside one executor function.
-POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resubmit_request)
+POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, definition_request)
 # The pools a module builds at import, on which requests run beside the resolve.
 EXECUTORS = (
     (phase_place_materialise, "_ALTERNATES_POOL"),

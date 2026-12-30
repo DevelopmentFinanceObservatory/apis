@@ -10,8 +10,8 @@ import pytest
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     destination_entity,
@@ -158,10 +158,10 @@ def _served_definition():
 
 def test_noop_resubmit_of_the_served_definition_remints_the_base_spec_id(monkeypatch):
     base_spec_id, base_identity = _served_definition()
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -195,10 +195,10 @@ def test_noop_resubmit_of_the_served_definition_remints_the_base_spec_id(monkeyp
 def test_resubmit_origin_edit_resolves(edit_entities, check, monkeypatch):
     _spec_id, base_identity = _served_definition()
     identity = base_identity.model_copy(update={"entities": edit_entities(base_identity.entities)})
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -227,8 +227,8 @@ def test_candidate_promote_remints_the_candidates_own_spec_id():
     candidate_spec_id, candidate_identity = make_base(
         GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities
     )
-    inp = ResubmitIdentityPayload(identity=candidate_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=candidate_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),

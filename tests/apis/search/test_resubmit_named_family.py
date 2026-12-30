@@ -11,9 +11,9 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region import promote_reread
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region import definition_reread
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_base,
@@ -120,8 +120,8 @@ def _b_identity(slots: list = _CONSTRAINT_SLOTS) -> tuple[str, BaseIdentity]:
 def test_named_family_round_trip_with_no_seed():
     """Recover the named-family member without a posted seed."""
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -137,8 +137,8 @@ def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_n
     """A catch-all identity elects its members by the graph walk. GDP's members each assert
     `activitySource`, which the identity does not declare, so no member answers."""
     entities = [subject_entity(_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(identity=make_identity(GDP_SHAPE, entities=entities))
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=make_identity(GDP_SHAPE, entities=entities))
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -153,10 +153,10 @@ def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
     """Recovered arcs that disagree with the posted five-tuple raise
     `shape_mismatch`."""
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(identity=identity)
+    inp = DefinitionPayload(identity=identity)
     graph = _graph(sv_arcs=_sv_arcs(stat_type="medianValue"))
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -182,8 +182,8 @@ def test_named_family_with_no_recoverable_members_refuses_as_no_data():
         value_slot("how", "financialFlowType", "financialFlowType", "Disbursement"),
     ]
     _spec_id, identity = _b_identity(bogus_slots)
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -205,12 +205,12 @@ def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_see
         statvars=(),
         datasets=real_index.datasets.values(),
     )
-    monkeypatch.setattr(promote_reread, "get_index", lambda: empty_statvars_index)
+    monkeypatch.setattr(definition_reread, "get_index", lambda: empty_statvars_index)
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -226,11 +226,11 @@ def test_named_family_whose_index_family_holds_no_row_answers_no_matching_slice(
     """An election that settles values but whose index family reads no row, as when the
     family's dataset election refuses (`shape_member_facts`), answers `no_matching_slice`,
     where the mint refuses `spec_not_exportable`."""
-    monkeypatch.setattr(promote_reread, "shape_member_facts", lambda shape, query: ({}, True))
+    monkeypatch.setattr(definition_reread, "shape_member_facts", lambda shape, query: ({}, True))
     _spec_id, identity = _b_identity()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=_graph(),
         sdmx=FakeSdmxClient(),
         coverage=empty_coverage_snapshot(),

@@ -519,7 +519,7 @@ class RegionResult:
     degraded: bool = False
     # The `time.monotonic()` instant this region's reads run
     # to: the request deadline, or the later full-read bound when a resubmit's member walk
-    # read the whole filtered set (`promote_reread._elected_members`). `None` when the region
+    # read the whole filtered set (`definition_reread._elected_members`). `None` when the region
     # was built without a deadline.
     reads_deadline: float | None = None
     # The departure facts raised beside this region's warnings, each under its warning's

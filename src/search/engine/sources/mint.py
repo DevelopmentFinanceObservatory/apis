@@ -84,14 +84,14 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.region.facets import facet_admitted
-from search.engine.region.resubmit import composite_mint
-from search.engine.region.resubmit_request import (
+from search.engine.region.definition_read import composite_mint
+from search.engine.region.definition_request import (
     pinned_provenance_scope,
     posted_date_request,
     posted_facet_filter,
     served_posted_identity,
 )
+from search.engine.region.facets import facet_admitted
 from search.engine.spec_build import measure_label_for_partition
 
 logger = logging.getLogger(__name__)
@@ -814,7 +814,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     (`members.canonical_identity`), pinned to `target` unless the index elects `target`
     for it unpinned, bound to the bilateral composite a fresh search reads it as
     (`provider.with_bilateral_default`), and with each open flow side bound to `target`'s
-    containing total bound (`resubmit_request.served_posted_identity`)."""
+    containing total bound (`definition_request.served_posted_identity`)."""
     index = context.index
     unpinned = _identity(index, document, target=target)
     if _dataset_of(index, unpinned) == target:
@@ -930,7 +930,7 @@ def _coverage(
 ) -> _Held | GreyReason:
     """Return the first and last years with data and the observation-group count in the
     last year, using the posted identity's places, provenance scope, facet filter and
-    window (`resubmit_request.pinned_provenance_scope`, `posted_facet_filter`,
+    window (`definition_request.pinned_provenance_scope`, `posted_facet_filter`,
     `posted_date_request`). For a `latest` window, use the elected year for both bounds
     (`CoverageIndex.family_latest`). For a range, apply its excluded-year opt-ins
     (`DateRequest.reads_held`) before counting groups by year. Return `facet_not_available`

@@ -45,11 +45,11 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region import promote_ground
+from search.engine.region import definition_ground
 from search.engine.region.convertibility import elected_unit_refs
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
@@ -216,14 +216,14 @@ def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
 class _Request:
     """One resubmit of the fixture and the clients it reads through."""
 
-    inp: ResubmitIdentityPayload
+    inp: DefinitionPayload
     graph: FakeGraph
     sdmx: FakeSdmxClient
     coverage: CoverageSnapshot
     options: EngineOptions
 
     def resolve(self) -> RegionResult:
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
             inp=self.inp,
             graph=self.graph,
@@ -311,7 +311,7 @@ def conversion_resubmit(
         else IdentityUnitRequest(currency=currency, prices="constant", base_year=int(YEAR))
     )
     base_identity = make_identity(_SHAPE, slots=[_HOW_SET_SLOT], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request)}}
         ),
@@ -346,13 +346,13 @@ def _grounding_warns() -> Iterator[None]:
 
     The fixture's entity must stay labelled because the resubmit refuses an unlabelled ref
     before grounding, so the warning is appended to the real grounding result."""
-    real = promote_ground._ground_answer
+    real = definition_ground._ground_answer
 
     def _ground_answer(*args, **kwargs):
         *rest, warnings, labels = real(*args, **kwargs)
         return (*rest, [*warnings, _GROUND_WARNING], labels)
 
-    with patch.object(promote_ground, "_ground_answer", _ground_answer):
+    with patch.object(definition_ground, "_ground_answer", _ground_answer):
         yield
 
 
@@ -369,13 +369,13 @@ def _obs_entities_warns() -> Iterator[None]:
 
     The real role-to-entity map is kept, so only the warning is added, as for an unplaced
     role."""
-    real = promote_ground.answer_observation_entities
+    real = definition_ground.answer_observation_entities
 
     def _answer_entities(*args):
         entities, _ = real(*args)
         return entities, _OBS_ENTITIES_WARNING
 
-    with patch.object(promote_ground, "answer_observation_entities", _answer_entities):
+    with patch.object(definition_ground, "answer_observation_entities", _answer_entities):
         yield
 
 
@@ -539,7 +539,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
     )
     slot = value_slot("how", _PROP, "financing source", _VAL_A)
     base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={
                 "facets": {
@@ -559,7 +559,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
         return real_build_observations(*args, **kwargs)
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -606,12 +606,12 @@ def _resubmit_source_b(extra_facets: dict):
     slot = value_slot("how", _PROP, "financing source", _VAL_B)
     base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
     request = IdentityUnitRequest(currency="USD", prices="current")
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request), **extra_facets}}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

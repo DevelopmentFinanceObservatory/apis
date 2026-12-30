@@ -9,9 +9,9 @@ from unittest.mock import patch
 import pytest
 
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
@@ -51,7 +51,7 @@ _GDP_OBS = {
 
 def _run(*, rate_cache: RateTableCache | None):
     entities = [subject_entity(_GDP_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
             [_unbound_slot("how", "activitySource", "activity source")],
@@ -59,7 +59,7 @@ def _run(*, rate_cache: RateTableCache | None):
         ),
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_GDP_OBS),
@@ -78,8 +78,8 @@ def _run(*, rate_cache: RateTableCache | None):
 
 
 def test_rate_cache_reaches_build_observations():
-    """rate_cache passed to resolve_spec_resubmit lands on the _PromoteState
-    _resolve_standard_promote builds, and reaches _build_observations through
+    """rate_cache passed to resolve_definition lands on the _DefinitionState
+    _read_by_phases builds, and reaches _build_observations through
     _phase_finalize's include_observations fetch site the same way
     materialise_graph and materialise_sdmx do."""
     sentinel = RateTableCache()

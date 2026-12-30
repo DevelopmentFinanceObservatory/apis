@@ -79,10 +79,10 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.entry.describe import DescribeRequest
 from search.engine.region import (
     candidates,
+    definition_materialise,
     phase_answer,
     phase_place_materialise,
     pipeline,
-    promote_materialise,
     scope_decision,
 )
 from search.engine.region.result import (
@@ -276,7 +276,7 @@ def ref(ref: str) -> dict[str, str]:
     return {"state": "value", "ref": ref}
 
 
-def resubmit_request(identity: BaseIdentity, *, observations: bool = False) -> DescribeRequest:
+def definition_request(identity: BaseIdentity, *, observations: bool = False) -> DescribeRequest:
     """The request to describe `identity`."""
     return describe_request(identity, ResolveOptions(include_observations=observations))
 
@@ -300,7 +300,7 @@ class TableRead:
 # (`grounding._relaxed_binding_suggestion`), which no other step reads it through.
 _READ_SITES = {
     "answer": (phase_place_materialise, "run_materialise"),
-    "resubmit": (promote_materialise, "run_materialise"),
+    "resubmit": (definition_materialise, "run_materialise"),
     "candidate": (candidates, "materialise"),
     "nearest-real": (role_resolve, "graph_confirm_resolve"),
 }
@@ -372,7 +372,7 @@ def resolve_resubmit(
 ) -> DefinitePart:
     return definite_part(
         offline_resolve(
-            resubmit_request(identity),
+            definition_request(identity),
             identity_version=identity_version,
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
@@ -403,7 +403,7 @@ def _preview(identity: BaseIdentity) -> list[tuple[str, str, float]]:
     """Each series of the preview of `identity` as (stat var, destination, 2021 value)."""
     materialise_graph, materialise_sdmx = materialise()
     response = offline_resolve(
-        resubmit_request(identity, observations=True),
+        definition_request(identity, observations=True),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
@@ -641,7 +641,7 @@ def _converted(
 
     with bound_conversion_catalogue(catalogue):
         fresh = answered(in_unit(SCENARIOS[scenario](), unit_text))
-        again = answered(resubmit_request(fresh.spec.definition.identity))
+        again = answered(definition_request(fresh.spec.definition.identity))
     return fresh, again
 
 
@@ -1496,7 +1496,7 @@ def test_a_trailing_request_reads_the_reading_its_settled_range_allows(
     )
     again = definite_part(
         offline_resolve(
-            resubmit_request(fresh.spec.definition.identity),
+            definition_request(fresh.spec.definition.identity),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=sdmx,
@@ -1600,7 +1600,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient],
             id="trailing",
         ),
         pytest.param(
-            _answered(lambda: resubmit_request(base_identity(BILATERAL))),
+            _answered(lambda: definition_request(base_identity(BILATERAL))),
             None,
             BILATERAL,
             [("resubmit", True)],

@@ -38,9 +38,9 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.region import promote_ground
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region import definition_ground
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -132,9 +132,9 @@ def _resubmit_education(
             for provenance in row.datasets
         },
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=graph,
@@ -173,7 +173,7 @@ def test_a_resubmit_naming_the_imputed_dataset_resolves_the_mints_family(monkeyp
         measure_queries.append(query)
         return observed_measure_family(shape, index, axes, query, members, **kwargs)
 
-    monkeypatch.setattr(promote_ground, "observed_measure_family", recording_measure_family)
+    monkeypatch.setattr(definition_ground, "observed_measure_family", recording_measure_family)
 
     region = _resubmit_education(monkeypatch, identity, spec_id)
 
@@ -318,9 +318,9 @@ def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
             ]
         }
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=edited_identity(
                 GDP_SHAPE,
                 [

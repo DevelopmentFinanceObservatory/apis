@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._harness import walk_options
@@ -48,13 +48,13 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
         "fixture drift: expected the real family to exceed the 200-item serving cap"
     )
 
-    inp_no_seed = ResubmitIdentityPayload(identity=base_identity)
-    inp_truncated_seed = ResubmitIdentityPayload(
+    inp_no_seed = DefinitionPayload(identity=base_identity)
+    inp_truncated_seed = DefinitionPayload(
         identity=base_identity,
     )
 
     coverage = coverage_for(member_dcids, "country/KEN", monkeypatch)
-    region_no_seed = resolve_spec_resubmit(
+    region_no_seed = resolve_definition(
         identity_version="spec1",
         inp=inp_no_seed,
         graph=graph,
@@ -62,7 +62,7 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
         coverage=coverage,
         options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
     )
-    region_truncated_seed = resolve_spec_resubmit(
+    region_truncated_seed = resolve_definition(
         identity_version="spec1",
         inp=inp_truncated_seed,
         graph=graph,
@@ -96,8 +96,8 @@ def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monke
     # row, which the live graph simply has nothing for.
     materialise_graph = axis_confirming_reader(*present_dcids, graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=base_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=base_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

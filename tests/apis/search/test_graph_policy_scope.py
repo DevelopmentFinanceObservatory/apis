@@ -16,7 +16,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, interactive_graph_reads
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
 
 
@@ -140,7 +140,7 @@ def test_transport_cut_on_required_members_is_recorded_as_a_lost_read() -> None:
     graph = cast(EngineGraphClient, _GroupGraph(("a",), fail="members", error=failure))
     payload = _group_payload()
     with recording_degraded_reads() as lost:
-        assert resubmit_named_groups(payload, graph=graph, deadline=None) == ()
+        assert definition_named_groups(payload, graph=graph, deadline=None) == ()
     assert lost.reads == ["named group members"]
     assert lost.degraded and not lost.storable
 

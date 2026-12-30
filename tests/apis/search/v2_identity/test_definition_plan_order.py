@@ -1,6 +1,6 @@
 """A posted version 2 definition is validated before its definition plan is read, and the
 options door keys and computes every identity's options under that one plan
-(`resubmit_request.options_definition_plan`, `options.surface.compute_options`,
+(`definition_request.options_definition_plan`, `options.surface.compute_options`,
 `DefinitionPlan.read_key`)."""
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ from search.engine.options.options_response_cache import (
 )
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload, options_definition_plan
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload, options_definition_plan
 from tests.apis.search.support._base_identity import GDP_SHAPE
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -96,9 +96,9 @@ def test_the_options_door_reads_a_definition_s_family_once_the_definition_valida
 def test_a_resubmit_validates_a_definition_before_it_reads_its_family():
     stored = _stored()
     posted = BaseIdentity.model_validate({**stored, "family": "nope", "slots": [_EXACT_NAICS]})
-    inp = ResubmitIdentityPayload(identity=posted)
+    inp = DefinitionPayload(identity=posted)
     with pytest.raises(EngineInputError) as caught:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version=2,
             inp=inp,
             graph=FakeGraph(),

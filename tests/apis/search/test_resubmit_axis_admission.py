@@ -13,10 +13,10 @@ import pytest
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.runtime.errors import EngineInfraError
-from search.engine.region.promote_reread import _family_measurement_qualifier
-from search.engine.region.promote_shape import _confirm_axes_against_family
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_reread import _family_measurement_qualifier
+from search.engine.region.definition_shape import _confirm_axes_against_family
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,
@@ -108,10 +108,10 @@ class TestUnassertedAxisResolvesUnboundAndInapplicable:
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[age_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -145,10 +145,10 @@ class TestUnassertedAxisAdmittedAndFilled:
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[gender_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -181,10 +181,10 @@ class TestBoundAssertedAxisUnaffected:
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[GENDER_FEMALE], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [GENDER_FEMALE], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -210,11 +210,11 @@ class TestMissingMaterialiseGraphRaises:
     def test_none_materialise_graph_raises_engine_infra_error(self):
         entities = [subject_entity(_ENTITY_DCID)]
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
         with pytest.raises(EngineInfraError):
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
@@ -248,11 +248,11 @@ class TestUnanchoredFiveTupleSkipsConfirmation:
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(shape, [age_unbound, gender_unbound], entities=entities),
         )
         reader = _CountingGraphReader(inner=_family_reader())
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -274,11 +274,11 @@ class TestForeignFamilyExcluded:
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[age_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
         reader = axis_confirming_reader(*_FAMILY, _FOREIGN_DENOMINATOR_AGE_ASSERTER)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -298,13 +298,13 @@ class TestForeignFamilyExcluded:
     def test_foreign_family_value_absent_when_exact_family_confirms(self):
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
         reader = axis_confirming_reader(
             *_FAMILY, _EXACT_FAMILY_AGE_ASSERTER, _FOREIGN_DENOMINATOR_AGE_ASSERTER
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -369,11 +369,11 @@ class TestUnconfirmedAxisCallCount:
     @staticmethod
     def _family_reads(slots: list) -> tuple[int, int]:
         entities = [subject_entity(_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, slots, entities=entities),
         )
         reader = _CountingGraphReader(inner=_family_reader())
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -397,7 +397,7 @@ class TestConfirmedAxisSampleNeverDecidesClassification:
     def test_place_shaped_sample_values_keep_the_slot_on_how(self):
         entities = [subject_entity(_ENTITY_DCID)]
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
         place_shaped_member_arcs = {
@@ -416,7 +416,7 @@ class TestConfirmedAxisSampleNeverDecidesClassification:
             },
             graph=FakeGraph(),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),

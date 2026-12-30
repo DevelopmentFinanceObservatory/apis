@@ -80,9 +80,9 @@ from search.engine.region import (
 )
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region import trailing as trailing_module
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.region.place_roles import group_request_names, query_role_axes
 from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
 from tests.apis.search.support._alternate_replay import bound_slots
@@ -3932,16 +3932,16 @@ def test_a_whole_group_posted_on_a_role_not_read_whole_is_checked_as_any_group(
     coverage(monkeypatch, years=tuple(range(1990, 2024)))
     entities = [TO_ETHIOPIA, donors]
     ask = _part(_resolve({"entities": entities, "time": str(year), "variable": VARIABLE}))
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=ask.spec.definition.identity, entity_groups={"origin": posted}
     )
 
     if refused:
         with pytest.raises(EngineInputError) as raised:
-            resubmit_named_groups(payload, graph=whole_total_graph(), deadline=None)
+            definition_named_groups(payload, graph=whole_total_graph(), deadline=None)
         assert raised.value.code == "request_invalid"
         return
-    assert resubmit_named_groups(payload, graph=whole_total_graph(), deadline=None) == ()
+    assert definition_named_groups(payload, graph=whole_total_graph(), deadline=None) == ()
 
 
 def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_does(

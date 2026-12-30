@@ -61,11 +61,11 @@ __all__ = [
     "Departed",
     "NoDataMaterialise",
     "UnsupportedMaterialise",
+    "definition_family_total_absent_departure",
     "family_total_absent_departure",
     "family_total_absent_departures",
     "interpret_materialised",
     "lone_breakdown_absent",
-    "resubmit_family_total_absent_departure",
     "run_materialise",
 ]
 
@@ -238,7 +238,7 @@ def family_total_absent_departures(
     ]
 
 
-def resubmit_family_total_absent_departure(
+def definition_family_total_absent_departure(
     fact: FamilyTotalAbsent,
     *,
     spec: Spec | None,
@@ -248,7 +248,7 @@ def resubmit_family_total_absent_departure(
     resubmit, whose door has no words for the measure. The departure states only the
     member shown, by the measure noun of `spec`'s heading, else by its label. The warning
     has no `spec_id`, and a resubmit stamps its ground warnings once its answer is
-    definite (`_PromoteState.definite_warnings`)."""
+    definite (`_DefinitionState.definite_warnings`)."""
     return _family_total_absent(fact, spec=spec, variable_text=None, label_of=label_of)
 
 

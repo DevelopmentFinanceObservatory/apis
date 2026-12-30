@@ -19,10 +19,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from search.engine.region.definition_request import _facet_filter_from_bindings
 from search.engine.region.facets import (
     _facet_source_dcid,
 )
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
@@ -52,7 +52,7 @@ pytestmark = pytest.mark.usefixtures(
 # ---------------------------------------------------------------------------
 # region/observations/fetch.py: _build_observations -- facet_filter (generalises the old
 # source_filter kwarg to every facet axis; the source-switch carve-out
-# region/resubmit_request.py's _rebind_source_slot threads through here as the
+# region/definition_request.py's _rebind_source_slot threads through here as the
 # "provenance" entry).
 # ---------------------------------------------------------------------------
 

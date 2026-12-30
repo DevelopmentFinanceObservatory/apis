@@ -21,9 +21,9 @@ from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.conjoin import assemble_region
 from search.engine.region import materialise_step as materialise_step_module
 from search.engine.region import observations as _observations_pkg  # noqa: F401
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import every_member_phrases
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
@@ -365,9 +365,9 @@ def test_resubmit_selected_open_destination_uses_destination_identity_role(monke
         [(SV_DCID, "f1", _FRA, _KEN, [2015, 2020])],
         role_names={SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=edited_identity,
         ),
         graph=graph,
@@ -504,15 +504,15 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
     # Same coverage seed still active (monkeypatch reverts at test teardown,
     # not between these two calls): the resubmit's own destination axis is
     # still open, reaching discover_role_scope again over the same rows --
-    # re-wrapped as its own CoverageSnapshot, since resolve_spec_resubmit
+    # re-wrapped as its own CoverageSnapshot, since resolve_definition
     # takes one as a required parameter now rather than reading the patched
     # get_coverage_service singleton itself.
     coverage_snapshot = FakeCoverageService(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=spec.definition.identity,
         ),
         graph=graph_for(
@@ -614,9 +614,9 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
     coverage_snapshot = FakeCoverageService(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=spec.definition.identity,
         ),
         graph=graph_for(
@@ -1280,10 +1280,10 @@ def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_
     coverage_snapshot = FakeCoverageService(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=spec.definition.identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=graph,

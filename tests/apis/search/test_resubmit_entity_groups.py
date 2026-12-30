@@ -21,9 +21,9 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -113,9 +113,9 @@ def _resubmit(
     """Resubmit the identity binding `posted_dcids` with `group` posted beside it on `role`."""
     _spec_id, identity = group_identity(posted_dcids)
     graph = FakeGraph(nodes=nodes(contained), obs=OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups={role: group}),
+        inp=DefinitionPayload(identity=identity, entity_groups={role: group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -124,7 +124,7 @@ def _resubmit(
 
 
 def test_a_group_naming_no_graph_node_drops(caplog):
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="search.engine.region.definition_request"):
         region = _resubmit(TRIANGLE)
 
     assert region.status == "definite"
@@ -161,7 +161,7 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     members are not the role's entities drops the group, so the role reads as its members.
     A group on a role the identity binds no entity on drops the same way and the resubmit
     still answers. A dropped group is logged with the reason."""
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="search.engine.region.definition_request"):
         region = _resubmit(TRIANGLE, EntityGroup(ref=NODE, label="Tampered label"), contained, role)
 
     assert region.status == "definite"
@@ -279,9 +279,9 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
         )
     }
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=served.definition.identity, entity_groups=served.resolved.entity_groups
         ),
         graph=graph,
@@ -455,9 +455,9 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
         entities=[entity(dcid) for dcid in role_entities],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
+    payload = DefinitionPayload(identity=identity, entity_groups={role: group})
 
-    named = resubmit_named_groups(payload, graph=_AFRICA_GRAPH, deadline=None)
+    named = definition_named_groups(payload, graph=_AFRICA_GRAPH, deadline=None)
 
     expected = [] if kept is None else [(*kept, frozenset(role_entities))]
     assert [(g.dcid, g.label, g.total, g.member_dcids) for g in named] == expected
@@ -497,13 +497,13 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
         entities=[entity(dcid) for dcid in role_entities],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups={"destination": EntityGroup(ref="africa", label="Posted")},
     )
     graph = _LabelsFail()
 
-    named = resubmit_named_groups(payload, graph=graph, deadline=None)
+    named = definition_named_groups(payload, graph=graph, deadline=None)
 
     assert [(g.dcid, g.label, g.total) for g in named] == kept
     assert graph.label_reads == label_reads
@@ -524,9 +524,9 @@ def test_a_node_the_graph_gives_no_label_keeps_the_posted_label(declare_regions)
         entities=[entity(dcid) for dcid in _AFRICA_MEMBERS],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"destination": posted})
+    payload = DefinitionPayload(identity=identity, entity_groups={"destination": posted})
 
-    (group,) = resubmit_named_groups(payload, graph=graph, deadline=None)
+    (group,) = definition_named_groups(payload, graph=graph, deadline=None)
 
     assert (group.dcid, group.label) == ("africa", "the continent")
 
@@ -558,11 +558,11 @@ def test_a_dropped_group_logs_its_role_without_the_callers_text(role, group, cap
         entities=[entity(dcid) for dcid in TRIANGLE],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
+    payload = DefinitionPayload(identity=identity, entity_groups={role: group})
 
-    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+    assert definition_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
 
-    (record,) = [r for r in caplog.records if r.name == resubmit_named_groups.__module__]
+    (record,) = [r for r in caplog.records if r.name == definition_named_groups.__module__]
     assert role in record.getMessage()
     assert _TYPED not in caplog.text
 
@@ -575,9 +575,9 @@ def test_a_dropped_group_is_named_only_where_the_graph_holds_its_node(ref, caplo
         shape, [], identity_version="spec1", entities=[entity("country/KEN")], open_roles=()
     )
     group = EntityGroup(ref=ref, label=_TYPED)
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
+    payload = DefinitionPayload(identity=identity, entity_groups={"observationAbout": group})
 
-    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+    assert definition_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
 
     assert (ref in caplog.text) is (ref == NODE)
     assert _TYPED not in caplog.text

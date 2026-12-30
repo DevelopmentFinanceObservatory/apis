@@ -587,13 +587,13 @@ def compose_observations(
 def component_spec_id(item: ServedComponent) -> str:
     """The spec_id of the identity `item`'s preview resolves (`component_preview`), its window
     included, with each role bound to a population open within its members
-    (`identity_edit.open_within`), as `resubmit.resolve_spec_resubmit` resolves it."""
+    (`identity_edit.open_within`), as `definition_read.resolve_definition` resolves it."""
     document, _years = component_preview(item)
     return resolved_spec_id(BaseIdentity.model_validate(document), item.component.populations)
 
 
 def resolved_spec_id(identity: BaseIdentity, populations: Mapping[str, RolePopulation]) -> str:
-    """The spec_id of `identity` posted with `populations`, as `resubmit.resolve_spec_resubmit`
+    """The spec_id of `identity` posted with `populations`, as `definition_read.resolve_definition`
     resolves it: each role `populations` lists open within its members
     (`identity_edit.open_within`), which leaves an identity already open as it is."""
     opened, _within = open_within(identity, populations)
@@ -686,7 +686,7 @@ class CompositeMint:
     catalogue: Catalogue | None = None
     # The identity the answer's rows were read for, the composite's table identity, posted or
     # with its population roles already open (`resolved_spec_id` hashes both alike), and the
-    # roles it binds to a population (`ResubmitIdentityPayload.populations`). None where the
+    # roles it binds to a population (`DefinitionPayload.populations`). None where the
     # minter read no separate table, as with a same-shape merge.
     read: BaseIdentity | None = None
     read_populations: Mapping[str, RolePopulation] = field(default_factory=dict)

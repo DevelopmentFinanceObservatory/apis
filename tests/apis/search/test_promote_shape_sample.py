@@ -1,6 +1,6 @@
 """The promote samples a posted axis's values across the shape's five-tuple family only for a
 shape the code index does not carry, the one shape whose slot taxonomy grounding reads
-(`promote_shape._reads_slot_taxonomy`).
+(`definition_shape._reads_slot_taxonomy`).
 
 The recorded set is every declared composite's table identity and component identities,
 derived from one composite identity per declaration (`dfo_data_tools.indexes.code_index.model.composites`), over a fixture
@@ -37,9 +37,9 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED, logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS, FiveTuple
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from search.engine.region import promote_shape
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region import definition_shape
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._axis_doubles import (
@@ -241,9 +241,9 @@ def _promote(
     option_coverage: bool = False,
 ):
     identity = BaseIdentity.model_validate(identity_document)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=_coverage(identity),
@@ -259,9 +259,9 @@ def _promote(
 
 def _sample_log(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
     return [
-        json.loads(record.getMessage().removeprefix("promote family axis sample "))
+        json.loads(record.getMessage().removeprefix("definition family axis sample "))
         for record in caplog.records
-        if record.name == promote_shape.__name__
+        if record.name == definition_shape.__name__
     ]
 
 
@@ -272,8 +272,10 @@ def test_an_index_carried_shape_never_requests_the_family_sample(
     members do not declare, on a five-tuple the index carries: the promote answers without
     the reverse read, and with its options counted asks for no other value of a bound slot."""
     asked: list[object] = []
-    monkeypatch.setattr(promote_shape, "read_bound_options", lambda *args: asked.append(args) or {})
-    caplog.set_level(logging.INFO, logger=promote_shape.__name__)
+    monkeypatch.setattr(
+        definition_shape, "read_bound_options", lambda *args: asked.append(args) or {}
+    )
+    caplog.set_level(logging.INFO, logger=definition_shape.__name__)
     reader = SampleReader(serve=False, arcs=walk_arcs(graph))
 
     _promote(_HEADLINE_NET, graph, reader, option_coverage=True)
@@ -294,16 +296,16 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
     additions: list[dict[str, list[str]]] = []
-    sample = promote_shape._family_axis_sample
+    sample = definition_shape._family_axis_sample
 
     def recorded_sample(state, axes):
         found = sample(state, axes)
         additions.append(found.by_axis)
         return found
 
-    monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
-    monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
-    monkeypatch.setattr(promote_shape, "_listed_axis_values", lambda state, axes: None)
+    monkeypatch.setattr(definition_shape, "_reads_slot_taxonomy", lambda shape: True)
+    monkeypatch.setattr(definition_shape, "_family_axis_sample", recorded_sample)
+    monkeypatch.setattr(definition_shape, "_listed_axis_values", lambda state, axes: None)
     arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
     sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 
@@ -338,11 +340,13 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     exist after a sample, and that it is complete after a read of the whole family."""
     if whole:
         monkeypatch.setattr(
-            promote_shape, "_listed_axis_values", lambda state, axes: {"gender": ["Female", "Male"]}
+            definition_shape,
+            "_listed_axis_values",
+            lambda state, axes: {"gender": ["Female", "Male"]},
         )
-    caplog.set_level(logging.INFO, logger=promote_shape.__name__)
+    caplog.set_level(logging.INFO, logger=definition_shape.__name__)
     gender = unbound_slot("how", "gender", "gender")
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             PERSON_COUNT_SHAPE, [gender], entities=[subject_entity("country/IND")]
         ),
@@ -353,7 +357,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     )
     deadline = time.monotonic() + 60
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -465,7 +469,7 @@ def _sample_family(
         deadline=None,
         family_measurement_qualifiers=frozenset({qualifier}),
     )
-    sample = promote_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
+    sample = definition_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
     assert sample.by_axis.keys() <= {"flowKind"}
     assert sample.whole is not bool(reader.subject_reads)
     return sample.by_axis.get("flowKind", []), reader.subject_reads

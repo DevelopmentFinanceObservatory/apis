@@ -25,9 +25,9 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
@@ -204,10 +204,10 @@ def _resubmit(
         identity_entities["origin"] = origin_dcids
     if destination_dcids is not None:
         identity_entities["destination"] = destination_dcids
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=fresh_spec.definition.identity.model_copy(update={"entities": identity_entities}),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -415,7 +415,7 @@ def test_origin_dcids_against_a_recipient_only_shape_is_role_incompatible(monkey
 # ---------------------------------------------------------------------------
 
 
-def _standard_shape_with_origin_inp() -> ResubmitIdentityPayload:
+def _standard_shape_with_origin_inp() -> DefinitionPayload:
     """A GDP resubmit posting an origin ref, which a standard shape has no role for."""
     entities = [subject_entity("country/IND")]
     activity_source_slot = value_slot(
@@ -425,7 +425,7 @@ def _standard_shape_with_origin_inp() -> ResubmitIdentityPayload:
         "GrossDomesticProduction",
         "Gross Domestic Production",
     )
-    return ResubmitIdentityPayload(
+    return DefinitionPayload(
         identity=make_base(
             GDP_SHAPE,
             slots=[activity_source_slot],
@@ -436,7 +436,7 @@ def _standard_shape_with_origin_inp() -> ResubmitIdentityPayload:
 
 def test_origin_dcids_against_a_standard_shape_raises_role_incompatible():
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=_standard_shape_with_origin_inp(),
             graph=FakeGraph(),
@@ -460,7 +460,7 @@ def test_a_reversed_requested_window_refuses_before_the_role_check():
         inp, identity=inp.identity.model_copy(update={"requested_window": reversed_window})
     )
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -865,7 +865,7 @@ def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
 
 
 def test_origin_role_is_carried_by_the_nested_identity_entities_map():
-    inp = ResubmitIdentityPayload(identity=make_base(GDP_SHAPE, entities=[origin_entity(FRA)])[1])
+    inp = DefinitionPayload(identity=make_base(GDP_SHAPE, entities=[origin_entity(FRA)])[1])
     assert inp.identity.entities == {"origin": [FRA]}
 
 
@@ -903,7 +903,7 @@ def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, poi
             raise AssertionError(f"graph must not be read for the place bound: {name}")
 
     assert settings().max_child_places == 256
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
                 "shape": GDP_SHAPE,
@@ -916,7 +916,7 @@ def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, poi
         ),
     )
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_NoGraph(),
@@ -933,7 +933,7 @@ def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, poi
 def test_place_bound_counts_a_repeated_ref_once():
     """Direct validation preserves duplicate refs from an incoming payload, and the bound
     counts each once."""
-    duplicate_heavy = ResubmitIdentityPayload(
+    duplicate_heavy = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
                 "shape": GDP_SHAPE,
@@ -1100,10 +1100,10 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
     assert named.status == "definite", named.no_data_reason
     spec = named.specs[0]
     identity = spec.definition.identity
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity.model_copy(update={"facets": {**(identity.facets or {}), axis: binding}}),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(
@@ -1203,9 +1203,9 @@ def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, r
     entities = {**dict(identity.entities), "origin": [FRA]}
     if recipient is not None:
         entities["destination"] = [recipient]
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity.model_copy(update={"entities": entities}),
         ),
         graph=FakeGraph(

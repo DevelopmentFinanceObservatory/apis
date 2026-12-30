@@ -44,9 +44,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import (
@@ -1058,9 +1058,9 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
         }
     )
 
-    back = resolve_spec_resubmit(
+    back = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=level.definition.identity),
+        inp=DefinitionPayload(identity=level.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage,

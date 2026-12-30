@@ -126,9 +126,9 @@ holds its id, which is then the caller's text."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ResubmitIdentityPayload:
+class DefinitionPayload:
     """One identity to re-materialise, built for a described dataset
-    (`entry.dataset_resubmit`) and for a merged or composite answer's preview
+    (`entry.described_dataset`) and for a merged or composite answer's preview
     (`composite_answer`)."""
 
     identity: BaseIdentity
@@ -137,12 +137,12 @@ class ResubmitIdentityPayload:
 
     entity_groups: Mapping[EntityRoleKey, EntityGroup] | None = None
     """The group each role's entities were asked for as, by entity role key, kept where the
-    graph confirms it for the identity's entities on that role (`resubmit_named_groups`)."""
+    graph confirms it for the identity's entities on that role (`definition_named_groups`)."""
 
     populations: Mapping[str, RolePopulation] = field(default_factory=dict)
     """The population of each `entities` key of `identity` that binds one in place of posted
     names (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`),
-    read as open within its members (`region.resubmit.resolve_spec_resubmit`)."""
+    read as open within its members (`region.definition_read.resolve_definition`)."""
 
     composite: BaseIdentity | None = None
     """The composite whose table identity `identity` is
@@ -153,13 +153,13 @@ class ResubmitIdentityPayload:
     """The identity the Spec is minted as, under its spec_id, when it is not `identity`: an
     identity version 2 definition whose member query is `identity`, or a described stored
     definition (`entry.describe.DescribeEntry`). An answer whose member query differs from it
-    is refused (`promote_ground.minted_answer`). A caller posts a version 2 definition as
-    `identity`: only the resolver splits the two (`resubmit._member_query_payload`), after
+    is refused (`definition_ground.minted_answer`). A caller posts a version 2 definition as
+    `identity`: only the resolver splits the two (`definition_read._member_query_payload`), after
     it has taken the definition's plan."""
 
     stored: bool = False
     """Whether the identity is a stored dataset's, whose id names every year of its window
-    (`promote_ground.keeps_every_year`), a composite included."""
+    (`definition_ground.keeps_every_year`), a composite included."""
 
 
 def _binding_from_dcids(dcids: list[str], value_kind: ValueKind) -> Binding:
@@ -712,8 +712,8 @@ def _confirmation_read(name: str, dcids: list[str]) -> Generator[None]:
             _note_confirmation_loss(name, dcids, exc)
 
 
-def resubmit_named_groups(
-    inp: ResubmitIdentityPayload, *, graph: EngineGraphClient, deadline: float | None
+def definition_named_groups(
+    inp: DefinitionPayload, *, graph: EngineGraphClient, deadline: float | None
 ) -> tuple[NamedGroup, ...]:
     """The groups posted beside the identity that the graph or the code index confirms.
 

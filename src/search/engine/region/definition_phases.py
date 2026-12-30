@@ -1,7 +1,7 @@
-"""Resolve a resubmitted identity through the standard promote path.
+"""Read a stored definition through its phases.
 
 Elect the identity's members as the Datasets mint does, re-read their arcs, and
-promote them. `_PROMOTE_PHASES` fixes the execution order.
+build their answer. `_DEFINITION_PHASES` fixes the execution order.
 """
 
 from __future__ import annotations
@@ -24,26 +24,26 @@ from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.envelope import now_ms
-from search.engine.region.phase_timing import book_unbooked_time, booked_ms
-from search.engine.region.place_roles import place_order
-from search.engine.region.promote_bindings import _phase_build_bindings
-from search.engine.region.promote_edits import _phase_detect_edits
-from search.engine.region.promote_finalize import _phase_finalize
-from search.engine.region.promote_ground import _phase_ground_build
-from search.engine.region.promote_materialise import _phase_materialise
-from search.engine.region.promote_places import _phase_where_places
-from search.engine.region.promote_reread import _phase_reread_arcs
-from search.engine.region.promote_shape import _phase_build_shape
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.promote_survivors import _phase_resolve_survivors
-from search.engine.region.promote_validate import _phase_validate
-from search.engine.region.related_read import settle_pending_related
-from search.engine.region.requirements import with_requirement_departures
-from search.engine.region.resubmit_request import (
-    ResubmitIdentityPayload,
+from search.engine.region.definition_bindings import _phase_build_bindings
+from search.engine.region.definition_edits import _phase_detect_edits
+from search.engine.region.definition_finalize import _phase_finalize
+from search.engine.region.definition_ground import _phase_ground_build
+from search.engine.region.definition_materialise import _phase_materialise
+from search.engine.region.definition_places import _phase_where_places
+from search.engine.region.definition_request import (
+    DefinitionPayload,
     emptied_unit_refusal,
     identity_unit_held_reads,
 )
+from search.engine.region.definition_reread import _phase_reread_arcs
+from search.engine.region.definition_shape import _phase_build_shape
+from search.engine.region.definition_state import _DefinitionState
+from search.engine.region.definition_survivors import _phase_resolve_survivors
+from search.engine.region.definition_validate import _phase_validate
+from search.engine.region.phase_timing import book_unbooked_time, booked_ms
+from search.engine.region.place_roles import place_order
+from search.engine.region.related_read import settle_pending_related
+from search.engine.region.requirements import with_requirement_departures
 from search.engine.region.result import RegionResult, with_departure_facts
 
 if TYPE_CHECKING:
@@ -56,8 +56,8 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader
 
 
-def _resolve_standard_promote(
-    inp: ResubmitIdentityPayload,
+def _read_by_phases(
+    inp: DefinitionPayload,
     graph: EngineGraphClient,
     *,
     identity_version: IdentityVersion,
@@ -80,7 +80,7 @@ def _resolve_standard_promote(
     window.
 
     The identity's members are elected as the Datasets mint elects them
-    (`promote_reread._elected_members`): the release's code index for a named measure family or
+    (`definition_reread._elected_members`): the release's code index for a named measure family or
     an identity it decides, else the mint's graph walk, with its first page under
     `deadline` and its full read of a deep-root family under `full_read_deadline`, which
     defaults to `deadline`. A walk that ran the full read moves every later phase to
@@ -95,9 +95,9 @@ def _resolve_standard_promote(
     under `phase_<name>` (`phase_timing.book_unbooked_time`), so its steps sum to the
     pass's wall time. The result's `reads_deadline` is the bound its later phases ran to. A
     read a phase swallows is noted as lost (`degraded_reads.note_degraded_read`), and
-    `resolve_spec_resubmit` marks the region `degraded`.
+    `resolve_definition` marks the region `degraded`.
     """
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version=identity_version,
         inp=inp,
         graph=graph,
@@ -133,7 +133,7 @@ def _resolve_standard_promote(
     holding = False
     emptied: UnitEmptied | None = None
     try:
-        for phase in _PROMOTE_PHASES:
+        for phase in _DEFINITION_PHASES:
             # Every phase after the member election reads under the identity's unit constraint
             # over the members it elected (`identity_unit_held_reads`).
             if state.stat_var_dcids and not holding:
@@ -147,7 +147,7 @@ def _resolve_standard_promote(
             try:
                 result = phase(state)
             finally:
-                # Every `_PROMOTE_PHASES` entry is a plain function, but `Callable` hides
+                # Every `_DEFINITION_PHASES` entry is a plain function, but `Callable` hides
                 # its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 book_unbooked_time(
@@ -189,7 +189,7 @@ def _resolve_standard_promote(
             held_reads.close()
 
 
-def _read_places(state: _PromoteState) -> list[str]:
+def _read_places(state: _DefinitionState) -> list[str]:
     """The places the resubmit's read resolved (`PlaceContext.roles`), none before the place
     phase ran."""
     if state.place is None:
@@ -220,7 +220,7 @@ def _walk_spec_id(definition: BaseIdentity) -> str | None:
 # `facet_not_available`, `facet_binding_unsupported`, `recipe_not_declared`,
 # `rate_coverage_gap`, or `request_invalid`. Missing required clients raise
 # `EngineInfraError`. Finalize returns `no_observations` for empty windows.
-_PROMOTE_PHASES: tuple[Callable[[_PromoteState], RegionResult | None], ...] = (
+_DEFINITION_PHASES: tuple[Callable[[_DefinitionState], RegionResult | None], ...] = (
     _phase_validate,
     _phase_reread_arcs,
     _phase_detect_edits,

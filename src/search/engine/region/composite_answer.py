@@ -4,7 +4,7 @@ reads a composite.
 A composite answer is minted as the composite (`spec_build.build_spec(composite=)`,
 `scope.composite.CompositeMint`) over the read its elected reading names, so the one table that
 read resolved previews nothing of the composite. Its preview reads each component identity
-(`dfo_data_tools.indexes.code_index.model.composites.component_identities`) with `resolve_spec_resubmit`, which elects
+(`dfo_data_tools.indexes.code_index.model.composites.component_identities`) with `resolve_definition`, which elects
 its members as the mint does and scopes its reads to the provenance it binds, in worker threads
 that run together. Each component read embeds its preview
 (`include_observations`), elects under the component's window and reads rows in the
@@ -37,7 +37,7 @@ composite over that identity and reads its components (`CompositePreview`). Any 
 whose read plan the merge rebuilds in memory reads that plan (`PlanPreview`), so its preview and
 its download come from one plan, and the rest take one resubmit of the merged identity
 (`IdentityPreview`). A component read and a resubmitted
-merged read are both `_resubmit_preview`, so they elect, cap and fail alike.
+merged read are both `_definition_preview`, so they elect, cap and fail alike.
 """
 
 from __future__ import annotations
@@ -127,13 +127,13 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine.envelope import now_ms
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _attach_observations,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
 )
@@ -176,7 +176,7 @@ stated once over the composed preview (`dispatch._deflator_projected_warning`)."
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ComponentReads:
     """The request's clients, coverage snapshot, catalogue and deadline that every resubmit
-    preview runs on (`_resubmit_preview`), a composite's component read and a merged
+    preview runs on (`_definition_preview`), a composite's component read and a merged
     answer's read alike. Each
     door builds them once for its request and passes them to `conjoin.combine_regions` for a
     merge's read.
@@ -184,7 +184,7 @@ class ComponentReads:
     `catalogue` is the request's catalogue before any part narrows it to its source scope
     (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`). The composite's served years (`composite_served`) and
     its component reads read through it, so a component's pin
-    (`resubmit_request.pinned_provenance_scope`) is the only scope its reads take."""
+    (`definition_request.pinned_provenance_scope`) is the only scope its reads take."""
 
     identity_version: IdentityVersion
     graph: EngineGraphClient
@@ -239,7 +239,7 @@ async def read_composite_preview(
 
     The reads run together, each using a permit from `semaphore` when one is given.
     Cancelling the caller cancels every read still running. A component whose read is lost
-    (`_resubmit_preview`) leaves its years out (`compose_observations`) and raises a warning
+    (`_definition_preview`) leaves its years out (`compose_observations`) and raises a warning
     naming its role (`_read_component`), as a single answer's preview read turns a failed
     read into an omission (`observations.fetch`). A component whose answer stands on less
     than a later request may read (`RegionResult.degraded`) notes a degraded read. Any other
@@ -288,11 +288,11 @@ async def _read_component(
     semaphore: asyncio.Semaphore | None,
 ) -> _ComponentPreview:
     """The preview `item`'s component answer embeds and its preview warnings
-    (`_resubmit_preview`), elected under the identity and read in the years
+    (`_definition_preview`), elected under the identity and read in the years
     `component_preview` names, or None and a warning naming the component's role when its
     read was lost (`_missing`)."""
     document, years = component_preview(item)
-    read = await _resubmit_preview(
+    read = await _definition_preview(
         BaseIdentity.model_validate(document),
         groups,
         reads=reads,
@@ -565,7 +565,7 @@ class _LostRead:
         return omitted_observations(reason, message), (self.warning(message),)
 
 
-async def _resubmit_preview(
+async def _definition_preview(
     identity: BaseIdentity,
     groups: Mapping[EntityRoleKey, EntityGroup] | None,
     *,
@@ -599,7 +599,7 @@ def _embedded_preview(
     region: RegionResult | _LostRead, years: frozenset[int] | None
 ) -> tuple[SpecObservations, tuple[Warning, ...]] | _LostRead:
     """The preview `region`, an answer read in `years`, embeds and its preview warnings
-    (`_resubmit_preview`)."""
+    (`_definition_preview`)."""
     if isinstance(region, _LostRead):
         return region
     observations = region.spec.resolved.observations
@@ -625,13 +625,13 @@ async def _resubmit(
     observations: bool,
 ) -> RegionResult | _LostRead:
     """The definite answer a resubmit of `identity` posting `groups` resolves, built
-    and read with `resolve_spec_resubmit` in a worker thread (`_resolve_component`) through
+    and read with `resolve_definition` in a worker thread (`_resolve_component`) through
     `reads.catalogue` under `reads.options`, embedding its preview where `observations` is set and reading no row
     otherwise, using a permit from `semaphore` when one is given. Its Spec states the
     continuation its read plan serves in `years` (`EngineOptions.preview_years`) where set.
     Each role `populations`
     lists, the roles a component binds to a population (`ComponentIdentity.populations`),
-    reads as open within it (`ResubmitIdentityPayload.populations`).
+    reads as open within it (`DefinitionPayload.populations`).
 
     A read lost to `degraded_reads.LOST_READ_ERRORS` is noted (`note_lost_read`, so a read cut
     by its enclosing budget is noted as cut and leaves the request unstorable), logged under
@@ -711,14 +711,14 @@ def _resolve_component(
     """The resubmit of `identity` posting `groups`. It runs in a worker thread, so building the
     payload keeps off the event loop."""
     identity = legacy_read_identity(identity)
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups=None
         if groups is None
         else region_groups(groups, identity, index=get_index()),
         populations=dict(populations or {}),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version=reads.identity_version,
         inp=payload,
         graph=reads.graph,
@@ -776,7 +776,7 @@ class CompositePreview:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class IdentityPreview:
     """Single-table `spec`'s preview, still to be read (`RegionResult.pending_preview`) as a
-    resubmit of its identity and entity groups (`_resubmit_preview`). A lost read previews its omission under the lost read's code
+    resubmit of its identity and entity groups (`_definition_preview`). A lost read previews its omission under the lost read's code
     and warns under it."""
 
     spec: Spec
@@ -789,7 +789,7 @@ class IdentityPreview:
         groups = cast(
             "Mapping[EntityRoleKey, EntityGroup] | None", self.spec.resolved.entity_groups
         )
-        read = await _resubmit_preview(
+        read = await _definition_preview(
             self.spec.definition.identity,
             groups,
             reads=self.reads,

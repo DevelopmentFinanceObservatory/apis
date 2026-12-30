@@ -9,8 +9,8 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import standard_resolve
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     destination_entity,
@@ -131,13 +131,13 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
         )
 
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
@@ -169,7 +169,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
@@ -180,7 +180,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             [(sv_dcid, "f1", "country/USA", "country/KEN", [2020])],
             role_names={sv_dcid: RoleNames(donor="provider", recipient="recipient")},
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
@@ -211,13 +211,13 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
         )
 
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),

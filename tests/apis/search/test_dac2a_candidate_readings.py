@@ -79,13 +79,13 @@ from tests.apis.search.test_dac2a_destination_populations import (
     base_identity,
     conversion_doubles,
     counted,
+    definition_request,
     fake_sdmx,
     fresh_request,
     in_unit,
     offer_the_bilateral_composite,
     patched_coverage,
     resolve_resubmit,
-    resubmit_request,
     shared_fields,
     table_reads,
 )
@@ -298,7 +298,7 @@ def test_each_candidate_converts_the_years_its_resubmit_does(
         candidates = answered(asked)
         assert isinstance(candidates, CandidatesPart), candidates
         specs = candidates.candidates.specs
-        again = [answered(resubmit_request(spec.definition.identity)) for spec in specs]
+        again = [answered(definition_request(spec.definition.identity)) for spec in specs]
 
     assert len(specs) == 2
     for spec, posted in zip(specs, again, strict=True):

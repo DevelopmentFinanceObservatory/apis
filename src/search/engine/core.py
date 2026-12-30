@@ -94,7 +94,7 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.entry import dataset_resubmit, parsed, raw_text
+from search.engine.entry import described_dataset, parsed, raw_text
 from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import ReaderNote, expected_reader
@@ -567,7 +567,7 @@ def request_budget(*, kind: str) -> RequestBudget:
 
     A described dataset (``dataset_resubmit``) whose member walk runs its full read reads
     until ``resubmit_full_read_timeout_s`` from the start
-    (``dataset_resubmit.full_read_deadline_for``), so its grace runs from then.
+    (``described_dataset.full_read_deadline_for``), so its grace runs from then.
     """
     start_ms = now_ms()
     settings = config.settings()
@@ -857,7 +857,7 @@ async def _resolve_pipeline_events(
     SDMX, materialise clients, and the rate cache reach entry handlers and
     variable fan-out. Resolvers and admissions handle named entities.
     A ``DescribeRequest``'s stored dataset reads its definition's dcids and bypasses recall
-    (``entry.dataset_resubmit``).
+    (``entry.described_dataset``).
 
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
     resolved. The raw-text and parsed branches use it. Its outcome is request-local, while
@@ -935,7 +935,7 @@ async def _resolve_pipeline_events(
     )
 
     if isinstance(inp, DescribeInput):
-        described = dataset_resubmit.handle(
+        described = described_dataset.handle(
             inp,
             graph=graph,
             sdmx=sdmx,

@@ -30,7 +30,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasurePartitionLabel,
     MeasureValueRow,
 )
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.test_resubmit_promote_elected_unit_narrowing import (
@@ -77,9 +77,7 @@ def _resolve(prices: Literal["current", "constant"] | None, *, deflated: bool) -
         }
     )
     resubmit = fixture.__class__(
-        inp=ResubmitIdentityPayload(
-            identity=fixture.inp.identity.model_copy(update={"facets": facets})
-        ),
+        inp=DefinitionPayload(identity=fixture.inp.identity.model_copy(update={"facets": facets})),
         graph=fixture.graph,
         sdmx=fixture.sdmx,
         coverage=fixture.coverage,
@@ -195,7 +193,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     )
     fixture = conversion_resubmit(currency="USD")
     resubmit = fixture.__class__(
-        inp=ResubmitIdentityPayload(identity=option.definition.identity),
+        inp=DefinitionPayload(identity=option.definition.identity),
         graph=fixture.graph,
         sdmx=fixture.sdmx,
         coverage=fixture.coverage,

@@ -12,8 +12,8 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.facet_refusals import candidate_facet_refusal
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
@@ -123,10 +123,10 @@ def _resubmit(obs: dict, facets: dict):
     }
     entities = [subject_entity(_ENTITY)]
     base_identity = make_identity(_SHAPE, slots=[_HOW_SET_SLOT], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(update={"facets": facets}),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -213,12 +213,12 @@ def test_single_stat_var_behavior_unaffected_by_the_per_sv_check():
     entities = [subject_entity(_ENTITY)]
     value_slot_a = _value_slot("how", _PROP, "financing source", _VAL_A, _VAL_A)
     base_identity = make_identity(_SHAPE, slots=[value_slot_a], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"measurementMethod": IdentityBindingValue(ref="GrossDisbursement")}}
         ),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
