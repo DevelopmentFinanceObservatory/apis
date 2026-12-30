@@ -381,7 +381,8 @@ def _original_frame(
     try:
         return _read_original(saved_on, drawn=drawn, enrichment=enrichment)
     except OriginalUnread:
-        if saved_on.settled:
+        # V1 draws the values that are left too, once its frame of a calculation is gone.
+        if saved_on.settled or saved_on.frame.spec_id.startswith("ops_"):
             return None
         raise
 

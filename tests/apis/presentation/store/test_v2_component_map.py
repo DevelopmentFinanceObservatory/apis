@@ -1699,7 +1699,8 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentati
     _latest(store, _OTHER)
     _card_revision(presentation, 1, saved[1], dataset=saved[0])
     _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
-    _map(presentation, store, copies)
+    values = {"columns": [], "rows": [], "labels": {}}
+    _map(presentation, store, copies, originals=lambda _: values)
     page = mapping.mapped_component_id(presentation, "liveOneA")
     _latest(store, _DERIVED)
     with presentation.transaction() as tx:
@@ -1712,7 +1713,10 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentati
     assert [(o.old_id, o.result) for o in result.outcomes] == [("liveOneA", "mapped")]
     assert result.awaited == frozenset()
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
-    assert _bars(presentation)[0]["drawn_on"] == _OTHER
+    slot = _bars(presentation)[0]
+    assert slot["drawn_on"] == _OTHER
+    # V1's frame can be gone by then.
+    assert slot["editing_state"][ORIGINAL_VALUES] == values
 
 
 def _bars(presentation):
@@ -1722,7 +1726,7 @@ def _bars(presentation):
             "SELECT r.editing_state, c.drawn_on FROM presentation.v2_component_map m "
             "JOIN presentation.v2_component c ON c.id = m.comp_id "
             "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
-            "WHERE m.kind IN ('slot', 'component') ORDER BY m.kind DESC"
+            "WHERE m.kind IN ('slot', 'component') ORDER BY m.kind DESC, r.revision DESC"
         )
 
 
