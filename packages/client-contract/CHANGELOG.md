@@ -8,13 +8,12 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 
 - The contract of `/api/v1`: `served/`, `scenarios/`, `scenarios-v2/`, `scenario-source.json`, `scenario.schema.json`, `strict-fields.json` and `strict-fields.schema.json`, and their accessors `openapi`, `served_source`, `scenarios`, `scenario_schema`, `strict_fields` and `strict_fields_schema`. This breaks a reader of those files, so the package moves to 0.2.0.
 - The `scenario` member of each example in `refs/`.
-- The 106 rows of `actions.json` whose code no `/v2`, `/v`, platform or website proxy reply carries.
+- The 106 rows of `actions.json` whose code no `/v2`, `/v` or platform reply carries.
 - The `analysis-summary` rule and its vectors, and everything `analysis_summary` built or checked with them: `bounded_summary`, `check_wire_summary`, `bounded_summary_schema` and the summary tables. No `/v2` answer states a bounded summary. The module keeps the list limits `LIST_CAP` (20) and `NAMED_CAP` (5).
-
 
 ### Changed
 
-- `gap_kind` moves from `scenario.schema.json` to `actions.schema.json#/$defs/gap_kind`, which the provenance and saved-file schemas reference. The error and warning classes move to `client-codes.schema.json#/$defs/error_class`.
+- `gap_kind` moves from `scenario.schema.json` to `actions.schema.json#/$defs/gap_kind`, which the provenance and saved-file schemas reference. The classes that a client raises move to `client-codes.schema.json#/$defs/error_class`.
 - `rules/base-url.json` gains seven vectors with `/v2` paths.
 - `stored-versions.schema.json` takes `format_version` 2, a check of `/v2`, whose heads can name a calculation by its `ops_` id. Format 1 keeps `spec_` ids only.
 - The served schema's `ObservationsOmission.reason` gains `observations_withdrawn` and `withdrawal_check_failed`.

@@ -418,7 +418,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         (
             "client-codes.json",
             _set_action("answer_declined", **{"class": "SearchWarning"}),
-            "raises 'SearchWarning', a class no client has",
+            "raises 'SearchWarning', a class no client code raises",
         ),
         (
             "client-codes.json",
@@ -629,7 +629,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         (
             "client-codes.schema.json",
             lambda doc: doc["$defs"]["error_class"]["enum"].remove("BundleError"),
-            "'hash_mismatch' raises 'BundleError', a class no client has",
+            "'hash_mismatch' raises 'BundleError', a class no client code raises",
         ),
         (
             _SAVED,

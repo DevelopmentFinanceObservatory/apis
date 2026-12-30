@@ -294,7 +294,7 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
 
 
 def error_classes(client_codes_schema: Mapping[str, Any]) -> list[str]:
-    """The error and warning classes a client has."""
+    """The classes of the errors a client raises, and of the two warnings a strict call raises."""
     return client_codes_schema["$defs"]["error_class"]["enum"]
 
 
@@ -320,7 +320,7 @@ def _check_client_codes(
     # A warning raised under strict carries the server's code.
     known = {*classes, BY_STATUS} - set(WARNING_CLASSES)
     problems.extend(
-        f"client-codes.json: {row['code']!r} raises {row['class']!r}, a class no client has"
+        f"client-codes.json: {row['code']!r} raises {row['class']!r}, a class no client code raises"
         for row in document["codes"]
         if row["class"] not in known
     )

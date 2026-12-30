@@ -60,7 +60,7 @@
   },
   "$defs": {
     "error_class": {
-      "description": "The error and warning classes a client has.",
+      "description": "The classes of the errors that a client raises, and of the two warnings that a strict call raises.",
       "enum": [
         "InvalidRequestError",
         "NotFoundError",
