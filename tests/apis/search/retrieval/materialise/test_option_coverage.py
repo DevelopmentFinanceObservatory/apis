@@ -710,7 +710,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
 
     async def _body():
         kinds: list[str] = []
-        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+        with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
             async for ev in resolve_events(
                 ResolveRequest(
                     input=RawTextInput(query="fertility rate in Kenya"),
@@ -788,7 +788,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
@@ -863,7 +863,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
         assert not pending, f"Orphaned tasks remain: {pending}"
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
@@ -923,7 +923,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
             "'probed, nothing found' via a warning on the terminal event"
         )
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 

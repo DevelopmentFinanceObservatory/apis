@@ -9,15 +9,12 @@ lapses short of 12 months after the last answer. A row's payload is the canonica
 whose hash is its key: at identity version 2 the public form `/v2` reads. A write replaces a
 stored payload that differs, so a row stored in another form is repaired the next time an answer
 names its dataset. `repair_definition_rows` rewrites an identity version 2 row whose canonical
-form hashes to its key to that form and deletes the rows that define no dataset. The
-memo's cleanup leaves the rows alone:
-`answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
-because they have no question and name no dataset in `datasets`. The daily delete of unused
-definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
-unused definitions. A `/v2` read route serves a dataset from its row on a registry miss and
-writes nothing (`dfo_apis.v2.known.known_definition`). A request that needs a registry row
-promotes it (`dfo_apis.v2.builds.stored_dataset`). Route 4 writes the row of every dataset id
-an event names before it sends the event (`dfo_apis.v2.naming`).
+form hashes to its key to that form and deletes the rows that define no dataset. The daily delete
+of unused definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows
+of unused definitions. A `/v2` read route serves a dataset from its row on a registry miss and
+writes nothing (`dfo_apis.v2.known.known_definition`). A request that needs a registry row promotes
+it (`dfo_apis.v2.builds.stored_dataset`). Route 4 writes the row of every dataset id an event names
+before it sends the event (`dfo_apis.v2.naming`).
 
 A write given a deadline runs its statement under a `statement_timeout` of the time that
 deadline leaves, and is not started past it (`bound_statement`). Route 4 passes its answer's

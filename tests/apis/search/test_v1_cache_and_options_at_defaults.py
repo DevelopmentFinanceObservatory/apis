@@ -115,7 +115,7 @@ def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
 
 
 def test_an_entry_stored_without_row_identities_never_serves_a_process_that_mounts_v2():
-    """The scope both layers and the durable memo key on names the stored identities, and only
+    """The scope both layers key on names the stored identities, and only
     where the entry keeps them, so a process without `/v2` keys as it would without the member."""
     alone, shared = make_scope(_new_cache()), make_scope(_cache_shared_with_v2())
     assert alone._scope is not None

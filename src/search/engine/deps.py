@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -147,7 +147,6 @@ class PipelineDeps(TypedDict):
     place_options_pool: PlaceOptionsPool | None
     shared_skills_index: SharedSkillsIndex | None
     response_cache: ResponseCache | None
-    shared_memo_loop: NotRequired[bool]
     generation: GenerationProvider
 
 
@@ -155,9 +154,9 @@ def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
     """The clients, caches and memos one resolve run reads from `deps`.
 
     An `uncached` run, which measures a first-time run, reads and writes no LLM memo or
-    cached response. A durable response cache shares one memo loop.
+    cached response.
     """
-    bound: PipelineDeps = {
+    return {
         "graph": deps.graph,
         "resolver": deps.resolver,
         "admission": deps.admission,
@@ -172,9 +171,6 @@ def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
         "response_cache": None if uncached else deps.response_cache,
         "generation": deps.generation,
     }
-    if getattr(deps.response_cache, "durable", None) is not None:
-        bound["shared_memo_loop"] = True
-    return bound
 
 
 async def refresh_generation(deps: SearchDeps) -> int:

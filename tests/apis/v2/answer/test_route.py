@@ -46,7 +46,6 @@ from dfo_apis.search.models.spec.observations import (
 )
 from dfo_apis.search.runtime.answer_profile import API, current
 from dfo_apis.search.runtime.clients.spend import active_scope
-from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.withheld_rows import WithheldRows
@@ -74,7 +73,6 @@ from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
-from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
@@ -126,11 +124,6 @@ class SpendingLLM:
     def __init__(self, inner: object) -> None:
         self.inner = inner
 
-    @property
-    def model_name(self) -> str:
-        """The inner client's pin, which the durable memo keys an injected client by."""
-        return self.inner.model_name  # type: ignore[attr-defined]
-
     async def generate_structured(self, *, prompt: str, system: str, schema):
         scope = active_scope()
         if scope is not None:
@@ -165,15 +158,11 @@ and stays storable."""
 def _cell(
     *,
     llm: object | None = None,
-    durable: Rows | None = None,
+    cache: ResponseCache | None = None,
     withdrawn: WithdrawnReader | None = None,
     graph: FakeGraph | None = None,
 ) -> SearchDepsCell:
     graph = graph or FakeGraph()
-    cache = None
-    if durable is not None:
-        cache = ResponseCache()
-        cache.durable = Memo(durable)
     if llm is None:
         llm = PinnedReader()
     deps = search_deps(
@@ -221,7 +210,7 @@ def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | N
 
 @contextmanager
 def _pinned_date() -> Iterator[None]:
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         yield
 
 
@@ -861,16 +850,16 @@ def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     assert ledgers[1].counted == ledgers[2].counted == []
 
 
-def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
-    """The real engine over the durable memo double: the run finishes after the client has
-    gone, writes every row the answer names, and stores the answer in the memo."""
-    rows = Rows()
+def test_a_client_that_leaves_mid_run_still_gets_its_rows_written_and_its_answer_cached():
+    """The real engine over a response cache: the run finishes after the client has gone,
+    writes every row the answer names, and stores the answer in the cache."""
+    cache = ResponseCache()
     definitions = Definitions()
     ledger = Ledger()
 
     async def run() -> Reply:
         reply = await call(
-            _app(_services(definitions, ledger), _cell(durable=rows)),
+            _app(_services(definitions, ledger), _cell(cache=cache)),
             {"question": QUERY_A},
             sse=True,
             leave_after="accepted",
@@ -883,7 +872,7 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
         reply = asyncio.run(run())
     assert [kind for kind, _ in reply.events()] == ["accepted"]
     assert definitions.written
-    assert rows.writes
+    assert cache.stats().entries
     # Each part was counted before its event left, and no `part` frame was sent.
     assert ledger.counted
     assert ledger.charged == 0
@@ -1036,29 +1025,29 @@ def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
     assert definitions.calls == []
 
 
-def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
-    """A question the durable memo holds makes no model call, so it reserves nothing and is
-    answered with the anonymous share spent; the same question with an empty memo is
+def test_a_cache_hit_is_answered_while_the_anonymous_share_is_spent():
+    """A question the response cache holds makes no model call, so it reserves nothing and is
+    answered with the anonymous share spent; the same question with an empty cache is
     refused."""
     spent = Ledger(
         refusal=SpendExhausted(
             share=Share.ANONYMOUS, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
         )
     )
-    rows = Rows()
+    held = ResponseCache()
 
-    def cell(durable: Rows) -> SearchDepsCell:
+    def cell(cache: ResponseCache) -> SearchDepsCell:
         llm = PinnedReader()
-        return _cell(llm=SpendingLLM(llm), durable=durable)
+        return _cell(llm=SpendingLLM(llm), cache=cache)
 
     async def run() -> tuple[Reply, Reply, Reply]:
         stored = await call(
-            _app(_services(Definitions(), Ledger()), cell(rows)), {"question": QUERY_A}
+            _app(_services(Definitions(), Ledger()), cell(held)), {"question": QUERY_A}
         )
         await _drained()
-        hit = await call(_app(_services(Definitions(), spent), cell(rows)), {"question": QUERY_A})
+        hit = await call(_app(_services(Definitions(), spent), cell(held)), {"question": QUERY_A})
         miss = await call(
-            _app(_services(Definitions(), spent), cell(Rows())), {"question": QUERY_A}
+            _app(_services(Definitions(), spent), cell(ResponseCache())), {"question": QUERY_A}
         )
         await _drained()
         return stored, hit, miss
@@ -1066,7 +1055,7 @@ def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
     with _pinned_date():
         stored, hit, miss = asyncio.run(run())
     assert stored.status == 200
-    assert rows.writes
+    assert held.stats().entries
     assert hit.status == 200
     assert hit.json()["parts"] == stored.json()["parts"]
     assert miss.status == 503

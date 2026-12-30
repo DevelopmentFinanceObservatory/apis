@@ -902,7 +902,7 @@ def frozen_monotonic_clock(monkeypatch) -> FakeClock:
 
 
 def run_pinned(coro):
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(coro)
 
 
@@ -1237,7 +1237,7 @@ def _materialise_graph(
 def _offline(pac: bool | None) -> Iterator[None]:
     """Pin the extraction date, so fixture keys stay stable across calendar days, and set
     `seam_default` to `pac` when given."""
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         if pac is None:
             yield
             return
