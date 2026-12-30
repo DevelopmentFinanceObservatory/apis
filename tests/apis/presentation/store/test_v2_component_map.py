@@ -1705,6 +1705,7 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentati
     _latest(store, _DERIVED)
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.share SET owner = 'another' WHERE id = 'liveOneA'")
+    _share(presentation, "liveOneA", revision=2, mode="live", dataset=saved[0], version=saved[1])
 
     def differs(*_, **__):
         raise mapping.MappingDeferred("values_differ", "a value differs")
