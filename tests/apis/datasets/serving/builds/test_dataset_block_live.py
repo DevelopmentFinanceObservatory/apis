@@ -21,6 +21,7 @@ from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
@@ -450,14 +451,22 @@ def test_a_lift_says_whether_a_build_would_make_the_withdrawn_version(
     assert ("release_unread" in line) == (served is None)
 
 
-def test_the_live_refresh_builds_no_blocked_dataset(store, jobs, buckets):
+def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
     assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == [(dataset, "latest")]
+    # So is one that a live card's calculation waits for, but not soon after the build failed.
+    queued = FakeTaskClient()
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    _sql("UPDATE datasets.operation SET state = 'failed' WHERE state = 'pending'")
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
+    _sql("UPDATE datasets.operation SET updated_at = now() - interval '2 hours'")
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     _take_down(store, buckets)
 
     assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
 
 
 # v1 versions, whose ids are digests of their rows alone.
