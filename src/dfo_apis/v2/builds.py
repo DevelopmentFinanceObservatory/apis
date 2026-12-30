@@ -18,7 +18,8 @@
    after the `308`. A named version with no row of either answers `404 version_unknown`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
-   builds, in a separate transaction, so a request answered with a `410` records it too and a
+   builds, in the transaction that judges the latest version. The `410` is raised once that
+   transaction has committed, so a request answered with one records its use too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
    latest version is served at once (`Served`) while no build of it is due
    (`staleness.judge`) and the version has not
@@ -32,6 +33,15 @@
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so a
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
+   A dataset with no version to serve whose build was refused once it had read its source, for a
+   withdrawn version or for a source row that an operator named, answers the same `410` for 15
+   minutes with no build, unless the refusal ends or a newer graph release serves before that
+   (`refused_reads.standing_refusal`). A latest version that is withdrawn or has a named row itself
+   is none to serve once a named row refused its next build. The latest version of a base dataset
+   without such a row is given again where only newer data are due, and the next build is due 15
+   minutes later (`publication.sound_head`). A calculation refused for a named row answers the `410`,
+   and is built again once an input it follows has another version, or is due a build
+   that is not refused itself.
    While a source is down, a build that only newer data ask for gives the latest version again, with
    the warning `not_refreshed` (`staleness.not_refreshed`), and the next is due 15 minutes later.
 
@@ -116,7 +126,8 @@
    dispatched, and so is a queued background build a foreground request raised to the default
    queue. Any other joined job goes through its recovery.
 
-The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
+The route then waits on the job (`jobs.wait_for_job`), which the end of an inline build wakes
+(`InlineRun.ended_event`), to a deadline taken before step 1, unless
 the request has
 `"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`). The caller
 already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
@@ -151,6 +162,7 @@ hands its job off then. A request cancelled before its build started never reach
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import threading
@@ -191,7 +203,9 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
+from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
+    Judgement,
     ServingRelease,
     judge,
     lacks_only_newer_data,
@@ -215,7 +229,7 @@ from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
@@ -285,8 +299,9 @@ class InlineRun:
     """An inline build a request started, until the `time.monotonic` `deadline` of the
     request's wait. Setting `stop` stops the build at its next chunk before then. `priority`
     is the one its job takes at hand-off: `background` for an anonymous request, else `None`,
-    which keeps the job's own. A module-mode build runs on `thread`; a class-mode build sets
-    `ended` once it has ended and returned its seat."""
+    which keeps the job's own. `ended` is set once the build has ended, however it did, and
+    returned its slot or seat (`finish`). A module-mode build runs on `thread`, which ends just
+    after that."""
 
     job: Job
     deadline: float
@@ -294,6 +309,30 @@ class InlineRun:
     stop: threading.Event = field(default_factory=threading.Event)
     ended: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
+    _wake: Callable[[], None] | None = None
+
+    def finish(self) -> None:
+        """Record that the build has ended, and wake the request that waits for it."""
+        self.ended.set()
+        if (wake := self._wake) is not None:
+            wake()
+
+    def ended_event(self) -> asyncio.Event:
+        """An event of the running loop that is set once the build has ended, at once when it
+        already has."""
+        loop, event = asyncio.get_running_loop(), asyncio.Event()
+
+        def wake() -> None:
+            # The loop is closed when the process stopped before the build did.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(event.set)
+
+        # `finish` sets `ended` and then reads `_wake`, so whichever runs first, one of the two
+        # sets the event.
+        self._wake = wake
+        if self.ended.is_set():
+            event.set()
+        return event
 
     def stopped(self) -> bool:
         """Whether the build must stop: the route stopped it, or the wait deadline passed."""
@@ -453,7 +492,10 @@ def _start_inline(runtime: DatasetsRuntime, run: InlineRun) -> None:
         try:
             _inline_build(runtime, run)
         finally:
-            runtime.slots.release()
+            try:
+                runtime.slots.release()
+            finally:
+                run.finish()
 
     context = contextvars.copy_context()
     run.thread = threading.Thread(
@@ -464,7 +506,7 @@ def _start_inline(runtime: DatasetsRuntime, run: InlineRun) -> None:
     except BaseException:
         run.thread = None
         runtime.slots.release()
-        run.ended.set()
+        run.finish()
         raise
 
 
@@ -583,7 +625,7 @@ def _job_for(
                     transferred,
                     lambda: _inline_build(runtime, run),
                     refuse=lambda: class_full(WorkClass.build),
-                    on_done=run.ended.set,
+                    on_done=run.finish,
                 )
             else:
                 _start_inline(runtime, run)
@@ -687,7 +729,8 @@ def end_inline(runtime: DatasetsRuntime, run: InlineRun, job: Job) -> Job:
     stop the build, which hands its own job off (`_hand_off`), wait up to
     `INLINE_STOP_SECONDS` for it to end, and return the job as it then stands. A build that
     would have finished inside that bound is stopped all the same, so the worker builds it
-    again. A store that does not answer leaves `job`."""
+    again. A job last read as succeeded or failed is final and is not read again. A store that
+    does not answer leaves `job`."""
     run.stop.set()
     if not run.wait_ended(INLINE_STOP_SECONDS):
         logger.warning(
@@ -696,6 +739,8 @@ def end_inline(runtime: DatasetsRuntime, run: InlineRun, job: Job) -> Job:
             job.id,
             INLINE_STOP_SECONDS,
         )
+    if job.status in ("succeeded", "failed"):
+        return job
     try:
         current = runtime.job_store.get(job.id)
     except DatasetsStoreUnavailable:
@@ -749,15 +794,27 @@ def _admitted_job(
     queue: bool,
 ) -> Served | tuple[Job, InlineRun | None]:
     """Admit the build and create or join its job (`_job_for`), or serve the stored version while a
-    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset answers first,
-    from the store alone, so its requests read no graph and leave no job. `cost` is the one an
+    source that the estimate reads is down (`_kept_through_outage`). A blocked dataset, and one whose
+    last build was refused for what it read while that refusal stands (`standing_refusal`), answer
+    first, from the store alone, so their requests read no graph and leave no job. `cost` is the one an
     earlier try of the request was admitted at, `None` on its first, and `queue` is as `_job_for`
     takes it."""
     with runtime.request_scope():
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             refusal = build_refusal(tx, dataset_id)
-        if refusal is not None:
-            raise stored_problem(refusal.problem)
+            problem = (
+                standing_refusal(
+                    tx,
+                    dataset_id,
+                    mode=mode,
+                    build_rule=runtime.build_rule,
+                    serving=ServingRelease.of(current_release()),
+                )
+                if refusal is None
+                else refusal.problem
+            )
+        if problem is not None:
+            raise stored_problem(problem)
         if cost is None:
             try:
                 cost = _estimate(runtime, dataset_id, recorded)
@@ -916,6 +973,29 @@ def quarantined(dataset_id: str) -> ProblemError:
     )
 
 
+def _standing(tx: Transaction, dataset_id: str) -> KnownDataset | None:
+    """The registered dataset `dataset_id`, or `None` when the registry does not record it or its
+    dataset row was removed (`known.dataset_stands`).
+
+    Raises:
+        DatasetMoved: the id map has `dataset_id`.
+    """
+    found = registered_dataset(tx, dataset_id)
+    return found if found is not None and dataset_stands(tx, found) else None
+
+
+def _promoted(store: DatasetStore, dataset_id: str) -> KnownDataset:
+    """The dataset `dataset_id`, registered from its definition row (`promote_definition`).
+
+    Raises:
+        ProblemError: `dataset_unknown` when no row promotes, and as `promote_definition`.
+    """
+    identity_version = promote_definition(store, dataset_id)
+    if identity_version is None:
+        raise dataset_unknown(dataset_id)
+    return KnownDataset(id=dataset_id, identity_version=identity_version)
+
+
 def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     """The registered dataset `dataset_id`, promoting its definition row
     (`promote_definition`) when the registry does not record it or records an identity version
@@ -931,42 +1011,60 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     """
     try:
         with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
-            found = registered_dataset(tx, dataset_id)
-            if found is not None and not dataset_stands(tx, found):
-                found = None
+            found = _standing(tx, dataset_id)
     except PoolTimeoutError:
         raise _registry_unavailable() from None
-    if found is not None:
-        return found
-    identity_version = promote_definition(store, dataset_id)
-    if identity_version is None:
-        raise dataset_unknown(dataset_id)
-    return KnownDataset(id=dataset_id, identity_version=identity_version)
+    return _promoted(store, dataset_id) if found is None else found
+
+
+def _judged_use(tx: Transaction, dataset_id: str, *, serving: ServingRelease) -> Judgement | None:
+    """The judgement of the dataset's latest version (`staleness.judge`), `None` where it has
+    none, with the dataset's use recorded in `tx`. The use is written last, so the row's lock is
+    not held through the reads."""
+    head = v2_versions.get_head(tx, dataset_id)
+    judged = (
+        None
+        if head is None or head.dataset.latest_version is None
+        else judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
+    )
+    v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
+    return judged
 
 
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, its repair queued when one is due, the version a
-    rebuild names, or `None` when the request builds the latest version. The dataset's use is
-    committed in a separate transaction first, so the use is recorded even for a request
-    answered with a `410` or `404`. The serving release is read before the store transaction opens, so no release
-    binding runs while the transaction has a connection checked out."""
+    rebuild names, or `None` when the request builds the latest version. One transaction reads
+    whether the dataset is stored, judges its latest version and records its use
+    (`_judged_use`), and a refusal is raised after it commits, so the use is recorded even for a
+    request answered with a `410`. A dataset whose definition row this request promotes
+    (`_promoted`) is judged in a second one. A pool with no free connection for either is a
+    retryable `503`. The serving release is read before the store
+    transaction opens, so no release binding runs while the transaction has a connection checked
+    out."""
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
-    stored_dataset(runtime.store, dataset_id)
-    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with (
-        runtime.request_scope(),
-        phase("pg_version"),
-        runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
-    ):
-        head = v2_versions.get_head(tx, dataset_id)
-        if head is None or head.dataset.latest_version is None:
-            return None
-        judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
+    with runtime.request_scope():
+        try:
+            with (
+                phase("pg_version"),
+                runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+            ):
+                standing = _standing(tx, dataset_id)
+                judged = None if standing is None else _judged_use(tx, dataset_id, serving=serving)
+            if standing is None:
+                _promoted(runtime.store, dataset_id)
+                with (
+                    phase("pg_version"),
+                    runtime.store.transaction(deadline=bounded_deadline(None)) as tx,
+                ):
+                    judged = _judged_use(tx, dataset_id, serving=serving)
+        except PoolTimeoutError:
+            raise _registry_unavailable() from None
+    if judged is None:
+        return None
     if judged.due is not None and (judged.answers or judged.problem is not None):
         _queue_repair(runtime, dataset_id, mode=judged.due, keeps_head=judged.answers)
     if judged.problem is not None:

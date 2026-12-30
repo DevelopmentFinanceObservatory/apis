@@ -186,7 +186,7 @@ class PairPlan:
         window reduces them, walked once per catalogue."""
         basis = cut_basis()
         if (held := self._held.get(basis)) is None:
-            held = tuple(s for s in self.series if has_points(s.group, self.years))
+            held = tuple(s for s in self.series if s.has_points(self.years))
             self._held[basis] = held
         return held
 
@@ -271,7 +271,7 @@ class PairPlan:
             s
             for s in self.series
             if not s.unservable
-            and not has_points(s.group, self.years)
+            and not s.has_points(self.years)
             and has_points(s.candidates, self.years)
         )
 

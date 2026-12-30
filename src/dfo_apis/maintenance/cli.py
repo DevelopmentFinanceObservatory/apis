@@ -173,7 +173,9 @@ line, with the commands that close them, and exits 4 until `--accept-standing` n
 that is public already, that holds the rows of the version, or that a lift freed.
 `not_closed_accepted` gives the option that accepted each. A run that names a version freed by a lift or
 issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
-first run does. `/api` quotes
+first run does. That puts the source rows named for the version before back in force:
+`rows_in_force_again` has, by version, those `rows`, the `datasets` blocked again, and the `reason`
+the version was taken down for. The dry run has it too. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -200,6 +202,8 @@ and `next_build`: `same_withdrawn_version` when the release the job reads gives 
 revision the withdrawn version read, so a build makes that version again and is refused,
 `source_changed` when a source has another revision, which does not prove that the figures are
 gone, and `not_known` otherwise, as for a v1 version. `still_refused_by` names a block on a dataset it is derived from.
+`rows_still_withheld` has, by version, the rows that `admin withhold-rows` named for one of these
+versions and that a block of it on another dataset keeps in force, with those datasets in `blocked`.
 The withdrawals stay. The lift frees each id that a takedown closed because it was made from a
 version whose blocks are now all lifted, such as a cut of it. A version that was named, or an id
 that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` or
@@ -214,6 +218,25 @@ removes a share for good. Charts stay withdrawn when the takedown ran with
 DFO_TAKEDOWN_COMPONENTS on. An id closed for its rows by the takedown of a version of another
 dataset is freed by a lift of that dataset. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
 takedown of the dataset keeps closed.
+
+`admin withhold-rows cv_... (--rows=ROWS... | --clear) --by NAME [--apply]` runs by hand after a
+takedown (`dfo_apis.maintenance.withhold_rows`). A block stops the builds of what the dataset holds,
+and a question with another place or year reads the same wrong source row in another dataset. Each
+`--rows` names such rows, as `variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID`, of which only
+`variable` is required: a row matches when it has every one of the `nodes`, in any place or code
+column, and a period in the range. Write each `--rows=ROWS` as one word, since `gcloud run jobs
+execute` refuses an argument list in which one word, such as `--rows`, comes twice. `source` is
+a provenance, the id of a declared dataset, or that of a composite, which stands for the table of
+each of its components (`composites.can_be_from`). No build that reads one publishes, on `/v2` or `/api`, whatever
+its dataset, and neither does a calculation over a stored version that has one. It answers the
+`410` of the version taken down. This holds while a block of the version stands, so `admin
+lift-block` ends it. A run replaces all the rows named for the version before, and `--clear` names
+none. Its `datasets_rows_withheld` line, or `datasets_rows_withhold_planned` without `--apply`, has
+`variables_not_read` and `sources_not_read`, those the version's own record does not name, and
+`release_unread` when the graph release that tells the tables of a declared dataset could not be
+read. A version with no block that stands exits 1. So does a run that takes longer than the 25
+seconds a takedown has by default, its wait for the lock included: it wrote nothing, and its line
+has the lock in `waited_on`.
 
 `admin list-excluded-versions` runs by hand, once an exclusion of the origin registry is deployed
 and before the takedowns (`dfo_apis.maintenance.excluded_versions`). It writes nothing to a store
@@ -341,16 +364,17 @@ have a `Replayable` recipe, how many of those decompile, and the reasons of the 
 the settings `sweep` reads and the graph release settings.
 
 `admin migrate-pins [--dry-run] [--accept-shortfall CODE]...
-[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, once, when
-Presentation switches to v2 ids, after `admin load-id-map`. It
-keeps each version record with live `pin` or `presentation_draft` references as a v2
+[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand when
+Presentation switches to v2 ids, after `admin load-id-map`, and again for the pins v1 makes
+after that. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
 pin the unkept version row with a file job for its xlsx and its bundle and a
 `pinned_version_map` row from the v1 pair (old dataset, old `cv_`) to it, then keeps it with a
 `hold` row for the principal or component that made each pin, copying the files to the pinned
 bucket. `/v2` answers the old pair with a `308` to the kept version. The kept `cv_` is the one a v2 build of
-the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
+the same rows mints, and the pinned rows must give the old `cv_` under one of the two rules v1 has
+named versions by. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
 on. It writes one `datasets_pins_migrated` line with the count of each outcome and the pins
@@ -417,9 +441,10 @@ nothing. It refuses the export
 as the backfill does, then classes every pair of live pins, live references and the export: only
 `kept` passes, a kept version with a live `hold` row of each holder its citers need, no
 withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`
-and `holder_gone` are excluded by rule, and so are `requested_only`,
-`never_served` and `aged_out` when only the export lists the pair, `aged_out` only when `BUCKET`
-has no frame of it either. Any other class fails, `imported`, `v2_version` and `kept_unheld`
+and `holder_gone` are excluded by rule, and so are `requested_only` and
+`never_served` when only the export lists the pair, and `aged_out` when no pin with a live holder
+and no live share slot names it and neither its v1 record nor `BUCKET` has a frame of it. Any
+other class fails, `imported`, `v2_version` and `kept_unheld`
 among them until the backfill keeps the pair, and `v2_expired`, a version of its own dataset past
 its expiry that no backfill restores. An `--accept` passes one `v2_expired` pair by name and
 records the owner's reason; no other class can be accepted. It writes one
@@ -519,6 +544,8 @@ pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedow
 version withdraws it. It also names each takedown whose components are not all withdrawn, with
 the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
 `ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone.
+It deletes again each deleted account that still owns a component not withdrawn, or one whose
+withdrawal is not released (`accounts.finish_deletions`).
 `unfinished_takedowns` on the line below is `not checked` when the job has no Presentation
 database user or the search raised. It writes one `datasets_recovered` line after every step, with the
 finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
@@ -526,10 +553,11 @@ and inserted file jobs, the task lookups made, failed and denied, whether the bu
 run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the
 check found an object under a purged version or failed to list or read, a withdrawal has been
 `withdrawing` for more than 24 hours, completing the withdrawals failed, a revoked pair's
-version has no withdrawal, a component write could not be repaired, the legacy component
+version has no withdrawal, an account deletion failed again (`failed_account_deletions` on the
+`datasets_recovered` line), a component write could not be repaired, the legacy component
 mapping failed (`failed_legacy_mapping` on the `datasets_recovered` line), or any step raised.
 A step that raises writes one `datasets_maintenance_failed` `ERROR` line naming it, and the
-steps after it still run. That repair reads the
+steps after it still run. The deletions and the write repair read the
 Presentation store wherever the job has its database user, component routes mounted or not.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
@@ -1332,6 +1360,7 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.maintenance.withhold_rows import named_rows, withhold_rows_command
 from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_apis.stores.database.same_data import SEARCH_LIMIT
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
@@ -1359,8 +1388,13 @@ def _version_id(value: str) -> str:
     return value
 
 
+_ANALYSIS_VERSION = re.compile(r"ops_[0-9a-f]{6,64}@ocv_[0-9a-f]{6,64}")
+
+
 def _taken_version(value: str) -> str:
-    if VERSION_ID.fullmatch(value) is None and API_VERSION.fullmatch(value) is None:
+    """The version an `admin takedown` names. An analysis passes, since the run refuses it with the
+    versions it was computed from."""
+    if not any(each.fullmatch(value) for each in (VERSION_ID, API_VERSION, _ANALYSIS_VERSION)):
         raise argparse.ArgumentTypeError(f"{value!r} is neither a cv_ id nor spec_...@cv_...")
     return value
 
@@ -1520,7 +1554,8 @@ def build_parser() -> argparse.ArgumentParser:
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files; "
         "or, given as DATASET@VERSION, a version behind `/api` with every one of its dataset that "
-        "has its rows",
+        "has its rows. An analysis, `ops_...@ocv_...`, is refused with the versions it was computed "
+        "from, which close it",
     )
     takedown.add_argument("version", type=_taken_version, metavar="cv_... | DATASET@VERSION")
     takedown.add_argument(
@@ -1552,7 +1587,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--again",
         action="store_true",
         help="take down a version that a lift freed or a build issued again since an earlier "
-        "takedown; without this the run refuses one",
+        "takedown, and put the rows named for it back in force; without this the run refuses one",
     )
     takedown.add_argument(
         "--time-limit",
@@ -1642,6 +1677,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
     lift.set_defaults(run=lift_block_command)
+    withhold = admin_tasks.add_parser(
+        "withhold-rows", help="name the wrong source rows of a version taken down"
+    )
+    withhold.add_argument("version", type=_version_id, metavar="cv_...")
+    named = withhold.add_mutually_exclusive_group(required=True)
+    named.add_argument(
+        "--rows",
+        action="append",
+        default=[],
+        type=named_rows,
+        metavar="variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID",
+        help="rows that no build may read. Repeat it for each, since a run replaces them all, and "
+        "write each as one word, --rows=..., since the job refuses a word that comes twice",
+    )
+    named.add_argument("--clear", action="store_true", help="name none")
+    withhold.add_argument("--by", required=True, type=_words)
+    withhold.add_argument("--apply", action="store_true", help="store it; without this, a dry run")
+    withhold.set_defaults(run=withhold_rows_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)
@@ -1690,7 +1743,7 @@ def build_parser() -> argparse.ArgumentParser:
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
         help="keep every live pin as a v2 version in place, with a hold and a pinned map row; "
-        "run once, when Presentation switches to v2 ids",
+        "run when Presentation switches to v2 ids, and again for the pins v1 makes after that",
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
     migrate_pins.add_argument(

@@ -5,6 +5,8 @@ Multi-axis selection tests use the 18-candidate fixture in
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import (
@@ -101,7 +103,7 @@ def test_observation_series_facet_map_provenance_agrees_with_source_refs():
     assert series.facet["provenance"].ref == series.source_refs[0].ref
     assert series.facet["provenance"].documentation == series.source_refs[0].documentation
     assert series.facet["provenance"].documentation == (
-        f"/api/graph/documentation/{series.facet['provenance'].ref}"
+        f"/v2/graph/node/detail?id={quote(series.facet['provenance'].ref, safe='')}"
     )
     assert series.facet["measurementMethod"].documentation is None
 

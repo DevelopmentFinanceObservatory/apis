@@ -51,6 +51,8 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 logger = logging.getLogger(__name__)
 
+_TYPE_OF_ALONE: Final = ("typeOf",)
+
 _OBS_PROPERTIES_FOLLOWER_TIMEOUT_DETAIL = (
     "node_observation_properties_batch: declared-role refresh deadline elapsed waiting "
     "on the shared read"
@@ -130,6 +132,7 @@ class NodeArcReads:
         read_error_cls: ReadErrorFactory,
         deadline_error_cls: ReadErrorFactory,
         node_arc_chunk_size: int,
+        type_arc_chunk_size: int,
         node_arc_call_concurrency: int,
         node_arc_total_concurrency: int,
         node_arc_many_total_concurrency: int,
@@ -147,6 +150,7 @@ class NodeArcReads:
         self._read_error_cls = read_error_cls
         self._deadline_error_cls = deadline_error_cls
         self._node_arc_chunk_size = node_arc_chunk_size
+        self._type_arc_chunk_size = type_arc_chunk_size
         self._node_arc_call_concurrency = node_arc_call_concurrency
         self._single_arc_batch_chunk_size = single_arc_batch_chunk_size
         self._node_arc_batch_chunk_size = node_arc_batch_chunk_size
@@ -698,8 +702,9 @@ class NodeArcReads:
 
         The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
         and property. Repeated tokens or a token beyond `NODE_ARCS_MANY_MAX_PAGES` raise the read
-        error. Initial reads use `node_arc_chunk_size`, `node_arc_call_concurrency` and
-        `node_arc_many_total_concurrency`.
+        error, except that a continued initial read of `typeOf` alone for more than
+        `node_arc_chunk_size` dcids is read again in halves (`_post_node_arcs`). Initial reads use
+        `node_arc_chunk_size`, or `type_arc_chunk_size` for `typeOf` alone, with `node_arc_call_concurrency` and `node_arc_many_total_concurrency`.
 
         An empty result from a multi-dcid batch is read again alone (a probe). With
         `individual_probe_budget=None` every such dcid is probed. A positive budget first reads
@@ -1040,15 +1045,26 @@ class NodeArcReads:
         deadline: float | None,
         max_bytes: int | None = None,
     ) -> dict:
-        chunks = list(_chunked(dcids, self._node_arc_chunk_size))
+        # `max_bytes` caps each response, so a capped read keeps the smaller chunk.
+        types_alone = tuple(properties) == _TYPE_OF_ALONE and max_bytes is None
+        chunk_size = self._type_arc_chunk_size if types_alone else self._node_arc_chunk_size
+        chunks = list(_chunked(dcids, chunk_size))
         if len(chunks) <= 1:
             return self._post_node_arcs(
-                dcids, properties=properties, deadline=deadline, max_bytes=max_bytes
+                dcids,
+                properties=properties,
+                deadline=deadline,
+                max_bytes=max_bytes,
+                halve_continued=types_alone,
             )
 
         def _read_chunk(chunk: Sequence[str]) -> dict:
             return self._post_node_arcs(
-                chunk, properties=properties, deadline=deadline, max_bytes=max_bytes
+                chunk,
+                properties=properties,
+                deadline=deadline,
+                max_bytes=max_bytes,
+                halve_continued=types_alone,
             )
 
         merged: dict = {}
@@ -1072,8 +1088,12 @@ class NodeArcReads:
         properties: Sequence[str],
         deadline: float | None = None,
         max_bytes: int | None = None,
+        halve_continued: bool = False,
     ) -> dict:
-        """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. A
+        """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. The mixer
+        can repeat its continuation token for a page of types alone, so under `halve_continued` a
+        continuation for more than `node_arc_chunk_size` dcids discards the reply and reads the
+        dcids again as two halves. A
         front-door refusal on any page reads the dcids again as two halves
         (`read_refused_halves`), and a malformed page raises the read error
         (`_checked_node_page`). A dcid with an arc is recorded as a node of the graph once every
@@ -1093,11 +1113,29 @@ class NodeArcReads:
                 return self._transport.read_refused_halves(
                     dcids,
                     lambda part: self._post_node_arcs(
-                        part, properties=properties, deadline=deadline, max_bytes=max_bytes
+                        part,
+                        properties=properties,
+                        deadline=deadline,
+                        max_bytes=max_bytes,
+                        halve_continued=halve_continued,
                     ),
                 )
-            merge_node_arcs_page(merged, self._checked_node_page(body, dcids))
+            page = self._checked_node_page(body, dcids)
             next_token = body.get("nextToken")
+            if (
+                halve_continued
+                and next_token is not None
+                and len(dcids) > self._node_arc_chunk_size
+            ):
+                middle = len(dcids) // 2
+                halves = [
+                    self._post_node_arcs(
+                        part, properties=properties, deadline=deadline, halve_continued=True
+                    )
+                    for part in (dcids[:middle], dcids[middle:])
+                ]
+                return halves[0] | halves[1]
+            merge_node_arcs_page(merged, page)
             if next_token is not None and next_token == token:
                 stuck = GraphNotAdvancingError(
                     f"graph repeated the same nextToken paging arcs for {list(dcids)!r} "

@@ -99,6 +99,7 @@ from dfo_apis.presentation.store.v2_components import (
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
     removed_by_operator,
+    share_code_taken,
     slots_removed_by_operator,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
@@ -1062,6 +1063,8 @@ class LiveShareStore:
         with the digest ended."""
         for _ in range(1 if share_id is not None else MINT_ATTEMPTS):
             candidate = share_id if share_id is not None else self._mint_id()
+            if share_code_taken(tx, candidate):
+                continue
             in_use = False
             try:
                 row = tx.fetch_one(

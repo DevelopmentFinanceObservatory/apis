@@ -286,11 +286,17 @@ share, which the first members settle. A family can serve hundreds."""
 
 
 class _RendererFacts(BaseModel):
-    """What the sentence renderer reads of one Spec and the wire leaves out
-    (`ResolvedSpec.sentence_facts`, `ResolvedSpec.measure_label_named_values`)."""
+    """What the engine reads of one Spec of a restored answer and the wire leaves out: the facts
+    of the sentence renderer (`ResolvedSpec.sentence_facts`,
+    `ResolvedSpec.measure_label_named_values`), and in `variables`, sorted, every variable the
+    Spec serves (`ResolvedSpec.served_variables`), by which `withheld_previews.can_have_one` tells
+    whether a withheld source row can be in it. `variables` is None where they are not known, as
+    in an entry that does not state them. A field this model does not name is ignored, so an
+    entry with more facts loads."""
 
     sentence: SentenceFacts | None = None
     named_values: tuple[tuple[str, str], ...] = ()
+    variables: tuple[str, ...] | None = None
 
 
 _RENDERER_FACTS: TypeAdapter[list[_RendererFacts]] = TypeAdapter(list[_RendererFacts])
@@ -302,8 +308,9 @@ def _response_specs(response: ResolveResponse) -> Iterator[Spec]:
 
 def _with_renderer_facts(encoded: bytes, response: ResolveResponse) -> bytes:
     """`encoded`, one line of JSON, with a second line holding the `_RendererFacts` of every
-    Spec of `response` in `iter_response_specs` order, so a restored answer can be rendered
-    again (`withheld_figures`). A response with no Spec takes no second line."""
+    Spec of `response` in `iter_response_specs` order, so a restored answer can be compared with
+    the withheld source rows and rendered again (`withheld_figures`). A response with no Spec
+    takes no second line."""
     facts = []
     for spec in _response_specs(response):
         try:
@@ -312,8 +319,13 @@ def _with_renderer_facts(encoded: bytes, response: ResolveResponse) -> bytes:
             stated = None
         if stated is not None and len(stated.members) > _STORED_MEMBERS:
             stated = stated.model_copy(update={"members": stated.members[:_STORED_MEMBERS]})
+        served = spec.resolved.served_variables
         facts.append(
-            _RendererFacts(sentence=stated, named_values=spec.resolved.measure_label_named_values)
+            _RendererFacts(
+                sentence=stated,
+                named_values=spec.resolved.measure_label_named_values,
+                variables=None if served is None else tuple(sorted(served)),
+            )
         )
     return encoded + b"\n" + _RENDERER_FACTS.dump_json(facts) if facts else encoded
 
@@ -328,14 +340,16 @@ def _restate_renderer_facts(response: ResolveResponse, line: bytes) -> None:
         resolved = spec.resolved.stating_measure_label_named_values(stated.named_values)
         if stated.sentence is not None:
             resolved = resolved.stating_sentence_facts(stated.sentence)
+        if stated.variables is not None:
+            resolved = resolved.stating_served_variables(frozenset(stated.variables))
         spec.resolved = resolved
 
 
 def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its byte length.
 
-    The first line is the response as the wire sends it. The second holds what the renderer
-    reads of its Specs (`_with_renderer_facts`).
+    The first line is the response as the wire sends it. The second holds what the wire
+    leaves out of its Specs (`_with_renderer_facts`).
 
     The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
     they also include every source row's `identity` and the other fields `ROW_IDENTITY` names, which
@@ -423,7 +437,7 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
     event serialises to the frame the first run sent. With `row_identities` they keep every
     source row's `identity` and the other fields `ROW_IDENTITY` names, which that frame omits. A
-    second line holds what the renderer reads of the response's Specs (`_with_renderer_facts`).
+    second line holds what the wire leaves out of the response's Specs (`_with_renderer_facts`).
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)

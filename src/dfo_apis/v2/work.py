@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
 from functools import partial, wraps
 
 from starlette.concurrency import run_in_threadpool
@@ -57,15 +57,10 @@ def page_handler[**P, T](fn: Callable[P, T]) -> Callable[P, Awaitable[T]]:
     return page
 
 
-@contextmanager
-def wait_slot(waits: OpenWaits, caller: V2Caller) -> Generator[bool]:
-    """Use legacy best-effort waits or the explicitly bounded wait class."""
+def wait_slot(waits: OpenWaits, caller: V2Caller) -> AbstractContextManager[bool]:
+    """The caller's open wait, in the wait class or the legacy waits, yielding whether one was
+    free."""
     admission = current_classes()
     if admission is None:
-        with waits.holding(caller.key) as acquired:
-            yield acquired
-        return
-    with admission.waiting(caller.key, caller.tier) as acquired:
-        if not acquired:
-            raise class_full(WorkClass.wait)
-        yield acquired
+        return waits.holding(caller.key)
+    return admission.waiting(caller.key, caller.tier)

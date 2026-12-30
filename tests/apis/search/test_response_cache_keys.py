@@ -455,7 +455,8 @@ def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: 
     one it had before the switch existed; a request that turns it on keys apart."""
     off = _scope()
     assert member not in off
-    assert on == {**off, member: 2 if member == "identity_version" else True}
+    value = 2 if member == "identity_version" else True
+    assert on == {**off, member: value}
     assert layer1_key(reader=READER, query="gdp", scope=off) != layer1_key(
         reader=READER, query="gdp", scope=on
     )

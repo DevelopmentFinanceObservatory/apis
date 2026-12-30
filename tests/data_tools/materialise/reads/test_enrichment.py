@@ -13,6 +13,7 @@ import pytest
 import dfo_data_tools.materialise.reads.enrichment as enrichment_module
 from dfo_apis.datasets.render.reshape import RenderReads
 from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import (
@@ -32,8 +33,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.materialise.reads.enrichment import (
+    FAILED_READS_BEFORE_GIVING_UP,
     PARTY_FIELDS,
     EnrichmentLookup,
+    NamesByServer,
+    NamesUnread,
     is_whole_total,
     party_cell,
     period_year,
@@ -47,6 +51,14 @@ from dfo_data_tools.platform.generation.config import (
 )
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.data_tools.indexes.origin_catalogue.serving.test_graph import (
+    OURS_HOST,
+    UN_HOST,
+    UN_MORTALITY,
+    Graph,
+    origin_catalogue,
+    origin_graph_client,
+)
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
@@ -961,3 +973,120 @@ def test_a_name_read_under_one_release_is_read_again_under_the_next(
         (False, False): ([old, new, old], 2),
         (False, True): ([old, new, new], 3),
     }[shared, moved]
+
+
+_KENYA, _FRANCE, _AGE, _SEX = "country/KEN", "country/FRA", "undataAge", "undataSex"
+
+
+@pytest.fixture
+def servers(bind_catalogue):
+    """Both graph servers, the answers of the one named in `faults` replaced by its fault, and
+    the names a run reads from them."""
+    bind_catalogue(origin_catalogue())
+    faults: dict[str, Exception] = {}
+
+    def fail(request: httpx.Request) -> None:
+        if (fault := faults.get(request.url.host)) is not None:
+            raise fault
+
+    graph = Graph(
+        labels={_KENYA: "Kenya", _FRANCE: "France", _AGE: "Age", _SEX: "Sex"}, on_request=fail
+    )
+    with origin_graph_client(graph) as client:
+        yield graph, faults, NamesByServer(EnrichmentLookup(client))
+
+
+_DOWN = GraphReadError("down", upstream_status=503)
+
+
+def _unread(names: NamesByServer, *refs: str) -> None:
+    with pytest.raises(NamesUnread):
+        names.lookup(refs)
+
+
+@pytest.mark.parametrize(
+    ("down", "cached", "asked", "other"),
+    [(UN_HOST, _AGE, _SEX, _FRANCE), (OURS_HOST, _KENYA, _FRANCE, _SEX)],
+)
+def test_a_run_gives_up_on_one_server_and_goes_on_with_the_other(
+    servers, down, cached, asked, other
+):
+    graph, faults, names = servers
+    names.lookup([cached])
+    faults[down] = _DOWN
+    for _ in range(FAILED_READS_BEFORE_GIVING_UP):
+        before = len(graph.on(down))
+        _unread(names, asked)
+        assert len(graph.on(down)) > before
+
+    sent = len(graph.requests)
+    _unread(names, asked)
+    _unread(names, asked, other)
+    with pytest.raises(NamesUnread):
+        names.names([asked])
+    # The cache has one of these refs, and the catalogue's tables the other.
+    held = names.lookup([cached, UN_MORTALITY])
+    assert held[UN_MORTALITY]["label"] == "Under-five mortality"
+    assert held[cached]["label"]
+    assert len(graph.requests) == sent
+    assert list(names.lookup([other, cached])) == [other, cached]
+    assert names.names([other])[other]
+
+
+def test_a_read_of_both_servers_counts_the_failure_of_the_one_that_failed(servers):
+    graph, faults, names = servers
+    faults[UN_HOST] = _DOWN
+    for _ in range(FAILED_READS_BEFORE_GIVING_UP):
+        _unread(names, _KENYA, _AGE)
+    sent = len(graph.on(UN_HOST))
+    assert names.lookup([_KENYA, _FRANCE])[_FRANCE]["label"] == "France"
+    _unread(names, _AGE)
+    assert len(graph.on(UN_HOST)) == sent
+
+
+@pytest.mark.parametrize(
+    "between",
+    [None, GraphReadError("refused", upstream_status=400)],
+    ids=["an answer resets the count", "a refusal of the refs is not counted"],
+)
+def test_only_failures_of_the_server_in_a_row_are_counted(servers, between):
+    _, faults, names = servers
+    for _ in range(FAILED_READS_BEFORE_GIVING_UP - 1):
+        faults[UN_HOST] = _DOWN
+        _unread(names, _AGE)
+    if between is None:
+        faults.clear()
+        names.names([_SEX])
+        faults[UN_HOST] = _DOWN
+        _unread(names, _AGE)
+    else:
+        faults[UN_HOST] = between
+        for _ in range(FAILED_READS_BEFORE_GIVING_UP):
+            _unread(names, _AGE)
+    faults.clear()
+    assert names.lookup([_AGE])[_AGE]["label"] == "Age"
+
+
+def test_a_ref_of_the_un_needs_no_server_with_the_un_off(servers, bind_catalogue):
+    _, faults, names = servers
+    faults[UN_HOST] = _DOWN
+    for _ in range(FAILED_READS_BEFORE_GIVING_UP):
+        _unread(names, _AGE)
+    bind_catalogue(origin_catalogue(un_system_enabled=False))
+    assert names.lookup([_AGE]) == {_AGE: {}}
+
+
+@pytest.mark.parametrize("given", [None, 5.0])
+def test_a_read_ends_at_the_callers_deadline_or_the_runs_own(monkeypatch, given):
+    monkeypatch.setattr(enrichment_module.time, "monotonic", lambda: 100.0)
+    graph, deadlines = _graph(), []
+    read = graph.node_arcs_many
+
+    def recorded(dcids, *, deadline, **options):
+        deadlines.append(deadline)
+        return read(dcids, **options)
+
+    monkeypatch.setattr(graph, "node_arcs_many", recorded)
+    names = NamesByServer(EnrichmentLookup(graph), read_seconds=40.0)
+    names.lookup([_KENYA], deadline=given)
+    assert deadlines == [given or 140.0]

@@ -34,7 +34,7 @@ _SHARED_STORES = (
     _ROOT / "stores" / "database",
 )
 _BORROWS = frozenset({"transaction", "borrow"})
-_AMBIENT = frozenset({"bounded_deadline", "request_deadline"})
+_AMBIENT = frozenset({"bounded_deadline", "request_deadline", "until_deadline"})
 _UNBOUNDED = {
     # The lease heartbeat runs on its own thread for as long as the batch runs.
     ("presentation/components/write.py", "renew"),
@@ -140,9 +140,14 @@ def test_the_sweep_finds_a_transaction_without_a_deadline(
     [
         ("stores/specs/probe.py", "deadline = bounded_deadline(None)\n", 1),
         ("stores/specs/probe.py", "with request_deadline(cut):\n    pass\n", 1),
+        (
+            "stores/specs/probe.py",
+            "async def read():\n    async with until_deadline(cut):\n        pass\n",
+            1,
+        ),
         ("stores/specs/probe.py", "with store.transaction(deadline=cut) as tx:\n    pass\n", 0),
     ],
-    ids=["bounded", "bound", "named"],
+    ids=["bounded", "bound", "bound-until", "named"],
 )
 def test_the_sweep_finds_an_ambient_read(tmp_path: Path, monkeypatch, relative, source, found):
     module = tmp_path / "src" / "dfo_apis" / relative

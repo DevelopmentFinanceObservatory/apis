@@ -4,8 +4,10 @@ The collector is in `dfo_data_tools.platform.telemetry.timings`, so store layers
 surface can record phases. `door_call` measures the call's total and renders
 the `Server-Timing` header and log line. The header includes each phase as
 `name;dur=ms` and each count, such as `db_transactions` or `sdmx_requests`, as
-`name;desc=n`, so a client such as `scripts/bench_datasets.py` reads a
-request's counts from its response.
+`name;desc=n`, so a client reads a request's counts
+from its response. A door that serves data logs its
+`datasets.delivery` line (`dfo_apis.datasets.runtime.delivery`) through `DoorCall.delivered`
+once it has built its response.
 """
 
 from __future__ import annotations

@@ -9,8 +9,10 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` first reads whether the dataset, or one it is derived from, is blocked
 (`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
-before any graph read, and publication checks it again under the retention lock. It
-then resolves the job's dataset to its definition and requests
+before any graph read, and publication checks it again under the retention lock. A dataset
+whose last build was refused for what it read fails with that problem while the refusal stands, and
+reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it.
+It then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`served_definition.resolve_served_definition`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
@@ -88,7 +90,8 @@ well.
 A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while no build of it is due (`staleness.judge`) and the
-version has not expired, else the version a build of it returns. Each input build is the
+version has not expired, else the version a build of it returns. One that does not answer and has no
+`latest` build due fails the job with what a request for it is refused with. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
 request hands its own job off, and the derived job, which then finds that job live, hands
@@ -202,6 +205,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.refusals import Refusal
+from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     VersionReads,
@@ -248,6 +252,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.telemetry import timings
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -297,6 +302,9 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 # The contract's build limits: every build, then an anonymous caller's.
 CEILING_ROWS, CEILING_REQUESTS = largest_build("first-party")
 ANONYMOUS_ROWS, ANONYMOUS_REQUESTS = largest_build("anonymous")
+
+LEFT_DISPATCHES = 3
+"""The jobs a publication left that one build dispatches at once (`_dispatch_left`)."""
 
 ANONYMOUS_TIER = GUEST_TIER
 """The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
@@ -566,7 +574,8 @@ def _retry_after(headers: Mapping[str, str] | None) -> int | None:
 def _logging_phases(job: Job, *, inline: bool) -> Generator[None]:
     """Time the phases of `job`'s attempt (`timings.phase`) and log one `JOB_PHASE` line for each
     as it ends: `queued` on a first attempt, the wait from the submission to the claim, then each
-    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time.
+    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time:
+    `build` spans the build and its publication, whose own phases are inside it.
     An input built in a derived job's slot logs lines under the input's job, and is part of the
     derived job's `inputs`. The `total` line also has the attempt's counts, such as
     `sdmx_requests`. An `inline` attempt adds its phases and counts to its request's timings too."""
@@ -705,13 +714,24 @@ def _run_build(
     inline: bool,
     stop: InlineStop | None,
 ) -> None:
-    with services.store.transaction() as tx:
+    with phase("check_block"), services.store.transaction() as tx:
         if job.mode == "latest":
             # Waits for a mark that is not committed yet, whose time can be before this claim.
             v2_versions.lock_dataset(tx, job.dataset)
         refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
-    if refusal is not None:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=refusal.problem)
+        problem = (
+            standing_refusal(
+                tx,
+                job.dataset,
+                mode=job.mode,
+                build_rule=job.build_rule,
+                serving=ServingRelease.of(current_release()),
+            )
+            if refusal is None
+            else refusal.problem
+        )
+    if problem is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
@@ -725,7 +745,8 @@ def _run_build(
     )
     try:
         with progress.writing():
-            derived = _build_definition(job.dataset, deps=deps, store=services.store)
+            with phase("read_definition"):
+                derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
                 outcome = _derived_outcome(
                     job,
@@ -798,29 +819,30 @@ def _run_build(
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
-        logger.warning(
-            "Datasets job %r: attempt %d built %s after another attempt took the job; its "
-            "files are orphans",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-        )
+        if outcome.version_id is None:
+            logger.warning(
+                "Datasets job %r: attempt %d was refused before it computed anything, after another "
+                "attempt took the job",
+                job.id,
+                job.attempt_count,
+            )
+        else:
+            logger.warning(
+                "Datasets job %r: attempt %d built %s after another attempt took the job; its "
+                "files are orphans",
+                job.id,
+                job.attempt_count,
+                outcome.version_id,
+            )
     elif isinstance(outcome, Refused):
         logger.info(
             "Datasets job %r: the publication check refused %s (%s)",
             job.id,
-            outcome.version_id,
+            outcome.version_id or "the calculation before it was computed",
             outcome.problem["code"],
         )
     elif outcome.kept:
-        logger.warning(
-            "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays (%s old)",
-            job.id,
-            job.attempt_count,
-            outcome.version_id,
-            outcome.head_age,
-        )
+        _log_kept(job, outcome)
     else:
         logger.info(
             "Datasets job %r: attempt %d published %s",
@@ -828,7 +850,8 @@ def _run_build(
             job.attempt_count,
             outcome.version_id,
         )
-        _dispatch_left(outcome, services=services)
+        with phase("dispatch"):
+            _dispatch_left(outcome, services=services)
 
 
 def source_down(exc: Exception) -> bool:
@@ -856,15 +879,20 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
         return False
     if kept is None:
         return False
+    _log_kept(job, kept, exc)
+    return True
+
+
+def _log_kept(job: Job, kept: Published, exc: Exception | None = None) -> None:
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays (%s old)",
+        "Datasets job %r: attempt %d %s; the head %s stays (%s old)",
         job.id,
         job.attempt_count,
+        kept.kept_because,
         kept.version_id,
         kept.head_age,
         exc_info=exc,
     )
-    return True
 
 
 def _base_outcome(
@@ -885,20 +913,22 @@ def _base_outcome(
         requests = under_recorded_window(requests, recorded.window_end)
     if recorded is not None and recorded.resolved_periods is not None:
         requests = under_recorded_periods(requests, recorded.resolved_periods)
-    return build_and_publish(
-        job=job,
-        stored=stored,
-        requests=requests,
-        deps=deps,
-        services=services,
-        progress=progress,
-    )
+    with phase("build"):
+        return build_and_publish(
+            job=job,
+            stored=stored,
+            requests=requests,
+            deps=deps,
+            services=services,
+            progress=progress,
+        )
 
 
 class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with. `dataset_id` is the dataset whose job failed with it, and
-    `read_at` when that job began to read, both `None` where no job of the input did."""
+    problem the derived job fails with. `dataset_id` is the dataset refused with it, `None` where none
+    was. `read_at` is when the refused build of it began to read, `None` where no build ran, so the
+    refusal dates from the derived job."""
 
     def __init__(
         self,
@@ -1026,17 +1056,18 @@ def _derived_outcome(
     )
 
     def build(stored_fault: AnalysisRefused | None = None) -> Publication:
-        return build_derived(
-            job=job,
-            definition=definition,
-            versions=versions,
-            recorded=Recorded.of(recorded),
-            stored_inputs=stored_inputs,
-            deps=deps,
-            services=services,
-            progress=progress,
-            stored_fault=stored_fault,
-        )
+        with phase("build"):
+            return build_derived(
+                job=job,
+                definition=definition,
+                versions=versions,
+                recorded=Recorded.of(recorded),
+                stored_inputs=stored_inputs,
+                deps=deps,
+                services=services,
+                progress=progress,
+                stored_fault=stored_fault,
+            )
 
     try:
         try:
@@ -1423,21 +1454,26 @@ def _check_due(tx: Transaction, row: v2_versions.Version, *, follows: bool, now:
 
 def _latest_to_read(
     dataset_id: str, *, store: DatasetStore
-) -> tuple[v2_versions.Version | None, str | None]:
-    """The latest version of `dataset_id`, and the mode of the build that a calculation following
-    the dataset runs first. The mode is `None` for a version read as it stands, unexpired, not
-    withdrawn, and with no build of it due, and `latest` when it asks for a new one."""
+) -> tuple[v2_versions.Version | None, str | None, InputBuildFailed | None]:
+    """The latest version of `dataset_id`, the mode of the build that a calculation following the
+    dataset runs first, and why the calculation fails in its place. The mode is `None` where no build
+    runs, and `latest` when it asks for a new version. The calculation fails where the version does
+    not answer and no `latest` build is due, so a request for the dataset is refused too."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
-            return None, "latest"
+            return None, "latest", None
         judged = judge(tx, head, serving=serving, now=v2_versions.database_now(tx))
-    if judged.version is None or not judged.answers:
-        return judged.version, "latest"
+    if not judged.answers:
+        if judged.due == "latest" or judged.problem is None:
+            return judged.version, "latest", None
+        # The problem holds now, whenever the build that met it read. The calculation's refusal
+        # dates from its own job, so a mark on the calculation alone is spent by one job.
+        return judged.version, None, InputBuildFailed(judged.problem, dataset_id=dataset_id)
     # A first check that is queued makes no build due, and a calculation waits for it.
-    waits = rebuild_mode(judged.version.version_id) if judged.check else None
-    return judged.version, judged.due or waits
+    waits = rebuild_mode(judged.version.version_id) if judged.version and judged.check else None
+    return judged.version, judged.due or waits, None
 
 
 def _followed_version(
@@ -1449,7 +1485,9 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    latest, mode = _latest_to_read(dataset_id, store=services.store)
+    latest, mode, failed = _latest_to_read(dataset_id, store=services.store)
+    if failed is not None:
+        raise failed
     build = partial(
         _input_build,
         dataset_id,
@@ -1661,7 +1699,7 @@ def input_builds(
                 if value in followed:
                     continue
                 followed.add(value)
-                latest, mode = _latest_to_read(value, store=store)
+                latest, mode, _ = _latest_to_read(value, store=store)
                 if mode is None:
                     continue
                 build, row = (value, mode), None if mode == "latest" else latest
@@ -1775,15 +1813,23 @@ def _dispatch(job: Job, *, services: BuildServices) -> None:
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:
-    """Create the task of each file job and of the pass job the publication left. A failure is
-    logged and leaves the job to the `recover` task."""
-    if services.dispatch is None:
+    """Create the task of each file job and of the pass jobs the publication left, at most
+    `LEFT_DISPATCHES` side by side, and return once every create has ended, since an inline attempt
+    has CPU only while its request is open. Each create borrows a store connection to record its
+    dispatch, so the cap keeps builds that end together from taking the whole pool, 10 connections
+    by default. A failure is logged and leaves the job to the `recover` task."""
+    dispatch = services.dispatch
+    left = [
+        job
+        for job in (*published.file_jobs, published.pass_job, published.component_pass_job)
+        if job is not None
+    ]
+    if dispatch is None or not left:
         return
-    for left_job in (*published.file_jobs, published.pass_job, published.component_pass_job):
-        if left_job is None:
-            continue
+
+    def create(left_job: Job) -> None:
         try:
-            services.dispatch(left_job)
+            dispatch(left_job)
         except Exception:
             logger.warning(
                 "Datasets job %r: dispatching %s job %r failed; the recover task dispatches it",
@@ -1792,6 +1838,12 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
                 left_job.id,
                 exc_info=True,
             )
+
+    with ContextCarryingExecutor(
+        max_workers=min(len(left), LEFT_DISPATCHES), thread_name_prefix="dispatch-left"
+    ) as creates:
+        for created in [creates.submit(create, left_job) for left_job in left]:
+            created.result()
 
 
 def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:

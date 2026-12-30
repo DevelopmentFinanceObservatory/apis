@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, ClassVar, cast
@@ -40,6 +40,7 @@ from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
+    ConversionAvailability,
     CountedConversion,
     conversion_unavailable_warning,
     converting_window,
@@ -278,6 +279,63 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             constant_shown=served,
         ),
     ]
+
+
+class _CountedYears(Mapping[str, frozenset[int]]):
+    """Year sets by key that count the passes over all of them, as a union makes."""
+
+    def __init__(self, held: Mapping[str, frozenset[int]]) -> None:
+        self._held = held
+        self.passes = 0
+
+    def __getitem__(self, key: str) -> frozenset[int]:
+        return self._held[key]
+
+    def __iter__(self) -> Iterator[str]:
+        self.passes += 1
+        return iter(self._held)
+
+    def __len__(self) -> int:
+        return len(self._held)
+
+
+def test_an_offer_unions_the_deflator_years_as_often_for_three_currencies_as_for_one(monkeypatch):
+    """Neither the tables' deflator years nor the served entities' depend on the currency."""
+    availability_of = ConversionAvailability.of
+    entity_years: list[_CountedYears] = []
+
+    def counted_of(*args: Any, **kwargs: Any) -> ConversionAvailability:
+        availability = availability_of(*args, **kwargs)
+        entity_years.append(_CountedYears(availability.deflator_years))
+        return replace(availability, deflator_years=entity_years[-1])
+
+    monkeypatch.setattr(ConversionAvailability, "of", counted_of)
+
+    def passes(*codes: str) -> int:
+        tables = _tables(1960)
+        table_years = _CountedYears(tables.deflator_years)
+        tables = replace(
+            tables,
+            rate_years={code: tables.rate_years[code] for code in codes},
+            deflator_years=table_years,
+        )
+        catalogue = replace(CATALOGUE, tables={**CATALOGUE.tables, "ConversionRecipeDAC": tables})
+        table_years.passes = 0
+        offer = unit_conversion(
+            _usd(served=(1965, 2024)),
+            members=offer_members(roles=_DONORS),
+            plans=(_DONORS_AID,),
+            catalogue=catalogue,
+        )
+        assert offer is not None
+        assert [currency.code for currency in offer.currencies] == list(codes)
+        assert all(currency.base_years for currency in offer.currencies)
+        assert table_years.passes == 0
+        return entity_years[-1].passes
+
+    three = passes("EUR", "GTQ", "USD")
+    assert three > 0
+    assert three == passes("USD")
 
 
 def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_they_cover():

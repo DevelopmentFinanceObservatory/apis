@@ -530,6 +530,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "_shared_year": None,
             "_components": (),
             "_held_members": frozenset(),
+            "_served_variables": None,
             "_continued": False,
             "_component_continued": (),
             "_component_held_back": (),

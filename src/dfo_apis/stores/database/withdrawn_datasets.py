@@ -1,4 +1,5 @@
-"""The datasets whose current stored version is withdrawn, as one set per process.
+"""The datasets whose current stored version is withdrawn, as one set per process, and the source
+rows an operator named as wrong (`withheld_rows`), read and kept with it.
 
 Every Search answer looks its datasets up in the set, which `WithdrawnDatasets` reads whole
 (`v2_versions.read_withdrawn_datasets`) and keeps for `KEPT_S`, so an answer follows a takedown
@@ -30,6 +31,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import WithdrawnDataset, read_withdrawn_datasets
+from dfo_apis.stores.database.withheld_rows import WithheldRows, standing
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
@@ -73,6 +75,7 @@ class WithdrawnDatasets:
         self._borrowing = threading.Lock()
         self._closed = False
         self._held: tuple[WithdrawnDataset, ...] = ()
+        self._rows: frozenset[WithheldRows] = frozenset()
         self._read_at: float | None = None
         self._retry_at = 0.0
         self._failing_since: float | None = None
@@ -110,6 +113,11 @@ class WithdrawnDatasets:
             log_event(logger, logging.ERROR, "withdrawn_datasets_unnamed", error=type(exc).__name__)
             return None
 
+    def rows(self) -> frozenset[WithheldRows]:
+        """The withdrawn source rows of the last read. A caller asks for `current` first, which
+        reads when a read is due and is `None` when the last one is too old."""
+        return self._rows
+
     async def aclose(self) -> None:
         """Wait for a running read, up to `COLD_BUDGET_S`, then return the pool. A read still
         running then opens no pool of its own."""
@@ -144,7 +152,7 @@ class WithdrawnDatasets:
 
     async def _refresh(self, started: float, budget_s: float) -> None:
         try:
-            held = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
+            held, rows = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
         except Exception as exc:
             now = self._clock()
             self._retry_at = now + RETRY_S
@@ -161,9 +169,12 @@ class WithdrawnDatasets:
                     figures_shown=self._usable(now, USABLE_S),
                 )
             return
-        self._held, self._read_at, self._failing_since = held, started, None
+        self._held, self._rows = held, rows
+        self._read_at, self._failing_since = started, None
 
-    def _read(self, deadline: float) -> tuple[WithdrawnDataset, ...]:
+    def _read(
+        self, deadline: float
+    ) -> tuple[tuple[WithdrawnDataset, ...], frozenset[WithheldRows]]:
         with self._borrowing:
             if self._closed:
                 raise PoolTimeoutError("the reader is closed")
@@ -172,4 +183,4 @@ class WithdrawnDatasets:
             store = self._store
         with store.transaction(deadline=deadline, bound_io=True) as tx:
             bound_statement(tx, deadline)
-            return read_withdrawn_datasets(tx)
+            return read_withdrawn_datasets(tx), standing(tx)

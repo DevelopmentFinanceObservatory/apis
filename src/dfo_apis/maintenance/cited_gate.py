@@ -61,11 +61,14 @@ A pair is excluded, by rule, as:
 - `holder_gone`: no live citer names it, and every component that made its pins is gone.
 - `never_served`: of the live citers only the export lists it, and apis has no v1 record or
   v2 version of it.
-- `aged_out`: of the live citers only the export lists it, no location of its v1 record is
-  servable today (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame bucket
-  has no frame of it (`ai_frame_object_name`), whether or not its dataset is mapped. A pin
-  with a live holder or a live reference cites its pair whatever its v1 locations, so such a
-  pair with no map row fails as `unresolved`.
+- `aged_out`: nothing that promises to keep it names it (`Sources.promised`) and no frame of it
+  exists, whether or not its dataset is mapped. A pin with a live holder and a live share slot
+  promise their pair. A card head and the export do not: v1 keeps the frame of a card that was
+  never shared for `WORKING_TIER_RETENTION` alone, and the card stays on its v1 page with the
+  figures it saved. No frame exists when no canonical or frame1 rendering of its v1 record has a
+  servable location (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame
+  bucket has no frame of it (`ai_frame_object_name`). A pinned CSV of an export is no frame. A
+  promised pair with no version and no frame fails as `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept version lacks an object its `files` record,
 or an unkept one an object a read needs, a tombstone reading as gone; the backfill does not
@@ -73,10 +76,11 @@ restore a kept version's lost object, and places an unkept one's again), `kept_e
 `expires_at`, which the expiry passes mark and delete), `mapping_conflict` (a map row whose
 target has no version row), `withdrawn` (its version withdrawn while the pair is not revoked),
 `expired` (its version unkept and past its expiry), `pinned_in_apis` (no map row, while the
-pinned bucket has the frame and its rows mint the old `cv_`, so `migrate-pins` keeps it),
+pinned bucket has the frame and its rows mint the old `cv_` under one of the two rules v1 has
+named versions by (`pin_migration.proven_rows`), so `migrate-pins` keeps it),
 `rows_unproven` (no map row, while the pinned bucket's frame has the bytes of its digest but
-its rows do not read as a canonical frame or mint another `cv_`), `dataset_unmapped` (its old
-id has no `spec_v1` mapping and no identity version 2 registration, so no v2 dataset can keep
+its rows do not read as a canonical frame or mint another `cv_` under both rules),
+`dataset_unmapped` (its old id has no `spec_v1` mapping and no identity version 2 registration, so no v2 dataset can keep
 it), `unresolved` (no version and none of the above), `v2_expired`
 (the pair is a version of its own dataset past its expiry, kept or not, with no v1 record: route
 10 answers `410` for it, and no backfill can restore it, since a fresh route 8 build can give
@@ -113,6 +117,10 @@ from typing import NamedTuple
 
 from pydantic import ValidationError
 
+from dfo_apis.datasets.render.renditions import (
+    is_canonical_frame_rendering,
+    is_frame1_rendering,
+)
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_digest
 from dfo_apis.maintenance import pin_migration
@@ -274,6 +282,17 @@ class Sources:
         if self.roles - {Role.REQUESTED}:
             required.add(CITED_FRAMES_HOLDER)
         return frozenset(required)
+
+    @property
+    def promised(self) -> bool:
+        """Whether a live citer promises to keep the pair's frame: a pin with a live holder, or
+        a live reference other than a card's. A `component` holder is a card's, whose head
+        names a frame v1 keeps for `WORKING_TIER_RETENTION` unless a pin holds it, as a share's
+        write pins each frame its card records. Any other reference is a live share slot's,
+        one that names no holder of its own included."""
+        return self.held_pin or any(
+            holder is None or holder.kind != "component" for holder in self.reference_holders
+        )
 
     @property
     def export_only(self) -> bool:
@@ -758,22 +777,24 @@ def _judge_read(
             return GateClass.NEVER_SERVED, "apis has no v1 record and no v2 version of it"
         return GateClass.UNRESOLVED, "a live pin or reference cites a pair apis has no record of"
     try:
-        record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
+        basis = record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     except PinSkipped as skip:
-        if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and named.export_only:
+        if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and not named.promised:
             locations = snapshots.read_artifact_locations(spec_id, old_id)
             if _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
                 return GateClass.AGED_OUT, f"{_aged_out_detail(ai_frames)}, and {skip.detail}"
         raise _Classed(_record_class(skip.outcome), skip.detail) from None
     locations = snapshots.read_artifact_locations(spec_id, old_id)
-    if named.export_only and _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
+    if not named.promised and _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
         return GateClass.AGED_OUT, _aged_out_detail(ai_frames)
     try:
         location, data = pinned_frame(locations, pinned)
     except PinSkipped:
         return GateClass.UNRESOLVED, "no pinned map row, and the pinned bucket has no frame of it"
     try:
-        proven_rows(data, old_id=old_id, source=f"gs://{pinned.bucket}/{location.object_name}")
+        proven_rows(
+            data, stored=basis.stored, source=f"gs://{pinned.bucket}/{location.object_name}"
+        )
     except PinSkipped as skip:
         return GateClass.ROWS_UNPROVEN, skip.detail
     return (
@@ -790,17 +811,25 @@ def _aged_out(
     ai_frames: NamedReads,
     now: datetime,
 ) -> bool:
-    """Whether no location of `spec_id@old_id`'s v1 record is servable at `now` (none pinned,
-    every working one expired) and `ai_frames` has no frame of it."""
+    """Whether no frame of `spec_id@old_id` exists: no canonical or frame1 rendering among the
+    `locations` of its v1 record is servable at `now` (none pinned, every working one expired),
+    and `ai_frames` has no frame of it."""
     return not any(
-        location.tier == Tier.pinned.value or not working_tier_expired(location.stored_at, now=now)
+        (
+            is_canonical_frame_rendering(location.rendering)
+            or is_frame1_rendering(location.rendering)
+        )
+        and (
+            location.tier == Tier.pinned.value
+            or not working_tier_expired(location.stored_at, now=now)
+        )
         for location in locations
     ) and not ai_frames.exists(ai_frame_object_name(spec_id, old_id))
 
 
 def _aged_out_detail(ai_frames: NamedReads) -> str:
     return (
-        f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
+        f"no frame of its v1 record is servable today and gs://{ai_frames.bucket} has "
         "no frame of it"
     )
 

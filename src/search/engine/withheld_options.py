@@ -13,13 +13,19 @@ member by member. Its id is worked out the same way.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Final, Literal, Self
 
-from dfo_apis.search.families.dataset_content import lookup_names
+from dfo_apis.search.families.dataset_content import (
+    SUBJECT_MEMBERS,
+    lookup_names,
+    shares_no_subject,
+    subject_name,
+)
 from dfo_apis.search.models.parts.departure import Departure, SideTotal
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import EntityOptions, SlotOption, SlotOptions
@@ -87,11 +93,18 @@ class Picks:
     options are listed without an answer. The menus and departures sent after the answer name
     their Spec by id alone (`shown_menu`, `departures`). An option whose dataset
     cannot be worked out because of a fault loses its figures. `faulted` says so, and leaving
-    the context logs one line for them all."""
+    the context logs one line for them all.
+
+    An option whose pick is about other places, years or measures than every withdrawn dataset
+    (`shares_no_subject`) keeps its figures, and its names are not worked out. An option
+    loses them where its pick gives no identity, as a pick of another measure of a version 2
+    identity does when no one dataset family holds it."""
 
     def __init__(self) -> None:
         self._contents: dict[str, Content] = {}
         self._names: dict[_Key, frozenset[str]] = {}
+        self._subjects: dict[_Key, frozenset[str]] = {}
+        self._subject_names: dict[bytes, str] = {}
         self._faults: dict[_Key, Exception] = {}
 
     def __enter__(self) -> Self:
@@ -275,30 +288,54 @@ class Picks:
         if withdrawn is None:
             return True
         if key not in self._names:
-            self._names[key] = self._worked_out(key, edits)
+            subjects = self._subjects.get(key)
+            if subjects is not None and shares_no_subject(subjects, withdrawn):
+                return False
+            names = self._worked_out(key, withdrawn, edits)
+            if names is None:
+                return False
+            self._names[key] = names
         names = self._names[key]
         return not names or not withdrawn.isdisjoint(names)
 
     def _worked_out(
-        self, key: _Key, edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]]
-    ) -> frozenset[str]:
+        self,
+        key: _Key,
+        withdrawn: frozenset[str],
+        edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]],
+    ) -> frozenset[str] | None:
         """What the identities `edits` gives are looked up by, less those of an edit the identity
-        does not take. None at all when one cannot be worked out: it can be the withdrawn
-        dataset's. That is a fault, except where no one dataset family holds the edited
-        identity."""
+        does not take, or None when they share no subject with `withdrawn`. Empty when one cannot be
+        worked out: it can be the withdrawn dataset's. That is a fault, except where no one dataset
+        family holds the edited identity."""
         names: set[str] = set()
         try:
             # An edit of a version 2 identity is read as one on `/api` too.
             with admitting(2):
+                picked: list[BaseIdentity] = []
                 for edited in edits(key):
                     with suppress(ScopeTableError):
-                        names |= self._contents[key[0]].names(edited())
+                        picked.append(edited())
+                subjects = frozenset(map(self._subject, picked))
+                if subjects and shares_no_subject(subjects, withdrawn):
+                    self._subjects[key] = subjects
+                    return None
+                for identity in picked:
+                    names |= self._contents[key[0]].names(identity)
         except (FamilyUnplaced, PartUnknown):
             return frozenset()
         except Exception as exc:
             self._faults[key] = exc
             return frozenset()
         return frozenset(names)
+
+    def _subject(self, identity: BaseIdentity) -> str:
+        """`subject_name`, worked out once for the picks that leave the subject as it is."""
+        stated = identity.model_dump_json(include={*SUBJECT_MEMBERS})
+        digest = hashlib.sha256(stated.encode()).digest()
+        if digest not in self._subject_names:
+            self._subject_names[digest] = subject_name(identity)
+        return self._subject_names[digest]
 
 
 class PartUnknown(Exception):

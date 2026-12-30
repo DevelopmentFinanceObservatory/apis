@@ -22,7 +22,7 @@ from dfo_apis.datasets.admission.classes import (
 )
 from dfo_apis.datasets.admission.ledger import CallerClass, Tier, caller_class
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.problems import ProblemError, install_problem_handlers
+from dfo_apis.v2.problems import install_problem_handlers
 from dfo_apis.v2.runtime import OpenWaits
 from dfo_apis.v2.work import blocking, wait_slot
 from dfo_data_tools.platform.web.app import Surface, create_app
@@ -64,7 +64,7 @@ def test_shared_classes_enforce_the_build_reserve_and_background_has_its_own_sea
         asyncio.run(admission.close())
 
 
-def test_class_wait_saturation_is_retryable_and_the_legacy_wait_counter_remains_best_effort():
+def test_a_caller_with_every_wait_open_gets_no_other_and_no_error():
     caller = V2Caller(Tier.SIGNED_IN, "account")
     module = OpenWaits(limit=1)
     with wait_slot(module, caller) as admitted, wait_slot(module, caller) as second:
@@ -73,8 +73,8 @@ def test_class_wait_saturation_is_retryable_and_the_legacy_wait_counter_remains_
     try:
         with using_classes(admission), ExitStack() as waits:
             assert all(waits.enter_context(wait_slot(module, caller)) for _ in range(3))
-            with pytest.raises(ProblemError, match="capacity_exhausted"), wait_slot(module, caller):
-                pytest.fail("a fourth wait for the caller advanced")
+            with wait_slot(module, caller) as fourth:
+                assert not fourth
             assert waits.enter_context(wait_slot(module, V2Caller(Tier.SIGNED_IN, "another")))
         with using_classes(admission), wait_slot(module, caller) as admitted:
             assert admitted

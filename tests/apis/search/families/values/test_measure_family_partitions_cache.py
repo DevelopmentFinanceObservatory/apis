@@ -58,8 +58,8 @@ def test_a_cached_call_returns_the_same_partitions_as_the_uncached_one():
 
 
 def test_without_a_cache_the_index_keeps_each_family_until_an_input_differs(monkeypatch):
-    """Calls with equal inputs read the family once. A call under another dataset scope, or
-    over another index, reads it again."""
+    """Calls with equal inputs read the family once, one with an empty cache of its own
+    included. A call under another dataset scope, or over another index, reads it again."""
     # A copy of its own, so no earlier call has filled the index's memo.
     index = copy.copy(get_index())
     axes = get_measure_index().axes
@@ -78,11 +78,13 @@ def test_without_a_cache_the_index_keeps_each_family_until_an_input_differs(monk
 
     first = measure_family_partitions(shape, index, axes, query)
     again = measure_family_partitions(shape, index, axes, query_for(shape, {}))
+    own_cache = measure_family_partitions(shape, index, axes, query, cache={})
     in_scope = measure_family_partitions(shape, index, axes, scoped)
     other_index = measure_family_partitions(shape, copy.copy(index), axes, query)
 
     assert first
     assert again is first
+    assert own_cache is first
     assert other_index == first
     assert in_scope == uncached(shape, index, axes, scoped)
     assert reads == [query, scoped, query]
