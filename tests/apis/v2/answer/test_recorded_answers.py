@@ -4,7 +4,9 @@
 for its recording and exchange. Every answer is projected under one fixed context: the
 committed origin catalogue build, the committed coverage (`projection_coverage`), the session's
 graph release, and edits as the projection builds them. After a deliberate change to an answer,
-run this file with `RECORD_V2_ANSWERS=1` and read the diff.
+run this file with `RECORD_V2_ANSWERS=1` and read the diff. It writes the copy that the client
+contract ships too (`contract/client/scenarios-v2`), and
+`python contract/tools/check_package_data.py --write` the one of the package.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pathlib
 from collections.abc import Iterator
 from datetime import date
 from time import monotonic
@@ -45,6 +48,7 @@ CONTEXT = ProjectionContext(
     as_of=date(2026, 12, 14),
 )
 V2_DIR = RECORDED_DIR / "v2"
+SHIPPED_DIR = pathlib.Path(__file__).parents[4] / "contract/client/scenarios-v2"
 RECORDING = bool(os.environ.get("RECORD_V2_ANSWERS"))
 
 
@@ -111,9 +115,18 @@ def _expanded(response: ResolveResponse, reasks: list[Any]) -> Any:
     return expanded
 
 
+def _shipped(name: str) -> pathlib.Path:
+    """The file of the answer `name` in the client contract."""
+    recording, _, exchange = name.partition(".")
+    at = f"exchanges_{exchange}_response_json" if exchange else "v1"
+    return SHIPPED_DIR / f"{recording}.{at}.json"
+
+
 def test_every_recorded_answer_has_a_committed_answer() -> None:
     assert len(ANSWERS) == 89
     assert {path.stem for path in V2_DIR.glob("*.json")} == ANSWERS.keys()
+    shipped = {path.name for path in SHIPPED_DIR.glob("*.json")}
+    assert shipped - {"manifest.json", "equality.json"} == {_shipped(name).name for name in ANSWERS}
 
 
 @pytest.mark.parametrize("name", ANSWERS)
@@ -126,4 +139,9 @@ def test_a_recorded_answer_projects_to_its_committed_answer(name: str) -> None:
     if RECORDING:
         text = json.dumps(answer, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         path.write_text(text + "\n", encoding="utf-8")
+        shipped = json.dumps(answer, sort_keys=True, indent=1, ensure_ascii=False)
+        _shipped(name).write_text(shipped + "\n", encoding="utf-8")
     assert json.loads(path.read_text(encoding="utf-8")) == json.loads(json.dumps(answer))
+    assert json.loads(_shipped(name).read_text(encoding="utf-8")) == json.loads(
+        path.read_text("utf-8")
+    )
