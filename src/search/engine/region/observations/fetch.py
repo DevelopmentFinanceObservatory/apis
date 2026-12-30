@@ -2145,9 +2145,7 @@ def _restated_headline(
         if at_year is not None and at_year.recent_years[0].year == year:
             recent.append(at_year.recent_years[0])
         else:
-            recent.append(
-                HeadlineYear(year=year, observations=0, series=0, role_counts={}, party_counts={})
-            )
+            recent.append(HeadlineYear(year=year, observations=0, series=0, role_counts={}))
     # An observation group the read did not read has the served year as the index dates it there.
     unread = latest_unread_at(plan, coverage_index, year=served.year, latest_read=latest_read)
     role_counts = dict(served.role_counts)

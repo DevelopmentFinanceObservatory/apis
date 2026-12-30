@@ -42,6 +42,7 @@ from dfo_apis.search.models.spec.coverage import (
     Headline,
     HeadlineYear,
     MissingYear,
+    YearParties,
 )
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
@@ -572,8 +573,11 @@ def headline_from_coverage_index(
                 observations=counted.observations,
                 series=counted.series,
                 role_counts=role_dcid_counts(counted.role_counts),
-                party_counts=parties,
             )
-            for counted, parties in zip(result.recent_years, party_counts, strict=True)
+            for counted in result.recent_years
+        ],
+        recent_parties=[
+            YearParties(year=counted.year, counts=counts)
+            for counted, counts in zip(result.recent_years, party_counts, strict=True)
         ],
     )

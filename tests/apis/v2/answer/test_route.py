@@ -37,6 +37,7 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.spec.coverage import Headline, HeadlineYear, YearParties
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
@@ -44,6 +45,7 @@ from dfo_apis.search.models.spec.observations import (
     SeriesStatVarRef,
     SpecObservations,
 )
+from dfo_apis.search.models.spec.resolved_facts import RoleAxisFact
 from dfo_apis.search.runtime.answer_profile import API, current
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
@@ -424,6 +426,28 @@ class Withdrawn:
         return self._rows
 
 
+def _counted(part: DefinitePart) -> DefinitePart:
+    """`part` with its provider side left open and 55 providers counted in 2025."""
+    headline = Headline(
+        year=2025,
+        year_named=False,
+        observations=55,
+        series=55,
+        role_counts={"financingProvider": 55},
+        recent_years=[HeadlineYear(year=2025, observations=55, series=55, role_counts={})],
+        recent_parties=[YearParties(year=2025, counts={"origin": 55})],
+    )
+    facts = [RoleAxisFact(role="origin", member_count=81, members_available=True)]
+    resolved = part.spec.resolved.model_copy(
+        update={
+            "headline": headline,
+            "role_axis_facts": facts,
+            "entities": [e for e in part.spec.resolved.entities if e.role != "origin"],
+        }
+    )
+    return part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": resolved})})
+
+
 @pytest.mark.parametrize("held", ["dataset", "row", "unchecked"])
 def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(held):
     """The withheld part keeps its status and dataset and warns once, and so does one whose
@@ -436,7 +460,7 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
     assert isinstance(own, DefinitePart)
     resolved = own.spec.resolved.stating_served_variables(frozenset({"another"}))
     own = own.model_copy(update={"spec": own.spec.model_copy(update={"resolved": resolved})})
-    response = response.model_copy(update={"parts": [own, beside]})
+    response = response.model_copy(update={"parts": [_counted(own), _counted(beside)]})
     rows = frozenset({_ROW}) if held == "row" else frozenset()
     services = lambda: _services(Definitions(), Ledger())  # noqa: E731
     with _recorded({"main": response}):
@@ -459,6 +483,9 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
         assert (part["status"], part["dataset"]) == ("definite", before["dataset"])
         # How many members hold data is read from the data.
         assert "members" in before and "members" not in part
+        # So is how many had data in the years beside it.
+        assert before["coverage"]["recent_years"] == [{"year": 2025, "providers": 55}]
+        assert "recent_years" not in part.get("coverage", {})
         assert part["sentence"] != before["sentence"] or not re.search(r"\d", before["sentence"])
 
 

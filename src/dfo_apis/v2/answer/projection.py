@@ -1326,20 +1326,23 @@ _SIDES = {"origin": "providers", "destination": "recipients"}
 
 
 def _recent_years(res: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """How many members each side the request left open (`_entity_axes`) has with data in each
-    of the last three years, newest first, from the engine's `Headline.recent_years`. Like the
-    axis's own count they leave out the group totals (`HeadlineYear.party_counts`). Empty where
-    the request names every side, or the engine counted none."""
+    """How many members each open side of the part (`_entity_axes`) has with data in each
+    of three recent years, newest first, from the engine's `Headline.recent_parties`. Like the
+    member count of the axis they leave out the group totals. Empty where no side is open, or
+    the engine counted none."""
     open_axes = {axis["role"] for axis in _entity_axes(res)}
-    sides = {axis: side for axis, side in _SIDES.items() if ROLES[axis] in open_axes}
-    years = (res.get("headline") or {}).get("recent_years") or []
-    counted = {axis for year in years for axis in year.get("party_counts") or {}}
-    if not (sides := {axis: side for axis, side in sides.items() if axis in counted}):
+    years = (res.get("headline") or {}).get("recent_parties") or []
+    sides = {
+        axis: side
+        for axis, side in _SIDES.items()
+        if ROLES[axis] in open_axes and any(axis in year["counts"] for year in years)
+    }
+    if not sides:
         return []
     return [
         {
             "year": year["year"],
-            **{side: (year.get("party_counts") or {}).get(axis, 0) for axis, side in sides.items()},
+            **{side: year["counts"].get(axis, 0) for axis, side in sides.items()},
         }
         for year in years
     ]

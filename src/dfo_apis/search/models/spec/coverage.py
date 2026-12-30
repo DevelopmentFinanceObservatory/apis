@@ -190,24 +190,14 @@ class HeadlineYear(StrictModel):
             "property dcid; a role with no dcid in the year is absent"
         )
     )
-    party_counts: SkipJsonSchema[dict[RoleAxis, int] | None] = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "how many members each flow axis has in the year, without the group totals a "
-            "source publishes beside them, counted as RoleAxisFact.member_count counts an "
-            "axis's members. None where they were not counted. Only the engine sets it, and a "
-            "dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
-        ),
-    )
 
-    @model_serializer(mode="wrap")
-    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
-        data = handler(self)
-        if self.party_counts is not None and info.context and info.context.get(ROW_IDENTITY):
-            data["party_counts"] = self.party_counts
-        return data
+
+class YearParties(StrictModel):
+    """How many members each flow axis has with data in one calendar year, without the group
+    totals a source publishes beside them, as `RoleAxisFact.member_count` counts them."""
+
+    year: int
+    counts: dict[RoleAxis, int]
 
 
 class MissingYear(StrictModel):
@@ -323,6 +313,25 @@ class Headline(StrictModel):
             "series holds `year` and for a named window"
         ),
     )
+    recent_parties: SkipJsonSchema[list[YearParties] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the members with data in each of three calendar years, newest first, whether or "
+            "not the answer's window reaches them: for a latest window ending at the newest "
+            "year with data, otherwise at `year`. None where they were not counted. Only the "
+            "engine sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
+            "serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.recent_parties is not None and info.context and info.context.get(ROW_IDENTITY):
+            data["recent_parties"] = [year.model_dump(mode="json") for year in self.recent_parties]
+        return data
 
     @model_validator(mode="after")
     def _named_window_only_when_a_year_was_named(self) -> Headline:

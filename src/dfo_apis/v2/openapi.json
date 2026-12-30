@@ -12116,7 +12116,7 @@
      },
      "recent_years": {
       "type": "array",
-      "description": "How many members of each side the question left open hold data in each of three calendar years, newest first, so that a latest answer can say what the years beside its own cover. A newest year with far fewer providers than the one before it may still be reported. They are counted as entity_axes counts members, without the group totals a source publishes beside them. For a part that names years they end at the newest of those with data. A part composed of several tables lists only the years it serves. Absent where the question names every side, where the measure has none, where the check of its places did not finish, and on a version.",
+      "description": "How many members of each side the question left open hold data in each of three calendar years, newest first, so that a latest answer can say what the years beside its own cover. A newest year with far fewer providers than the one before it may still be reported. They are counted as entity_axes counts members, without the group totals a source publishes beside them. For a part that names years they end at the newest of those with data. Absent where the question names every side, where the measure has none, where the check of its places did not finish, and on a version.",
       "items": {
        "type": "object",
        "required": [

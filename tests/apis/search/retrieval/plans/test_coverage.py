@@ -9,6 +9,7 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
+    YearParties,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -1035,9 +1036,9 @@ def test_headline_from_coverage_index_role_counts_and_observations_series() -> N
 
 
 def test_a_headline_year_counts_parties_without_the_groups_totals() -> None:
-    """`role_counts` counts the DAC countries' total as a provider and `party_counts` leaves
+    """`role_counts` counts the DAC countries' total as a provider and `recent_parties` leaves
     it out, also of 2025, which holds nothing else. A plain dump, which `/api` serves, lacks
-    `party_counts`."""
+    `recent_parties`."""
     index = build_coverage_index(
         [
             ("V1", "f1", "country/FRA", "country/KEN", [2023, 2024]),
@@ -1056,14 +1057,14 @@ def test_a_headline_year_counts_parties_without_the_groups_totals() -> None:
     )
     assert headline is not None
     assert [year.role_counts["creditor"] for year in headline.recent_years] == [1, 2, 3]
-    assert [year.party_counts for year in headline.recent_years] == [
-        {"origin": 0, "destination": 1},
-        {"origin": 1, "destination": 1},
-        {"origin": 2, "destination": 1},
+    assert headline.recent_parties == [
+        YearParties(year=2025, counts={"origin": 0, "destination": 1}),
+        YearParties(year=2024, counts={"origin": 1, "destination": 1}),
+        YearParties(year=2023, counts={"origin": 2, "destination": 1}),
     ]
-    newest = headline.recent_years[0]
-    assert "party_counts" not in newest.model_dump()
-    assert newest.model_dump(context=ROW_IDENTITY_CONTEXT)["party_counts"] == newest.party_counts
+    assert "recent_parties" not in headline.model_dump()
+    dumped = headline.model_dump(context=ROW_IDENTITY_CONTEXT)
+    assert dumped["recent_parties"][0] == {"year": 2025, "counts": {"origin": 0, "destination": 1}}
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:

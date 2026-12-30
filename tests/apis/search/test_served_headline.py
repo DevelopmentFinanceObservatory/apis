@@ -7,6 +7,7 @@ import pytest
 from dfo_apis.search.models.spec.coverage import (
     Headline,
     HeadlineYear,
+    YearParties,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
@@ -100,15 +101,14 @@ def test_delivered_series_leave_the_headline_as_coverage_counted_it():
     )
 
 
-def test_a_restated_headline_of_the_planned_year_keeps_the_planned_party_counts():
+def test_a_restated_headline_keeps_the_planned_recent_parties():
     """The planned counts of the years beside it leave out the rows a unit conversion drops,
     which a read restating the year does not know."""
     spec = _headline_spec()
     planned = spec.resolved.headline
     assert planned is not None
-    (year,) = planned.recent_years
     planned = planned.model_copy(
-        update={"recent_years": [year.model_copy(update={"party_counts": {"origin": 1}})]}
+        update={"recent_parties": [YearParties(year=2032, counts={"origin": 1})]}
     )
     spec = spec.model_copy(
         update={"resolved": spec.resolved.model_copy(update={"headline": planned})}
@@ -116,13 +116,13 @@ def test_a_restated_headline_of_the_planned_year_keeps_the_planned_party_counts(
     restated = planned.model_copy(
         update={
             "observations": 3,
-            "recent_years": [year.model_copy(update={"party_counts": {"origin": 2}})],
+            "recent_parties": [YearParties(year=2032, counts={"origin": 2})],
         }
     )
     attached = _attach_observations(spec, (_observations([]).stating_headline(restated), None), [])
     assert attached.resolved.headline is not None
     assert attached.resolved.headline.observations == 3
-    assert attached.resolved.headline.recent_years == planned.recent_years
+    assert attached.resolved.headline.recent_parties == planned.recent_parties
 
 
 def test_headline_is_unchanged_without_delivered_points():

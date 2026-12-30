@@ -30,11 +30,9 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 from dfo_apis.search.scope.composite import (
     CompositeMint,
     _headline_year,
-    _headline_years,
     served_components,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.convertibility import composite_omission_departure
@@ -155,7 +153,18 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
     )
     assert kept[2024] == whole[2024]
     assert (kept[2022].observations, whole[2022].observations) == (1, 2)
-    assert [year.party_counts["origin"] for year in (kept[2022], whole[2022])] == [1, 2]
+
+
+def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
+    """Taiwan keeps no row in 2022, so a dollar answer counts Germany alone there."""
+    for base_year, counts in ((2020, [2, 1, 2]), (None, [2, 2, 2])):
+        headline = _headline(_GERMANY, _TAIWAN, base_year=base_year, window=(2023, 2023)).headline(
+            None
+        )
+        assert headline is not None and headline.recent_parties is not None
+        assert [year.year for year in headline.recent_years] == [2023]
+        assert [year.year for year in headline.recent_parties] == [2023, 2022, 2021]
+        assert [year.counts["origin"] for year in headline.recent_parties] == counts
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():
@@ -177,9 +186,7 @@ def test_a_composite_s_year_counts_a_party_of_two_reads_once():
     counted = _headline_year(coverage, reads, 2024)
     assert counted is not None
     assert counted.series == 4
-    (year,) = _headline_years([counted], [], index=get_index())
-    assert year.role_counts == {"creditor": 3, "debtor": 1}
-    assert year.party_counts == {"origin": 3, "destination": 1}
+    assert counted.role_counts == {"creditor": 3, "debtor": 1}
 
 
 def test_an_entity_left_no_row_names_the_years_its_deflators_lack():
