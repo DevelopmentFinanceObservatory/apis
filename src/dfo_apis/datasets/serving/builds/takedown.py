@@ -833,8 +833,8 @@ def _block(
     tx: Transaction, outcome: Takedown, *, set_by: str, source_corrected: bool, again: bool
 ) -> frozenset[str]:
     """Block the dataset of the root, for as long as its rows are in force. Return every id of it for
-    a first run with `source_corrected`: only a build of its `/v2` dataset that begins from now on
-    lets Search show the figures of a v1 id again (`api_heads.REVOKED_BEHIND_API`)."""
+    a first run with `source_corrected`: Search shows the numbers of a v1 id once a later
+    build of its `/v2` dataset is sound (`api_heads.REVOKED_BEHIND_API`)."""
     pair, version = _pair(outcome.root), content_version(outcome.root)
     pairs = dataset_blocks.v2_pairs(tx, [version]) if pair is None else [pair]
     names = _names_of(tx, pairs)
