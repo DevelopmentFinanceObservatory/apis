@@ -77,7 +77,7 @@ from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 from dfo_apis.search.retrieval.plans.read_plan import plan_probes
 from dfo_apis.search.retrieval.units.conversion import bound_prices, with_unit_conversion
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
-from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.search.runtime.errors import EngineInfraError, raise_if
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -393,8 +393,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         else:
             _admission = FacetAdmission(axes=twin_filter or state.unit_facet_filter)
         try:
-            if unservable := code_unit_unservable(state, cand.mat.read_plan):
-                raise unservable
+            raise_if(code_unit_unservable(state, cand.mat.read_plan))
             _cand_filtered.append(
                 filter_answer(
                     cand.mat,
@@ -405,7 +404,8 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             )
         except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
             if _is_elected(state, cand_index):
-                _failed, _failed_refusal = cand, exc
+                # The traceback refers to this frame, and so to the state.
+                _failed, _failed_refusal = cand, exc.with_traceback(None)
             else:
                 logger.info(
                     "alternate %r over %r dropped: its unit filtering refused: %s",

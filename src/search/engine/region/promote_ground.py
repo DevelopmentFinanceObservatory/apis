@@ -70,6 +70,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
     MintedQueryMismatch,
+    raise_if,
 )
 from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
@@ -312,10 +313,8 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     )
     unit = (state.inp.identity.facets or {}).get("unit")
     try:
-        if isinstance(unit, IdentityFacetValueNationalCurrency) and (
-            unservable := national_currency_unservable(mat_result.read_plan)
-        ):
-            raise unservable
+        if isinstance(unit, IdentityFacetValueNationalCurrency):
+            raise_if(national_currency_unservable(mat_result.read_plan))
         _filtered = filter_answer(
             mat_result,
             FacetAdmission(axes=_facet_filter, elected_units=_elected_units),
@@ -834,7 +833,7 @@ def _ground_and_build_spec(
                 *resubmit_family_total_absent_departure(
                     family_total_absent,
                     spec=spec,
-                    label_of=lambda dcids: _graph_labels(state, dcids),
+                    label_of=functools.partial(_graph_labels, state.graph),
                 )
             )
         )
@@ -992,26 +991,28 @@ def _raise_unheld_facet_refusal(state: _PromoteState, mat_result: Materialised) 
 
     if is_role_bearing(state.shape_draft):
         candidate_facets_by_sv, lifetime_facets_by_sv = _role_candidate_facets(state, mat_result)
-        _facet_refusal = candidate_facet_refusal(
-            state.graph,
-            candidate_facets_by_sv,
-            state.inp.identity.facets,
-            provenance_facets_by_sv=lifetime_facets_by_sv,
-            elected_units=state.elected_units,
-            deadline=state.deadline,
+        raise_if(
+            candidate_facet_refusal(
+                state.graph,
+                candidate_facets_by_sv,
+                state.inp.identity.facets,
+                provenance_facets_by_sv=lifetime_facets_by_sv,
+                elected_units=state.elected_units,
+                deadline=state.deadline,
+            )
         )
     else:
-        _facet_refusal = facet_refusal(
-            state.graph,
-            list(mat_result.sv_dcids),
-            state.flat_probe_entities,
-            state.inp.identity.facets,
-            elected_units=state.elected_units,
-            datasets=elected_datasets(mat_result.member_facts),
-            deadline=state.deadline,
+        raise_if(
+            facet_refusal(
+                state.graph,
+                list(mat_result.sv_dcids),
+                state.flat_probe_entities,
+                state.inp.identity.facets,
+                elected_units=state.elected_units,
+                datasets=elected_datasets(mat_result.member_facts),
+                deadline=state.deadline,
+            )
         )
-    if _facet_refusal is not None:
-        raise _facet_refusal
 
 
 def _refuse_unplaced(
@@ -1072,7 +1073,7 @@ def _phase_ground_build(state: _PromoteState) -> RegionResult | None:
                             *resubmit_family_total_absent_departure(
                                 family,
                                 spec=None,
-                                label_of=lambda dcids: _graph_labels(state, dcids),
+                                label_of=functools.partial(_graph_labels, state.graph),
                             )
                         )
                     ]

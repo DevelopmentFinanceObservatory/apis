@@ -4,8 +4,10 @@ No network access is required."""
 
 from __future__ import annotations
 
+import gc
 import threading
 import time
+import weakref
 
 import httpx
 import pytest
@@ -353,6 +355,31 @@ class TestObservationFacetsViaMaterialise:
                 materialise_graph=_RaisingGraphReader(),
             )
         assert exc_info.value.upstream_status == 502
+
+    def test_a_failed_chunk_frees_the_read_without_a_garbage_collection(self, monkeypatch):
+        monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
+
+        class _FailingGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(self, *, stat_vars, **_kwargs):
+                if stat_vars == ["sv/B"]:
+                    raise GraphReadError("upstream 502", upstream_status=502)
+                return {}
+
+        def failed_read() -> weakref.ref[FakeGraphReader]:
+            graph = _FailingGraphReader()
+            try:
+                observation_facets_via_materialise(
+                    stat_vars=["sv/A", "sv/B"], entities=["country/USA"], materialise_graph=graph
+                )
+            except GraphInfraError:
+                return weakref.ref(graph)
+            pytest.fail("the read did not fail")
+
+        gc.disable()
+        try:
+            assert failed_read()() is None
+        finally:
+            gc.enable()
 
     @pytest.mark.parametrize("cut", [False, True])
     def test_a_crossed_deadline_stays_one_and_keeps_whether_a_read_budget_cut_it(self, cut):

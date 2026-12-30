@@ -182,8 +182,9 @@ class FallbackBinder:
         try:
             ratings, call = await self.primary.restated(request)
         except Exception as exc:
-            failure = exc
-            if not isinstance(failure, JevFailure):
+            if isinstance(exc, JevFailure):
+                failure = _without_traceback(exc)
+            else:
                 logger.error("jev stated call raised", exc_info=exc)
                 failure = JevFailure("error", type(exc).__name__, JevCall(ms=elapsed_ms(started)))
             log_binder_part(
@@ -211,13 +212,21 @@ class FallbackBinder:
         return JevFailure(earlier.reason, earlier.kind, JevCall(ms=0))
 
     def _failure(self, call: Call, exc: Exception, *, part: int | None) -> JevFailure:
-        """`exc` as the failure a fallback records: itself when it is a `JevFailure`, else
-        a defect logged at ERROR and recorded under ``error``. Later calls of `part` fall
-        back on it."""
-        if not isinstance(exc, JevFailure):
+        """`exc` as the failure a fallback records: a `JevFailure` under its own cause
+        (`_without_traceback`), else a defect logged at ERROR and recorded under ``error``.
+        Later calls of `part` fall back on it."""
+        if isinstance(exc, JevFailure):
+            failure = _without_traceback(exc)
+        else:
             logger.error("jev %s call raised; falling back to Gemini", call, exc_info=exc)
-            exc = JevFailure("error", type(exc).__name__, JevCall(ms=0))
-        _note_fallback(exc.reason)
+            failure = JevFailure("error", type(exc).__name__, JevCall(ms=0))
+        _note_fallback(failure.reason)
         if part is not None:
-            self._failures[part] = exc
-        return exc
+            self._failures[part] = failure
+        return failure
+
+
+def _without_traceback(failure: JevFailure) -> JevFailure:
+    """A copy of `failure` that no frame has raised. The traceback of a raised one refers to
+    the frames that handle it, and so to the bind request and the part's state."""
+    return JevFailure(failure.reason, failure.kind, failure.call)
