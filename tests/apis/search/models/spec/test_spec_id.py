@@ -1088,8 +1088,8 @@ def test_reversed_requested_window_raises_identity_error() -> None:
     assert exc_info.value.category == "reversed_range"
 
 
-def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() -> None:
-    """Sentence events and final specs can carry different when slots yet share an id.
+def test_ids_agree_despite_differing_when_slot_binding() -> None:
+    """Two Specs can carry different when slots yet share an id.
 
     Both use the same requested_window, the time field hashed by spec1.
     """
@@ -1098,7 +1098,7 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
     entities = [_subject_entity("country/IND")]
     slots = [_value_slot("how", "activitySource", "GrossDomesticProduction")]
 
-    mid_stream_id = compute_spec_id(
+    asked_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(requested.start_year, requested.end_year)],
         identity_version="spec1",
@@ -1106,7 +1106,7 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
         requested_window=requested,
         open_roles=(),
     )
-    final_id = compute_spec_id(
+    covered_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(coverage.start_year, coverage.end_year)],
         identity_version="spec1",
@@ -1114,66 +1114,4 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
         requested_window=requested,
         open_roles=(),
     )
-    assert mid_stream_id == final_id
-
-
-class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
-    """End-to-end calls verify sentence and final spec ids match in both modes.
-
-    The test catches argument errors at resolve_events call sites.
-    """
-
-    _QUERY = "fertility rate in Kenya"
-
-    @staticmethod
-    def _stream_place_constraint_off(
-        query: str, search_settings, place_constraint_off: bool = True
-    ) -> tuple[list[str], str]:
-        """Return sentence and final ids, setting place-as-constraint through seam_default."""
-        import asyncio
-
-        from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-        from search.engine.core import resolve_events
-        from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-        from tests.fixtures import FakeGraph, FakeLLM
-
-        async def _body() -> tuple[list[str], str]:
-            sentence_ids: list[str] = []
-            final_id = ""
-            async for ev in resolve_events(
-                ResolveRequest(input=RawTextInput(query=query)),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(),
-            ):
-                if ev.kind == "sentence":
-                    sentence_ids.append(ev.spec_id)
-                elif ev.kind == "response":
-                    final_id = ev.response.parts[0].spec.spec_id
-            return sentence_ids, final_id
-
-        search_settings(seam_default=not place_constraint_off)
-        return asyncio.run(_body())
-
-    def test_mid_stream_id_matches_the_final_spec(self, search_settings) -> None:
-        sentence_ids, final_id = self._stream_place_constraint_off(self._QUERY, search_settings)
-
-        assert sentence_ids, "expected at least one sentence event"
-        assert final_id, "expected a definite response carrying a Spec"
-        assert sentence_ids[0] == final_id, (
-            "the FIRST sentence event's spec_id must equal the final Spec's -- "
-            "a consumer joining on the mid-stream id joins nothing otherwise"
-        )
-        assert len(set(sentence_ids)) == 1, (
-            f"every sentence event for one variable must carry one id, got {sentence_ids}"
-        )
-
-    def test_place_constraint_on_is_unaffected(self, search_settings) -> None:
-        """Place-as-constraint mode also yields matching event and spec ids."""
-        sentence_ids, final_id = self._stream_place_constraint_off(
-            self._QUERY, search_settings, place_constraint_off=False
-        )
-
-        assert sentence_ids and final_id
-        assert sentence_ids[0] == final_id
+    assert asked_id == covered_id

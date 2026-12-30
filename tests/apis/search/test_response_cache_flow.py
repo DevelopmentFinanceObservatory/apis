@@ -23,7 +23,6 @@ from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
     RawTextInput,
-    ResolveOptions,
     ResolveRequest,
     ResubmitParsedEntry,
 )
@@ -54,7 +53,7 @@ from search.engine import response_cache_flow
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent
 from search.engine.response_cache_flow import CacheScope
-from search.engine.response_cache_keys import is_bundle_storable, is_storable, to_entry
+from search.engine.response_cache_keys import is_storable, to_entry
 from tests.apis.search.support._binders import KeyedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
@@ -113,7 +112,6 @@ def make_scope(
     deadline: float | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     coverage: CoverageSnapshot = _COVERAGE_SNAPSHOT,
-    trailing: bool = False,
     binder: Binder | None = None,
     fallbacks: Fallbacks | None = None,
     request_reads: DegradedReads | None = None,
@@ -134,7 +132,6 @@ def make_scope(
         seam_default=_SEAM_DEFAULT,
         generation=generation,
         coverage=coverage,
-        trailing=trailing,
         skills_index_incomplete=False,
     )
 
@@ -159,23 +156,6 @@ async def _test_inactive_for_a_dataset_resubmit(base: ResolveResponse):
         )
     )
     await _assert_inactive_noop(make_scope(_new_cache(), request=resubmit_request), base)
-
-
-async def _test_a_transport_with_trailing_events_never_reads_a_response_entry(
-    base: ResolveResponse,
-):
-    cache = _new_cache()
-    options = ResolveOptions(include_observations=True)
-    request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
-    stored = make_scope(cache, request=request)
-    assert await stored.lookup_raw("q", reader=READER) is None
-    await observe_answer(stored, base)
-    assert cache.stats().entries == 1
-
-    streaming = make_scope(cache, request=request, trailing=True)
-    assert streaming.active
-    assert await streaming.lookup_raw("q", reader=READER) is None
-    await streaming.release()
 
 
 async def _test_full_miss_then_store_then_layer1_hit_carries_the_new_wording(base: ResolveResponse):
@@ -251,7 +231,7 @@ async def _woken_layer2_follower(
 
 
 async def _done_of_hit(scope: CacheScope, response: ResolveResponse) -> DoneEvent:
-    [*_, done] = [event async for event in scope.hit_events(response, start_ms=now_ms())]
+    [*_, done] = scope.hit_events(response)
     assert isinstance(done, DoneEvent)
     return done
 
@@ -637,12 +617,6 @@ def test_inactive_for_a_dataset_resubmit():
     asyncio.run(_test_inactive_for_a_dataset_resubmit(_base_response()))
 
 
-def test_a_transport_with_trailing_events_never_reads_a_response_entry():
-    asyncio.run(
-        _test_a_transport_with_trailing_events_never_reads_a_response_entry(_base_response())
-    )
-
-
 def test_full_miss_then_store_then_layer1_hit_carries_the_new_wording():
     asyncio.run(
         _test_full_miss_then_store_then_layer1_hit_carries_the_new_wording(_base_response())
@@ -680,20 +654,12 @@ def test_store_publishes_both_leases_when_this_request_holds_both():
 
 
 @pytest.mark.parametrize(
-    ("bundle", "layer2_lease"),
-    [
-        pytest.param(False, True, id="unstreamed"),
-        pytest.param(False, False, id="unstreamed-without-a-layer-2-lease"),
-        pytest.param(True, True, id="bundle"),
-    ],
+    "layer2_lease", [True, False], ids=["both-leases", "without-a-layer-2-lease"]
 )
-def test_both_layers_share_the_verdict_taken_at_response(
-    monkeypatch, bundle: bool, layer2_lease: bool
-):
+def test_both_layers_share_the_verdict_taken_at_response(monkeypatch, layer2_lease: bool):
     """A request judges its entry storable once, where its bytes are final, and every layer
     it publishes to receives that one verdict with its timeout and degraded-leg status. A
-    timeout noted between `response` and `done` comes after an unstreamed answer's verdict,
-    and before a bundle's."""
+    timeout noted between `response` and `done` comes after that verdict."""
     judged: list[object] = []
 
     def counting(check: Callable[..., bool]) -> Callable[..., bool]:
@@ -704,7 +670,6 @@ def test_both_layers_share_the_verdict_taken_at_response(
         return judge
 
     monkeypatch.setattr(response_cache_flow, "is_storable", counting(is_storable))
-    monkeypatch.setattr(response_cache_flow, "is_bundle_storable", counting(is_bundle_storable))
     published: list[tuple[bool, bool, bool]] = []
     publish = ResponseCache.publish
 
@@ -714,67 +679,56 @@ def test_both_layers_share_the_verdict_taken_at_response(
 
     monkeypatch.setattr(ResponseCache, "publish", recording)
     base = _base_response()
-    options = ResolveOptions(include_observations=True) if bundle else None
-    request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
+    request = ResolveRequest(input=RawTextInput(query="q"))
 
     async def run() -> None:
         query = "total population india"
-        scope = make_scope(_new_cache(), request=request, trailing=bundle)
+        scope = make_scope(_new_cache(), request=request)
         assert await scope.lookup_raw(query, reader=READER) is None
         if layer2_lease:
             assert await scope.lookup_parsed_input(_READING) is None
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = _terminal_events(base, degraded_leg=False)
         await scope.observe(response)
         scope.note_health(timed_out=True)
         await scope.observe(done)
 
     asyncio.run(run())
 
-    verdict = (False, True, False) if bundle else (True, False, False)
-    assert published == [verdict] * (2 if layer2_lease else 1)
+    assert published == [(True, False, False)] * (2 if layer2_lease else 1)
     assert len(judged) == 1
 
 
 @pytest.mark.parametrize(
-    ("bundle", "layer2_lease", "layer1_stored"),
-    [
-        pytest.param(False, True, True, id="unstreamed"),
-        pytest.param(False, False, True, id="unstreamed-without-a-layer-2-lease"),
-        pytest.param(True, True, False, id="bundle"),
-    ],
+    "layer2_lease", [True, False], ids=["both-leases", "without-a-layer-2-lease"]
 )
-def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(
-    bundle: bool, layer2_lease: bool, layer1_stored: bool
-):
-    """A read cut recorded between `response` and `done` comes after an unstreamed
-    answer's bytes were final at `response`, where its verdict was taken, so layer 1 still
-    stores it, with or without a layer-2 lease to publish at `response`. A bundle's bytes
-    are final only at `done`, so the cut keeps it from storing."""
+def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(layer2_lease: bool):
+    """A read cut recorded between `response` and `done` comes after the answer's bytes were
+    final at `response`, where its verdict was taken, so layer 1 still stores it, with or
+    without a layer-2 lease to publish at `response`."""
     base = _base_response()
-    options = ResolveOptions(include_observations=True) if bundle else None
-    request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
+    request = ResolveRequest(input=RawTextInput(query="q"))
 
     async def run() -> bool:
         cache = _new_cache()
         query = "total population india"
         reads = DegradedReads()
-        scope = make_scope(cache, request=request, trailing=bundle, request_reads=reads)
+        scope = make_scope(cache, request=request, request_reads=reads)
         assert await scope.lookup_raw(query, reader=READER) is None
         if layer2_lease:
             assert await scope.lookup_parsed_input(_READING) is None
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = _terminal_events(base, degraded_leg=False)
         await scope.observe(response)
         reads.cut.append("place options")
         await scope.observe(done)
-        other = make_scope(cache, request=request, trailing=bundle)
+        other = make_scope(cache, request=request)
         stored = await other.lookup_raw(query, reader=READER) is not None
         await other.release()
         return stored
 
-    assert asyncio.run(run()) is layer1_stored
+    assert asyncio.run(run())
 
 
-def test_an_unstreamed_response_is_encoded_once_for_both_layers(monkeypatch):
+def test_a_response_is_encoded_once_for_both_layers(monkeypatch):
     """A request holding both leases publishes layer 2 at `response` and layer 1 at `done`
     from one encoding of its response. The cache keeps it compressed, and charges the
     compressed bytes once for both keys."""
@@ -813,7 +767,6 @@ def _padded(base: ResolveResponse, size: int) -> ResolveResponse:
     return base.model_copy(update={"diagnostics": diagnostics})
 
 
-@pytest.mark.parametrize("bundle", [False, True], ids=["unstreamed", "bundle"])
 @pytest.mark.parametrize(
     ("plain_size", "max_entry_bytes", "stored"),
     [
@@ -823,20 +776,17 @@ def _padded(base: ResolveResponse, size: int) -> ResolveResponse:
     ],
 )
 def test_the_entry_cap_counts_compressed_bytes_and_a_constant_bounds_the_plain_ones(
-    plain_size: int, max_entry_bytes: int | None, stored: bool, bundle: bool
+    plain_size: int, max_entry_bytes: int | None, stored: bool
 ):
     """An answer over 2 MiB plain is stored and served at the default caps, one over
     `MAX_PLAIN_ENTRY_BYTES` is not, and neither is one whose compressed bytes are over the
     entry cap. A follower gets the leader's answer, and its verdict, either way."""
     answer = _padded(_base_response(), plain_size)
-    options = ResolveOptions(include_observations=True) if bundle else None
-    request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
+    request = ResolveRequest(input=RawTextInput(query="q"))
 
     async def run() -> None:
         cache = ResponseCache(max_entry_bytes=max_entry_bytes)
-        leader, follower, later = (
-            make_scope(cache, request=request, trailing=bundle) for _ in range(3)
-        )
+        leader, follower, later = (make_scope(cache, request=request) for _ in range(3))
         assert await leader.lookup_raw("q", reader=READER) is None
         waiting = asyncio.ensure_future(follower.lookup_raw("q", reader=READER))
         await asyncio.sleep(0)
@@ -897,7 +847,7 @@ def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None, ends: str
         )
         assert scope.not_stored is None
         if ends == "response":
-            await scope.observe(_terminal_events(base, start_ms=now_ms(), degraded_leg=False)[0])
+            await scope.observe(_terminal_events(base, degraded_leg=False)[0])
         else:
             await observe_answer(scope, base)
         await scope.release()
@@ -907,9 +857,9 @@ def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None, ends: str
     assert asyncio.run(run()) == reason
 
 
-def test_an_unstreamed_response_publishes_layer2_before_layer1():
-    """A request without trailing events publishes layer 2, keyed on the reading, at
-    `response`, so a request of the same reading is served before this one's `done`. Layer 1 publishes at `done`."""
+def test_a_response_publishes_layer2_before_layer1():
+    """A request publishes layer 2, keyed on the reading, at `response`, so a request of the
+    same reading is served before this one's `done`. Layer 1 publishes at `done`."""
     base = _base_response()
 
     async def run() -> tuple[bool, bool, bool, bool, bool]:
@@ -918,7 +868,7 @@ def test_an_unstreamed_response_publishes_layer2_before_layer1():
         scope = make_scope(cache)
         assert await scope.lookup_raw(query, reader=READER) is None
         assert await scope.lookup_parsed_input(_READING) is None
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = _terminal_events(base, degraded_leg=False)
         await scope.observe(response)
         other = make_scope(cache)
         follower = asyncio.ensure_future(other.lookup_parsed_input(_READING))

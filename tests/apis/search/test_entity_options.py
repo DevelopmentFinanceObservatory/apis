@@ -5,7 +5,6 @@ Open directional axes carry role counts and, when requested, member lists (#664)
 from __future__ import annotations
 
 import asyncio
-import json
 
 import pytest
 
@@ -16,14 +15,9 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
-    SlotOption,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     RoleAxisFact,
-)
-from dfo_apis.search.models.terms.grammar import (
-    GraphRef,
-    SlotValue,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -83,39 +77,6 @@ def test_entity_options_absent_when_no_donor():
     spec = r.spec
     assert spec.resolved.observations is not None
     assert spec.resolved.entity_options == []
-
-
-def test_entity_options_event_serialize_sse_roundtrip():
-    from pydantic import TypeAdapter
-
-    from search.engine.events import EntityOptionsEvent, Event, serialize_sse
-
-    ev = EntityOptionsEvent(
-        spec_id="abc123",
-        entity_ref="country/FRA",
-        role="origin",
-        options=[
-            SlotOption(
-                value=SlotValue(
-                    ref=GraphRef(ref="country/FRA", label="France"), value_kind="entity"
-                )
-            )
-        ],
-        truncated=False,
-    )
-    frame = serialize_sse(ev)
-    lines = frame.strip("\n").split("\n")
-    assert lines[0] == "event: entity_options"
-    assert lines[1].startswith("data: ")
-    payload = json.loads(lines[1][len("data: ") :])
-    assert payload["kind"] == "entity_options"
-    assert payload["entity_ref"] == "country/FRA"
-
-    # Validates through the discriminated Event union.
-    adapter = TypeAdapter(Event)
-    parsed = adapter.validate_json(ev.model_dump_json())
-    assert isinstance(parsed, EntityOptionsEvent)
-    assert parsed == ev
 
 
 def test_entity_options_round_trips_with_entity_ref_absent():

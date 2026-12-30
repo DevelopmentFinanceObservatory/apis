@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import functools
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import cast
 
 from dfo_apis.search.binding.binders.election import mentioned_drafts
@@ -56,8 +55,7 @@ from dfo_apis.search.runtime import answer_profile
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.envelope import _emit_step, now_ms
+from search.engine.envelope import now_ms
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.candidate_grounding import (
     _GroundedCandidates,
@@ -76,8 +74,6 @@ from search.engine.region.candidate_options import (
     _elected_no_data_twin_substituted_warning,
     _elected_no_data_warning,
     _elected_sibling_warning,
-    _make_slot_options_relaunch,
-    _make_slot_options_task,
 )
 
 # _UNIT_CHECK_NOT_PROBED and _Candidate live in region/candidates.py,
@@ -87,10 +83,9 @@ from search.engine.region.candidate_options import (
 # that local import, region/candidates.py has already finished its
 # top-level execution, so this module-level import back into it is safe.
 from search.engine.region.candidates import (
-    _UNIT_CHECK_NOT_PROBED,
     _Candidate,
 )
-from search.engine.region.composite_answer import CompositeRelaunch
+from search.engine.region.composite_answer import CompositePreview
 from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.materialise_step import lone_breakdown_absent
 from search.engine.region.observations.dispatch import (
@@ -117,15 +112,11 @@ from search.engine.region.place_context import (
     install_place_warnings,
     stamp_offered_place_warnings,
 )
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
 from search.engine.region.related_read import (
     related_read_for,
     start_answer_related_read,
     with_related,
 )
-from search.engine.region.relaunch import _relaunch_place_options
 from search.engine.region.requirements import (
     meets_stray_values,
     settle_answer,
@@ -144,7 +135,6 @@ from search.engine.region.state import (
     whole_totals_as_read,
     with_requirement,
 )
-from search.engine.region.un_system import member_labels
 from search.engine.region.unshown_reads import shows_preview
 from search.engine.region.value_labels import draft_value_labels, named_values
 
@@ -618,7 +608,7 @@ async def _assemble_definite(
     unmet.
 
     The scope the survivor states is checked once (`phase_answer.finished_scope`), before
-    its related read is awaited or any of its trailing tasks launch, and the result includes
+    its related read is awaited, and the result includes
     it (`RegionResult.scope_decision`). A survivor minted as a composite, or read within a
     composite's population, that no scope states answers no_data `facet_not_available`
     (`phase_answer.failed_closed`), whose shape-derived fields describe the survivor
@@ -699,7 +689,7 @@ async def _assemble_definite(
         deadline=state.deadline,
         coverage=state.coverage,
     )
-    # The related reads run beside the streamed preview and the options below.
+    # The related reads run beside the options below.
     _related_read = related_read_for(
         state,
         stat_vars=_entry.sv_dcids,
@@ -709,64 +699,24 @@ async def _assemble_definite(
         date_request=_survivor.date_request,
     )
     if (_bound_unit := candidate_unit_bound(state, _survivor)) is not None:
-        # State the unit lexicon version. A streamed answer also states its preview's
-        # facets and warning with its immediate response. A flagged-unavailable carrier
-        # contains nothing to read and states `_UNIT_CHECK_NOT_PROBED`, and a composite
-        # reads its components' preview once minted.
         _survivor_spec = with_unit_lexicon_version(_survivor_spec, _bound_unit)
-        if state.stream_observations:
-            # An inline preview states its warning, below.
-            _streamed = (
-                _UNIT_CHECK_NOT_PROBED
-                if _survivor_spec.resolved.available_at_place is False or _minted is not None
-                else await asyncio.to_thread(_reader.observations)
-            )
-            _survivor_spec = _attach_observations(
-                _survivor_spec, _streamed, state.warnings, include_points=False
-            )
     # Keep this timing key identical to the single-shape path.
     _options_t0 = now_ms()
     _survivor_spec = await _attach_candidate_slot_options(state, grounded, _survivor_spec)
     (_survivor_spec,) = await _attach_candidate_facet_options(state, grounded, [_survivor_spec])
-    _survivor_spec, _entity_options_raw = await _attach_candidate_entity_options(
-        state, grounded, _survivor_spec
-    )
+    _survivor_spec = await _attach_candidate_entity_options(state, grounded, _survivor_spec)
     state.timing["options"] = now_ms() - _options_t0
     _family = [
         *state.family_total_absent_departures((_survivor_spec,)),
         *grounded.stale_trailing_departures((_survivor_spec,)),
     ]
-    # Place-option tasks run only when `materialise_graph` is available.
-    _place_options_materialise_graph = state.materialise_graph
-    # Each launch reads the identity of the Spec it is given, a merged one included.
-    _relaunch_place_options_bound = functools.partial(
-        _relaunch_place_options,
-        state=state,
-        place_options_materialise_graph=cast(GraphReader, _place_options_materialise_graph),
-    )
-    # A composite streams no option of the table it read.
-    _stream_place_options = (
-        state.stream_slot_options
-        and _minted is None
-        and _place_options_materialise_graph is not None
-        and state.place_options_pool is not None
-    )
-    _place_options_task = (
-        _relaunch_place_options_bound(_survivor_spec) if _stream_place_options else None
-    )
     _survivor_spec = await with_related(_survivor_spec, _related_read)
-    # No await follows the observation task's launch. Passing it live to `RegionResult`
-    # keeps it reachable if cancellation follows.
-    _obs_task: asyncio.Task[_ObsProbeResult] | None = None
-    _obs_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
     # A composite's preview reads each component (`pipeline._with_composite_preview`).
+    _pending: CompositePreview | None = None
     if _minted is not None:
-        _obs_relaunch = CompositeRelaunch(
+        _pending = CompositePreview(
             spec=_survivor_spec, reads=component_reads(state), served=_minted.mint.served
         )
-    elif state.stream_observations:
-        _obs_relaunch = _reader.relaunch(member_labels((_survivor_spec,)))
-        _obs_task = _obs_relaunch(_survivor_spec.spec_id)
     elif state.include_observations and shows_preview(_preview, _survivor_spec):
         _survivor_spec = _attach_observations(
             _survivor_spec, await asyncio.to_thread(_reader.observations), state.warnings
@@ -791,22 +741,8 @@ async def _assemble_definite(
         departure_facts={**state.departure_facts, **raised_facts(_family)},
         timing_by_step=dict(state.timing),
         llm_usage=state.var_usage,
-        slot_options_task=_make_slot_options_task(
-            state,
-            grounded,
-            unique_specs,
-            entity_options_raw=(
-                {_entry.spec_id: _entity_options_raw} if _entity_options_raw is not None else {}
-            ),
-        ),
         facet_probe=_candidate_facet_probe(state, grounded, unique_specs[0]),
-        slot_options_relaunch=_make_slot_options_relaunch(
-            state, grounded, unique_specs[0], entity_options_raw=_entity_options_raw
-        ),
-        place_options_task=_place_options_task,
-        place_options_relaunch=(_relaunch_place_options_bound if _stream_place_options else None),
-        observations_task=_obs_task,
-        observations_relaunch=_obs_relaunch,
+        pending_preview=_pending,
         preview_read=_preview,
         member_population=_entry.population,
         answered_roles=_entry.answered_roles,
@@ -1047,9 +983,6 @@ async def _assemble_candidate_set(
         timing_by_step=dict(state.timing),
         llm_usage=state.var_usage,
         candidate_budget_truncated=candidate_budget_truncated,
-        slot_options_task=_make_slot_options_task(
-            state, grounded, unique_specs, entity_options_raw={}
-        ),
         answered_roles=grounded[_candidate_specs[0].spec_id].answered_roles,
         candidate_answered_roles=tuple(
             grounded[spec.spec_id].answered_roles for spec in _candidate_specs
@@ -1216,12 +1149,6 @@ async def assemble_candidates(
         return None
 
     state.timing["answer"] = now_ms() - grounded.answer_t0
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "answer",
-        ms=state.timing["answer"],
-    )
 
     if state.quantity_refusal is not None:
         # The elected shape does not serve the quantity, so the part offers only the readings

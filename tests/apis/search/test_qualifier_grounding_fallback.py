@@ -16,8 +16,10 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.reading.frame import Frame, with_recall
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from search.engine.events import Event, FrameEvent, ResponseEvent
+from search.engine.events import Event, ResponseEvent
+from search.engine.region import phase_rank_bind
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events
@@ -154,17 +156,22 @@ def _purpose(spec: Spec) -> tuple[list[tuple[str, str | None]], str, str]:
     )
 
 
-def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind():
-    """The frame sent beside the refusal carries the code the refused reading's
+def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind(monkeypatch):
+    """The refused part's frame carries the code the refused reading's
     vocabulary matched in "education", the education sector."""
-    events = _events({_AMOUNT: ("amount", _HEALTH)})
-    (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
-    (frame,) = [e.frame for e in events if isinstance(e, FrameEvent)]
+    frames: list[Frame] = []
+
+    def recalled(*args, **kwargs) -> Frame:
+        frames.append(with_recall(*args, **kwargs))
+        return frames[-1]
+
+    monkeypatch.setattr(phase_rank_bind, "with_recall", recalled)
+    response = _resolve({_AMOUNT: ("amount", _HEALTH)})
+    (frame,) = frames
 
     assert [(c.vocabulary, c.codes) for c in frame.measure.codes.value] == [
         (("crsPurpose",), ("CRSPurposeCode110",))
     ]
-    assert isinstance(response, Resolution)
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
     assert part.no_data.reason == "qualifier_not_bound"

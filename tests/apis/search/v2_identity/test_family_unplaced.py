@@ -199,7 +199,6 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
         observations, _codes = merged_download._merged_preview(
             posted,
             identity_version=2,
-            mode="buffered",
             graph=graph,
             materialise_graph=member_walk_reader(graph),
             materialise_sdmx=materialise_sdmx,
@@ -211,7 +210,6 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
             identities,
             identity_version=2,
             graph=graph,
-            mode="buffered",
             materialise_graph=member_walk_reader(graph),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )

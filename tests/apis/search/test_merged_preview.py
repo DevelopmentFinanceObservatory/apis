@@ -1,6 +1,5 @@
 """A same-shape merged answer previews as a resubmit of its identity previews it: one read of
-the merged identity, streamed in one event under the merged spec_id or embedded when
-buffered, in place of the previews its members read for themselves. Where the merge rebuilds
+the merged identity, embedded under the merged spec_id, in place of the previews its members read for themselves. Where the merge rebuilds
 its read plan, the read is of that plan (`composite_answer.PlanPreview`); elsewhere it is a
 resubmit (`composite_answer.IdentityPreview`)."""
 
@@ -53,22 +52,16 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     ProvenanceRef,
 )
-from dfo_apis.search.runtime.budgets.concurrency import create_owned_task, scoped_concurrency
-from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
-from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.entry import dataset_resubmit
-from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
+from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import composite_answer
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.observations import dispatch
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -189,21 +182,9 @@ def _spec(spec_id: str, observations: SpecObservations | None = None) -> Spec:
     )
 
 
-def _relaunch(observations: SpecObservations):
-    """A member's own relaunch: a task sending `observations` under its spec_id."""
-
-    def launch(spec_id: str) -> asyncio.Task[_ObsProbeResult]:
-        async def events() -> _ObsProbeResult:
-            return (ObservationsEvent(spec_id=spec_id, observations=observations),), ()
-
-        return create_owned_task(events())
-
-    return launch
-
-
-def _member(name: str, index: int, own: SpecObservations, *, streamed: bool) -> RegionResult:
-    """A member that streams or embeds `own`, its own preview; an embedded one comes with
-    that preview's warnings keyed to the member."""
+def _member(name: str, index: int, own: SpecObservations) -> RegionResult:
+    """A member that embeds `own`, its own preview, with that preview's warnings keyed to
+    the member."""
     own_warnings = (
         Warning(code=DEFLATOR_PROJECTED, severity="warn", message=name, spec_id=name),
         Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=name, spec_id=name),
@@ -211,12 +192,11 @@ def _member(name: str, index: int, own: SpecObservations, *, streamed: bool) -> 
     return RegionResult(
         variable_text=name,
         status="definite",
-        specs=(_spec(name, None if streamed else own),),
+        specs=(_spec(name, own),),
         no_data_reason=None,
-        warnings=() if streamed else own_warnings,
+        warnings=own_warnings,
         timing_by_step={},
         earliest_index=index,
-        observations_relaunch=_relaunch(own) if streamed else None,
     )
 
 
@@ -239,51 +219,26 @@ def _merged(*members: RegionResult, reads: ComponentReads | None) -> RegionResul
     )
 
 
-def _preview_of(*, streamed: bool) -> tuple[SpecObservations, list[tuple[str, str | None]]]:
+def _preview_of() -> tuple[SpecObservations, list[tuple[str, str | None]]]:
     """The preview of Kenya's and Uganda's merged answer and its warnings by
-    `(code, spec_id)`: streamed, the event and warnings the task reconciliation launches
-    returns, each member's own running read cancelled as stale; buffered, its embedded
-    preview and its warnings."""
+    `(code, spec_id)`."""
     members = [
-        _member("kenya", 0, _KEN_OWN, streamed=streamed),
-        _member("uganda", 1, _UGA_OWN, streamed=streamed),
+        _member("kenya", 0, _KEN_OWN),
+        _member("uganda", 1, _UGA_OWN),
     ]
-    if not streamed:
-        (merged,) = same_shape._read_merged_previews([_merged(*members, reads=_reads())])
-        assert merged.observations_relaunch is None
-        observations = merged.spec.resolved.observations
-        assert observations is not None
-        return observations, [(w.code, w.spec_id) for w in merged.warnings]
-
-    async def run() -> tuple[ObservationsEvent, tuple[Warning, ...]]:
-        async with scoped_concurrency():
-            running = [
-                dataclasses.replace(member, observations_task=launch(member.spec.spec_id))
-                for member in members
-                if (launch := member.observations_relaunch) is not None
-            ]
-            (streaming,), stale = _reconcile_after_collapse(
-                running, [_merged(*running, reads=_reads())]
-            )
-            assert set(stale) == {member.observations_task for member in running}
-            await asyncio.gather(*(cancel_and_await(task) for task in stale))
-            assert streaming.observations_task is not None
-            (event,), warnings = await streaming.observations_task
-            assert isinstance(event, ObservationsEvent)
-            return event, warnings
-
-    event, warnings = asyncio.run(run())
-    assert event.spec_id == "merged"
-    return event.observations, [(w.code, w.spec_id) for w in warnings]
+    (merged,) = same_shape._read_merged_previews([_merged(*members, reads=_reads())])
+    assert merged.pending_preview is None
+    observations = merged.spec.resolved.observations
+    assert observations is not None
+    return observations, [(w.code, w.spec_id) for w in merged.warnings]
 
 
-@pytest.mark.parametrize("streamed", [True, False])
-def test_a_merged_answer_previews_the_read_of_its_identity(resubmits, streamed):
+def test_a_merged_answer_previews_the_read_of_its_identity(resubmits):
     """The merged answer reads its identity once and shows what that read embeds: the shared
     source and the latest year at both places, where its members elected otherwise. Its
     preview warnings are that read's, keyed to it, with one `deflator_projected` over it. The
     members' own preview warnings and the read's resolve warnings stay out."""
-    observations, warnings = _preview_of(streamed=streamed)
+    observations, warnings = _preview_of()
 
     assert observations == _MERGED_READ
     assert [payload.identity for payload in resubmits.calls] == [
@@ -292,7 +247,6 @@ def test_a_merged_answer_previews_the_read_of_its_identity(resubmits, streamed):
     assert warnings == [(OBSERVATIONS_SCOPE_PARTIAL, "merged"), (DEFLATOR_PROJECTED, "merged")]
 
 
-@pytest.mark.parametrize("streamed", [True, False])
 @pytest.mark.parametrize(
     ("failure", "status", "code"),
     [
@@ -307,14 +261,12 @@ def test_a_merged_answer_previews_the_read_of_its_identity(resubmits, streamed):
         pytest.param(None, "no_data", OBSERVATIONS_PROBE_FAILED, id="no-data"),
     ],
 )
-def test_a_lost_merged_read_omits_the_preview_and_warns(
-    resubmits, streamed, failure, status, code, caplog
-):
+def test_a_lost_merged_read_omits_the_preview_and_warns(resubmits, failure, status, code, caplog):
     """A failed read is logged by the merged spec_id, without the identity's own text."""
     resubmits.failure = failure
     resubmits.status = status
 
-    observations, warnings = _preview_of(streamed=streamed)
+    observations, warnings = _preview_of()
 
     assert observations.series == []
     assert observations.omitted is not None
@@ -335,8 +287,8 @@ def test_a_merge_with_no_plan_names_its_per_series_variables_from_its_preview(re
 
     def named() -> list[GraphRef] | None:
         merged = _merged(
-            _member("kenya", 0, _KEN_OWN, streamed=False),
-            _member("uganda", 1, _UGA_OWN, streamed=False),
+            _member("kenya", 0, _KEN_OWN),
+            _member("uganda", 1, _UGA_OWN),
             reads=_reads(),
         )
         resolved = merged.spec.resolved
@@ -356,14 +308,13 @@ def test_a_merged_read_failing_on_a_code_fault_raises(resubmits):
     resubmits.failure = ValueError("a fault")
 
     with pytest.raises(ValueError, match="a fault"):
-        _preview_of(streamed=False)
+        _preview_of()
 
 
-@pytest.mark.parametrize("streamed", [True, False])
-def test_a_merge_of_previewing_members_without_the_request_s_clients_raises(resubmits, streamed):
+def test_a_merge_of_previewing_members_without_the_request_s_clients_raises(resubmits):
     members = (
-        _member("kenya", 0, _KEN_OWN, streamed=streamed),
-        _member("uganda", 1, _UGA_OWN, streamed=streamed),
+        _member("kenya", 0, _KEN_OWN),
+        _member("uganda", 1, _UGA_OWN),
     )
 
     with pytest.raises(ValueError, match="preview reads"):
@@ -383,7 +334,7 @@ def test_members_previewing_nothing_merge_into_an_answer_that_reads_nothing(resu
 
     merged = _merged(member, member, reads=None)
 
-    assert merged.observations_relaunch is None
+    assert merged.pending_preview is None
     assert merged.spec.resolved.observations is None
     assert resubmits.calls == []
 
@@ -415,10 +366,8 @@ class _PlanReads:
 @pytest.mark.parametrize(
     ("outcome", "degraded_leg"), [("whole", False), ("degraded", True), ("lost", True)]
 )
-def test_a_degraded_buffered_merged_read_marks_the_leg_degraded(
-    monkeypatch, path, outcome, degraded_leg
-):
-    """Two resubmitted identities fold on the dataset_resubmit door, buffered. Their merged
+def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcome, degraded_leg):
+    """Two resubmitted identities fold on the dataset_resubmit door. Their merged
     read, through the door's clients, reads the plan the merge rebuilt, or is a resubmit of
     the merged identity where the merge rebuilds none. When that read stands on a read it
     swallowed, or is itself lost, `done` reports a degraded leg, so no cache stores the
@@ -464,7 +413,7 @@ def test_a_degraded_buffered_merged_read_marks_the_leg_degraded(
     assert done.degraded_leg is degraded_leg
 
 
-def test_buffered_merges_read_their_previews_together(monkeypatch):
+def test_merges_read_their_previews_together(monkeypatch):
     """Two merge groups' reads run at once: each read waits until both have started, which
     reads one after the other would never reach."""
     both = threading.Barrier(2, timeout=5)
@@ -483,8 +432,8 @@ def test_buffered_merges_read_their_previews_together(monkeypatch):
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", waiting)
     groups = [
         _merged(
-            _member("kenya", 0, _KEN_OWN, streamed=False),
-            _member("uganda", 1, _UGA_OWN, streamed=False),
+            _member("kenya", 0, _KEN_OWN),
+            _member("uganda", 1, _UGA_OWN),
             reads=_reads(),
         )
         for _ in range(2)
@@ -495,49 +444,14 @@ def test_buffered_merges_read_their_previews_together(monkeypatch):
     assert [region.spec.resolved.observations for region in read] == [_MERGED_READ] * 2
 
 
-@pytest.mark.parametrize("degraded", [False, True])
-def test_a_streamed_merged_read_that_swallowed_a_read_leaves_the_stream_incomplete(
-    resubmits, degraded
-):
-    """The merged answer's trailing read states the read its resubmit swallowed, and the
-    stream reports the preview incomplete, so no cache stores the bundle."""
-    resubmits.degraded = degraded
-    incomplete: list[str] = []
-
-    async def run() -> None:
-        async with scoped_concurrency():
-            members = [
-                _member("kenya", 0, _KEN_OWN, streamed=True),
-                _member("uganda", 1, _UGA_OWN, streamed=True),
-            ]
-            (streaming,), _stale = _reconcile_after_collapse(
-                members, [_merged(*members, reads=_reads())]
-            )
-            async for _event in _stream_slot_options(
-                [streaming],
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=[],
-                late_departures_out=[],
-                incomplete_out=incomplete,
-                response=None,
-                answered=(),
-            ):
-                pass
-
-    asyncio.run(run())
-
-    assert incomplete == (["observations"] if degraded else [])
-
-
 @pytest.mark.parametrize(
     ("deadline_s", "cut"),
     [pytest.param(5.0, False, id="within"), pytest.param(0.4, True, id="past")],
 )
-def test_a_buffered_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
+def test_a_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
     monkeypatch, resubmits, deadline_s, cut
 ):
-    """The merged preview is the answer's own preview, so a buffered one reads to the reads'
+    """The merged preview is the answer's own preview, so it reads to the reads'
     deadline less the combine's tail, as a single answer's does, however short the fail-open
     budget of label and type reads. A read slower than that budget embeds its preview whole.
     One still running at the deadline is cut: the preview is omitted
@@ -552,8 +466,8 @@ def test_a_buffered_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", slow)
     reads = dataclasses.replace(_reads(), deadline=time.monotonic() + deadline_s)
     members = [
-        _member("kenya", 0, _KEN_OWN, streamed=False),
-        _member("uganda", 1, _UGA_OWN, streamed=False),
+        _member("kenya", 0, _KEN_OWN),
+        _member("uganda", 1, _UGA_OWN),
     ]
 
     (merged,) = same_shape._read_merged_previews([_merged(*members, reads=reads)])
@@ -572,10 +486,10 @@ def test_a_buffered_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
         assert observations == _MERGED_READ
 
 
-def test_a_buffered_merged_read_after_a_full_read_runs_to_the_extended_deadline(
+def test_a_merged_read_after_a_full_read_runs_to_the_extended_deadline(
     monkeypatch, search_settings
 ):
-    """Two resubmitted identities fold on the dataset_resubmit door, buffered, and their
+    """Two resubmitted identities fold on the dataset_resubmit door, and their
     resubmits run the full read past the request's deadline but within the full read's own.
     The door combines under the full read's deadline, and the merged read runs under it too,
     so the answer embeds the merged read's own outcome, where a read bound by the request's
@@ -622,7 +536,7 @@ def test_a_buffered_merged_read_after_a_full_read_runs_to_the_extended_deadline(
 
 
 def _previewing(name: str, read: dispatch.PreviewRead | None) -> RegionResult:
-    return dataclasses.replace(_member(name, 0, _KEN_OWN, streamed=False), preview_read=read)
+    return dataclasses.replace(_member(name, 0, _KEN_OWN), preview_read=read)
 
 
 _KENYA_READ = dispatch.PreviewRead(

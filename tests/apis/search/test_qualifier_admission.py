@@ -70,7 +70,7 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.entry.parsed import interpret_parts
-from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
+from search.engine.fanout import FanOutDeps, RunPolicy, run_parts
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
@@ -953,11 +953,8 @@ def _vet_state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -1642,9 +1639,8 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
     sdmx = FakeSdmxClient(observations={}, availability={})
 
     async def _scenario() -> None:
-        out = _FanOutResult()
         with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            async for _ev in run_parts(
+            await run_parts(
                 interpret_parts(
                     [ParsedPart(variable_text="v0"), ParsedPart(variable_text="v1")],
                     pointer_prefixes=["/input/parts/0", "/input/parts/1"],
@@ -1665,9 +1661,7 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
                     degrade_on_error=True,
                     use_semaphore=False,
                 ),
-                out=out,
-            ):
-                pass
+            )
 
     asyncio.run(_scenario())
     assert seen_query_text == [None, None]

@@ -820,7 +820,6 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         unsettled_place=None,
         pin_scope=None,
         include_observations=True,
-        stream_observations=False,
         rate_cache=None,
         warnings=[],
         departure_facts={},

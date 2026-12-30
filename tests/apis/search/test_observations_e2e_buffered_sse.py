@@ -1,7 +1,6 @@
-"""End-to-end tests for the buffered inline embed vs. SSE trailing
-`observations` event, chosen-facet consistency, no-op call counting, and
-resubmit parity -- reusing the "total population India" golden (std-01)
-with a custom obs override carrying real per-observation values."""
+"""End-to-end tests for the observations preview an answer embeds, chosen-facet
+consistency, no-op call counting, and resubmit parity -- reusing the "total population
+India" golden (std-01) with a custom obs override carrying real per-observation values."""
 
 from __future__ import annotations
 
@@ -20,8 +19,7 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
 from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
-from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
-from search.engine.core import resolve_async, resolve_events
+from search.engine.core import resolve_async
 from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer
 from search.engine.region.observations import dispatch as preview_dispatch
@@ -35,7 +33,6 @@ from tests.apis.search.support._harness import (
     run_pinned,
     with_member_arcs,
 )
-from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -248,72 +245,8 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
     assert result.parts[0].status == "definite"
 
 
-def test_sse_response_waits_on_the_eager_facet_fetch_not_on_the_trailing_one(monkeypatch):
-    """The response waits for the eager facet fetch used by availability.
-    The trailing preview fetch starts later and cannot delay the response.
-    A delayed `materialise_graph.default_facet_policy`, which every preview read consults,
-    isolates the eager read.
-    """
-    import time
-
-    probe_delay = 0.3
-
-    class _SlowGraphReader(FakeGraphReader):
-        def default_facet_policy(self, *, stat_var, axis):
-            time.sleep(probe_delay)
-            return super().default_facet_policy(stat_var=stat_var, axis=axis)
-
-    graph = FakeGraph(obs=_IND_OBS)
-    _fast_graph, materialise_sdmx = _india_materialise_double()
-    materialise_graph = _SlowGraphReader(
-        facets={
-            ("Count_Person", "country/IND"): [
-                MaterialiseFacet(
-                    facet_id="facet1",
-                    provenance_id="dc/base/WorldPopulationProspects",
-                    measurement_method=None,
-                    unit=None,
-                    obs_count=3,
-                    earliest_date="2020",
-                    latest_date="2022",
-                )
-            ]
-        }
-    )
-
-    async def _body():
-        t0 = time.monotonic()
-        response_at: float | None = None
-        obs_at: float | None = None
-        async for ev in resolve_events(
-            _india_request(ResolveOptions(include_observations=True)),
-            identity_version="spec1",
-            graph=graph,
-            llm=FakeLLM(),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-            stream_slot_options=True,
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-        ):
-            elapsed = time.monotonic() - t0
-            if ev.kind == "response" and response_at is None:
-                response_at = elapsed
-            if ev.kind == "observations" and obs_at is None:
-                obs_at = elapsed
-        assert response_at is not None
-        assert obs_at is not None
-        assert response_at >= probe_delay, (
-            f"response arrived at {response_at:.2f}s -- expected it to wait on the "
-            f"eager, {probe_delay}s facet-determining fetch"
-        )
-        assert obs_at >= response_at
-
-    run_pinned(_body())
-
-
 def test_resubmit_buffered_gets_inline_observations():
-    """A resubmitted identity gets the same treatment via its existing trailing plumbing:
-    buffered embeds inline."""
+    """A resubmitted identity's answer embeds its preview as a first answer does."""
     graph = FakeGraph(obs=_IND_OBS)
     materialise_graph, materialise_sdmx = _india_materialise_double_with_axes_confirmed()
     base = run_pinned(

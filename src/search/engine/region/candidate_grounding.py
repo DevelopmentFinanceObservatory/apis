@@ -834,7 +834,7 @@ class _GroundedCandidate:
     `spec_id`, so it reads only the facts here.
 
     A Spec minted as a composite (`minted`) reads its preview per component, so it includes
-    no probe inputs, since the table's slot options would stream under the composite's
+    no probe inputs, since the table's slot options would be stated under the composite's
     spec_id.
     Its scope lists the composite's parties (`CompositeMint.parties`).
     """
@@ -921,15 +921,6 @@ class _GroundedCandidate:
             list(self.probe_slot_options),
             _flat_obs_entities(self.probe_entities),
         )
-
-    @property
-    def streamed_probe_inputs(
-        self,
-    ) -> tuple[ShapeDraft, list[SlotBindingDraft], list[SlotOptions], list[str]] | None:
-        """The probe inputs (`probe_inputs`) the streamed slot-option events read, None for a
-        Spec minted as a composite, which streams no option of the table it read, as the
-        definite answer's does (`phase_answer._finalize_definite_result`)."""
-        return None if self.minted is not None else self.probe_inputs
 
 
 class _CarrierFlags(NamedTuple):
@@ -1270,13 +1261,7 @@ def _finish_candidate(
         confirmed_facets=tuple(groundwork.confirmed_facets),
         obs_entities=prep.obs_entities[cand_index][0],
         probe_entities=groundwork.probe_entities,
-        # Retain inputs for both buffered and SSE probes. A Spec minted as a composite
-        # streams none (`streamed_probe_inputs`), as the definite answer's does.
-        probe_slot_options=(
-            tuple(slot_options)
-            if state.stream_slot_options or state.include_option_coverage
-            else None
-        ),
+        probe_slot_options=tuple(slot_options) if state.include_option_coverage else None,
         role_axis_facts=tuple(cand_role_axis_facts),
         measure_partition=cand_measure_partition,
         measure_siblings=cand_measure_siblings,

@@ -37,7 +37,6 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import (
-    cancel_trailing_tasks,
     gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -60,9 +59,7 @@ from search.engine.asked import (
     restored_question,
 )
 from search.engine.entry.parsed import confirm_and_interpret
-from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
-from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.fanout import FanOutDeps, RunPolicy, run_parts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import RegionResult, any_degraded
@@ -337,8 +334,6 @@ async def resolve_candidates_entry(
     materialise_graph: GraphReader | None,
     materialise_sdmx: MaterialiseSdmxClient | None,
     rate_cache: RateTableCache | None,
-    population_memo: OptionsPopulationMemo | None,
-    place_options_pool: PlaceOptionsPool | None,
     deadline: float | None,
     full_read_deadline: float | None,
     sem: asyncio.Semaphore,
@@ -398,8 +393,6 @@ async def resolve_candidates_entry(
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
                 rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
                 deadline=deadline,
             ),
             full_read_deadline=full_read_deadline,
@@ -439,22 +432,15 @@ async def resolve_parsed_entries(
     materialise_graph: GraphReader | None,
     materialise_sdmx: MaterialiseSdmxClient | None,
     rate_cache: RateTableCache | None,
-    population_memo: OptionsPopulationMemo | None,
-    place_options_pool: PlaceOptionsPool | None,
     pac: bool,
     deadline: float,
     include_option_coverage: bool,
-    stream_slot_options: bool,
     include_observations: bool,
-    stream_observations: bool,
     coverage: CoverageSnapshot,
 ) -> dict[int, RegionResult]:
     """Resolve parsed entries in one fan-out and return regions by posted index.
 
-    Pins resolve per part. Unpinned names share one batch. Per-leg progress stays
-    local because its indices are relative to this fan-out. This door emits no
-    interpretation event. The fan-out cancels trailing tasks on infrastructure
-    errors. On timeout, this function cancels partial-region tasks and raises
+    Pins resolve per part. Unpinned names share one batch. A timeout raises
     `asyncio.TimeoutError`, preserving the fail-whole-request contract.
     """
     parts = [entry.part for _, entry in entries]
@@ -466,8 +452,7 @@ async def resolve_parsed_entries(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
     )
 
-    out = _FanOutResult()
-    async for _ev in run_parts(
+    out = await run_parts(
         request,
         deps=FanOutDeps(
             identity_version=identity_version,
@@ -481,8 +466,6 @@ async def resolve_parsed_entries(
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
             rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
         ),
         policy=RunPolicy(
             deadline=deadline,
@@ -491,19 +474,10 @@ async def resolve_parsed_entries(
             resolve_entities_first=True,
             pac=pac,
             include_option_coverage=include_option_coverage,
-            stream_slot_options=stream_slot_options,
             include_observations=include_observations,
-            stream_observations=stream_observations,
         ),
-        out=out,
-    ):
-        # Drain local-index progress events. The fan-out cleans up its regions
-        # before propagating infrastructure errors or cancellation.
-        pass
-
+    )
     if out.timed_out:
-        # Fan-out timeout leaves partial regions and live tasks. Cancel them before failing.
-        await cancel_trailing_tasks(out.regions)
         raise TimeoutError("dataset_resubmit: a parsed entry exceeded the pipeline deadline")
 
     regions: dict[int, RegionResult] = {}

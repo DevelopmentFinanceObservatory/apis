@@ -391,7 +391,6 @@ class Scenario:
     max_child_places: int | None = None
     include_observations: bool = False
     include_option_coverage: bool = False
-    stream_slot_options: bool = False
     # StatVars whose shapes the code index is reported to source, so those shapes can take no
     # default scope (`_index_sourced`).
     index_sourced: tuple[str, ...] = ()
@@ -1025,7 +1024,6 @@ def _resolve_scenario(
         options=EngineOptions(
             include_observations=scenario.include_observations,
             include_option_coverage=scenario.include_option_coverage,
-            stream_slot_options=scenario.stream_slot_options,
             materialise_graph=materialise_graph(graph, scenario),
         ),
     )

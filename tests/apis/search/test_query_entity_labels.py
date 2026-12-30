@@ -199,11 +199,6 @@ def test_pipeline_threads_accepted_place_text_to_resolved_entity_and_sentence() 
         resolve={"Eswatini": "country/SWZ"},
     )
 
-    events = []
-
-    async def emit(event) -> None:
-        events.append(event)
-
     result = asyncio.run(
         resolve_variable(
             "population",
@@ -218,7 +213,6 @@ def test_pipeline_threads_accepted_place_text_to_resolved_entity_and_sentence() 
             llm=_FixedBindLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             base_timing={},
-            emit=emit,
             coverage=empty_coverage_snapshot(),
         )
     )
