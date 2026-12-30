@@ -42,7 +42,6 @@ import resolvekit
 from resolvekit.core.model import EntityRecord
 
 from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
-from dfo_data_tools.platform.memo import membership_day
 
 if TYPE_CHECKING:
     from resolvekit import Resolver
@@ -324,8 +323,7 @@ class Membership:
 
     def _day(self, as_of: date | None) -> date:
         if as_of is None:
-            clock = membership_day.get()
-            return date.today() if clock is None else clock()
+            return date.today()
         if not self.dated:
             raise AsOfNotRecorded(self.ref)
         return as_of

@@ -53,7 +53,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption
 from dfo_data_tools.indexes.code_index.views.members import datasets_carry
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
-from search.engine.region.index_reads import read_index
 from search.engine.spec_build import build_shape_model
 
 # Values shown per slot in the shape-skeleton event's slot_options, same order
@@ -112,7 +111,7 @@ async def _build_shape_event(
     level_options_by_key: dict[str, tuple[LevelOption, ...]] = {}
     option_dcids: set[str] = set()
     if index_sourced:
-        level_options_by_key = await read_index(_root_options, shape_draft)
+        level_options_by_key = _root_options(shape_draft)
         option_dcids.update(o.dcid for opts in level_options_by_key.values() for o in opts)
     else:
         for values in taxonomy.values():

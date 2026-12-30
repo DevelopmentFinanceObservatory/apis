@@ -68,7 +68,6 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
@@ -129,7 +128,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
-from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.heap import collection_paused
 from dfo_data_tools.platform.runtime.request_deadline import until_deadline
@@ -423,14 +421,6 @@ async def _open_search_deps(
 
     if response_cache is None:
         response_cache = _build_response_cache(registrations, generation)
-        if memo_enabled():
-            from dfo_apis.stores.database.answer_memo import AnswerMemo
-            from search.engine.memo_keys import engine_digest
-
-            await asyncio.to_thread(engine_digest)
-            store = AnswerMemo()
-            owned.push_async_callback(store.aclose)
-            response_cache.durable = Memo(store)
 
     withdrawn_datasets = _withdrawn_datasets(owned)
 

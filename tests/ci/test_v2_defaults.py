@@ -5,15 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
-from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
-
-
-def test_the_answer_memo_is_off_until_its_setting_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DFO_V2_ANSWER_MEMO", raising=False)
-    assert memo_enabled() is False
-    monkeypatch.setenv("DFO_V2_ANSWER_MEMO", "true")
-    assert memo_enabled() is True
 
 
 def test_permanent_bytes_budget_defaults_to_500_gb(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,6 +44,7 @@ _RETIRED_SETTINGS = (
     "DFO_ADMISSION",
     "DFO_EMIT_V2_PATHS",
     "DFO_SEARCH_CACHE_LAYERS",
+    "DFO_V2_ANSWER_MEMO",
     "DFO_V2_ANSWER_SHARES",
     "DFO_V2_COMPONENT_WRITES",
     "DFO_V2_DEFINITION_ROWS",

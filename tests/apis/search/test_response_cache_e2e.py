@@ -10,6 +10,8 @@ import pytest
 
 from dfo_apis.search.binding import binder_choice
 from dfo_apis.search.binding.bind import _UniversalBindOutput
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
 from dfo_apis.search.models.request import (
     ParsedEntity,
@@ -19,11 +21,11 @@ from dfo_apis.search.models.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.runtime.clients import jev_client
+from dfo_apis.search.runtime.clients import jev_client, parser_service
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.generation.fake import (
@@ -35,6 +37,7 @@ from dfo_data_tools.platform.generation.protocol import (
 from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
 )
+from search.engine import core
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -48,7 +51,7 @@ from tests.apis.search.support._harness import (
     offline_events,
     wire_parts,
 )
-from tests.apis.search.support._reading import ReadingLLM, target
+from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
@@ -95,8 +98,8 @@ def reader() -> ReadingLLM:
 
 
 class PinnedReader(LLM):
-    """The readings of `reader()` and the recorded bank under this client's own model, as the
-    durable memo needs. `queries` lists each query it read."""
+    """The readings of `reader()` and the recorded bank under this client's own model.
+    `queries` lists each query it read."""
 
     def __init__(self) -> None:
         super().__init__(seed=1)
@@ -132,7 +135,7 @@ def _run(
     """Run `resolve_async` with offline fakes and a pinned date. The mint's member walk reads
     `graph` unless `materialise_graph` replaces it."""
     graph = graph if graph is not None else FakeGraph()
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(
             resolve_async(
                 request,
@@ -163,6 +166,78 @@ def test_identical_requests_share_one_warm_cache():
     assert r1.status == "definite"
     assert r2.status == "definite"
     assert wire_parts(r2) == wire_parts(r1)
+
+
+def test_a_fallback_answer_is_not_stored_for_the_parser_service(monkeypatch, search_settings):
+    """With a parser service configured layer 1 is keyed on it, so an answer whose query the
+    Gemini fallback read after the service failed is not stored there: a repeat asks the
+    service again."""
+    asked = []
+
+    async def failing(*args, **kwargs):
+        asked.append(QUERY_A)
+        raise parser_service.ParserUnavailable("server", status=503)
+
+    search_settings(parser_service_url="https://parser.example")
+    monkeypatch.setattr(parser_service, "parse", failing)
+    llm, cache = PinnedReader(), ResponseCache()
+    first = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    second = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    assert first.status == second.status == "definite"
+    assert not second.query_echo.extract_skipped
+    assert len(asked) == len(llm.queries) == 2
+
+
+class _RefusedBinder(PinnedReader):
+    """Reads every query as `PinnedReader` does, and gets bind replies the schema refuses."""
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if issubclass(schema, _UniversalBindOutput):
+            raise LLMOutputRefused("a binding that names no value")
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+class _RefusedReader(PinnedReader):
+    """Reads every query as one the parsed door refuses: past its 128-character cap on an
+    entity's text."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._answers = ReadingLLM(
+            target(measures=["aid"], entities=[entity("European Union " * 10, "origin")])
+        )
+
+
+@pytest.mark.parametrize(
+    ("refusing", "warned"),
+    [(_RefusedReader, False), (_RefusedBinder, True)],
+    ids=["reading_by_the_parsed_door", "bind_by_the_schema"],
+)
+def test_an_answer_on_a_refused_sample_is_served_again_from_the_cache(refusing, warned):
+    cache = ResponseCache()
+    refused = _run(make_request(QUERY_A), llm=refusing(), cache=cache)
+    (part,) = refused.parts
+    assert part.no_data.reason == "variable_not_resolved"
+    assert ("degenerate_binding_detected" in [w.code for w in part.warnings]) is warned
+    other = PinnedReader()
+    assert _run(make_request(QUERY_A), llm=other, cache=cache).parts == refused.parts
+    assert other.queries == []
+
+
+class _BreachingBinder(GeminiBinder):
+    """Runs the house policies, then raises for a reply the bind schema refuses."""
+
+    async def bind(self, request, *, llm):
+        request.apply_policies(PolicyPool(measuring=(0,)))
+        raise LLMOutputRefused("a binding that names no value")
+
+
+def test_a_refused_bind_that_breaks_the_policy_contract_refuses_for_the_breach(monkeypatch):
+    """The part warns of no refused reply."""
+    monkeypatch.setattr(core, "configured_binder", lambda _text: _BreachingBinder())
+    (part,) = _run(make_request(QUERY_A), llm=PinnedReader(), cache=None).parts
+    assert part.no_data.reason == "variable_not_resolved"
+    assert part.warnings == []
 
 
 def test_differently_worded_single_variable_queries_keep_separate_results():
@@ -229,7 +304,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
             )
         ]
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         first = asyncio.run(_drain())
         second = asyncio.run(_drain())
     assert "observations" in first
@@ -443,7 +518,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             )
         ]
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         events = asyncio.run(_drain())
     [response] = [event.response for event in events if event.kind == "response"]
     return [event.kind for event in events], response

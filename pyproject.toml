@@ -66,7 +66,7 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
-    # The optional durable memo uses the Datasets database pool.
+    # Search reads and records the lists of places past the size cap in the Datasets database.
     "cloud-sql-python-connector[pg8000]>=1.24.1",
     "pg8000>=1.31.7",
     # search.engine.entry.entity_guard's edit distance.

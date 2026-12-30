@@ -44,7 +44,7 @@ and tombstones them.
 `delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
 more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
 their `hold` and `version_source` rows, and so does every expired definition row of the memo
-(`definition_rows.delete_expired_definition_rows`). `last_used_at` is the latest of three
+(`definition_rows.delete_expired_rows`). `last_used_at` is the latest of three
 moments: the dataset's creation, a version request, and the moment the last holder of one of its versions
 went (`v2_versions.end_keep`). Route 8 writes it at most once per
 `LAST_USED_THROTTLE`, which widens the age by as much. A definition stays while one of these
@@ -230,7 +230,7 @@ def delete_orphaned_registrations(store: DatasetStore) -> int:
 
 
 def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
-    """Delete every unused definition and every expired memo definition row, as the module
+    """Delete every unused definition and every expired memo row, as the module
     docstring describes, each definition in a separate transaction."""
     age = unused_for()
     definitions = versions = 0
@@ -253,7 +253,7 @@ def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
     rows = 0
     while True:
         with store.transaction() as tx:
-            batch_rows = definition_rows.delete_expired_definition_rows(tx, limit=_BATCH)
+            batch_rows = definition_rows.delete_expired_rows(tx, limit=_BATCH)
         rows += batch_rows
         if batch_rows < _BATCH:
             return DefinitionsDeleted(

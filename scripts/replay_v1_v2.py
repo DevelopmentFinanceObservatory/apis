@@ -10,7 +10,7 @@ mapping, the engine run under its own `RequestSpend`, the readings of ambiguous 
 projection, and the emit step that writes each named dataset's definition row. Its
 definition rows and spend ledger are in-memory doubles (`tests/apis/v2/answer/doubles.py`).
 
-    env -i HOME=<scratch> PATH=/usr/bin:/bin DFO_V2_ANSWER_MEMO=false \\
+    env -i HOME=<scratch> PATH=/usr/bin:/bin \\
         nice -n 10 .venv/bin/python scripts/replay_v1_v2.py <extracted bank> \\
         [--case-id ID ...] [--recorded-options] [--out report.json] [--pairs pairs.json]
 

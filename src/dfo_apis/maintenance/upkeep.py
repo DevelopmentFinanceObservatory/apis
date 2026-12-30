@@ -130,7 +130,6 @@ from dfo_apis.stores.database import (
     v2_versions,
     withdrawals,
 )
-from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.dataset_blocks import refused_among
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -152,7 +151,6 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import (
     JobRefusal,
@@ -1197,8 +1195,8 @@ def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> in
 
 
 def age_operations() -> int:
-    """Age the operation ledger (`run_age_operations`), then delete the expired memos, the
-    aged daily counts and, with Presentation's database configured, the aged component writes,
+    """Age the operation ledger (`run_age_operations`), then delete the aged
+    daily counts and, with Presentation's database configured, the aged component writes,
     then run the v2 retention (`run_v2_retention`) and read again the lists of places that
     passed the cap a month ago (`capped_place_lists.run_recheck_place_lists`). Each step runs
     whatever the others did, and a step that fails writes its own `ERROR` line. Exits 1 when any
@@ -1224,13 +1222,6 @@ def age_operations() -> int:
             ),
             fallback=1,
         )
-        try:
-            removed = delete_expired_memos(store)
-        except Exception as exc:
-            status = 1
-            emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
-        else:
-            emit("datasets_memo_aged", deleted_memos=removed)
         try:
             counts = delete_aged_daily_counts(store=store)
         except Exception as exc:
@@ -1336,21 +1327,6 @@ def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactSt
 
 def delete_expired_pinned_command() -> int:
     return run_over_artifacts("delete-expired-pinned", run_delete_expired_pinned)
-
-
-def purge_memo(*, question: str | None, dataset: str | None) -> int:
-    """Remove a wrong reading or answer without reporting its text."""
-    store = LiveDatasetStore(connections=shared_pool())
-    try:
-        removed = purge(
-            store,
-            question=normalise_query(question) if question is not None else None,
-            dataset=dataset,
-        )
-        emit("datasets_memo_purged", deleted_memos=removed)
-        return 0
-    finally:
-        close_shared_pool()
 
 
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:

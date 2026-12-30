@@ -1,14 +1,12 @@
-"""An answer bank names one API and compares the complete cold and warm responses."""
+"""An answer bank names one API and replays its cases through it."""
 
 import asyncio
-from copy import deepcopy
 
 import httpx
 import pytest
 
 from search.eval import bank_cli
 from search.eval.bank import Bank, BankError
-from search.eval.bank_memo import ReplayStore
 from tests.class_admission import class_admission
 
 
@@ -36,28 +34,11 @@ def test_an_unmapped_dataset_edit_cannot_disappear_from_a_native_bank(monkeypatc
         bank_cli.native_requests({"edited-case": {}})
 
 
-def test_a_native_hit_requires_the_whole_answer_and_a_read_from_the_stored_key():
-    memo = ReplayStore()
-    memo.begin()
-    answer: dict = {"status": 200, "answer": {"parts": [{"status": "definite"}]}}
-    with pytest.raises(BankError, match="memo"):
-        memo.verify("case", answer, answer, api_version=2)
-    asyncio.run(memo.put("stored", b"entry"))
-    asyncio.run(memo.candidates(("stored",)))
-    changed = deepcopy(answer)
-    changed["answer"]["parts"][0]["status"] = "no_data"
-    with pytest.raises(BankError, match="memo"):
-        memo.verify("case", answer, changed, api_version=2)
-    memo.verify("case", answer, answer, api_version=2)
-    assert memo.hits == 1
-
-
-def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, search_settings):
+def test_the_native_bank_replays_a_real_answer(tmp_path, search_settings):
     from search.eval.native_replay import native_app
     from tests.apis.v2.answer.test_route import (
         QUERY_A,
         PinnedReader,
-        Rows,
         SpendingLLM,
         _cell,
         _pinned_date,
@@ -67,12 +48,7 @@ def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, s
     search_settings(**bank_cli.JOINED_READS)
 
     async def exercise():
-        memo = ReplayStore()
-        cell = _cell(llm=SpendingLLM(PinnedReader()), durable=Rows())
-        cache = cell.get().response_cache
-        assert cache is not None and cache.durable is not None
-        cache.durable.store = memo
-        app = native_app(cell)
+        app = native_app(_cell(llm=SpendingLLM(PinnedReader())))
 
         async def check_response(response):
             assert response.status_code == 200, await response.aread()
@@ -85,11 +61,10 @@ def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, s
             base_url="http://eval",
         ) as client:
             response = await bank_cli.post_cases(
-                bank, client, {"one": request}, concurrency=1, memo=memo, api_version=2
+                bank, client, {"one": request}, concurrency=1, api_version=2
             )
         assert response["one"]["status"] == 200
         assert response["one"]["answer"]["parts"]
-        assert memo.hits == 1
 
     with class_admission(), _pinned_date():
         asyncio.run(exercise())

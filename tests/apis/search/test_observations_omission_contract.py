@@ -255,7 +255,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
             # Free the worker thread before `asyncio.run` waits for its executor.
             released.set()
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         events = asyncio.run(_body())
 
     kinds = [e.kind for e in events]

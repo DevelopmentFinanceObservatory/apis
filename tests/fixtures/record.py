@@ -940,7 +940,7 @@ def main() -> None:
         # Pin the current year so recorded relative dates and forecast years match replay.
         with (
             bound_catalogue(catalogue),
-            patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+            patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime),
         ):
             asyncio.run(
                 resolve_async(
