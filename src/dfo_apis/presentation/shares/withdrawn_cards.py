@@ -59,8 +59,7 @@ be judged. It is served, and `affected_shares` lists its share as `unnamed`. So 
 `ocv_` frame whose recipe, or one it reads through, is not stored, unless a recipe it does have
 reads a withdrawn version.
 
-`affected_shares` finds the shares a takedown reaches, by the same reading. `find_drawings` finds
-what draws on versions a takedown leaves, such as another version of the same data.
+`affected_shares` finds the shares a takedown reaches, by the same reading.
 """
 
 from __future__ import annotations
@@ -96,24 +95,22 @@ HONOURS = "withdrawn_components_and_inputs_in_shares"
 __all__ = [
     "HONOURS",
     "AffectedShares",
-    "Drawings",
     "PayloadReading",
     "PayloadWithdrawn",
-    "PublicVersions",
     "ShareWithheld",
     "StoreReads",
     "affected_shares",
-    "find_drawings",
-    "public_versions",
     "read_payload",
     "require_unwithdrawn",
     "shares_with_component",
     "shares_without_title",
+    "shown_versions",
     "withhold",
 ]
 
 # A derived frame's `ocv_` id is no `cv_`.
 _VERSION = re.compile(r"(?<![a-z])cv_[0-9a-f]{32}(?![0-9a-f])")
+
 
 # A version id and nothing else. A payload can have any text where a version belongs.
 _VERSION_ID = re.compile(r"o?cv_[0-9a-f]{32}")
@@ -1118,80 +1115,6 @@ def _slot_frames(
     return found
 
 
-@dataclass
-class Drawings:
-    """What draws on each version, by the reference that names it: `shares` by id, the live
-    slots among them as `<share id>:<slot>`, and `components`, pages included, by id.
-    `analysed` has the `ocv_` frames each share shows, by share id. `named` has the frames of
-    the datasets asked about that a share shows, those with a well-formed version id alone."""
-
-    shares: dict[VersionReference, set[str]] = field(default_factory=dict)
-    live_slots: dict[VersionReference, set[str]] = field(default_factory=dict)
-    components: dict[VersionReference, set[str]] = field(default_factory=dict)
-    analysed: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
-    named: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-
-
-def find_drawings(
-    presentation: DatasetStore, versions: Set[VersionReference], *, datasets: Set[str]
-) -> Drawings:
-    """What draws on `versions`, among the shares not taken down and the components not
-    withdrawn. A share draws on a version its payload names anywhere, the parts of a search
-    share included, that a slot recorded or last served, or that a card it shows or once showed
-    drew on. It reads the shares as `affected_shares` does, with the payload of each share
-    that names one of `datasets` too, and writes nothing."""
-    found = Drawings()
-    names = sorted({v if isinstance(v, str) else v[1] for v in versions} | datasets)
-    if not names:
-        return found
-    for batch in _batches(presentation):
-        with presentation.transaction() as tx:
-            slots = _slot_frames(tx, batch, names)
-            suspects = _suspects(tx, batch, names)
-            frames = _analysis_frames(tx, batch)
-            showed = {
-                share_id: drawn & versions for share_id, drawn in _once_showed(tx, batch).items()
-            }
-        for slot in slots:
-            showed.setdefault(slot.share_id, set()).update(slot.recorded | slot.served)
-            frames.setdefault(slot.share_id, set()).update(_analysis_pairs(slot.served))
-            if slot.live:
-                for version in slot.served & versions:
-                    found.live_slots.setdefault(version, set()).add(f"{slot.share_id}:{slot.slot}")
-        for share_id in suspects:
-            with presentation.transaction() as tx:
-                named = _payload_references(tx, share_id)
-            showed.setdefault(share_id, set()).update(named)
-        for share_id, references in showed.items():
-            for version in references & versions:
-                found.shares.setdefault(version, set()).add(share_id)
-            for version in references:
-                if (
-                    not isinstance(version, str)
-                    and version[0] in datasets
-                    and _VERSION_ID.fullmatch(version[1])
-                ):
-                    found.named.setdefault(version, set()).add(share_id)
-        for share_id, pairs in frames.items():
-            if pairs:
-                found.analysed.setdefault(share_id, set()).update(pairs)
-    with presentation.transaction() as tx:
-        found.components = _drawn_components(tx, versions)
-    return found
-
-
-def _payload_references(tx: Transaction, share_id: str) -> set[VersionReference]:
-    """Every version the payload of the share names, and those its cards with no frame drew."""
-    row = tx.fetch_one(
-        "SELECT kind, payload FROM presentation.share WHERE id = %s AND deleted_at IS NULL",
-        (share_id,),
-    )
-    if row is None:
-        return set()
-    untied = read_payload(row["payload"], kind=cast("ShareKind", row["kind"])).components
-    return _references(row["payload"], whole=False).union(*card_versions(tx, untied).values())
-
-
 # A v1 card `r` closes with its v2 component.
 _WITHOUT_CLOSED_CARDS = (
     "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m "
@@ -1223,75 +1146,17 @@ def old_cards(tx: Transaction, versions: Set[VersionReference]) -> list[str]:
     )
 
 
-def _drawn_components(
-    tx: Transaction, versions: Set[VersionReference]
-) -> dict[VersionReference, set[str]]:
-    """The components not withdrawn that drew on `versions` at any revision, as a takedown
-    withdraws them, and the v1 components with no v2 version, which are those with no v2 component
-    and those mapped on a v1 calculation (`mapping.saved_version`)."""
-    names = sorted({v if isinstance(v, str) else v[1] for v in versions})
-    rows: list[Mapping[str, object]] = []
-    unmapped = ""
-    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"):
-        rows += tx.fetch_all(
-            "SELECT DISTINCT c.id, NULL AS dataset, v.version_id AS version "
-            "FROM presentation.v2_component_version v "
-            "JOIN presentation.v2_component c ON c.id = v.comp_id "
-            f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",
-            (names,),
-        )
-        unmapped = (
-            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m "
-            "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = r.component_id "
-            "AND (c.withdrawn_at IS NOT NULL OR EXISTS (SELECT 1 "
-            "FROM presentation.v2_component_version v "
-            "WHERE v.comp_id = m.comp_id AND v.revision = r.revision)))"
-        )
-    rows += tx.fetch_all(
-        "SELECT DISTINCT r.component_id AS id, r.stored_intent -> 'frame_ref' ->> 'spec_id' "
-        "AS dataset, r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
-        "FROM presentation.component_revision r "
-        f"WHERE r.stored_intent -> 'frame_ref' ->> 'content_version' = ANY(%s) {unmapped}",
-        (names,),
-    )
-    found: dict[VersionReference, set[str]] = {}
-    for row in rows:
-        version = cast(str, row["version"])
-        named: set[VersionReference] = {version, (cast(str, row["dataset"]), version)}
-        for reference in named & versions:
-            found.setdefault(reference, set()).add(cast(str, row["id"]))
-    return found
+def shown_versions(presentation: DatasetStore) -> dict[str, set[str]]:
+    """Every version (`cv_`, v1 or v2, or `ocv_`) that public content shows, by bare id, with the ids
+    of the shares, components, pages and v1 cards that show it. Shares taken down and withdrawn
+    components are left out. A share shows the versions its payload names, those its slots
+    recorded or last served, and those drawn by a card it shows or once showed. It reads the
+    shares in batches (`_batches`), and only version ids leave the database."""
+    found: dict[str, set[str]] = {}
 
-
-@dataclass
-class PublicVersions:
-    """The versions public content shows, by bare id (`cv_`, v1 or v2, or `ocv_`): the `shares` that
-    name each, the live slots that serve it as `<share id>:<slot>`, and the `components`, pages and
-    v1 cards included."""
-
-    shares: dict[str, set[str]] = field(default_factory=dict)
-    live_slots: dict[str, set[str]] = field(default_factory=dict)
-    components: dict[str, set[str]] = field(default_factory=dict)
-
-    @property
-    def versions(self) -> set[str]:
-        return {*self.shares, *self.live_slots, *self.components}
-
-    def holders(self, version: str) -> set[str]:
-        """The shares and components that show `version`, by id."""
-        return self.shares.get(version, set()) | self.components.get(version, set())
-
-
-def public_versions(presentation: DatasetStore) -> PublicVersions:
-    """Every version a share not taken down, a live slot, or a component or v1 card not withdrawn
-    shows. A share shows the versions its payload names, those its slots recorded or last served,
-    and those drawn by a card it shows or once showed. It reads the shares in batches
-    (`_batches`), and only version ids leave the database."""
-    found = PublicVersions()
-
-    def add(place: dict[str, set[str]], version: object, shown_by: str) -> None:
+    def add(version: object, shown_by: str) -> None:
         if isinstance(version, str) and _VERSION_ID.fullmatch(version):
-            place.setdefault(version, set()).add(shown_by)
+            found.setdefault(version, set()).add(shown_by)
 
     for batch in _batches(presentation):
         with presentation.transaction() as tx:
@@ -1302,7 +1167,7 @@ def public_versions(presentation: DatasetStore) -> PublicVersions:
             )
             cards = _payload_cards(tx, batch)
             slots = tx.fetch_all(
-                "SELECT s.id, s.mode, sl.slot, sl.component_id, sl.component_revision, "
+                "SELECT s.id, sl.component_id, sl.component_revision, "
                 "sl.frame_content_version AS recorded, c.frame_content_version AS checked "
                 "FROM presentation.share s JOIN presentation.share_slot sl ON sl.share_id = s.id "
                 "AND sl.revision = (SELECT max(r.revision) FROM presentation.share_revision r "
@@ -1320,20 +1185,17 @@ def public_versions(presentation: DatasetStore) -> PublicVersions:
             ]
             drawn = card_versions(tx, list({card for _, card in cards}))
         for row in named:
-            add(found.shares, row["version"], cast(str, row["id"]))
+            add(row["version"], cast(str, row["id"]))
         for share_id, card in cards:
             for reference in drawn.get(card, ()):
-                add(found.shares, reference, share_id)
+                add(reference, share_id)
         for row in slots:
             share_id = cast(str, row["id"])
-            add(found.shares, row["recorded"], share_id)
-            add(found.shares, row["checked"], share_id)
-            if row["mode"] == "live":
-                served = row["checked"] or row["recorded"]
-                add(found.live_slots, served, f"{share_id}:{row['slot']}")
+            add(row["recorded"], share_id)
+            add(row["checked"], share_id)
     with presentation.transaction() as tx:
         for component_id, version in _component_versions(tx):
-            add(found.components, version, component_id)
+            add(version, component_id)
     return found
 
 

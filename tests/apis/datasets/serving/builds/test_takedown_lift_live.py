@@ -7,17 +7,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pg8000.exceptions
 import pytest
 from dfo_frame_grammar import mint_content_version
 
-from dfo_apis.datasets.serving.builds.takedown import (
-    TakedownRefused,
-    planned_closure,
-    take_down_api,
-)
+from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, planned_takedown
+from dfo_apis.datasets.versions.storage.matching_versions import Matches
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.maintenance import takedown_command
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withheld_rows
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.withheld_rows import WithheldRows
@@ -31,6 +30,7 @@ from tests.apis.datasets.serving.builds.test_dataset_block_live import (
 from tests.apis.datasets.serving.builds.test_takedown_live import (
     _DERIVED,
     _RUNTIME,
+    _copy_version,
     _publish,
     _take_down,
     buckets,  # noqa: F401 (fixture)
@@ -55,10 +55,16 @@ _ROWS, _CUT_ROWS = "0" * 64, "c" * 64
 _OLD, _OLD_CUT = (mint_content_version(frame_sha256=each) for each in (_ROWS, _CUT_ROWS))
 
 
+# Two versions of other datasets that have the withdrawn row: one with the rows of the version
+# named, and one with others beside them.
+_SAME, _OTHER = "cv_" + "5" * 32, "cv_" + "6" * 32
+
+
 @dataclass(frozen=True)
 class _Family:
     """One question: its `dataset`, the `posted` id an alias binds to it, and the `derived` dataset.
-    `root` is the version with the rows, which v2 and `/api` both hold, and `_OLD_CUT` a cut of it."""
+    `root` is the version with the rows, which v2 and version 1 both have, and `_OLD_CUT` a cut of
+    it. The search finds the rest of `matches` by the rows."""
 
     dataset: str
     posted: str
@@ -68,24 +74,22 @@ class _Family:
     def root(self) -> str:
         return base_version_id(dataset_id=self.dataset, rows_sha256=_ROWS)
 
-    @property
-    def same_rows(self) -> set[str]:
-        """Every id but the root's that has the rows."""
-        return {
-            base_version_id(dataset_id=self.posted, rows_sha256=_ROWS),
-            f"{self.dataset}@{_OLD}",
-            f"{self.posted}@{_OLD}",
-        }
+    def named(self, path: str) -> str:
+        return self.root if path == "v2" else f"{self.dataset}@{_OLD}"
 
     @property
-    def cuts(self) -> set[str]:
-        return {
-            f"{self.dataset}@{_OLD_CUT}",
-            *(
-                base_version_id(dataset_id=each, rows_sha256=_CUT_ROWS)
-                for each in (self.dataset, self.posted)
-            ),
-        }
+    def matches(self) -> dict:
+        row = WithheldRows(version_id=self.root, stat_var="Aid")
+        return dict.fromkeys(((self.posted, _OLD), _SAME, _OTHER), row)
+
+    @property
+    def same_rows(self) -> set[str]:
+        """Every id that only its name frees."""
+        return {f"{self.dataset}@{_OLD}", f"{self.posted}@{_OLD}", _SAME}
+
+    @property
+    def cut(self) -> str:
+        return f"{self.dataset}@{_OLD_CUT}"
 
 
 @pytest.fixture
@@ -95,11 +99,6 @@ def family(store, jobs, buckets) -> _Family:
         dataset=register_definition(deps),
         posted=register_definition(deps, window={"kind": "latest"}),
         derived=register_definition(deps, window={"kind": "range", "start_year": 2001}),
-    )
-    _sql(
-        "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
-        made.posted,
-        made.dataset,
     )
     writer = LiveVersionRecordWriter(store=store)
     for record in (
@@ -111,10 +110,50 @@ def family(store, jobs, buckets) -> _Family:
     _count_rows()
     _publish(store, jobs, buckets, made.dataset, made.root)
     _publish(store, jobs, buckets, made.derived, _DERIVED, inputs={"x": made.root})
+    _sql(
+        "INSERT INTO datasets.pinned_version_map (old_dataset, old_version, new_version, "
+        "dataset_id, support) VALUES (%s, %s, %s, %s, 'rows_equal')",
+        made.dataset,
+        _OLD,
+        made.root,
+        made.dataset,
+    )
+    for version, digest in ((_SAME, _ROWS), (_OTHER, "6" * 64)):
+        _copy_version(version, of=made.root)
+        _sql(
+            "UPDATE datasets.v2_version SET facts = facts || jsonb_build_object('rows_sha256', "
+            "%s::text) WHERE id = %s",
+            digest,
+            version,
+        )
     return made
 
 
+@pytest.fixture
+def close(family, command, buckets, monkeypatch, store):
+    """`command` with a search that finds the versions of the family that are not closed yet."""
+
+    def find(store, artifacts, rows, *, without, **_):
+        with store.transaction() as tx:
+            closed = takedown_causes.closed(
+                tx, [each if isinstance(each, str) else "@".join(each) for each in family.matches]
+            )
+            stored = {row["id"] for row in tx.fetch_all("SELECT id FROM datasets.v2_version")}
+        found = {
+            each: row
+            for each, row in family.matches.items()
+            if each not in without
+            and (each if isinstance(each, str) else "@".join(each)) not in closed
+            and (each in stored or not isinstance(each, str))
+        }
+        return Matches(found=found, unread={}, compared=9)
+
+    monkeypatch.setattr(takedown_command, "find_matches", find)
+    return partial(command, buckets)
+
+
 def _leave_only_api_versions() -> None:
+    _sql("DELETE FROM datasets.pinned_version_map")
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
     _sql("DELETE FROM datasets.operation WHERE kind IS NOT NULL")
     _sql("DELETE FROM datasets.version_source")
@@ -147,52 +186,80 @@ def _blocked(store, dataset: str) -> bool:
 
 @pytest.mark.parametrize("path", ["v2", "api"])
 @pytest.mark.parametrize("ended_by", ["lift", "source-corrected"])
-def test_a_lift_alone_frees_no_id_that_has_the_withdrawn_rows(
-    store, buckets, command, lift, family, path, ended_by
+def test_a_lift_alone_frees_no_id_that_has_the_rows_of_the_version(
+    store, close, lift, family, path, ended_by
 ):
-    """The rows cannot be issued again under any id of the dataset. The cuts are free as soon as
-    every block of the version is lifted, and only for a build that began after that."""
+    """What was made from the version, and a match with other rows beside the withdrawn one, are free
+    as soon as every block of the version is lifted, and only for a build that began after that."""
     if path == "api":
         _leave_only_api_versions()
-    named = family.root if path == "v2" else f"{family.dataset}@{_OLD}"
+    named = family.named(path)
     corrected = {"source_corrected": True} if ended_by == "source-corrected" else {}
-    rows = {family.root, *family.same_rows}
-    made_from = family.cuts | ({_DERIVED} if path == "v2" else set())
+    v2 = path == "v2"
+    rows = {family.root, *family.same_rows} if v2 else family.same_rows - {_SAME}
+    freed_by_lift = {family.cut, *([_DERIVED, _OTHER] if v2 else [])}
 
-    command(buckets, named, **corrected)
+    close(named, matches=3 if v2 else 1, **corrected)
 
-    assert _closed(store, *rows, *made_from) == rows | made_from
+    assert _closed(store, *rows, *freed_by_lift) == rows | freed_by_lift
     if ended_by == "lift":
-        assert _standing(store, *rows, *made_from) == {
-            **{each: {(named, "rows")} for each in rows},
-            **{each: {(named, "made_from")} for each in made_from},
+        assert _standing(store, *rows, *freed_by_lift) == {
+            **{each: {(named, "rows")} for each in (*rows, *({_OTHER} & freed_by_lift))},
+            **{each: {(named, "made_from")} for each in freed_by_lift - {_OTHER}},
         }
-        assert _end(store, *rows, *made_from) == set()
+        assert _end(store, *rows, *freed_by_lift) == set()
         status, line = lift(family.dataset, "--apply")
-        assert (status, line["freed"]) == (0, sorted(made_from))
+        assert (status, line["freed"]) == (0, sorted(freed_by_lift))
         assert line["stays_closed"] == {each: [f"rows: {named}"] for each in sorted(rows)}
     with store.transaction() as tx:
-        freed = takedown_causes.freed_at(tx, rows | made_from)
-    assert freed.keys() == made_from
-    assert _end(store, *rows, *made_from, read_at=min(freed.values())) == set()
-    assert _end(store, *rows, *made_from) == made_from
-    assert _closed(store, *rows, *made_from) == rows
+        freed = takedown_causes.freed_at(tx, rows | freed_by_lift)
+    assert freed.keys() == freed_by_lift
+    assert _end(store, *rows, *freed_by_lift, read_at=min(freed.values())) == set()
+    assert _end(store, *rows, *freed_by_lift) == freed_by_lift
+    assert _closed(store, *rows, *freed_by_lift) == rows
+
+
+def test_a_plain_build_may_issue_a_freed_match_again(store, close, lift, family):
+    """A build that reads its source alone does not know what its rows were made from. Its rows are
+    compared with the withdrawn ones, so the cause that names them is enough."""
+    close(family.root, matches=3)
+    plain = takedown_causes.Build(datetime.now(UTC) + timedelta(seconds=60), knows_source=False)
+    for may in (False, True):
+        with store.transaction() as tx:
+            assert takedown_causes.may_end(tx, _OTHER, plain) is may
+            assert not takedown_causes.may_end(tx, _SAME, plain)
+            assert not takedown_causes.may_end(tx, _DERIVED, plain)
+        if not may:
+            lift(family.dataset, "--apply")
+
+
+def test_a_match_closed_before_the_rows_were_kept_is_freed_only_by_name(store, close, lift, family):
+    """An earlier release gave a version with the same rows a `rows` cause and the withdrawal of the
+    operator, or that of a derived version."""
+    close(family.root, matches=3)
+    _sql(
+        "UPDATE datasets.withdrawal SET withdrawn_by = 'lineage:' || %s WHERE version_id = %s",
+        family.root,
+        _OTHER,
+    )
+    assert _OTHER in lift(family.dataset, "--apply")[1]["stays_closed"]
 
 
 @pytest.mark.parametrize("path", ["v2", "api"])
-def test_a_named_id_is_freed_alone_and_moves_to_the_history(
-    store, buckets, command, lift, family, path
-):
+def test_a_named_id_is_freed_alone_and_moves_to_the_history(store, close, lift, family, path):
     """`--reissue` frees the ids it names, before or after the blocks are lifted, and its dry run
-    writes nothing. The database moves the closing with its purge row, once."""
-    command(buckets, family.root)
-    named = family.root if path == "v2" else f"{family.dataset}@{_OLD}"
+    writes nothing. A v1 version is served again at once, with its cut, since nothing builds one.
+    The database moves the closing with its purge row, once."""
+    close(family.root, matches=3)
+    named = family.named(path)
     rows = {family.root, *family.same_rows}
+    issued = set() if path == "v2" else {named, family.cut}
 
     status, planned = lift(family.dataset, "--reissue", named)
 
     assert (status, planned["event"]) == (0, "datasets_block_lift_planned")
-    assert planned["freed"] == sorted({named, _DERIVED, *family.cuts})
+    assert planned["freed"] == sorted({named, _DERIVED, _OTHER, family.cut} - issued)
+    assert planned["issued_again"] == sorted(issued)
     assert set(planned["stays_closed"]) == rows - {named}
     assert named in _standing(store, named) and _blocked(store, family.dataset)
 
@@ -204,64 +271,63 @@ def test_a_named_id_is_freed_alone_and_moves_to_the_history(
     status, freed = lift(family.dataset, "--reissue", named, "--apply")
 
     assert (status, freed["blocks"], freed["freed"]) == (0, [], planned["freed"])
-    assert _closed(store, named) == {named}
-    assert _end(store, *rows) == {named}
+    assert freed["issued_again"] == planned["issued_again"]
+    assert _closed(store, named, family.cut) == {named, family.cut} - issued
+    assert _end(store, *rows) == {named} - issued
     assert _end(store, named) == set()
     assert _closed(store, *rows) == rows - {named}
     history = _sql(
         "SELECT closed, reason, withdrawn_by, listed_at IS NOT NULL, ended_by "
-        "FROM datasets.withdrawal_ended"
+        "FROM datasets.withdrawal_ended WHERE closed = %s",
+        named,
     )
-    by, purged = ("ops", True) if path == "v2" else (None, False)
-    assert history == [(named, "licence withdrawn", by, purged, "job_1")]
+    ended = ("ops", True, "job_1") if path == "v2" else (None, False, "admin lift-block")
+    assert history == [(named, "licence withdrawn", *ended)]
     assert _sql("SELECT 1 FROM datasets.withdrawal_purge WHERE version_id = %s", named) == []
 
 
-@pytest.mark.parametrize("path", ["v2", "api"])
-@pytest.mark.parametrize("issued", [True, False], ids=["issued", "freed"])
+# A lift that names a v1 version issues it again at once, so that path has no freed case.
+@pytest.mark.parametrize(
+    ("path", "issued"),
+    [("v2", True), ("v2", False), ("api", True)],
+    ids=["v2-issued", "v2-freed", "api-issued"],
+)
 def test_a_second_takedown_closes_and_blocks_as_the_first_did(
-    store, buckets, command, lift, family, path, issued
+    store, close, lift, family, path, issued
 ):
     """A repeated command is refused, since it can be an old one, and writes nothing. With `again`
     the version is withdrawn or stays so, its dataset is blocked, and nothing of it is free. The
-    rows named for it before the lift are in force again, which both runs say."""
-    named = family.root if path == "v2" else f"{family.dataset}@{_OLD}"
+    rows it was taken down with are in force again without being named."""
     if path == "api":
         _leave_only_api_versions()
-    ids = {family.root, *family.same_rows, *family.cuts}
-    command(buckets, named)
+    named = family.named(path)
+    count = 3 if path == "v2" else 1
+    ids = {named, f"{family.dataset}@{_OLD}", family.cut}
+    if path == "v2":
+        ids.add(_DERIVED)
+    close(named, matches=count)
     first = _standing(store, *ids)
     version = named.rpartition("@")[2]
-    rows = WithheldRows(version_id=version, stat_var="SV", first_period="2016")
-    with store.transaction() as tx:
-        withheld_rows.replace_rows(tx, version, [rows], set_by="ops")
     lift(family.dataset, "--reissue", named, "--apply")
-    if issued:
-        assert _end(store, *ids) == {named, *family.cuts}
+    if issued and path == "v2":
+        assert _end(store, *ids) == ids - {f"{family.dataset}@{_OLD}"}
 
     for dry_run in (True, False):
-        status, lines = command(buckets, named, dry_run=dry_run)
+        status, lines = close(named, dry_run=dry_run, rows=())
         assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
-    assert _closed(store, named) == (set() if issued else {named})
+    assert (named in _closed(store, named)) is not issued
     assert not _blocked(store, family.dataset)
 
-    _, lines = command(buckets, named, dry_run=True, again=True)
+    _, lines = close(named, dry_run=True, again=True, rows=())
     planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
-    assert planned["would_block"] == sorted(
-        [family.dataset, family.posted if path == "api" else family.derived]
-    )
     assert "--again" in planned["command"]
-    _, lines = command(buckets, named, again=True, components=False)
+    _, lines = close(named, again=True, components=False, rows=())
     done = next(line for line in lines if line["event"] == "datasets_version_taken_down")
     for line in (planned, done):
-        ((of_version, back),) = line["rows_in_force_again"].items()
-        assert (of_version, back["reason"]) == (version, "licence withdrawn")
-        assert family.dataset in back["datasets"]
-        assert [(row["variable"], row["periods"]) for row in back["rows"]] == [
-            ("SV", ["2016", None])
-        ]
+        assert [row["variable"] for row in line["rows"]] == ["Aid"]
+    assert done["blocked_datasets"] == [family.dataset]
     with store.transaction() as tx:
-        assert withheld_rows.standing(tx) == {rows}
+        assert withheld_rows.standing(tx) == {WithheldRows(version_id=version, stat_var="Aid")}
 
     assert "--again" not in lines[-1]["command"]
     assert _closed(store, *ids) == ids
@@ -269,7 +335,7 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     assert _standing(store, *ids) == first
     assert _end(store, *ids) == set()
     # A repeat of the second takedown finds it standing.
-    command(buckets, named)
+    close(named, rows=())
     assert _blocked(store, family.dataset)
     assert _standing(store, *ids) == first
 
@@ -298,7 +364,7 @@ def unrecorded(store, buckets, family) -> _Family:
 
 def test_an_id_with_no_cause_is_freed_only_by_name(store, buckets, lift, unrecorded):
     """A later takedown that reaches it does not make it free after a lift either."""
-    ids = {unrecorded.root, _DERIVED, *unrecorded.same_rows, *unrecorded.cuts}
+    ids = {unrecorded.root, _DERIVED, f"{unrecorded.dataset}@{_OLD}", unrecorded.cut}
     _take_down(store, buckets, unrecorded.root)
 
     _, line = lift(unrecorded.dataset, "--reissue", _DERIVED, "--apply")
@@ -309,31 +375,9 @@ def test_an_id_with_no_cause_is_freed_only_by_name(store, buckets, lift, unrecor
 
 
 def test_a_lift_finds_the_ids_with_no_cause_that_one_takedown_closed(store, lift, unrecorded):
-    ids = {unrecorded.root, _DERIVED, *unrecorded.same_rows, *unrecorded.cuts}
+    ids = {unrecorded.root, _DERIVED, f"{unrecorded.dataset}@{_OLD}", unrecorded.cut}
     _, line = lift(unrecorded.dataset, "--apply")
     assert (line["freed"], line["stays_closed"].keys()) == ([], ids)
-
-
-def test_a_cut_of_a_version_with_no_digest_is_closed_for_its_rows(store, buckets, lift, family):
-    """v2 cannot tell that the uncut rows are withdrawn, so nothing else refuses its build."""
-    _sql(
-        "UPDATE datasets.version_record SET frame_sha256 = NULL WHERE base_content_version IS NULL"
-    )
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'rows_sha256'")
-    _sql("DELETE FROM datasets.version_record WHERE subject_id = %s", family.posted)
-    old = "cv_" + "8" * 32
-    writer = LiveVersionRecordWriter(store=store)
-    writer.record_version(_v1_record(family.posted, old))
-    cut = replace(_v1_record(family.posted, "cv_" + "7" * 32, base=old), frame_sha256="7" * 64)
-    writer.record_version(cut)
-    named = f"{family.posted}@{old}"
-    take_down_api(store, buckets, (family.posted, old), reason="r", withdrawn_by="ops")
-    in_v2 = base_version_id(dataset_id=family.posted, rows_sha256="7" * 64)
-
-    assert _standing(store, in_v2) == {in_v2: {(named, "rows"), (named, "made_from")}}
-    assert _standing(store, f"{family.posted}@{cut.content_version}") == {
-        f"{family.posted}@{cut.content_version}": {(named, "made_from")}
-    }
 
 
 @pytest.mark.skipif(not _RUNTIME, reason="set DATASET_STORE_RUNTIME_DB_USER to check its grants")
@@ -397,5 +441,5 @@ def test_a_planned_takedown_of_a_freed_version_needs_again(store, buckets, lift,
     _take_down(store, buckets, family.root)
     lift(family.dataset, "--reissue", family.root, "--apply")
     with pytest.raises(TakedownRefused):
-        planned_closure(store, version_id=family.root)
-    assert planned_closure(store, version_id=family.root, again=True) == [family.root, _DERIVED]
+        planned_takedown(store, family.root)
+    assert planned_takedown(store, family.root, again=True).versions == [family.root, _DERIVED]

@@ -267,6 +267,19 @@ LINEAGE_PREFIX = "lineage:"
 derived from: `lineage:<root cv>`, the version the takedown named. An operator's name never
 starts with it (`takedown.take_down` refuses one)."""
 
+ROWS_PREFIX = "rows:"
+"""The prefix of `withdrawn_by` on the withdrawal of a version that has a source row withdrawn with
+another one (`takedown.withdraw_matches`): `rows:<root>`, the version the takedown named."""
+
+INHERITED = (LINEAGE_PREFIX, ROWS_PREFIX)
+"""The prefixes of a withdrawal that the takedown of another version brought."""
+
+
+def takedown_root(withdrawn_by: str) -> str | None:
+    """The version whose takedown brought a withdrawal, `None` for the version it named itself."""
+    prefix = next((each for each in INHERITED if withdrawn_by.startswith(each)), None)
+    return None if prefix is None else withdrawn_by.removeprefix(prefix)
+
 
 @dataclass(frozen=True)
 class Withdrawal:
@@ -1703,6 +1716,38 @@ def release_hold(
     )
 
 
+def live_hold_rows(
+    tx: Transaction, holders: Collection[tuple[HolderKind, str]]
+) -> list[tuple[int, str, HolderKind, str]]:
+    """The live `hold` rows of `holders`, each a kind and an id, in row id order: the row's id, its
+    version, and the holder's kind and id."""
+    if not holders:
+        return []
+    named = sorted(set(holders))
+    rows = tx.fetch_all(
+        "SELECT h.id, h.version_id, h.holder_kind, h.holder_id "
+        "FROM unnest(%s::text[], %s::text[]) AS w(kind, id) "
+        "JOIN datasets.hold h ON h.holder_kind = w.kind AND h.holder_id = w.id "
+        "WHERE h.released_at IS NULL ORDER BY h.id",
+        ([kind for kind, _ in named], [holder_id for _, holder_id in named]),
+    )
+    return [
+        (
+            cast(int, row["id"]),
+            cast(str, row["version_id"]),
+            cast(HolderKind, row["holder_kind"]),
+            cast(str, row["holder_id"]),
+        )
+        for row in rows
+    ]
+
+
+def end_hold_rows(tx: Transaction, hold_ids: Collection[int]) -> int:
+    """End the `hold` rows of `hold_ids` that are live, refunding as `_end_holds` does, and return
+    how many. The caller locks their version rows first (`lock_versions`)."""
+    return _end_holds(tx, "h.id = ANY(%s)", (sorted(hold_ids),)) if hold_ids else 0
+
+
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
     """End the live `hold` rows `where` selects, as `h`, and return how many. Each one on a
     version with no `kept_at` gives back its charge in this transaction and keeps none, since
@@ -2229,9 +2274,8 @@ _INPUT_OF_LIVE_DERIVE = (
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
 # version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet),
-# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what its rows were
-# and what it was made of, by which a repeat of the takedown finds what still has the figures
-# (`takedown_closure.standing_versions`).
+# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what it was made of,
+# by which a repeat of the takedown finds what is made from it (`takedown.take_down`).
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "

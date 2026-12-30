@@ -10,7 +10,7 @@ under the slot's lock before a B that takes it. Every schedule reads invariant 1
 (`invariants.gate_sound`) and the lock order of A's transactions.
 
 The cited-frames schedules backfill a switched slot: with the slot pass on, a switch, the
-share's delete, the component's `pins.release_pin` and both expiry passes then end every `hold` row; with it
+share's delete, the end of the component's hold and both expiry passes then end every `hold` row; with it
 off, or with a card frame the slot pass does not keep, `reconcile-slot-holds` ends the slot's
 holds and the gate still passes every pair.
 """
@@ -227,7 +227,7 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
 
 def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
     """The open of the settle's fenced transaction: its keep and the transaction that reads
-    the slot's other holds (`_end_other_holds`) have committed. In the unsettled state the
+    the slot's other holds (`_settle_holds`) have committed. In the unsettled state the
     keep finds the slot's hold and commits twice, and the holds read once."""
     commits = [s for s in steps if s.kind == "commit"]
     return steps[-1].kind == "open" and len(commits) == 3
@@ -400,8 +400,8 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     """A slot switched from its card's frame to A cites A under its holder, which already
     keeps it, and its card's frame, which a read draws `stale`, under the card's component. The
     backfill keeps the card's frame for the component, and the gate passes both. Every `hold`
-    row it placed has an end: after a switch to B, the share's delete, `pins.release_pin`'s
-    end of the component's hold and both expiry passes, no version of the dataset has a live
+    row it placed has an end: after a switch to B, the share's delete, the end of the
+    component's hold and both expiry passes, no version of the dataset has a live
     `hold` row, and each kept one is marked for delete."""
     [holder] = world.live_slots(1)
     component = Holder(kind="component", id=world.component(holder))
@@ -420,8 +420,7 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert world.holds()[holder] == [_B]
     share_id, _, slot = holder.rpartition(":")
     world.shares.delete_share(share_id=share_id)
-    assert settle_slot(share_id, int(slot), world.deps.slots) is None
-    # The component's hold ends as `pins.release_pin` ends it.
+    assert settle_slot(share_id, int(slot), world.deps.slots).job is None
     keeping.release(world.store, version_id=_O, holder=component)
     with world.store.transaction() as tx:
         tx.execute(

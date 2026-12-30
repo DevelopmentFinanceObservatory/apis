@@ -1038,8 +1038,7 @@ class LiveFrameStore:
                 root's pin failed transiently.
             PinBudgetExhausted: The day's pin budget is spent.
             OpenPinBudgetExhausted: The open callers' pin budget is spent.
-            PinUnitHeld: A claim has the last unit of a limit.
-            CopyClaimUnsettled: The copy ran out of lease before it began.
+            PinUnitHeld: An unfinished keep has the last unit of a limit.
             AllowanceExhausted: `caller`'s `pin` limit is spent.
         """
         return pins.pin(
@@ -1049,9 +1048,3 @@ class LiveFrameStore:
             caller=caller,
             holder=holder,
         )
-
-    def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
-        """Remove this component's reference after resolving the artefact digest. The pinned
-        copy stays available for other references or inventory sweeps.
-        """
-        pins.release_pin(self._deps, frame_ref=frame_ref, component_id=component_id)

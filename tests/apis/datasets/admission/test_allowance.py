@@ -6,24 +6,18 @@ from __future__ import annotations
 import logging
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
-from uuid import uuid4
 
 import pytest
 
 from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
-    RUNNING_CLAIM_RETRY_SECONDS,
-    SWEEP_INTERVAL_SECONDS,
     AllowanceExhausted,
     AllowanceKind,
-    ClaimState,
-    CopyClaim,
     LiveAllowanceLedger,
     Spend,
     spending,
 )
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     PinBudgetExhausted,
     copy_to_pinned,
 )
@@ -94,11 +88,6 @@ def test_a_zero_limit_refuses_the_first_spend():
         ledger.spend(_ALICE, AllowanceKind.pin, _NOON)
 
 
-_EXPORT = "exp_" + "a" * 32
-_LEASE = _NOON + timedelta(minutes=2)
-_UNITS = [Spend(BUDGET_KEY, AllowanceKind.pin_budget), Spend(_ALICE.key, AllowanceKind.pin)]
-
-
 @pytest.fixture
 def claims():
     store = FakeVersionRecordDatasetStore()
@@ -115,211 +104,6 @@ def _counts(ledger: LiveAllowanceLedger) -> dict[tuple[str, str], int]:
     with ledger._store.transaction() as tx:
         rows = tx.fetch_all("SELECT caller_key, kind, count FROM datasets.caller_allowance")
     return {(row["caller_key"], row["kind"]): row["count"] for row in rows}
-
-
-def _held(ledger: LiveAllowanceLedger) -> CopyClaim:
-    return ledger.hold_claim(
-        ledger.claim(_EXPORT, now=_NOON, expires_at=_LEASE), _UNITS, clock=lambda: _NOON
-    )
-
-
-_LATER = _LEASE + timedelta(minutes=2)
-_LEASE_SPAN = _LEASE - _NOON
-
-
-def test_a_claim_with_no_copy_begun_refunds_as_it_is_taken_over(claims):
-    held = _held(claims)
-
-    assert claims.claim(_EXPORT, now=_NOON, expires_at=_LEASE) is None
-    taken = claims.claim(_EXPORT, now=_LEASE, expires_at=_LATER)
-
-    assert (taken.state, taken.spends) == (ClaimState.open, ())
-    assert _counts(claims) == {}
-    assert held.generation != taken.generation
-
-
-@pytest.mark.parametrize(
-    ("landed", "state"), [(None, ClaimState.copying), (True, ClaimState.landed)]
-)
-def test_a_claim_a_copy_began_on_keeps_its_units_through_a_takeover(claims, landed, state):
-    copying = claims.begin_copy(
-        _held(claims), "sha256:a", clock=lambda: _NOON, lease=_LEASE - _NOON
-    )
-    if landed:
-        claims.settle_copy(copying, landed=True, expires_at=_LEASE)
-
-    taken = claims.claim(_EXPORT, now=_LEASE, expires_at=_LATER)
-
-    assert (taken.state, taken.spends, taken.spent_at) == (state, tuple(_UNITS), _NOON)
-    assert taken.digest == "sha256:a"
-    assert _counts(claims) == {(unit.key, unit.kind): 1 for unit in _UNITS}
-
-
-def test_every_write_on_an_old_read_changes_nothing(claims):
-    held = _held(claims)
-    current = claims.begin_copy(held, "sha256:a", clock=lambda: _NOON, lease=_LEASE - _NOON)
-    spent = _counts(claims)
-
-    claims.close_claim(held)
-    claims.free_claim(held, _NOON)
-
-    assert claims.begin_copy(held, "sha256:b", clock=lambda: _NOON, lease=_LEASE - _NOON) is None
-    assert claims.hold_claim(held, _UNITS[:1], clock=lambda: _NOON) is None
-    assert claims.settle_copy(held, landed=False, expires_at=_LEASE) is None
-    assert _counts(claims) == spent
-    assert claims.read_claim(_EXPORT) == current
-
-
-def test_a_read_of_a_deleted_claim_stays_fenced_from_the_next_claim_of_its_export(claims):
-    first = claims.claim(_EXPORT, now=_NOON, expires_at=_LEASE)
-    claims.close_claim(first)
-    second = claims.claim(_EXPORT, now=_NOON, expires_at=_LEASE)
-
-    assert claims.hold_claim(first, _UNITS, clock=lambda: _NOON) is None
-    assert claims.read_claim(_EXPORT) == second
-
-
-@pytest.mark.parametrize("now", [_LEASE, _LATER], ids=["at-the-lease", "past-it"])
-def test_a_render_past_its_lease_copies_nothing_though_nothing_took_the_claim(claims, now):
-    """A crash then holds a unit for no longer than the claim's lease, the copy lease and the
-    sweep interval, counted from the spend: the claim stays `held` for the sweep to refund."""
-    held = _held(claims)
-    opened = claims.claim("exp_b", now=_NOON, expires_at=_LEASE)
-
-    assert claims.begin_copy(held, "sha256:a", clock=lambda: now, lease=_LEASE_SPAN) is None
-    assert claims.hold_claim(opened, _UNITS, clock=lambda: now) is None
-    assert claims.read_claim(_EXPORT) == held
-    assert claims.read_claim("exp_b") == opened
-    assert claims.expired_claims(now) == [held, opened]
-
-
-def test_a_paid_claim_begins_a_copy_of_its_own_digest_only(claims):
-    copying = claims.begin_copy(
-        _held(claims), "sha256:a", clock=lambda: _NOON, lease=_LEASE - _NOON
-    )
-    landed = claims.settle_copy(copying, landed=True, expires_at=_LEASE)
-
-    assert claims.begin_copy(landed, "sha256:b", clock=lambda: _NOON, lease=_LEASE - _NOON) is None
-    assert claims.read_claim(_EXPORT) == landed
-
-
-def test_reopening_a_paid_claim_leaves_its_units_spent(claims):
-    copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON)
-    landed = claims.settle_copy(copying, landed=True, expires_at=_LEASE)
-
-    opened = claims.reopen_claim(landed)
-
-    assert (opened.state, opened.spends, opened.digest) == (ClaimState.open, (), None)
-    assert claims.reopen_claim(landed) is None
-    assert _counts(claims) == _ALL_UNITS
-
-
-@pytest.mark.parametrize("landed", [True, False])
-def test_settling_a_copy_ends_its_lease_on_the_prepares_own(claims, landed: bool):
-    """A crash after the copy then blocks the export for no more than the prepare's lease."""
-    copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=_LATER - _NOON)
-
-    settled = claims.settle_copy(copying, landed=landed, expires_at=_LEASE)
-
-    assert claims.read_claim(_EXPORT).expires_at == settled.expires_at == _LEASE
-
-
-def test_beginning_a_copy_gives_it_its_own_lease(claims):
-    began = claims.begin_copy(_held(claims), "sha256:a", clock=lambda: _NOON, lease=_LATER - _NOON)
-
-    assert claims.read_claim(_EXPORT).expires_at == began.expires_at == _LATER
-
-
-def test_settling_a_copy_that_did_not_land_refunds_and_reopens_the_claim(claims):
-    copying = claims.begin_copy(
-        _held(claims), "sha256:a", clock=lambda: _NOON, lease=_LEASE - _NOON
-    )
-
-    opened = claims.settle_copy(copying, landed=False, expires_at=_LEASE)
-
-    assert (opened.state, opened.spends, opened.spent_at) == (ClaimState.open, (), None)
-    assert opened.digest is None
-    assert _counts(claims) == {}
-    assert claims.hold_claim(opened, _UNITS, clock=lambda: _NOON).state == ClaimState.held
-
-
-def test_closing_a_claim_refunds_once_whoever_else_closes_it(claims):
-    held = _held(claims)
-
-    claims.close_claim(held)
-    claims.spend(_ALICE, AllowanceKind.pin, _NOON)
-    claims.close_claim(held)
-
-    assert _counts(claims) == {(_ALICE.key, "pin"): 1}
-
-
-def test_closing_a_landed_claim_keeps_the_units_that_paid_for_it(claims):
-    landed = claims.settle_copy(
-        claims.begin_copy(_held(claims), "sha256:a", clock=lambda: _NOON, lease=_LEASE - _NOON),
-        landed=True,
-        expires_at=_LEASE,
-    )
-
-    claims.close_claim(landed)
-
-    assert claims.read_claim(_EXPORT) is None
-    assert _counts(claims) == {(unit.key, unit.kind): 1 for unit in _UNITS}
-
-
-def _exhausted(ledger: LiveAllowanceLedger, *, now: datetime = _NOON) -> AllowanceExhausted:
-    with pytest.raises(AllowanceExhausted) as refused:
-        ledger.spend(_ALICE, AllowanceKind.pin, now)
-    return refused.value
-
-
-@pytest.mark.parametrize(
-    ("move", "held"),
-    [
-        pytest.param(lambda ledger, claim: claim, RUNNING_CLAIM_RETRY_SECONDS, id="held"),
-        pytest.param(
-            lambda ledger, claim: ledger.begin_copy(
-                claim, "d", clock=lambda: _NOON, lease=_LEASE - _NOON
-            ),
-            RUNNING_CLAIM_RETRY_SECONDS,
-            id="copying",
-        ),
-        pytest.param(
-            lambda ledger, claim: ledger.settle_copy(
-                ledger.begin_copy(claim, "d", clock=lambda: _NOON, lease=_LEASE - _NOON),
-                landed=True,
-                expires_at=_LEASE,
-            ),
-            None,
-            id="landed",
-        ),
-    ],
-)
-def test_a_limit_says_whether_a_running_claims_unit_can_come_back(claims, move, held):
-    move(claims, _held(claims))
-
-    assert _exhausted(claims).held_for == held
-
-
-def test_a_stale_claims_unit_answers_held_until_it_settles(claims):
-    held = _held(claims)
-
-    assert _exhausted(claims, now=_LEASE).held_for == SWEEP_INTERVAL_SECONDS
-    assert claims.read_claim(_EXPORT) == held
-
-
-def test_a_limit_names_only_the_held_units_of_its_own_key_and_day(claims):
-    long_lease = _NOON + timedelta(days=2)
-    claims.hold_claim(
-        claims.claim(_EXPORT, now=_NOON, expires_at=long_lease), _UNITS, clock=lambda: _NOON
-    )
-    claims.spend(_BOB, AllowanceKind.pin, _NOON)
-    claims.spend(_ALICE, AllowanceKind.pin, _NOON + timedelta(days=1))
-
-    with pytest.raises(AllowanceExhausted) as bob:
-        claims.spend(_BOB, AllowanceKind.pin, _NOON)
-    next_day = _exhausted(claims, now=_NOON + timedelta(days=1))
-
-    assert (bob.value.held_for, next_day.held_for) == (None, None)
 
 
 def test_spends_and_refunds_lock_rows_in_one_order_whatever_order_they_are_named(monkeypatch):
@@ -353,12 +137,10 @@ def test_spends_and_refunds_lock_rows_in_one_order_whatever_order_they_are_named
 
     monkeypatch.setattr(store, "transaction", spied)
 
-    claim = ledger.begin_pin_copy(
-        "pin_a", named, _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON
-    )
+    spent_at = ledger.spend_units(named, clock=lambda: _NOON)
     spent = locked[:]
     locked.clear()
-    ledger.close_claim(claim)
+    ledger.refund_units(named, spent_at=spent_at)
 
     try:
         assert spent == locked
@@ -391,7 +173,6 @@ class _Bucket(FakeArtifactStore):
 
 
 _DIGEST = "sha256:a"
-_ALL_UNITS = {(unit.key, unit.kind): 1 for unit in _UNITS}
 
 
 _WRITE_FAILED = ArtifactWriteError(object_name=_DIGEST, digest=_DIGEST)
@@ -408,94 +189,44 @@ def _pin(ledger: LiveAllowanceLedger, bucket: FakeArtifactStore, *, clock=lambda
     )
 
 
-def _pin_claims(ledger: LiveAllowanceLedger) -> list[str]:
-    """The state of every claim a pin left."""
-    return [claim.state for claim in ledger.expired_claims(_NOON + timedelta(days=1))]
-
-
 _PIN_UNIT = {(BUDGET_KEY, "pin_budget"): 1}
 
 
 @pytest.mark.parametrize(
-    ("bucket", "left", "units"),
+    ("bucket", "units"),
     [
         pytest.param(
-            _Bucket(lands=True, copy_raises=_WRITE_FAILED), [], _PIN_UNIT, id="landed-then-raised"
+            _Bucket(lands=True, copy_raises=_WRITE_FAILED), _PIN_UNIT, id="landed-then-raised"
         ),
-        pytest.param(_Bucket(copy_raises=_WRITE_FAILED), [], {}, id="never-landed"),
+        pytest.param(_Bucket(copy_raises=_WRITE_FAILED), {}, id="never-landed"),
         pytest.param(
             _Bucket(copy_raises=_WRITE_FAILED, read_fails=True),
-            [ClaimState.copying],
             _PIN_UNIT,
             id="unknown",
         ),
     ],
 )
-def test_a_copy_that_raises_settles_by_the_pinned_object(claims, bucket, left, units):
+def test_a_copy_that_raises_settles_by_the_pinned_object(claims, bucket, units):
     bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
 
     with pytest.raises(ArtifactWriteError):
         _pin(claims, bucket)
 
-    assert _pin_claims(claims) == left
     assert _counts(claims) == units
-
-
-@pytest.mark.parametrize(
-    ("begin_takes", "copies"),
-    [(timedelta(0), True), (timedelta(seconds=31), False)],
-    ids=["quick-begin", "slow-begin"],
-)
-def test_a_copy_begins_only_with_its_whole_landing_time_left_on_its_lease(
-    claims, monkeypatch: pytest.MonkeyPatch, begin_takes: timedelta, copies: bool
-):
-    """The `begin_pin_copy` transaction's own time sits outside the copy's budget, so a slow
-    one refunds and copies nothing."""
-    now = [_NOON]
-    begin_copy = claims.begin_pin_copy
-
-    def slow_begin(*args, **kwargs):
-        began = begin_copy(*args, **kwargs)
-        now[0] += begin_takes
-        return began
-
-    monkeypatch.setattr(claims, "begin_pin_copy", slow_begin)
-    bucket = _Bucket()
-    bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-
-    if copies:
-        _pin(claims, bucket, clock=lambda: now[0])
-    else:
-        with pytest.raises(CopyClaimUnsettled) as refused:
-            _pin(claims, bucket, clock=lambda: now[0])
-        assert refused.value.headers == {"Retry-After": "30"}
-
-    assert bucket.exists(_DIGEST, tier=Tier.pinned) is copies
-    assert _pin_claims(claims) == []
-    assert _counts(claims) == (_PIN_UNIT if copies else {})
-
-
-def test_the_expired_claims_list_every_held_claim_before_any_copying_one(claims):
-    """A sweep that runs out of time leaves a slow bucket read, never a refund that needs none."""
-    copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=timedelta(0))
-    first = claims.claim("exp_b", now=_NOON, expires_at=_LEASE)
-
-    assert claims.expired_claims(_LATER) == [first, copying]
 
 
 @pytest.mark.parametrize(
     ("case", "transactions", "units"),
     [
-        pytest.param("new", 2, {(BUDGET_KEY, "pin_budget"): 1}, id="new-copy"),
+        pytest.param("new", 1, {(BUDGET_KEY, "pin_budget"): 1}, id="new-copy"),
         pytest.param("deduplicated", 2, {}, id="deduplicated"),
         pytest.param("refused", 1, {(BUDGET_KEY, "pin_budget"): 1}, id="refused"),
     ],
 )
-def test_a_pin_spends_and_settles_in_two_ledger_transactions_and_refuses_in_one(
+def test_a_pin_opens_one_ledger_transaction_and_a_second_only_to_give_units_back(
     monkeypatch: pytest.MonkeyPatch, case: str, transactions: int, units: dict
 ):
-    """A pin knows its digest before it spends, so its claim is written `copying` with the
-    spend and deleted as the copy settles."""
+    """A refund is a second transaction, and a copy that stands needs none."""
     store = FakeVersionRecordDatasetStore()
     ledger = LiveAllowanceLedger(store=store, limits={AllowanceKind.pin_budget: 1})
     bucket = _Bucket()
@@ -528,43 +259,30 @@ def test_a_pin_spends_and_settles_in_two_ledger_transactions_and_refuses_in_one(
 
     assert opened == transactions
     assert _counts(ledger) == units
-    with transaction() as tx:
-        assert tx.fetch_all("SELECT claim_key FROM datasets.copy_claim") == []
 
 
-@pytest.mark.parametrize(
-    ("failures", "broken", "units"),
-    [
-        pytest.param(1, True, {}, id="broken-once-retried"),
-        pytest.param(2, True, {(BUDGET_KEY, "pin_budget"): 1}, id="broken-twice-left"),
-        pytest.param(1, False, {(BUDGET_KEY, "pin_budget"): 1}, id="not-broken-left"),
-    ],
-)
-def test_a_pin_retries_a_refund_on_a_broken_connection_once_and_names_the_claim_it_leaves(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    failures: int,
-    broken: bool,
-    units: dict,
+@pytest.mark.parametrize("committed", [True, False])
+def test_a_pin_logs_a_refund_that_fails_and_does_not_repeat_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, committed: bool
 ):
-    """A deduplicated copy's claim left behind is one the sweep keeps the units of, since the
-    pinned object stands, so a failure left that way logs the claim's key at ERROR."""
+    """The copy stands, so the failure is not raised. A connection can break after the refund was
+    committed, and a second refund would then give back the unit of another copy."""
     ledger = LiveAllowanceLedger(
         store=FakeVersionRecordDatasetStore(), limits={AllowanceKind.pin_budget: 5}
     )
+    another = Spend(BUDGET_KEY, AllowanceKind.pin_budget)
+    ledger.spend_units([another], clock=lambda: _NOON)
     bucket = _Bucket()
     bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
     bucket._objects[(_DIGEST, Tier.pinned.value)] = b"bytes"
-    close_claim = ledger.close_claim
-    left = [failures]
+    refund_units = ledger.refund_units
 
-    def flaky(claim: CopyClaim, *, landed: bool = False) -> bool:
-        if left[0]:
-            left[0] -= 1
-            raise DatasetsStoreUnavailable("closing failed", connection_broken=broken)
-        return close_claim(claim, landed=landed)
+    def broken(spends, *, spent_at: datetime) -> None:
+        if committed:
+            refund_units(spends, spent_at=spent_at)
+        raise DatasetsStoreUnavailable("refunding failed", connection_broken=True)
 
-    monkeypatch.setattr(ledger, "close_claim", flaky)
+    monkeypatch.setattr(ledger, "refund_units", broken)
 
     with caplog.at_level(logging.ERROR):
         copy_to_pinned(
@@ -576,29 +294,11 @@ def test_a_pin_retries_a_refund_on_a_broken_connection_once_and_names_the_claim_
             clock=lambda: _NOON,
         )
 
-    assert _counts(ledger) == units
-    left_behind = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert len(left_behind) == (1 if units else 0)
-    if left_behind:
-        assert left_behind[0].args[0].startswith("pin_")
-
-
-def test_a_pin_counts_its_day_before_its_spends_and_its_lease_after_them(claims):
-    """The spends lock the rows of the day the first read names, and their waits sit outside the
-    lease."""
-    reads = iter([_NOON, _NOON + timedelta(seconds=7)])
-
-    claim = claims.begin_pin_copy(
-        "pin_a", _UNITS[:1], _DIGEST, clock=lambda: next(reads), lease=_LEASE - _NOON
-    )
-
-    assert claim.spent_at == _NOON
-    assert claim.expires_at == _LEASE + timedelta(seconds=7)
+    assert _counts(ledger) == {(BUDGET_KEY, "pin_budget"): 1 if committed else 2}
+    assert len([each for each in caplog.records if each.levelno == logging.ERROR]) == 1
 
 
 class _Unreachable:
-    bounds = FakeVersionRecordDatasetStore.bounds
-
     @contextmanager
     def transaction(self, *, deadline: float | None = None):
         raise OSError("connection reset")
@@ -624,9 +324,7 @@ def test_spends_together_take_every_unit_or_none():
     budget = Spend(BUDGET_KEY, AllowanceKind.open_pin_budget)
 
     def pin(*spends: Spend) -> None:
-        ledger.begin_pin_copy(
-            f"pin_{uuid4().hex}", spends, _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON
-        )
+        ledger.spend_units(spends, clock=lambda: _NOON)
 
     pin(budget, Spend(_ALICE.key, AllowanceKind.pin))
     with pytest.raises(AllowanceExhausted) as refused:
@@ -684,12 +382,12 @@ class _FullStore:
         return []
 
 
-def test_a_spent_limit_reads_the_unfinished_keeps_before_the_claims():
-    """The skipped upsert, the `hold` read of an unfinished keep, then the claims read."""
+def test_a_spent_limit_reads_the_unfinished_keeps():
+    """The skipped upsert, then the `hold` read of an unfinished keep."""
     store = _FullStore()
     ledger = LiveAllowanceLedger(store=store, limits={AllowanceKind.pin: 1})  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(AllowanceExhausted) as refused:
         ledger.spend(_ALICE, AllowanceKind.pin, _NOON)
 
-    assert (refused.value.held_for, len(store.statements)) == (None, 3)
+    assert (refused.value.held_for, len(store.statements)) == (None, 2)

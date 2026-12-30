@@ -102,26 +102,6 @@ def test_frame_store_refuses_pinning_unknown_frame():
         store.pin(frame_ref=_FRAME_REF, component_id="cmp_x")
 
 
-def test_frame_store_release_pin_removes_a_recorded_pin():
-    store = FakeFrameStore()
-    store.put(resolved_frame=_resolved_frame())
-    store.pin(frame_ref=_FRAME_REF, component_id="cmp_x")
-    store.release_pin(frame_ref=_FRAME_REF, component_id="cmp_x")
-    assert store.pins == ()
-
-
-def test_frame_store_release_pin_is_a_no_op_for_an_unrecorded_pin():
-    store = FakeFrameStore()
-    store.release_pin(frame_ref=_FRAME_REF, component_id="cmp_x")  # does not raise
-    assert store.pins == ()
-
-
-def test_frame_store_release_pin_raises_an_injected_error():
-    store = FakeFrameStore(release_pin_error=RuntimeError("boom"))
-    with pytest.raises(RuntimeError):
-        store.release_pin(frame_ref=_FRAME_REF, component_id="cmp_x")
-
-
 # -- FakeRevisionStore: no caller check, unknown ids raise DraftNotFound ------
 
 

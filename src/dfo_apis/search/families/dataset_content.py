@@ -19,7 +19,7 @@ in the source is wrong in each. The unit a definition states, whether a conversi
 source or none declared, is therefore no part of a name, and a dataset whose conversion alone is
 wrong shares its names with those in the other units. Two definitions that say the same thing in
 different ways are two contents, such as a region beside the list of its members. Those are found by
-their rows alone (`stores.database.takedown_closure`).
+their rows alone (`datasets.versions.storage.matching_versions`).
 
 Every name and every id hashes the subject of its definition: the measure, the places, the years
 and the open roles. No slot, facet, family, source or party total changes those four on the way to

@@ -9,6 +9,7 @@ fence and checks the reserved attempt and active component in that transaction.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
@@ -34,6 +35,9 @@ from dfo_apis.stores.database.component_counts import Count, keyed_count_key
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import HoldCharge, Withdrawal
+from dfo_data_tools.platform.telemetry.job_output import key_digest
+
+logger = logging.getLogger(__name__)
 
 type SettlementState = Literal["settled", "refunded", "withdrawn"]
 type Spend = Callable[[Transaction], HoldCharge | None]
@@ -218,8 +222,8 @@ def settle(
     with store.transaction() as tx:
         component = _lock_component(tx, component_id)
         row = _lock_settlement(tx, component_id, intent_key)
-        holds = _hold_rows(tx, component_id)
-        candidate_ids = {version for version, _ in holds}
+        held = _held(tx, component_id)
+        candidate_ids = {row.version_id for row in held} | set(cast(list[str], component["drawn"]))
         if row is not None and outcome == "committed" and row["state"] == "reserved":
             candidate_ids.update(cast(list[str], row["versions"]))
         v2_versions.lock_versions(tx, sorted(candidate_ids))
@@ -268,7 +272,7 @@ def settle(
                     intent_key,
                 ),
             )
-        _release_unneeded(tx, component_id, holds)
+        _settle_holds(tx, component_id, held)
 
     if total is not None:
         permanent_bytes.report(total)
@@ -286,8 +290,8 @@ def reconcile_page_holds(
         kept = cast(list[str], component["drawn"])
         if not kept or not page_roots:
             return
-        holds = _hold_rows(tx, component_id)
-        v2_versions.lock_versions(tx, sorted({*kept, *(version for version, _ in holds)}))
+        held = _held(tx, component_id)
+        v2_versions.lock_versions(tx, sorted({*kept, *(row.version_id for row in held)}))
         withdrawals = v2_versions.withdrawals_of(tx, kept)
         if not withdrawals:
             return
@@ -296,17 +300,17 @@ def reconcile_page_holds(
             "UPDATE datasets.component_hold SET drawn = %s WHERE component_id = %s",
             (drawn, component_id),
         )
-        _release_unneeded(tx, component_id, holds)
+        _settle_holds(tx, component_id, held)
 
 
 def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
     """Permanently stop new `hold` rows and release existing ones, including pending attempts."""
     with store.transaction() as tx:
         _lock_component(tx, component_id)
-        holds = _hold_rows(tx, component_id)
-        v2_versions.lock_versions(tx, [version for version, _ in holds])
+        held = _held(tx, component_id)
+        v2_versions.lock_versions(tx, [row.version_id for row in held])
         _mark_withdrawn(tx, component_id, state_seq=state_seq)
-        _release_unneeded(tx, component_id, holds)
+        _settle_holds(tx, component_id, held)
 
 
 def forget_caller(store: DatasetStore, caller_key: str) -> None:
@@ -697,10 +701,6 @@ def _finish_reservation(
         kept = cast(list[str], row["kept_versions"])
         if withdrawals and page_roots is not None and kept:
             kept = _reachable_page_holds(tx, kept, page_roots, withdrawals)
-        for version in kept:
-            v2_versions.insert_hold(
-                tx, version_id=version, holder_kind="component", holder_id=component_id
-            )
         tx.execute(
             "UPDATE datasets.component_hold SET drawn_seq = %s, drawn = %s WHERE component_id = %s",
             (_settled_through(tx, component_id, seq), kept, component_id),
@@ -743,61 +743,64 @@ def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> No
     )
 
 
-def _hold_rows(tx: Transaction, component_id: str) -> list[tuple[str, keeping.Holder]]:
-    rows = tx.fetch_all(
-        """
-        SELECT version_id, holder_kind, holder_id FROM datasets.hold
-        WHERE holder_kind = 'component' AND holder_id = %s AND released_at IS NULL
-        UNION ALL
-        SELECT h.version_id, h.holder_kind, h.holder_id
-        FROM datasets.component_settlement s JOIN datasets.hold h
-          ON h.holder_kind = 'component_attempt' AND h.holder_id = s.intent_key
-        WHERE s.component_id = %s AND h.released_at IS NULL
-        ORDER BY version_id, holder_kind, holder_id
-        """,
-        (component_id, component_id),
+def _held(tx: Transaction, component_id: str) -> list[keeping.HeldVersion]:
+    """The live `hold` rows of the component and of every write of it."""
+    attempts = tx.fetch_all(
+        "SELECT intent_key FROM datasets.component_settlement WHERE component_id = %s",
+        (component_id,),
     )
-    return [
-        (
-            cast(str, row["version_id"]),
-            keeping.Holder(
-                cast(v2_versions.HolderKind, row["holder_kind"]), cast(str, row["holder_id"])
+    return keeping.held_versions(
+        tx,
+        [
+            keeping.Holder("component", component_id),
+            *(
+                keeping.Holder("component_attempt", cast(str, row["intent_key"]))
+                for row in attempts
             ),
-        )
-        for row in rows
-    ]
+        ],
+    )
 
 
-def _release_unneeded(
-    tx: Transaction, component_id: str, holds: Sequence[tuple[str, keeping.Holder]]
-) -> None:
-    if not holds:
-        return
+def _needed(
+    tx: Transaction, component_id: str, held: Sequence[keeping.HeldVersion]
+) -> dict[keeping.Holder, Collection[str]]:
+    """The versions the component and its finished writes need: the component the ones it last
+    drew, none once it is withdrawn, and a write whose reservation ended none. A reserved write
+    is left out, since `reserve` is still keeping its versions, unless the component is
+    withdrawn."""
     component = tx.fetch_one(
         "SELECT drawn, withdrawn_at FROM datasets.component_hold WHERE component_id = %s",
         (component_id,),
     )
     assert component is not None
-    drawn: set[str] = set()
-    reserved: set[str] = set()
-    if component["withdrawn_at"] is None:
-        drawn.update(cast(list[str], component["drawn"]))
-        reserved.update(
-            cast(str, row["intent_key"])
-            for row in tx.fetch_all(
-                "SELECT intent_key FROM datasets.component_settlement "
-                "WHERE component_id = %s AND state = 'reserved'",
-                (component_id,),
-            )
+    withdrawn = component["withdrawn_at"] is not None
+    reserved = {
+        cast(str, row["intent_key"])
+        for row in tx.fetch_all(
+            "SELECT intent_key FROM datasets.component_settlement "
+            "WHERE component_id = %s AND state = 'reserved'",
+            (component_id,),
         )
+    }
+    needs: dict[keeping.Holder, Collection[str]] = {
+        row.holder: ()
+        for row in held
+        if row.holder.kind == "component_attempt" and (withdrawn or row.holder.id not in reserved)
+    }
+    needs[keeping.Holder("component", component_id)] = (
+        () if withdrawn else cast(list[str], component["drawn"])
+    )
+    return needs
 
-    released: set[str] = set()
-    for version, holder in holds:
-        keep = version in drawn if holder.kind == "component" else holder.id in reserved
-        if keep:
-            continue
-        if v2_versions.release_hold(
-            tx, version_id=version, holder_kind=holder.kind, holder_id=holder.id
-        ):
-            released.add(version)
-    v2_versions.end_keeps(tx, sorted(released), lifetime=keeping.VERSION_LIFETIME)
+
+def _settle_holds(tx: Transaction, component_id: str, held: Sequence[keeping.HeldVersion]) -> None:
+    """Bring the `hold` rows of the component and its writes in line with what they need
+    (`_needed`). `held` is `_held`'s, read before the version locks, which cover the component's
+    draw too."""
+    settled = keeping.settle_holds(tx, _needed(tx, component_id, held), held=held)
+    if settled.refused:
+        logger.error(
+            "%s draws %s, which cannot be kept",
+            key_digest("component", component_id),
+            list(settled.refused),
+        )

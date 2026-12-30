@@ -1,71 +1,60 @@
-"""Taking a v2 version down, and every version derived from it (`datasets-maintenance admin
-takedown`), and proving a version's objects are tombstones (`recover`).
+"""Taking a version down with the source rows that are wrong in it, all that is made from it and
+every stored version that has one of those rows (`datasets-maintenance admin takedown`), and
+proving that the objects of a withdrawn version are tombstones (`recover`).
 
-`take_down` runs in two parts.
+A withdrawal is of source rows: a variable, and optionally places, periods and a source
+(`withheld_rows`). The version an operator names, the root, is one that shows them. While its block
+stands, every build refuses a source row that matches (`frames.withheld`), for whatever dataset.
 
-1. The closure, one transaction. It takes the retention lock exclusive
-   (`v2_versions.lock_retention`), which every transaction that commits a fact assuming a
-   version is available takes shared: a publication, a name registration, a pinned map row.
-   The v1 writes behind `/api` that record a version or move a head take it shared too, and
-   while the transaction waits for the lock or holds it, all of them wait. So the whole
-   transaction, every lock wait and statement together, has `TAKEDOWN_TIME_LIMIT` unless the
-   operator gives another; past it the run fails with `TakedownLockTimeout`, writing nothing,
-   and a rerun goes on. Under the lock it reads the closure: the named
-   version and every version with a row derived from it, directly or through others
-   (`v2_versions.derived_from`). A derived publication that committed first is in it, and
-   one that comes later reads the withdrawal of its direct input, which this transaction
-   wrote. It then takes the write lock of each (`write_grants.lock_version_writes`), the
-   advisory lock every writer takes to register the names it writes, and each row lock
-   (`v2_versions.lock_versions`), both in id order, and inserts a `withdrawal` row for each.
-   A registration that committed first is one the second part finds. One that comes second
-   reads the withdrawal and registers nothing. So the names a withdrawn version can ever have
-   are closed when its withdrawal commits.
+The takedown closes versions in two transactions, `take_down` and `withdraw_matches`, and
+overwrites their files after each. The caller searches the stored versions between the two
+(`versions.storage.matching_versions`), which takes minutes and runs without a lock. The figure an
+operator reported is closed before that. The rows are in force from then on, so nothing that is
+published while the search runs has one, and the search is whole. A run that ends between the two
+is finished by the same command.
 
-   The named version decides: when the insert wrote nothing, the run goes on only when the
-   stored `replaced_by` equals the run's, and refuses (`TakedownRefused`) naming the stored
-   one otherwise. A concurrent run waits on the lock and compares against the committed row.
-   The run that inserts the row checks the replacement, whose row is locked in the same
-   id-ordered pass as the closure's: it must have a
-   version row, no withdrawal, and not be in the closure, since each would send `next` to a
-   `404` or a `410`. A run that finds the row stored skips that check, so a replacement
-   withdrawn since does not block a rerun. A `cv_` with neither a version row nor a
-   withdrawal is refused, and a refused run writes nothing.
+1. Each transaction takes the retention lock exclusive (`v2_versions.lock_retention`), which every
+   transaction that commits a fact assuming a version is available takes shared: a publication, a
+   name registration, a pinned map row. While it waits for the lock or has it, all of them wait.
+   So the whole transaction, every lock wait and statement together, has `TAKEDOWN_TIME_LIMIT`
+   unless the operator gives another. Past it the run fails with `TakedownLockTimeout`, writing
+   nothing, and a rerun goes on. Under the lock it reads what is made from the versions named
+   (`_closure`): the v2 versions computed from one, directly or through others, the v1 groupings
+   and cuts, and what the version map binds to any of them. A derived publication that committed
+   first is in it, and one that comes later reads the withdrawal of its direct input. It then takes
+   the write lock of each (`write_grants.lock_version_writes`), the advisory lock every writer takes
+   to register the names it writes, and each row lock (`v2_versions.lock_versions`), both in id
+   order, and inserts a `withdrawal` row for each. A registration that committed first is one the
+   next part finds. One that comes second reads the withdrawal and registers nothing. So the names
+   a withdrawn version can ever have are closed when its withdrawal commits.
 
-   The named version's row carries the run's `withdrawn_by`, `reason` and `replaced_by`. Every
-   other version in the closure inherits it: its row carries `withdrawn_by`
-   `lineage:<named cv>` (`v2_versions.LINEAGE_PREFIX`), the run's `reason`, and no
-   `replaced_by`. A version is withdrawn when its own row exists, and no read follows
-   inputs. The transaction also withdraws the id a build of the same rows would get under each
-   other id of the dataset (`takedown_closure.standing_versions`), as `take_down_api` does, so v2 refuses
-   the rows after a lift whichever id it builds them under. The ids are those rows bind, and those
-   computed from a v1 definition that no row binds (`identities.dataset_ids`). A version that stands
-   and can hold the figures, but that the closure does not reach, needs its own takedown and is in
-   `Takedown.standing`. The transaction marks stale every dataset whose `latest_version` is a version whose
-   row is new, locking the dataset rows in `dataset_id` order, the order route 5 and the daily
-   delete take them. It writes the v1 revocation of each v1 pair that holds the rows of a version
-   in the closure under one of its dataset's ids, mapped or not, and of each grouping or cut of
-   one (`takedown_closure.api_versions`), since `/api` serves those and builds groupings from them. A
-   pair of another dataset with equal rows stays. For each version in the closure it ends every live
-   `hold` row while the version has no `kept_at`, so no keep of it finishes, and fails every
-   live file job of it with the `410` a build of it fails with (`jobs.fail_live_file_jobs`).
-   `latest_version` stays: route 8 builds a stale dataset again, and a build of the same bytes
-   is refused and clears the mark (`publication.publish_version`), unless the refusal is for
-   an inherited withdrawal, which leaves the head. Whether a version is kept or permanent
-   plays no part.
+   The root's row has the run's `withdrawn_by`, `reason` and `replaced_by`. A version closed for its
+   rows has `rows:<root>` in `withdrawn_by`, and one made from another `lineage:<root>`
+   (`v2_versions.INHERITED`). A replacement is checked by the run that closes the root: it needs a
+   version row, no withdrawal, and not to be made from the root, since each would send `next` to a
+   `404` or a `410`. A repeat has to name the same one. The transaction also writes the v1
+   revocation of each v1 pair, marks stale every dataset whose `latest_version` it withdrew, takes
+   the numbers out of the stored facts, ends every live `hold` row of a version with no `kept_at`,
+   and fails every live file job with the `410` a build of it fails with. `latest_version` stays, so
+   route 8 builds a stale dataset again.
 
-   It also blocks the dataset of each version in the closure (`dataset_blocks.set_blocks`),
-   since the source's next change gives the withdrawn figures another `cv_`. While the block
-   stands no build of the dataset, or of one derived from it, publishes, and route 8 answers
-   the `410` with no build. `lift_block` ends it. With `source_corrected` the row is written
-   lifted, and refuses only a build that began reading before it. A replacement sends readers
-   on and says nothing of the source, so it changes neither.
+   A match that is the replacement, or that the replacement is made from, is not closed, since that
+   would withdraw what the root's readers are sent to. The caller names it (`closing_with`).
 
-   It records why it closed each id (`takedown_closure.causes`, `takedown_causes.record`), which
-   `lift_block` reads to free the ids that a build may issue again. A repeated takedown closes
-   nothing that a lift freed or a build issued again since. It refuses a version named that was
-   freed or issued again, unless `again` says to take that one down too: the run then closes and
-   blocks as a first one does.
-2. The objects (`reconcile_withdrawn`). For every version in the closure, each name
+   The first transaction puts the rows in force and blocks the dataset of the root
+   (`dataset_blocks.set_blocks`). The rows count while that block stands, so `lift_block` ends both.
+   Another dataset is not blocked: its builds are refused by the rows they read, and one that reads
+   none of them publishes. With `source_corrected` the block is written lifted, and refuses only a
+   build that began reading before it.
+
+   It records why it closed each id (`takedown_causes.record`), which `lift_block` reads to free the
+   ids that a build may issue again. A run that names a root which a lift freed or a build issued
+   again is refused unless it says `again`. One whose block was lifted while the root stays closed
+   finishes the files and closes nothing (`Takedown.searches`).
+
+   It also records that a search has begun (`takedown_searches.start`), and `finish_search` deletes
+   that once a search has left nothing to decide. `recover` names the ones that stay.
+2. The objects (`reconcile_withdrawn`). For every version closed, each name
    registered for it, or for a derived build that named it as an input
    (`write_grants.registered_writes`), and each name a listing of those versions' `{cv}/`
    prefixes finds, gets a tombstone (`NamedDeletes.tombstone`): zero bytes, marked
@@ -81,11 +70,11 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    soft delete; `Takedown.soft_deleted` names those, which the operator removes.
 
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
-every tier. A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing
-stale and tombstones only what landed under its versions' prefixes since the first, except with `again`.
+every tier. A repeated takedown closes what has a row and stood until then, and tombstones what
+landed under its versions' prefixes since the first.
 Components, pages and shares drawn on a withdrawn version, and cached copies at the edge, are
-outside this takedown. `planned_closure` runs the first part's checks and names its closure,
-writing nothing.
+outside this module. `planned_takedown` and `planned_matches` name what a run would close, writing
+nothing.
 
 `recover` checks: it writes the purge row of a withdrawal whose names are all tombstones, and
 lists again each version purged in the last `RELIST_AFTER_PURGE`. A writer of an image older
@@ -120,13 +109,14 @@ from dfo_apis.stores.database import (
     dataset_blocks,
     pinned_map,
     takedown_causes,
-    takedown_closure,
+    takedown_searches,
     v2_versions,
     withdrawals,
     withheld_rows,
     write_grants,
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
+from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
 from dfo_apis.stores.database.withheld_rows import WithheldRows
@@ -138,7 +128,7 @@ logger = logging.getLogger(__name__)
 
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 API_VERSION = re.compile(r"spec_[0-9a-f]{32}@cv_[0-9a-f]{32}")
-"""How an operator names a version behind `/api`: its id is the digest of the rows alone, which two
+"""How an operator names a version of version 1: its id is the digest of the rows alone, which two
 datasets can share, so it goes with the dataset's."""
 
 # The SQLSTATE of a statement past `statement_timeout`.
@@ -203,50 +193,6 @@ def limited_transaction(
         raise
 
 
-@dataclass(frozen=True)
-class RowsInForceAgain:
-    """The source `rows` named for the version `version_id` (`withheld_rows`), whose lifted block
-    a takedown sets again on `datasets`, so that no build may read them. `reason` is that of the
-    takedown of the version."""
-
-    version_id: str
-    datasets: Sequence[str]
-    rows: Set[WithheldRows]
-    reason: str
-
-
-def rows_in_force_again(
-    tx: Transaction,
-    versions: Collection[tuple[str, str]],
-    *,
-    closed_now: Collection[str],
-    source_corrected: bool,
-    reason: str,
-) -> list[RowsInForceAgain]:
-    """The rows named before that `dataset_blocks.set_blocks` of the (dataset, version) pairs
-    `versions` puts back in force, asked before it runs: those of each version of `closed_now` whose
-    blocks were all lifted. A run with `source_corrected` leaves every block lifted. `reason` is
-    the run's own, for a version whose takedown left none."""
-    if source_corrected:
-        return []
-    standing = {each.version_id for each in withheld_rows.standing(tx)}
-    found = []
-    for version_id in sorted(dataset_blocks.lifted_among(tx, versions) & set(closed_now)):
-        rows = withheld_rows.of_version(tx, version_id)
-        block = dataset_blocks.block_of_version(tx, version_id)
-        if not rows or version_id in standing or block is None:
-            continue
-        found.append(
-            RowsInForceAgain(
-                version_id=version_id,
-                datasets=sorted({dataset for dataset, each in versions if each == version_id}),
-                rows=rows,
-                reason=dataset_blocks.takedown_reason(tx, block) or reason,
-            )
-        )
-    return found
-
-
 @dataclass
 class Reconciled:
     """What `reconcile_withdrawn` found, each object as `tier:name`. `tombstoned` the
@@ -267,105 +213,372 @@ class Reconciled:
 
 @dataclass
 class Takedown:
-    """What one takedown did. `withdrawn` lists the versions of the closure this run withdrew,
-    `already` those withdrawn before, `stale` the datasets it marked stale, `revoked` the v1
-    pairs it revoked, `refused_in_v2` the ids
-    that v2 refuses to build the rows under, and `standing` the versions that can hold the figures
-    and stay served until each is taken down, with why (`takedown_closure.standing_versions`),
-    `uncovered_in_v2` the v1 ids whose v2 id cannot be
-    worked out, with why (`DatasetIds.uncovered`),
-    `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the pinned objects a
-    tombstone replaced, whose old generation the operator removes, and `failed` each listing, read
-    or write that failed. `withdrawing` lists the versions of the closure, and the ids of
-    `refused_in_v2`, that have no purge row. The rest are `purged`. `blocks` has the block of each version
-    of the closure as it stands after the run, one from an earlier run or one lifted since
-    included, and `blocked_datasets` those of their datasets that a standing block refuses, under
-    whichever of the dataset's ids it was set. `names_added` are the datasets whose earlier block
-    lacked a name of their content, which this run stored (`dataset_blocks.add_names`). `rows_again` has the source rows named
-    for a version before its block was lifted, which this run puts back in force. `ids` are all that the takedown closes, and `left`
-    those of them that a repeated one leaves public (`left_public`). `takedown_causes.takedown_ids`
-    says where each stands."""
+    """What the takedown of `root` did, or would do. `first` says that no
+    takedown named it before, or that it is public. `rows` are the source rows it withdraws, and
+    `replaced_rows` those it withdrew before this run gave others. `withdrawn` are the v2 versions
+    this run closed and `already` those closed before, `revoked` and `already_revoked` the same of
+    the v1 pairs, and `stale` the datasets it marked stale. `blocks` has each block of the root as it
+    stands after the run, and `blocked` those of their datasets that one blocks under any of its ids. `searches` says whether the rows are in force for this run, so that its
+    caller is to close the stored versions that have one (`withdraw_matches`). It is false for a
+    repeat after a lift, which finishes the files alone.
 
-    version_id: str
+    `tombstoned` are the tombstones written as `tier:name`, `soft_deleted` the pinned objects one
+    replaced, whose old generation the operator removes, and `failed` each listing, read or write
+    that failed. `withdrawing` are the versions that have no purge row.
+
+    `search_started` is when the run recorded that it searches. `reopens` says that this is a plan of
+    a run that blocks the dataset again, so its lifted blocks say nothing of `until`."""
+
+    root: str
     replaced_by: str | None = None
+    first: bool = True
+    searches: bool = True
+    rows: Set[WithheldRows] = frozenset()
+    replaced_rows: Set[WithheldRows] = frozenset()
     withdrawn: list[str] = field(default_factory=list)
     already: list[str] = field(default_factory=list)
+    revoked: list[Pair] = field(default_factory=list)
+    already_revoked: list[Pair] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
-    revoked: list[pinned_map.PinnedPair] = field(default_factory=list)
-    refused_in_v2: list[str] = field(default_factory=list)
-    standing: dict[str, takedown_closure.Standing] = field(default_factory=dict)
-    uncovered_in_v2: dict[str, str] = field(default_factory=dict)
+    blocks: list[DatasetBlock] = field(default_factory=list)
+    blocked: Set[str] = frozenset()
+    names_added: Sequence[str] = ()
+    search_started: datetime | None = None
+    reopens: bool = False
     tombstoned: list[str] = field(default_factory=list)
     soft_deleted: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     withdrawing: list[str] = field(default_factory=list)
-    blocks: list[DatasetBlock] = field(default_factory=list)
-    blocked_datasets: frozenset[str] = frozenset()
-    names_added: Sequence[str] = ()
-    rows_again: Sequence[RowsInForceAgain] = ()
-    ids: Set[str] = frozenset()
-    left: Set[str] = frozenset()
+
+    @property
+    def versions(self) -> list[str]:
+        """Every v2 version closed."""
+        return [*self.withdrawn, *self.already]
+
+    @property
+    def pairs(self) -> set[Pair]:
+        """Every v1 pair closed."""
+        return {*self.revoked, *self.already_revoked}
+
+    @property
+    def references(self) -> set[VersionReference]:
+        return {*self.versions, *self.pairs}
+
+    @property
+    def until(self) -> datetime | None:
+        """When the last block of the root was lifted, `None` while one stands or before there is
+        any. A version published since was read from the source as it is after the lift."""
+        if self.reopens:
+            return None
+        lifted = [each.lifted_at for each in self.blocks if each.lifted_at is not None]
+        return max(lifted) if lifted and len(lifted) == len(self.blocks) else None
 
 
-def _refuse_repeat(ids: Mapping[str, IdState], names: Iterable[str], *, again: bool) -> None:
-    """Refuse the takedown of a version of `names` that a lift freed or a build issued again since
-    an earlier one, unless `again`. `ids` has the state of each.
+type Pair = tuple[str, str]
+"""A v1 version: its dataset and its content version."""
+
+
+def content_version(root: str) -> str:
+    """The `cv_` of `root`, which can be a v1 `DATASET@VERSION`. Rows and blocks go by it."""
+    return root.rpartition("@")[2]
+
+
+def _pair(root: str) -> Pair | None:
+    dataset, _, version = root.rpartition("@")
+    return (dataset, version) if dataset else None
+
+
+@dataclass(frozen=True)
+class _Closure:
+    """The v2 `versions` and the v1 `pairs` that one takedown closes. `equal` are those of them that
+    the version map binds to one that was named, so they have its rows, and the rest is made from
+    one of the others."""
+
+    versions: Set[str]
+    pairs: Set[Pair]
+    equal: Set[VersionReference]
+
+
+def _closure(tx: Transaction, named: Iterable[VersionReference]) -> _Closure:
+    """`named` with all that is made from one of them: the v2 versions that have one among their
+    inputs at any depth, the v1 groupings and cuts, and what the version map binds to any of these.
+    An analysis of `/api` is not closed separately. Its reads withhold it by what it was computed
+    from (`ops_proofs.withdrawn_frame`)."""
+    named = set(named)
+    versions = {each for each in named if isinstance(each, str)}
+    pairs = {each for each in named if not isinstance(each, str)}
+    equal: set[VersionReference] = {
+        *pinned_map.versions_of_pairs(tx, pairs),
+        *pinned_map.pairs_of_versions(tx, versions),
+    } - named
+    size = -1
+    while size != (size := len(versions) + len(pairs)):
+        versions |= pinned_map.versions_of_pairs(tx, pairs)
+        versions |= set(v2_versions.derived_from(tx, sorted(versions)))
+        pairs |= pinned_map.pairs_of_versions(tx, versions)
+        pairs |= pinned_map.groupings_of(tx, pairs)
+    return _Closure(versions, pairs, equal)
+
+
+def _without_reissued(tx: Transaction, root: str, closure: _Closure) -> _Closure:
+    """`closure` without what a build issued again since the takedown of `root` closed it, which a
+    repeat leaves public. One that still has a withdrawn row is found by its rows, and one that only
+    another takedown closed is closed by this one."""
+    states = takedown_causes.takedown_ids(tx, root, ())
+    left = {each for each, it in states.items() if it.state == "public" and it.reissued}
+    left.discard(root)
+    return replace(
+        closure,
+        versions=closure.versions - left,
+        pairs={each for each in closure.pairs if pair_name(each) not in left},
+    )
+
+
+def _refuse_repeat(root: str, state: IdState, *, again: bool) -> None:
+    """Refuse the takedown of a `root` that a lift freed or a build issued again since an earlier
+    one, unless `again`.
 
     Raises:
-        TakedownRefused: One was, and `again` is false.
+        TakedownRefused: It was, and `again` is false.
     """
     if again:
         return
-    if issued := sorted({n for n in names if ids[n].state == "public" and ids[n].reissued}):
+    if state.state == "public" and state.reissued:
         raise TakedownRefused(
-            f"{', '.join(issued)} was taken down before and issued again after a lift, so "
-            "this can be a repeat of the earlier command: run it with --again to take down the "
-            "version that stands now"
+            f"{root} was taken down before and issued again after a lift, so this can be a repeat "
+            "of the earlier command: run it with --again to take down the version that stands now"
         )
-    if freed := sorted({n for n in names if ids[n].state == "freed"}):
+    if state.state == "freed":
         raise TakedownRefused(
-            f"a lift freed {', '.join(freed)}, so the next build can issue it again: run "
-            "the command with --again to close it and block its dataset again"
+            f"a lift freed {root}, so the next build can issue it again: run the command with "
+            "--again to close it and block its dataset again"
         )
 
 
-def left_public(ids: Mapping[str, IdState], root: str, *, again: bool) -> set[str]:
-    """Those of `ids` (`takedown_causes.takedown_ids`) that a repeat of the takedown of `root`, which
-    still stands, does not close again unless `again`: those a build issued again. One can have come
-    back by mistake or rightly, and the run cannot tell which, so its caller names each one."""
-    if again or ids[root].state == "public":
-        return set()
-    return {each for each, it in ids.items() if it.state == "public" and it.reissued}
-
-
-def planned_ids(
+def _begin(
     tx: Transaction,
     root: str,
-    names: Collection[str],
-    causes: Set[Cause],
     *,
-    again: bool,
+    rows: Collection[WithheldRows],
+    replaced_by: str | None,
     source_corrected: bool,
-) -> dict[str, IdState]:
-    """What `takedown_causes.takedown_ids` would give after a takedown of `root` that closes `names`
-    for `causes`. A cut or a derived version is free as soon as it is closed when no block of the
-    root stands after the run (`_record_causes`)."""
-    ids = takedown_causes.takedown_ids(tx, root, names)
-    left = left_public(ids, root, again=again)
-    repeat = not again and ids[root].state != "public"
-    unblocked = (source_corrected or repeat) and not takedown_causes.root_blocked(tx, root)
-    for_rows = {cause.closed for cause in causes if cause.why == "rows"}
-    for each in {root, *names} - left:
-        now = ids[each]
-        if now.state == "closed" or (now.state == "freed" and now.recorded and not again):
-            continue
-        freed = unblocked and each not in for_rows
-        # An id that was closed keeps the causes it has, which a lift can have freed.
-        ids[each] = now._replace(
-            state="freed" if freed else "closed",
-            corrected=freed and (now.state == "public" or now.corrected),
+    again: bool,
+) -> Takedown:
+    """What a run over `root` starts from, once the checks passed. It writes nothing.
+
+    Raises:
+        TakedownRefused: `take_down` refuses the run.
+    """
+    pair, version = _pair(root), content_version(root)
+    stored = withheld_rows.of_version(tx, version)
+    withdrawal = v2_versions.get_withdrawal(tx, root) if pair is None else None
+    given = frozenset(replace(each, version_id=version) for each in rows)
+    if pair is None and withdrawal is None:
+        if v2_versions.get_version(tx, root) is None:
+            raise TakedownRefused(f"{root} has no version row and no withdrawal")
+        _check_replacement(tx, root, replaced_by)
+    elif withdrawal is not None and withdrawal.replaced_by != replaced_by:
+        raise TakedownRefused(
+            f"{root} was withdrawn with replaced_by={withdrawal.replaced_by}, and a withdrawal is "
+            "kept as written"
         )
-    return ids
+    elif pair is not None and not pinned_map.is_recorded(tx, pair):
+        raise TakedownRefused(f"no version behind /api is recorded as {root}")
+    state = takedown_causes.takedown_ids(tx, root, [])[root]
+    _refuse_repeat(root, state, again=again)
+    blocks = _blocks(tx, root)
+    # Another takedown can have closed the root before one names it.
+    first = root not in takedown_causes.closed(tx, [root]) or not (
+        blocks
+        or (withdrawal is not None and v2_versions.takedown_root(withdrawal.withdrawn_by) is None)
+    )
+    searches = (
+        again
+        or first
+        or any(each.lifted_at is None for each in blocks)
+        or (
+            source_corrected
+            and any(each.lift_reason == dataset_blocks.SOURCE_CORRECTED for each in blocks)
+        )
+    )
+    if given and given != stored and not searches:
+        raise TakedownRefused(
+            f"the block of {root} was lifted, so its rows are in force no more: run the command "
+            "with --again to withdraw these"
+        )
+    # A repeat adds the rows it gives, so that a mistyped one ends the refusal of none. Two v1
+    # datasets can have the version, and then the rows of the other one's takedown stay too.
+    shared = any(
+        each.lifted_at is None and each not in blocks
+        for each in dataset_blocks.blocks_of_version(tx, version)
+    )
+    replaces = bool(given) and (first or again) and not shared
+    kept = given if replaces else stored | given
+    return Takedown(
+        root=root,
+        replaced_by=replaced_by,
+        first=first,
+        searches=searches,
+        rows=kept,
+        replaced_rows=stored - kept,
+        blocks=blocks,
+    )
+
+
+def _blocks(tx: Transaction, root: str) -> list[DatasetBlock]:
+    """The blocks that the takedown of `root` set."""
+    pair = _pair(root)
+    return [
+        each
+        for each in dataset_blocks.blocks_of_version(tx, content_version(root))
+        if pair is None or each.dataset_id == pair[0]
+    ]
+
+
+def _check_replacement(tx: Transaction, root: str, replaced_by: str | None) -> None:
+    """Refuse a replacement that a reader could not be sent to, when the run closes `root` first."""
+    if replaced_by is None:
+        return
+    if replaced_by in v2_versions.derived_from(tx, [root]):
+        raise TakedownRefused(
+            f"replacement {replaced_by} is derived from {root}, so this takedown withdraws it"
+        )
+    if v2_versions.get_version(tx, replaced_by) is None:
+        raise TakedownRefused(f"replacement {replaced_by} has no version row")
+    if v2_versions.get_withdrawal(tx, replaced_by) is not None:
+        raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+
+
+def planned_takedown(
+    store: DatasetStore,
+    root: str,
+    *,
+    rows: Collection[WithheldRows] = (),
+    replaced_by: str | None = None,
+    source_corrected: bool = False,
+    again: bool = False,
+) -> Takedown:
+    """What `take_down` would close now. It does not lock or write anything, so a version derived
+    afterwards is not in it.
+
+    Raises:
+        ValueError: An id is not one of a version, or both are the same.
+        TakedownRefused: `take_down` would refuse the run.
+    """
+    _check_ids(root, replaced_by)
+    with store.transaction() as tx:
+        outcome = _begin(
+            tx,
+            root,
+            rows=rows,
+            replaced_by=replaced_by,
+            source_corrected=source_corrected,
+            again=again,
+        )
+        _plan(tx, outcome, [_pair(root) or root], again=again)
+        _read_blocks(tx, outcome)
+        outcome.reopens = again
+    return outcome
+
+
+def planned_matches(
+    store: DatasetStore, root: str, matches: Collection[VersionReference]
+) -> Takedown:
+    """What `withdraw_matches` would close now. It writes nothing."""
+    outcome = Takedown(root=root)
+    with store.transaction() as tx:
+        _plan(tx, outcome, matches)
+    return outcome
+
+
+def closing_with(
+    store: DatasetStore, matches: Collection[VersionReference], version_id: str | None
+) -> set[VersionReference]:
+    """Those of `matches` whose closing would withdraw the public v2 version `version_id` too: itself,
+    and each one that it is made from."""
+    if version_id is None or not matches:
+        return set()
+    with store.transaction() as tx:
+        if takedown_causes.closed(tx, [version_id]) or (
+            version_id not in _closure(tx, matches).versions
+        ):
+            return set()
+        return {each for each in matches if version_id in _closure(tx, [each]).versions}
+
+
+def kept_public(
+    store: DatasetStore,
+    left_public: Collection[VersionReference],
+    *,
+    closing: Collection[VersionReference],
+    closed: Set[VersionReference],
+) -> set[VersionReference]:
+    """The public versions that stay so because `left_public` do: those, and all that is made from
+    them. What closes with one of `closing` is left out, and so is `closed`, which the takedown of
+    the version named closes."""
+    if not left_public:
+        return set()
+    with store.transaction() as tx:
+        kept, gone = _closure(tx, left_public), _closure(tx, closing)
+        left = {*kept.versions, *kept.pairs} - {*gone.versions, *gone.pairs} - closed
+        withdrawn = takedown_causes.closed(tx, set(map(_name, left)))
+    return {each for each in left if _name(each) not in withdrawn}
+
+
+def record_matches(
+    store: DatasetStore,
+    outcome: Takedown,
+    pairs: Collection[Pair],
+    *,
+    withdrawn_by: str,
+    time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
+) -> None:
+    """Record the takedown of `outcome` as a cause of each revoked v1 pair of `pairs` that has one of
+    its rows, so that a lift of the takedown that revoked it does not serve it again. It closes
+    nothing."""
+    names = {pair_name(each) for each in pairs}
+    waits: list[str] = []
+    with _closing(
+        store, waits, f"the versions that hold the rows of {outcome.root}", time_limit
+    ) as tx:
+        takedown_causes.record(
+            tx,
+            {Cause(each, outcome.root, "rows") for each in names},
+            set_by=withdrawn_by,
+            closed_now=(),
+            again=True,
+        )
+
+
+def unrecorded(store: DatasetStore, root: str, pairs: Collection[Pair]) -> set[Pair]:
+    """Those of the revoked `pairs` that the takedown of `root` is no standing cause of."""
+    if not pairs:
+        return set()
+    with store.transaction() as tx:
+        causes = takedown_causes.standing(tx, {pair_name(each) for each in pairs})
+        closed = takedown_causes.closed(tx, {pair_name(each) for each in pairs})
+    known = {name for name, each in causes.items() if any(cause.root == root for cause in each)}
+    return {each for each in pairs if pair_name(each) in closed - known}
+
+
+def finish_search(store: DatasetStore, outcome: Takedown) -> None:
+    """Record that the search of `outcome` left nothing to decide."""
+    with store.transaction() as tx:
+        takedown_searches.finish(tx, outcome.root, started_at=outcome.search_started)
+
+
+def _plan(
+    tx: Transaction, outcome: Takedown, named: Iterable[VersionReference], *, again: bool = True
+) -> None:
+    closure = _closure(tx, named)
+    if not again:
+        closure = _without_reissued(tx, outcome.root, closure)
+    closed = takedown_causes.closed(tx, closure.versions)
+    revoked = pinned_map.revoked_pairs(tx, closure.pairs)
+    outcome.withdrawn = sorted(closure.versions - closed)
+    outcome.already = sorted(closed)
+    outcome.revoked = sorted(closure.pairs - revoked)
+    outcome.already_revoked = sorted(revoked)
 
 
 def take_down(
@@ -375,525 +588,298 @@ def take_down(
     version_id: str,
     reason: str,
     withdrawn_by: str,
+    rows: Collection[WithheldRows] = (),
     replaced_by: str | None = None,
     source_corrected: bool = False,
     again: bool = False,
-    before_files: Callable[[Sequence[str]], None] | None = None,
     time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> Takedown:
-    """Withdraw `version_id` and every version derived from it, block their datasets, and
-    tombstone their objects in `buckets`, as the module docstring describes. `source_corrected`
-    says that the source no longer has the withdrawn figures, so the datasets stay open to
-    builds that begin after it. `before_files` gets the closure once its withdrawal and blocks
-    are committed and before any file is overwritten, the last time a run can read those files.
-    An error it raises is logged, and the files are overwritten all the same. `time_limit`
-    bounds the withdrawing transaction as a whole, and no later step. `again` takes down a version
-    that was freed or issued again since an earlier takedown.
+    """Withdraw `version_id`, a `cv_` or a v1 `DATASET@VERSION`, with all that is made from it, put
+    its `rows` in force, block its dataset, and tombstone the v2 files in `buckets`, as the module
+    docstring describes. The rows given before stay, unless `again` or the first takedown of the
+    version gives others. `source_corrected` says that the
+    source has dropped the withdrawn numbers, so the block is written lifted and refuses only the
+    builds that began before it. `again` takes down a version that was freed or issued again since
+    an earlier takedown. `time_limit` bounds the withdrawing transaction as a whole.
 
     Raises:
-        ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
-            `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
-            `v2_versions.LINEAGE_PREFIX`, or `buckets` lacks a tier.
-        TakedownRefused: the named version's transaction refused the run, and wrote nothing.
+        ValueError: `version_id` or `replaced_by` is not the id of a version, they are the same,
+            `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with a prefix of
+            `v2_versions.INHERITED`, or `buckets` lacks a tier.
+        TakedownRefused: the checks refused the run, which wrote nothing.
         TakedownLockTimeout: the transaction passed its time limit, and wrote nothing.
     """
     _check_ids(version_id, replaced_by)
-    if not reason.strip() or not withdrawn_by.strip():
-        raise ValueError("a takedown needs a reason and who took it down")
-    if withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX):
-        raise ValueError(f"{v2_versions.LINEAGE_PREFIX!r} names an inherited withdrawal")
-    _require_every_tier(buckets)
-    outcome = Takedown(version_id=version_id, replaced_by=replaced_by)
+    _check_run(buckets, reason=reason, withdrawn_by=withdrawn_by)
+    pair, version = _pair(version_id), content_version(version_id)
     waits: list[str] = []
-    with limited_transaction(
-        store,
-        waits,
-        run=f"the takedown of {version_id}",
-        time_limit=time_limit,
-        repeat=_REPEAT_LONGER,
-    ) as tx:
-        reached = _withdraw_closure(
+    with _closing(store, waits, version_id, time_limit) as tx:
+        outcome = _begin(
             tx,
-            outcome,
-            reason=reason,
-            withdrawn_by=withdrawn_by,
+            version_id,
+            rows=rows,
+            replaced_by=replaced_by,
             source_corrected=source_corrected,
             again=again,
-            waits=waits,
         )
-    if before_files is not None:
-        try:
-            before_files(reached)
-        except Exception as exc:
-            # A driver's message can quote a row, so the line has the error's type alone.
-            logger.error("reading the files of %s failed: %s", version_id, type(exc).__name__)
-    withdrawn = [*reached, *outcome.refused_in_v2]
-    reconciled = reconcile_withdrawn(
-        store, buckets, tombstone=True, verified_by="admin takedown", versions=withdrawn
-    )
-    outcome.tombstoned = reconciled.tombstoned
-    outcome.soft_deleted = [
-        entry for entry in reconciled.overwritten if entry.startswith(f"{Tier.pinned.value}:")
-    ]
-    outcome.failed = reconciled.failed
-    with store.transaction() as tx:
-        outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, withdrawn)]
+        closure = _closure(tx, [pair or version_id])
+        if outcome.searches:
+            if not again:
+                closure = _without_reissued(tx, version_id, closure)
+            outcome.search_started = takedown_searches.start(
+                tx,
+                version_id,
+                reason=reason,
+                set_by=withdrawn_by,
+                replaced_by=replaced_by,
+                source_corrected=source_corrected,
+                anew=again or outcome.first,
+            )
+            if outcome.replaced_rows or outcome.rows:
+                withheld_rows.replace_rows(tx, version, outcome.rows, set_by=withdrawn_by)
+            _close(
+                tx,
+                outcome,
+                closure,
+                rows_of={pair or version_id, *closure.equal},
+                reason=reason,
+                withdrawn_by=withdrawn_by,
+                waits=waits,
+                then=lambda: _block(
+                    tx,
+                    outcome,
+                    set_by=withdrawn_by,
+                    source_corrected=source_corrected,
+                    again=again,
+                ),
+                again=again,
+            )
+        else:
+            _plan(tx, outcome, [pair or version_id])
+            outcome.withdrawn, outcome.revoked = [], []
+            _read_blocks(tx, outcome)
+        # Those that an earlier run closed for the rows too, since it can have left a file.
+        closed = takedown_causes.closed_by(tx, version_id)
+    earlier = {each for each in closed if _pair(each) is None}
+    _overwrite(store, buckets, outcome, sorted({*outcome.versions, *earlier}))
     return outcome
 
 
-class HeldByV2(TakedownRefused):
-    """The v1 version has the rows of the v2 `versions`, which stand. A takedown of those reaches
-    it, and the v2 files and cards with it."""
-
-    def __init__(self, pair: tuple[str, str], versions: Sequence[str]) -> None:
-        super().__init__(
-            f"{'@'.join(pair)} holds the rows of {', '.join(versions)}, which stands in /v2: take "
-            "that down, which revokes this version too"
-        )
-        self.versions = list(versions)
-
-
-@dataclass(frozen=True)
-class ApiTakedown:
-    """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
-    revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
-    `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `blocks`, `blocked_datasets`, `names_added` and `rows_again` are
-    `Takedown`'s."""
-
-    family: takedown_closure.ApiFamily
-    revoked: Sequence[tuple[str, str]]
-    already: Sequence[tuple[str, str]]
-    withdrawn: Sequence[str]
-    withdrawing: Sequence[str]
-    failed: Sequence[str]
-    blocks: Sequence[DatasetBlock]
-    blocked_datasets: frozenset[str]
-    names_added: Sequence[str]
-    rows_again: Sequence[RowsInForceAgain]
-
-
-def _api_family(
-    tx: Transaction, pair: tuple[str, str], *, again: bool
-) -> takedown_closure.ApiFamily:
-    family = takedown_closure.api_family(tx, *pair, linked=dataset_ids)
-    if family is None:
-        raise TakedownRefused(f"no version behind /api is recorded as {'@'.join(pair)}")
-    held = [
-        each
-        for each, how in family.standing.items()
-        # The takedown of a v2 version of another dataset does not close the pair.
-        if how.relation == "same_rows" and "@" not in each and how.dataset in family.reached.ids
-    ]
-    if held:
-        raise HeldByV2(pair, held)
-    root = pair_name(family.root)
-    ids = takedown_causes.takedown_ids(tx, root, family.ids)
-    _refuse_repeat(ids, [pair_name(family.named), root], again=again)
-    left = left_public(ids, root, again=again) & family.ids
-    return replace(
-        family,
-        refused_in_v2=[each for each in family.refused_in_v2 if each not in left],
-        left=left,
-    )
-
-
-def planned_api_takedown(
-    store: DatasetStore, pair: tuple[str, str], *, again: bool = False
-) -> takedown_closure.ApiFamily:
-    """What `take_down_api` of the v1 (dataset, version) `pair` would revoke now. It takes no lock
-    and writes nothing.
-
-    Raises:
-        TakedownRefused: `take_down_api` would refuse the run.
-    """
-    with store.transaction() as tx:
-        return _api_family(tx, pair, again=again)
-
-
-def take_down_api(
+def withdraw_matches(
     store: DatasetStore,
     buckets: Mapping[Tier, NamedDeletes],
-    pair: tuple[str, str],
+    outcome: Takedown,
+    matches: Collection[VersionReference],
     *,
     reason: str,
     withdrawn_by: str,
     source_corrected: bool = False,
-    again: bool = False,
     time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
-) -> ApiTakedown:
-    """Revoke the v1 (dataset, version) `pair` and what `takedown_closure.api_family` ties to it, and
-    block the dataset, in one transaction under the retention lock held exclusive. A pair that
-    groups or cuts another takes down the one it was made from, since the sum alone withdraws no
-    figure. It also withdraws the v2 version a build of the rows would make under each id of the
-    dataset, which has no version row, so v2 refuses them after a lift as v1 does. The ids are those
-    rows bind and those computed from the v1 definition (`identities.dataset_ids`), and the block
-    covers each id the definition imports to. A version of `ApiFamily.standing` stays up and needs
-    a takedown of its own. A v2 build that is
-    writing files at that moment has them tombstoned (`reconcile_withdrawn`), and is refused.
-    The v1 files stay: a v1 file is named by the digest of its bytes, so another version can
-    have the same one. `source_corrected`, `again` and `time_limit` are `take_down`'s.
+) -> None:
+    """Close the stored versions `matches` that have a row of `outcome`
+    (`versions.storage.matching_versions`) with all that is made from them, add them to it, and
+    tombstone their v2 files. The rows are in force since `take_down`, so no build has published
+    another since. A v2 one says in `withdrawn_by` which takedown closed it for its rows
+    (`v2_versions.ROWS_PREFIX`).
 
     Raises:
-        ValueError: `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
-            `v2_versions.LINEAGE_PREFIX`, or `buckets` lacks a tier.
-        HeldByV2: a v2 version of the dataset with equal rows stands.
-        TakedownRefused: no record of the pair. A refused run writes nothing.
+        TakedownRefused: A lift ended the block of the root since, or the replacement would close
+            too. The run wrote nothing.
         TakedownLockTimeout: the transaction passed its time limit, and wrote nothing.
     """
-    if not reason.strip() or not withdrawn_by.strip():
-        raise ValueError("a takedown needs a reason and who took it down")
-    if withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX):
-        raise ValueError(f"{v2_versions.LINEAGE_PREFIX!r} names an inherited withdrawal")
-    _require_every_tier(buckets)
-    waits = ["the retention lock"]
+    _check_run(buckets, reason=reason, withdrawn_by=withdrawn_by)
+    if not matches:
+        return
+    root, found = outcome.root, Takedown(root=outcome.root)
+    waits: list[str] = []
+    with _closing(store, waits, f"the versions that hold the rows of {root}", time_limit) as tx:
+        if not source_corrected and not takedown_causes.root_blocked(tx, root):
+            raise TakedownRefused(
+                f"the block of {root} was lifted while the run searched, so its rows are in force "
+                "no more"
+            )
+        closure = _closure(tx, matches)
+        better = outcome.replaced_by
+        if better is not None and better in closure.versions - takedown_causes.closed(tx, [better]):
+            raise TakedownRefused(
+                f"the replacement {better} is made from one of these versions now"
+            )
+        _close(
+            tx,
+            found,
+            closure,
+            rows_of={*matches, *closure.equal},
+            reason=reason,
+            withdrawn_by=withdrawn_by,
+            waits=waits,
+        )
+    _overwrite(store, buckets, outcome, found.versions)
+    known, revoked = set(outcome.versions), outcome.pairs
+    outcome.withdrawn += found.withdrawn
+    outcome.already += [each for each in found.already if each not in known]
+    outcome.revoked += found.revoked
+    outcome.already_revoked += [each for each in found.already_revoked if each not in revoked]
+    outcome.stale = sorted({*outcome.stale, *found.stale})
+
+
+@contextmanager
+def _closing(
+    store: DatasetStore, waits: list[str], what: str, time_limit: timedelta
+) -> Generator[Transaction]:
+    """A `limited_transaction` that has the retention lock exclusive."""
+    waits.append("the retention lock")
     with limited_transaction(
         store,
         waits,
-        run=f"the takedown of {'@'.join(pair)}",
+        run=f"the takedown of {what}",
         time_limit=time_limit,
         repeat=_REPEAT_LONGER,
     ) as tx:
         v2_versions.lock_retention(tx, exclusive=True)
-        waits.append("the v1 version rows of the dataset, or the write locks of its rows' v2 ids")
-        family = _api_family(tx, pair, again=again)
-        write_grants.lock_version_writes(tx, family.refused_in_v2)
-        withdrawn = _refuse_rows(tx, family.refused_in_v2, withdrawn_by=withdrawn_by, reason=reason)
-        pairs = {each for each in family.reached.pairs if pair_name(each) not in family.left}
-        revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in pairs])
-        closed_now = {*withdrawn, *(version for _, version in pairs if again)}
-        closed_now |= {version for _, version in revoked}
-        if again:
-            closed_now |= set(family.refused_in_v2)
-        content = _names_of(tx, family.blocked)
-        rows_again = rows_in_force_again(
-            tx,
-            family.blocked,
-            closed_now=closed_now,
-            source_corrected=source_corrected,
-            reason=reason,
-        )
-        blocks = dataset_blocks.set_blocks(
-            tx,
-            family.blocked,
-            set_by=withdrawn_by,
-            source_corrected=source_corrected,
-            closed_now=closed_now,
-            names=content,
-        )
-        names_added = dataset_blocks.add_names(tx, family.blocked, content)
-        _record_causes(
-            tx,
-            family.causes,
-            root=pair_name(family.root),
-            set_by=withdrawn_by,
-            closed_now={*withdrawn, *map(pair_name, revoked)},
-            again=again,
-        )
-        blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
-    reconciled = reconcile_withdrawn(
-        store, buckets, tombstone=True, verified_by="admin takedown", versions=family.refused_in_v2
-    )
-    with store.transaction() as tx:
-        withdrawing = [row.version_id for row in withdrawals.unpurged(tx, family.refused_in_v2)]
-    return ApiTakedown(
-        family=family,
-        withdrawn=withdrawn,
-        withdrawing=withdrawing,
-        failed=reconciled.failed,
-        revoked=sorted(revoked),
-        already=sorted(pairs - revoked),
-        blocks=blocks,
-        blocked_datasets=blocked,
-        names_added=names_added,
-        rows_again=rows_again,
-    )
+        yield tx
 
 
-def _record_causes(
-    tx: Transaction,
-    causes: Set[Cause],
-    *,
-    root: str,
-    set_by: str,
-    closed_now: Collection[str],
-    again: bool,
-) -> None:
-    """Record why the takedown of `root` closed each id (`takedown_causes.record`), once it wrote its
-    blocks. What is made from a root whose blocks are all lifted is free at once, as after
-    `source_corrected`: no lift comes later to free it."""
-    takedown_causes.record(tx, causes, set_by=set_by, closed_now=closed_now, again=again)
-    takedown_causes.free_made_from(
-        tx, [root], freed_by=set_by, reason=dataset_blocks.SOURCE_CORRECTED
-    )
+def _check_run(buckets: Mapping[Tier, NamedDeletes], *, reason: str, withdrawn_by: str) -> None:
+    if not reason.strip() or not withdrawn_by.strip():
+        raise TakedownRefused("a takedown needs a reason and who took it down")
+    if withdrawn_by.startswith(v2_versions.INHERITED):
+        raise TakedownRefused(f"{withdrawn_by!r} names a withdrawal that another one brought")
+    _require_every_tier(buckets)
 
 
-def _refuse_rows(
-    tx: Transaction,
-    versions: Sequence[str],
-    *,
-    withdrawn_by: str,
-    reason: str,
-    replaced_by: str | None = None,
-) -> list[str]:
-    """Withdraw each of `versions`, the ids a v2 build of the withdrawn rows gets under the ids of
-    the dataset, so v2 refuses the rows after a lift under any of them. The caller holds their
-    write locks. Return those not withdrawn before.
-
-    Raises:
-        TakedownRefused: One has a version that stands, whose withdrawal has to close the
-            versions derived from it too (`take_down`).
-    """
-    standing = [
-        each
-        for each in versions
-        if v2_versions.get_version(tx, each) is not None
-        and v2_versions.get_withdrawal(tx, each) is None
-    ]
-    if standing:
-        raise TakedownRefused(
-            f"these versions of /v2 with the withdrawn rows stand: {', '.join(standing)}. "
-            "Take each down by its id first"
-        )
-    return [
-        each
-        for each in versions
-        if v2_versions.insert_withdrawal(
-            tx, version_id=each, withdrawn_by=withdrawn_by, reason=reason, replaced_by=replaced_by
-        )
-    ]
-
-
-def _check_ids(version_id: str, replaced_by: str | None) -> None:
-    for value in (version_id, replaced_by):
-        if value is not None and VERSION_ID.fullmatch(value) is None:
-            raise ValueError(f"{value!r} is not a cv_ id")
-    if replaced_by == version_id:
-        raise ValueError("a version cannot replace itself")
-
-
-def planned_closure(
-    store: DatasetStore, *, version_id: str, replaced_by: str | None = None, again: bool = False
-) -> list[str]:
-    """The versions `take_down` would withdraw now, the named version first. It takes no lock
-    and writes nothing, so a version derived afterwards is not in it.
-
-    Raises:
-        ValueError: An id is not a `cv_` id, or both are the same id.
-        TakedownRefused: `take_down` would refuse the run.
-    """
-    _check_ids(version_id, replaced_by)
-    with store.transaction() as tx:
-        ids = takedown_causes.takedown_ids(tx, version_id, [])
-        _refuse_repeat(ids, [version_id], again=again)
-        derived = v2_versions.derived_from(tx, [version_id])
-        named = [version_id, *([replaced_by] if replaced_by else [])]
-        rows = [named_id for named_id in named if v2_versions.get_version(tx, named_id)]
-        stored = v2_versions.get_withdrawal(tx, version_id)
-        if version_id not in rows and stored is None:
-            raise TakedownRefused(f"{version_id} has no version row and no withdrawal")
-        _decide(
-            tx,
-            Takedown(version_id=version_id, replaced_by=replaced_by),
-            stored=stored,
-            inserted=stored is None,
-            derived=derived,
-            rows=rows,
-        )
-    return [version_id, *derived]
-
-
-def _withdraw_closure(
+def _close(
     tx: Transaction,
     outcome: Takedown,
+    closure: _Closure,
     *,
+    rows_of: Set[VersionReference],
     reason: str,
     withdrawn_by: str,
-    source_corrected: bool,
-    again: bool,
     waits: list[str],
-) -> list[str]:
-    """Run the module docstring's first part in `tx`, recording into `outcome`, and return the
-    closure, the named version first. Each lock it is about to wait for is appended to
-    `waits`, so the last entry names the one a timeout met."""
-    root = outcome.version_id
-    waits.append("the retention lock")
-    v2_versions.lock_retention(tx, exclusive=True)
-    derived = v2_versions.derived_from(tx, [root])
-    closure = [root, *derived]
-    found = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
-    for each in found.values():
-        outcome.uncovered_in_v2 |= each.uncovered
-    refused, standing = takedown_closure.standing_versions(tx, found, linked=dataset_ids)
-    names = set().union(*(api.recorded for api in found.values()))
-    outcome.ids = {*closure, *refused, *names}
-    ids = takedown_causes.takedown_ids(tx, root, outcome.ids)
-    left = outcome.left = left_public(ids, root, again=again) & {*refused, *names}
-    outcome.refused_in_v2 = [each for each in refused if each not in left]
-    outcome.standing = standing
-    writes = sorted([*closure, *outcome.refused_in_v2])
-    waits.append(f"the write locks of {', '.join(writes)}")
-    write_grants.lock_version_writes(tx, writes)
-    # The replacement's row is locked in the same id-ordered pass as the closure's.
-    locked = sorted({*closure, *([outcome.replaced_by] if outcome.replaced_by else [])})
-    waits.append(f"the version rows of {', '.join(locked)}")
-    rows = v2_versions.lock_versions(tx, locked)
-    if root not in rows and v2_versions.get_withdrawal(tx, root) is None:
-        raise TakedownRefused(f"{root} has no version row and no withdrawal")
-    _refuse_repeat(ids, [root], again=again)
-    inserted = v2_versions.insert_withdrawal(
-        tx,
-        version_id=root,
-        withdrawn_by=withdrawn_by,
-        reason=reason,
-        replaced_by=outcome.replaced_by,
-    )
-    stored = v2_versions.get_withdrawal(tx, root)
-    assert stored is not None
-    _decide(tx, outcome, stored=stored, inserted=inserted, derived=derived, rows=rows)
-    refused_now = _refuse_rows(
-        tx,
-        outcome.refused_in_v2,
-        withdrawn_by=withdrawn_by,
-        reason=reason,
-        replaced_by=outcome.replaced_by,
-    )
-    inserted_by_version = {root: inserted}
-    for version_id in derived:
-        inserted_by_version[version_id] = v2_versions.insert_withdrawal(
+    then: Callable[[], None] = lambda: None,
+    again: bool = False,
+) -> None:
+    """Withdraw and revoke what `closure` has, for the takedown of `outcome.root`, and record it in
+    `outcome`. `rows_of` are those closed for their rows, and the rest is made from one of them.
+    `then` runs once the withdrawals are written and before why each id closed is recorded. Each lock
+    it is about to wait for is appended to `waits`, so the last entry names the one a timeout met."""
+    root = outcome.root
+    versions = sorted(closure.versions)
+    waits.append(f"the write locks of {_some(versions)}")
+    write_grants.lock_version_writes(tx, versions)
+    # The replacement's row is locked in the same id-ordered pass.
+    locked = sorted({*versions, *([outcome.replaced_by] if outcome.replaced_by else [])})
+    waits.append(f"the version rows of {_some(locked)}")
+    v2_versions.lock_versions(tx, locked)
+    for version_id in versions:
+        inserted = v2_versions.insert_withdrawal(
             tx,
             version_id=version_id,
-            withdrawn_by=f"{v2_versions.LINEAGE_PREFIX}{root}",
+            withdrawn_by=withdrawn_by
+            if version_id == root
+            else f"{v2_versions.ROWS_PREFIX}{root}"
+            if version_id in rows_of
+            else f"{v2_versions.LINEAGE_PREFIX}{root}",
             reason=reason,
+            replaced_by=outcome.replaced_by if version_id == root else None,
         )
-    v2_versions.drop_figures(tx, closure)
-    outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
-    outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
-    closed_now = closure if again else outcome.withdrawn
-    pairs = blocked_pairs(tx, closure, found, closed_now=closed_now)
-    content = _names_of(tx, pairs)
-    outcome.rows_again = rows_in_force_again(
-        tx, pairs, closed_now=closed_now, source_corrected=source_corrected, reason=reason
-    )
-    outcome.blocks = dataset_blocks.set_blocks(
-        tx,
-        pairs,
-        set_by=withdrawn_by,
-        source_corrected=source_corrected,
-        closed_now=closed_now,
-        names=content,
-    )
-    outcome.names_added = dataset_blocks.add_names(tx, pairs, content)
-    outcome.blocked_datasets = dataset_blocks.blocked_datasets(
-        tx, [block.dataset_id for block in outcome.blocks]
-    )
+        (outcome.withdrawn if inserted else outcome.already).append(version_id)
+    v2_versions.drop_figures(tx, versions)
+    waits.append("the v1 version rows")
+    revoked = pinned_map.revoke_pairs(tx, [(*pair, reason) for pair in sorted(closure.pairs)])
+    outcome.revoked = sorted(revoked)
+    outcome.already_revoked = sorted(closure.pairs - revoked)
+    then()
     if outcome.withdrawn:
         waits.append("the dataset rows whose latest version the closure has")
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
-    waits.append("the hold, v1 version and file job rows of the closure")
-    reasons = {row.version_id: row.reason for row in v2_versions.withdrawals_of(tx, closure)}
-    outcome.revoked = _revoke_api_versions(tx, reasons, found=found, left=left)
-    _record_causes(
+    takedown_causes.record(
         tx,
-        takedown_closure.causes(found, root, name=root),
-        root=root,
-        set_by=withdrawn_by,
-        closed_now={
-            *outcome.withdrawn,
-            *refused_now,
-            *(pair_name(pair[:2]) for pair in outcome.revoked),
+        {
+            Cause(_name(each), root, "rows" if each in rows_of else "made_from")
+            for each in (*versions, *closure.pairs)
         },
+        set_by=withdrawn_by,
+        closed_now={*outcome.withdrawn, *map(pair_name, revoked)},
         again=again,
     )
-    for version_id in closure:
-        withdrawal = v2_versions.get_withdrawal(tx, version_id)
-        assert withdrawal is not None
-        v2_versions.release_unkept_holds(tx, version_id)
+    # With no block left to lift, as after `source_corrected`, no lift comes later to free them.
+    takedown_causes.free_unnamed(
+        tx, [root], freed_by=withdrawn_by, reason=dataset_blocks.SOURCE_CORRECTED
+    )
+    waits.append("the hold and file job rows of the closure")
+    for withdrawal in v2_versions.withdrawals_of(tx, versions):
+        v2_versions.release_unkept_holds(tx, withdrawal.version_id)
         fail_live_file_jobs(
             tx,
-            version_id=version_id,
-            problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
+            version_id=withdrawal.version_id,
+            problem=job_withdrawal_problem(tx, withdrawal, subject=withdrawal.version_id),
         )
-    return closure
 
 
-def _revoke_api_versions(
-    tx: Transaction,
-    reasons: Mapping[str, str],
-    *,
-    found: Mapping[str, takedown_closure.ApiVersions],
-    left: Set[str],
-) -> list[pinned_map.PinnedPair]:
-    """Write the v1 revocation of every pair of `found` (`takedown_closure.api_versions`) but those
-    of `left`, by name, with the reason `reasons` gives for the v2 version it belongs to, and return the pairs this call revoked. A pair
-    revoked before keeps its row."""
-    # Two versions can close one pair, which goes to the first.
-    owner = {
-        pair: withdrawn
-        for withdrawn in sorted(found)[::-1]
-        for pair in found[withdrawn].pairs
-        if pair_name(pair) not in left
-    }
-    pairs = sorted(pinned_map.PinnedPair(*pair, withdrawn) for pair, withdrawn in owner.items())
-    new = pinned_map.revoke_pairs(tx, [(*pair[:2], reasons[pair.version_id]) for pair in pairs])
-    return [pair for pair in pairs if pair[:2] in new]
+def _name(reference: VersionReference) -> str:
+    return reference if isinstance(reference, str) else pair_name(reference)
 
 
-def blocked_pairs(
-    tx: Transaction,
-    closure: Sequence[str],
-    found: Mapping[str, takedown_closure.ApiVersions],
-    *,
-    closed_now: Collection[str] = (),
-) -> list[tuple[str, str]]:
-    """The (dataset, version) pairs a takedown of `closure` blocks: the dataset of each version, and
-    each v1 dataset that imports to it with no row that binds the two (`ApiVersions.unbound`),
-    which Search leaves the figures out of by its own block alone. A lift of either dataset lifts
-    both (`_ids_to_lift`). A run repeated after the lift blocks no v1 dataset it finds since, unless
-    the version is one of `closed_now` (`dataset_blocks.set_blocks`)."""
-    pairs = dataset_blocks.v2_pairs(tx, closure)
-    lifted = dataset_blocks.lifted_among(tx, pairs).difference(closed_now)
-    unbound = {
-        (each, version)
-        for version, api in found.items()
-        if version not in lifted
-        for each in api.unbound
-    }
-    return sorted({*pairs, *unbound})
+def _some(ids: Sequence[str]) -> str:
+    more = len(ids) - 5
+    return ", ".join(ids[:5]) + (f" and {more} more" if more > 0 else "")
 
 
-def _decide(
-    tx: Transaction,
-    outcome: Takedown,
-    *,
-    stored: v2_versions.Withdrawal | None,
-    inserted: bool,
-    derived: Sequence[str],
-    rows: Sequence[str],
+def _block(
+    tx: Transaction, outcome: Takedown, *, set_by: str, source_corrected: bool, again: bool
 ) -> None:
-    """Check the run against the stored withdrawal of the named version: refuse a
-    `replaced_by` other than the stored one, and check the replacement only when this run
-    inserted the row. `derived` is the rest of the closure, and `rows` the locked versions
-    that have a row, the replacement's among them."""
-    root, replaced_by = outcome.version_id, outcome.replaced_by
-    if not inserted:
-        assert stored is not None
-        if stored.replaced_by != replaced_by:
-            raise TakedownRefused(
-                f"{root} was withdrawn with replaced_by={stored.replaced_by}, and a "
-                "withdrawal is kept as written"
-            )
-        return
+    """Block the dataset of the root, for as long as its rows are in force."""
+    pair, version = _pair(outcome.root), content_version(outcome.root)
+    pairs = dataset_blocks.v2_pairs(tx, [version]) if pair is None else [pair]
+    names = _names_of(tx, pairs)
+    now = again or outcome.first
+    dataset_blocks.set_blocks(
+        tx,
+        pairs,
+        set_by=set_by,
+        source_corrected=source_corrected,
+        closed_now=[version] if now else [],
+        names=names,
+    )
+    outcome.names_added = dataset_blocks.add_names(tx, pairs, names)
+    _read_blocks(tx, outcome)
+
+
+def _read_blocks(tx: Transaction, outcome: Takedown) -> None:
+    outcome.blocks = _blocks(tx, outcome.root)
+    outcome.blocked = dataset_blocks.blocked_datasets(tx, [b.dataset_id for b in outcome.blocks])
+
+
+def _overwrite(
+    store: DatasetStore,
+    buckets: Mapping[Tier, NamedDeletes],
+    outcome: Takedown,
+    versions: Sequence[str],
+) -> None:
+    """Tombstone the files of the withdrawn `versions` and record it in `outcome`."""
+    done = reconcile_withdrawn(
+        store, buckets, tombstone=True, verified_by="admin takedown", versions=versions
+    )
+    outcome.tombstoned += done.tombstoned
+    pinned = f"{Tier.pinned.value}:"
+    outcome.soft_deleted += [each for each in done.overwritten if each.startswith(pinned)]
+    outcome.failed += done.failed
+    with store.transaction() as tx:
+        outcome.withdrawing += [row.version_id for row in withdrawals.unpurged(tx, versions)]
+
+
+def _check_ids(version_id: str, replaced_by: str | None) -> None:
+    if VERSION_ID.fullmatch(version_id) is None and API_VERSION.fullmatch(version_id) is None:
+        raise TakedownRefused(f"{version_id!r} is not a cv_ id or DATASET@VERSION")
     if replaced_by is None:
         return
-    if replaced_by in derived:
-        raise TakedownRefused(
-            f"replacement {replaced_by} is derived from {root}, so this takedown withdraws it"
-        )
-    if replaced_by not in rows:
-        raise TakedownRefused(f"replacement {replaced_by} has no version row")
-    if v2_versions.get_withdrawal(tx, replaced_by) is not None:
-        raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+    if VERSION_ID.fullmatch(replaced_by) is None:
+        raise TakedownRefused(f"{replaced_by!r} is not a cv_ id")
+    if replaced_by == version_id:
+        raise TakedownRefused("a version cannot replace itself")
+    if _pair(version_id) is not None:
+        raise TakedownRefused("a version behind /api has no replacement: its refusal links to none")
 
 
 @dataclass(frozen=True)
@@ -941,6 +927,8 @@ class LiftedBlock:
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `blocked_by` has, for each freed id that a block still
     keeps closed, the datasets blocked, such as that of another version that closed it.
+    `unfinished_searches` are the versions of the dataset whose takedown has not finished with the
+    other versions that have its rows. The lift ends the search of each one that no block keeps.
     `figures` is what withholds the figures once the lift is done."""
 
     blocks: list[DatasetBlock]
@@ -948,9 +936,11 @@ class LiftedBlock:
     next_build: Mapping[str, NextBuild]
     still_refused_by: DatasetBlock | None
     freed: list[str]
+    issued_again: list[str]
     stays_closed: Mapping[str, list[Cause]]
     blocked_by: Mapping[str, list[str]]
     figures: FiguresWithheld
+    unfinished_searches: Sequence[str] = ()
 
 
 class _DryRun(Exception):
@@ -977,7 +967,8 @@ def lift_block(
     The withdrawals stay, and the lift frees ids that the next build may issue again. An id made
     from a version taken down is free once every block of that version is lifted. One that was
     named in a takedown, or that holds the same rows, is freed only when `reissue` names it, by its
-    `cv_` or as `DATASET@VERSION`, which works after the blocks are lifted too. It takes the
+    `cv_` or as `DATASET@VERSION`, which works after the blocks are lifted too. It ends the search of
+    each takedown that no block keeps, one with `source_corrected` too, and names it. It takes the
     retention lock shared, so it commits wholly before a takedown or after it.
 
     Raises:
@@ -1007,15 +998,17 @@ def lift_block(
                     "as `stays_closed` gives it, with the dataset it was taken down in"
                 )
             before = takedown_causes.freed_at(tx, closed)
-            takedown_causes.free_made_from(
+            takedown_causes.free_unnamed(
                 tx, roots | _root_names(derived), freed_by=lifted_by, reason=reason
             )
             takedown_causes.free_rows(tx, reissue, roots, freed_by=lifted_by, reason=reason)
             freed = takedown_causes.freed_at(tx, closed)
+            back = _reissue_pairs(tx, reissue, freed)
             figures = _figures_withheld(
                 tx, {dataset_id, *also, *(block.dataset_id for block in (*every, *derived))}
             )
-            if not own and not reissue and freed.keys() == before.keys():
+            searches = [each.root for each in takedown_searches.unfinished_of(tx, roots)]
+            if not (own or reissue or searches) and freed.keys() == before.keys():
                 raise NotBlocked(
                     f"{dataset_id} has no block"
                     if not every
@@ -1031,7 +1024,7 @@ def lift_block(
             except ReleaseNotBound:
                 # The line of the command says that the release was not read.
                 alike = set[str]()
-            versions = {*(block.version_id for block in (*own, *derived)), *reissue}
+            versions = {*(block.version_id for block in (*own, *derived)), *freed}
             v2_versions.mark_stale_where_latest(tx, sorted(versions))
             lifted = LiftedBlock(
                 blocks=own,
@@ -1040,17 +1033,40 @@ def lift_block(
                     block.version_id: _next_build(tx, block.version_id, serving) for block in own
                 },
                 still_refused_by=dataset_blocks.refusing_block(tx, dataset_id, also=also | alike),
-                freed=sorted(freed),
+                freed=sorted(freed.keys() - back),
+                issued_again=sorted(back),
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
                 figures=figures,
+                unfinished_searches=searches,
             )
+            # A repeat closes no match after a lift, and none is accepted for a root that is free.
+            for root in searches:
+                if root in freed or not takedown_causes.root_blocked(tx, root):
+                    takedown_searches.finish(tx, root, started_at=None)
             if not apply:
                 raise _DryRun
     except _DryRun:
         pass
     assert lifted is not None
     return lifted
+
+
+def _reissue_pairs(
+    tx: Transaction, reissue: Collection[str], freed: Mapping[str, datetime]
+) -> set[str]:
+    """End the revocation of each v1 pair of `reissue` that is `freed`, with its groupings, and
+    return their names. No build makes a v1 version any more, and a takedown leaves its files in
+    place, so naming it is what brings it back. One that a block still refuses stays closed."""
+    pairs = {pair for each in reissue if each in freed and (pair := _pair(each)) is not None}
+    pairs |= {each for each in pinned_map.groupings_of(tx, pairs) if pair_name(each) in freed}
+    # Past the time of the lift, which `end_withdrawal` compares it with.
+    now = withdrawals.database_clock(tx)
+    return {
+        name
+        for name in map(pair_name, sorted(pairs))
+        if takedown_causes.end(tx, name, read_at=now, job="admin lift-block")
+    }
 
 
 def _figures_withheld(tx: Transaction, dataset_ids: Collection[str]) -> FiguresWithheld:
@@ -1280,8 +1296,6 @@ __all__ = [
     "RELIST_AFTER_PURGE",
     "TAKEDOWN_TIME_LIMIT",
     "VERSION_ID",
-    "ApiTakedown",
-    "HeldByV2",
     "LiftedBlock",
     "NextBuild",
     "NotBlocked",
@@ -1290,13 +1304,12 @@ __all__ = [
     "Takedown",
     "TakedownLockTimeout",
     "TakedownRefused",
-    "left_public",
+    "content_version",
     "lift_block",
-    "planned_api_takedown",
-    "planned_closure",
-    "planned_ids",
+    "planned_matches",
+    "planned_takedown",
     "reconcile_withdrawn",
     "take_down",
-    "take_down_api",
     "unwithdrawn_revocations",
+    "withdraw_matches",
 ]

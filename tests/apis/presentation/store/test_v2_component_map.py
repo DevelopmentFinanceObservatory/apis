@@ -29,7 +29,6 @@ from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
-from dfo_apis.presentation.shares.withdrawn_cards import find_drawings
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -1684,15 +1683,13 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     (item,) = first.json()["items"]
     assert saved_frame_read(item["payload"]["rows"]) == (1.0, saved[1])
 
-    # The card has no version on `/v2`, and a takedown of its input finds and closes it.
+    # The card has no version on `/v2`, and a takedown of its input closes it.
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     assert not _same_frame(store, selected, record.stored_intent["frame_ref"])
     with pytest.raises(ProblemError) as refused:
         saved_drawing(store=presentation, component_id=selected.id, revision=1, runtime=rig.runtime)
     assert refused.value.code == "component_withdrawn"
-    found = find_drawings(presentation, {saved}, datasets={saved[0]})
-    assert found.components == {saved: {_CARD}}
 
 
 @pytest.mark.live
@@ -1955,13 +1952,14 @@ def _take_down(store, version, *, blocked):
         ("page-emptied", True),
     ],
 )
-def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
+def test_a_live_card_waits_on_a_withdrawn_version_only_while_it_can_move(
     presentation, store, copies, monkeypatch, before, saved_again, latest
 ):
     """V1 shows the card on the version taken down. The share did not move `before`, or its move
     stopped at the page with the slot stored closed, or open and closed since, or left open, or
     the share has a page, whose slot can be empty since. The dataset has a sound version on `/v2`, one that expired, one behind
-    `/api` alone, a sound one with a block, or a withdrawn one."""
+    `/api` alone, a sound one with a block, or a withdrawn one. V1 moves no card
+    of a blocked dataset, and the component pass still moves an open slot to the sound version."""
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
 
@@ -1995,7 +1993,7 @@ def test_a_live_card_waits_on_a_withdrawn_version_only_while_v1_can_refresh_it(
         revision = 3 if before == "page-emptied" else 2
         _share(presentation, "liveOneA", revision=revision, version=_OTHER)
 
-    if latest in {"blocked", "withdrawn"}:
+    if latest == "withdrawn" or (latest == "blocked" and not before.endswith("open")):
         [moved] = _map(presentation, store, copies, after="cmp_z").outcomes
         assert (moved.result, moved.code) == ("mapped", "frame_gone")
         [closed] = _page_items(presentation, "liveOneA")
@@ -2049,7 +2047,6 @@ def test_a_withdrawn_calculation_that_v1_cannot_refresh_is_closed_on_its_page(
 def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stays_where_it_moves(
     presentation, store, copies, monkeypatch, on_page, failed
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
     _latest(store, _OTHER)

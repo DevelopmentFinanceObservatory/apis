@@ -80,7 +80,7 @@ from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.maintenance import mark_stale, upkeep
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
-from dfo_apis.maintenance.withhold_rows import named_rows
+from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows

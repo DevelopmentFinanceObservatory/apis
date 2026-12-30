@@ -49,7 +49,6 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
     "datasets/serving/builds/component_retention.py": {
-        "end_keeps",
         "get_withdrawal",
         "saved_frames",
         "withdrawals_of",
@@ -58,6 +57,7 @@ _BY_MIGRATION = {
     "datasets/serving/builds/frame_record.py": {"get_withdrawal"},
     "datasets/serving/builds/keeping.py": {
         "end_keep",
+        "end_keeps",
         "lock_version",
         "revoke_pinned_pairs",
         "unkept_versions",
@@ -69,18 +69,19 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
     "datasets/serving/builds/refused_reads.py": {"get_withdrawal"},
-    "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
-        "api_versions",
+        "closed_by",
         "closed_with",
+        "free_unnamed",
         "get_withdrawal",
         "insert_purge",
         "insert_withdrawal",
+        "is_recorded",
+        "revoked_pairs",
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
-        "takedown_reason",
         "unpurged",
         "withdrawals_of",
     },
@@ -103,6 +104,7 @@ _BY_MIGRATION = {
         "release_withdrawal",
         "subject_active",
     },
+    "presentation/frames/pins.py": {"claim_reference_unless_revoked"},
     "presentation/reads/retention.py": {"get_withdrawal"},
     "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
     "presentation/shares/search_parts.py": {"get_withdrawal"},
@@ -129,12 +131,13 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
+make (`amounts_check.py`), or when only a command that an operator runs on the serving image makes it (`closed_by`), or
 when it decides only whether a new version may be built
 (`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
 when an image without the read makes the same one in another module (`admission.py`,
-`staleness.py`, and `keeping.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in
-`components.py`, and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
+`staleness.py`, and `keeping.py`, in `publication.py`, `component_retention.py`, `share_holds.py` and
+`v2/versions.py`, `component_page.py`, in `components.py`, `component_edits.py`, in
+`component_writes.py`, and `pins.py`, in itself by a lookup of the same name). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
@@ -150,11 +153,7 @@ _BY_STATEMENT = {
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
-        "datasets/serving/builds/takedown.py": {
-            "api_family",
-            "revoke_pairs",
-            "standing_versions",
-        },
+        "datasets/serving/builds/takedown.py": {"revoke_pairs"},
         "datasets/serving/reads/serve.py": {"write_version"},
     },
     "withdrawn_inputs_at_computed_addresses": {

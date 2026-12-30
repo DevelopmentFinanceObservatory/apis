@@ -87,14 +87,18 @@ _HOLDER_PAGE = 500
 
 
 class Reconciled(NamedTuple):
-    """What one run did: slots settled, pass jobs inserted, builds created or joined, answer
-    share keeps released, and failures."""
+    """What one run did: slots read, pass jobs inserted, builds created or joined, failures, the
+    keeps ended of answer shares that are gone, and the `hold` rows of slots placed and ended.
+    `placed`, `ended` and `released` are what earlier steps left undone, so a run after a day in
+    which every step finished has 0 in each."""
 
     settled: int
     passes: int
     builds: int
     failed: int
     released: int = 0
+    placed: int = 0
+    ended: int = 0
 
 
 def _release_orphaned_answer_keeps(
@@ -105,41 +109,35 @@ def _release_orphaned_answer_keeps(
     with store.transaction() as tx:
         holds = answer_holds(tx, older_than=ANSWER_HOLD_GRACE)
     shares = LiveShareStore(store=presentation)
-    standing: dict[str, bool] = {}
     released = failed = 0
-    for share_id, version_id in holds:
-        if share_id not in standing:
-            try:
-                shares.read_share(share_id=share_id)
-                standing[share_id] = True
-            except ShareNotFound:
-                standing[share_id] = False
-            except Exception as exc:
-                # The share may stand, so its keeps stay for the next run.
-                standing[share_id] = True
-                failed += 1
-                emit(
-                    "datasets_answer_keep_release_failed",
-                    severity="ERROR",
-                    share_digest=key_digest("share", share_id),
-                    error=failure_text(exc),
-                )
-        if standing[share_id]:
+    for share_id, held in holds.items():
+        try:
+            shares.read_share(share_id=share_id)
+        except ShareNotFound:
+            pass
+        except Exception as exc:
+            # The share may stand, so its keeps stay for the next run.
+            failed += 1
+            _answer_keep_failed(share_id, exc)
+            continue
+        else:
             continue
         try:
-            keeping.release(store, version_id=version_id, holder=answer_holder(share_id))
+            with store.transaction() as tx:
+                released += keeping.settle_holds(tx, {answer_holder(share_id): ()}, held=held).ended
         except Exception as exc:
             failed += 1
-            emit(
-                "datasets_answer_keep_release_failed",
-                severity="ERROR",
-                share_digest=key_digest("share", share_id),
-                version=version_id,
-                error=failure_text(exc),
-            )
-            continue
-        released += 1
+            _answer_keep_failed(share_id, exc)
     return released, failed
+
+
+def _answer_keep_failed(share_id: str, exc: Exception) -> None:
+    emit(
+        "datasets_answer_keep_release_failed",
+        severity="ERROR",
+        share_digest=key_digest("share", share_id),
+        error=failure_text(exc),
+    )
 
 
 def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, int]]:
@@ -176,7 +174,7 @@ def run_reconcile_slot_holds(
         KeepingDeps(store=store, copies=copies, objects={}),
         LiveShareStore(store=presentation),
     )
-    settled = failed = 0
+    settled = placed = ended = failed = 0
     dispatched: set[str] = set()
 
     def dispatch(job: Job) -> None:
@@ -191,7 +189,7 @@ def run_reconcile_slot_holds(
     passes: set[str] = set()
     for share_id, slot in _slots(store, presentation):
         try:
-            inserted = settle_slot(share_id, slot, deps)
+            done = settle_slot(share_id, slot, deps)
         except Exception as exc:
             failed += 1
             emit(
@@ -203,9 +201,11 @@ def run_reconcile_slot_holds(
             )
             continue
         settled += 1
-        if inserted is not None:
-            passes.add(inserted.id)
-            dispatch(inserted)
+        placed += done.placed
+        ended += done.ended
+        if done.job is not None:
+            passes.add(done.job.id)
+            dispatch(done.job)
 
     def discover(tx: Transaction) -> set[str]:
         return {*held_datasets(tx), *component_live.datasets(tx)}
@@ -226,6 +226,8 @@ def run_reconcile_slot_holds(
         builds=builds,
         failed=failed + release_failed,
         released=released,
+        placed=placed,
+        ended=ended,
     )
 
 

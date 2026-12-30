@@ -56,6 +56,15 @@ door places for a principal (`dfo_apis.datasets.doors.stored.pin`), is permanent
 or the pin migration, as the v1 pin reference it stands for is: no door releases it, so a
 version with one does not get an `expires_at` when its other `hold` rows end.
 
+`settle_holds` is how a holder gives up a version. The caller states every version each holder
+needs, and the one call ends the holders' other `hold` rows, with their refunds and the expiry of
+a version nothing else keeps, and places a missing row on a version that is kept already. Each
+caller works out what its holders need from what it stores: a component from its last draw and the
+writes still reserved (`component_retention`), a live share's slot from its check
+(`dfo_apis.presentation.shares.slot_pass`), and a snapshot of an answer from the versions its
+parts name (`dfo_apis.presentation.shares.operations`). It copies nothing, so a version not kept
+yet goes through `keep` first. `release` ends the one row that a caller placed and undoes.
+
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
 
@@ -582,6 +591,96 @@ def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:
     return released
 
 
+@dataclass(frozen=True)
+class HeldVersion:
+    """A live `hold` row: its id, its version and its holder."""
+
+    hold_id: int
+    version_id: str
+    holder: Holder
+
+
+@dataclass(frozen=True)
+class SettledHolds:
+    """What one `settle_holds` call did: the `hold` rows it placed and ended, and the versions a
+    holder needs that did not get a row because they are unkept, expired or gone. A withdrawn version is
+    not among them, since nothing keeps one."""
+
+    placed: int = 0
+    ended: int = 0
+    refused: tuple[str, ...] = ()
+
+
+def held_versions(tx: Transaction, holders: Collection[Holder]) -> list[HeldVersion]:
+    """The live `hold` rows of `holders`, in the order they were placed."""
+    return [
+        HeldVersion(hold_id, version_id, Holder(kind, holder_id))
+        for hold_id, version_id, kind, holder_id in v2_versions.live_hold_rows(tx, holders)
+    ]
+
+
+def settle_holds(
+    tx: Transaction,
+    needs: Mapping[Holder, Collection[str]],
+    *,
+    held: Sequence[HeldVersion] | None = None,
+) -> SettledHolds:
+    """Bring the live `hold` rows of each holder in `needs` in line with the versions it needs. The
+    rows of a holder that `needs` leaves out are not touched.
+
+    A row on a version its holder does not need ends. On a version not yet kept it refunds its
+    charge, and a kept version whose last row ends starts its expiry (`v2_versions.end_keeps`). A
+    needed version with no row gets one when it is kept, unexpired and not withdrawn, as `keep`
+    would place it with nothing to copy.
+
+    `held` is what `held_versions` gave the caller before it locked the versions. Only those rows
+    end, so a row placed since stays. Without it this reads the rows before its locks. The version
+    rows of both are locked in id order, so a caller that goes on to lock dataset rows locks the
+    versions it passes first (`v2_versions.lock_versions`)."""
+    rows = held_versions(tx, needs.keys()) if held is None else held
+    needed = {holder: frozenset(versions) for holder, versions in needs.items()}
+    ending = [
+        row for row in rows if row.holder in needed and row.version_id not in needed[row.holder]
+    ]
+    live = {(row.holder, row.version_id) for row in rows}
+    missing = sorted(
+        (version_id, holder)
+        for holder, versions in needed.items()
+        for version_id in versions
+        if (holder, version_id) not in live
+    )
+    if not ending and not missing:
+        return SettledHolds()
+    v2_versions.lock_versions(
+        tx, [*(row.version_id for row in ending), *(version_id for version_id, _ in missing)]
+    )
+    placed = 0
+    refused: list[str] = []
+    if missing:
+        wanted = sorted({version_id for version_id, _ in missing})
+        found = v2_versions.get_versions(tx, wanted)
+        withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, wanted)}
+        now = v2_versions.database_now(tx)
+        for version_id, holder in missing:
+            if version_id in withdrawn:
+                continue
+            version = found.get(version_id)
+            if (
+                version is None
+                or version.kept_at is None
+                or (version.expires_at is not None and version.expires_at <= now)
+            ):
+                refused.append(version_id)
+                continue
+            placed += v2_versions.insert_hold(
+                tx, version_id=version_id, holder_kind=holder.kind, holder_id=holder.id
+            )
+            v2_versions.mark_kept(tx, version_id)
+    ended = v2_versions.end_hold_rows(tx, [row.hold_id for row in ending])
+    v2_versions.end_keeps(tx, sorted({row.version_id for row in ending}), lifetime=VERSION_LIFETIME)
+    return SettledHolds(placed=placed, ended=ended, refused=tuple(dict.fromkeys(refused)))
+
+
 def recover_keeps(
     store: DatasetStore,
     copies: NamedCopies,
@@ -812,6 +911,7 @@ __all__ = [
     "RECOVER_BATCH",
     "DatasetBlocked",
     "DatasetUnregistered",
+    "HeldVersion",
     "Holder",
     "KeepUnfinished",
     "KeepingDeps",
@@ -819,12 +919,14 @@ __all__ = [
     "MappingConflict",
     "PairRevoked",
     "RecoveredKeeps",
+    "SettledHolds",
     "StoredInPlace",
     "VersionExpired",
     "VersionRebuilt",
     "VersionUnknown",
     "VersionWithdrawn",
     "file_location",
+    "held_versions",
     "import_refusal",
     "is_v2_version",
     "keep",
@@ -832,6 +934,7 @@ __all__ = [
     "recover_keeps",
     "refuse_revoked",
     "release",
+    "settle_holds",
     "sources_read",
     "store_in_place",
 ]

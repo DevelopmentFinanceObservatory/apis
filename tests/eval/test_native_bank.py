@@ -52,7 +52,7 @@ def test_a_native_hit_requires_the_whole_answer_and_a_read_from_the_stored_key()
     assert memo.hits == 1
 
 
-def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path):
+def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path, search_settings):
     from search.eval.native_replay import native_app
     from tests.apis.v2.answer.test_route import (
         QUERY_A,
@@ -62,6 +62,9 @@ def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path):
         _cell,
         _pinned_date,
     )
+
+    # An answer whose related read ran out of time is not stored, so a busy runner records none.
+    search_settings(**bank_cli.JOINED_READS)
 
     async def exercise():
         memo = ReplayStore()

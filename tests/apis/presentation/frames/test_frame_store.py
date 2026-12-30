@@ -44,7 +44,6 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import citations as frames_citations
 from dfo_apis.presentation.frames import decode, frame_store, refs
@@ -67,12 +66,13 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
-from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.store import ArtifactSink, StoredArtifact, Tier
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
     ManifestFacts,
+    ReferenceWrite,
     Revocation,
     SnapshotRevoked,
     StoredArtifactLocation,
@@ -296,8 +296,6 @@ class _FakeArtifactStore:
     ) -> str:
         raise NotImplementedError("not exercised by LiveFrameStore")
 
-    copy_lands_within = CopyBounds().lands_within
-
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
         if (tier, digest) not in self.objects:
             return None
@@ -464,58 +462,6 @@ class FakeReferenceWriter:
     revoked: set[tuple[str, str]] = field(default_factory=set)
     # (subject_id, content_version) pairs whose link a re-render replaced.
     unlinked: set[tuple[str, str]] = field(default_factory=set)
-    calls: list[dict[str, object]] = field(default_factory=list)
-
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        key = (principal, artifact_digest, subject_id, content_version, reference_kind)
-        self.calls.append({"method": "record_reference", "key": key, "now": now})
-        if key not in self.records:
-            self.records[key] = now
-        return self.records[key]
-
-    def record_reference_unless_revoked(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-        revoked_under: Sequence[str] = (),
-    ) -> datetime:
-        self.calls.append(
-            {
-                "method": "record_reference_unless_revoked",
-                "key": (principal, artifact_digest, subject_id, content_version, reference_kind),
-                "now": now,
-            }
-        )
-        if any(
-            (subject, content_version) in self.revoked for subject in (subject_id, *revoked_under)
-        ):
-            raise SnapshotRevoked(id=subject_id, content_version=content_version, reason="test")
-        if (subject_id, content_version) in self.unlinked:
-            raise ArtifactNotFound(
-                id=subject_id, content_version=content_version, artifact_digest=artifact_digest
-            )
-        return self.record_reference(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-        )
 
     def claim_reference_unless_revoked(
         self,
@@ -528,51 +474,20 @@ class FakeReferenceWriter:
         now: datetime,
         revoked_under: Sequence[str] = (),
     ) -> ReferenceWrite:
+        if any(
+            (subject, content_version) in self.revoked for subject in (subject_id, *revoked_under)
+        ):
+            raise SnapshotRevoked(id=subject_id, content_version=content_version, reason="test")
+        if (subject_id, content_version) in self.unlinked:
+            raise ArtifactNotFound(
+                id=subject_id, content_version=content_version, artifact_digest=artifact_digest
+            )
         key = (principal, artifact_digest, subject_id, content_version, reference_kind)
         changed = key not in self.records
-        created_at = self.record_reference_unless_revoked(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-            revoked_under=revoked_under,
-        )
-        return ReferenceWrite(created_at=created_at, changed=changed)
-
-    def remove_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> None:
-        key = (principal, artifact_digest, subject_id, content_version, reference_kind)
-        self.calls.append({"method": "remove_reference", "key": key, "now": now})
-        # A no-op, not an error, when no live row matches -- mirrors the
-        # live store's own soft-delete contract (a plain `UPDATE ...
-        # WHERE removed_at IS NULL` that matches zero rows commits fine).
-        self.records.pop(key, None)
+        return ReferenceWrite(created_at=self.records.setdefault(key, now), changed=changed)
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
         return any(key[2:4] == (subject_id, content_version) for key in self.records)
-
-
-class _LegacyReferenceWriter:
-    """Writer with `record_reference_unless_revoked` but no claim method."""
-
-    def __init__(self) -> None:
-        self.inner = FakeReferenceWriter()
-
-    def record_reference_unless_revoked(self, **kwargs) -> datetime:
-        return self.inner.record_reference_unless_revoked(**kwargs)
-
-    def remove_reference(self, **kwargs) -> None:
-        self.inner.remove_reference(**kwargs)
 
 
 # -- Fixtures -----------------------------------------------------------
@@ -6557,22 +6472,6 @@ def test_pin_is_idempotent_on_repeat_calls():
     assert reference_writer.records[key] == first_created_at  # unchanged, not re-stamped
 
 
-def test_pin_uses_record_reference_when_claim_reference_is_unavailable():
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    reference_writer = _LegacyReferenceWriter()
-    store = build_store(snapshots=snapshots, artifacts=artifacts, reference_writer=reference_writer)
-
-    assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
-    key = (
-        "presentation:cmp_test",
-        digest,
-        frame_ref.spec_id,
-        frame_ref.content_version,
-        PRESENTATION_PIN_REFERENCE_KIND,
-    )
-    assert key in reference_writer.inner.records
-
-
 @pytest.mark.parametrize(
     ("refusing_writer", "reason"),
     [
@@ -6787,45 +6686,6 @@ def test_pin_promotes_a_collapsed_frame_whose_base_version_is_not_revoked():
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
 
 
-# -- release_pin() ------------------------------------------------------------
-
-
-def test_release_pin_removes_the_reference_row_and_a_repeat_call_is_a_no_op():
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    reference_writer = FakeReferenceWriter()
-    store = build_store(snapshots=snapshots, artifacts=artifacts, reference_writer=reference_writer)
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-    key = (
-        "presentation:cmp_test",
-        digest,
-        frame_ref.spec_id,
-        frame_ref.content_version,
-        PRESENTATION_PIN_REFERENCE_KIND,
-    )
-    assert key in reference_writer.records
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert key not in reference_writer.records
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert key not in reference_writer.records
-
-
-def test_release_pin_leaves_the_pinned_copy_in_place():
-    """`release_pin` removes only the reference row -- the pinned artifact
-    copy stays, the same shape `dfo_apis.maintenance.reconciliation`'s own
-    unreferenced-pinned-digest leg already exists to catch."""
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    store = build_store(snapshots=snapshots, artifacts=artifacts)
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert (Tier.pinned, digest) in artifacts.objects
-
-
 class _UnavailableV2Store:
     """A dataset store whose every transaction fails, as the v2 store's does while it is down."""
 
@@ -6833,7 +6693,7 @@ class _UnavailableV2Store:
         raise DatasetStoreConnectionError("the v2 store is down")
 
 
-def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failure():
+def test_a_v1_pin_and_load_reach_no_v2_store():
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     reference_writer = FakeReferenceWriter()
     store = build_store(
@@ -6855,9 +6715,6 @@ def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failur
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
     assert key in reference_writer.records
     assert store.load(frame_ref=frame_ref).frame
-    with pytest.raises(FrameUnavailable) as raised:
-        store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-    assert raised.value.reason == "io"
 
 
 def posted_frame_fixture():
