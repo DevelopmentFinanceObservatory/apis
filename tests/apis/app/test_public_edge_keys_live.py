@@ -118,7 +118,6 @@ def client(
     build = mount.build_v2_app
     monkeypatch.setattr(service, "search_surface", search)
     monkeypatch.setattr(datasets, "open_deps", open_deps)
-    monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     monkeypatch.setattr(
         mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=Store())

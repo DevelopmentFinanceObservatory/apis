@@ -3041,6 +3041,10 @@ def request_checks(ctx: Ctx, handler: Any) -> Response | None:
         return ctx.problem("forbidden", "This route answers first-party origins only.")
     reads_credential = name in READS_CREDENTIAL
     if reads_credential and "x-api-key" in headers:
+        if len(headers.getlist("x-api-key")) > 1:
+            return ctx.problem(
+                "request_invalid", "Send one X-API-Key header.", parameter="X-API-Key"
+            )
         key = headers["x-api-key"].strip()
         sent = headers.get("authorization")
         if sent is not None and sent.partition(" ")[2].strip() != key:
