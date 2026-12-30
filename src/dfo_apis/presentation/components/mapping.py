@@ -951,8 +951,8 @@ class _Mapper:
 
     def on_page(self, slot: _Source) -> bool:
         """Whether any revision of the share's page shows the slot's component with the card it
-        holds now. Slots and pages take the share's revision numbers. Between two live revisions the page shows the saved cards, and the slot stays on
-        the earlier one."""
+        has now. Slots and pages take the share's revision numbers. Between two live revisions the
+        page shows the saved cards, and the slot stays on the earlier one."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
                 """
@@ -1361,7 +1361,7 @@ class _Mapper:
                 source_dataset=resolved.dataset_id if resolved else None,
                 source_version=resolved.version_id if resolved and not live else None,
                 drawn=resolved.version_id if resolved else None,
-                # A version built for the calculation has no hold yet, and expires without one.
+                # A version built for the calculation isn't kept yet, and would expire.
                 retain_existing=resolved is not None
                 and (resolved.kept_at is not None or (live and _calculated(frame) is not None)),
                 unavailable=unavailable,
