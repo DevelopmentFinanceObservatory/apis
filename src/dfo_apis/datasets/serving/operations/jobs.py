@@ -1821,20 +1821,38 @@ def last_refused_job(
 
 
 def failed_lately(
-    tx: Transaction, *, dataset: str, mode: str, build_rule: str, within: timedelta
+    tx: Transaction,
+    *,
+    dataset: str,
+    mode: str,
+    build_rule: str,
+    within: timedelta,
+    longest: timedelta,
 ) -> bool:
-    """Whether the last build of the key failed, less than `within` ago."""
+    """Whether the last build of the key failed, less than `within` ago. Each earlier failure in a
+    row doubles the time, up to `longest`."""
     row = tx.fetch_one(
-        "SELECT state = 'failed' AND updated_at >= now() - make_interval(secs => %s) AS lately "
-        "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s "
-        "ORDER BY created_at DESC LIMIT 1",
+        """
+        WITH build AS (
+            SELECT state, created_at, updated_at FROM datasets.operation
+            WHERE dataset = %s AND fingerprint = %s
+        )
+        SELECT count(*) AS failures, extract(epoch FROM now() - max(updated_at)) AS age FROM build
+        WHERE created_at > coalesce(
+            (SELECT max(created_at) FROM build WHERE state <> 'failed'), '-infinity')
+        """,
         (
-            within.total_seconds(),
             dataset,
             job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
         ),
     )
-    return row is not None and bool(row["lately"])
+    failures = cast(int, row["failures"]) if row else 0
+    if row is None or not failures:
+        return False
+    wait = within
+    for _ in range(failures - 1):
+        wait = min(wait * 2, longest)
+    return float(cast(float, row["age"])) < wait.total_seconds()
 
 
 def _lock_backlog(tx: Transaction) -> None:

@@ -106,7 +106,15 @@ def test_periodic_mapping_is_off_by_default(monkeypatch):
 
 
 def _card_revision(
-    presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None, card=None
+    presentation,
+    revision,
+    version,
+    *,
+    dataset=_DATASET,
+    kind="bar_chart",
+    intent=None,
+    drawn=None,
+    card=None,
 ):
     # `_CARD` is read at the call, since tests replace it to make a second card.
     card = card or _CARD
@@ -123,11 +131,11 @@ def _card_revision(
                 card,
                 revision,
                 {
-                    "type": "bar_chart",
+                    "type": kind,
                     **(intent or {}),
                     "frame_ref": {"spec_id": dataset, "content_version": version},
                 },
-                {"component": drawn or {"type": "bar_chart", "chart_data": [revision]}},
+                {"component": drawn or {"type": kind, "chart_data": [revision]}},
             ),
         )
 
@@ -1693,11 +1701,14 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentation, store, copies):
+@pytest.mark.parametrize("kind", ["bar_chart", "source_card"])
+def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(
+    presentation, store, copies, kind
+):
     saved = _calculation(store, "1")
     _prove(store)
     _latest(store, _OTHER)
-    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _card_revision(presentation, 1, saved[1], dataset=saved[0], kind=kind)
     _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
     values = {"columns": [], "rows": [], "labels": {}}
     _map(presentation, store, copies, originals=lambda _: values)
@@ -1718,6 +1729,127 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(presentati
     assert slot["drawn_on"] == _OTHER
     # V1's frame can be gone by then.
     assert slot["editing_state"][ORIGINAL_VALUES] == values
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("calculated", [True, False], ids=["calculation", "dataset"])
+def test_a_slot_that_an_interrupted_move_left_is_compared_again(
+    presentation, store, copies, monkeypatch, calculated
+):
+    if calculated:
+        saved, served = _calculation(store, "1"), _calculation(store, "2")
+        _prove(store)
+        _latest(store, _OTHER)
+    else:
+        saved, served = (_DATASET, _OTHER), (_DATASET, _DERIVED)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+
+    def run(**options):
+        found = _map(presentation, store, copies, after="cmp_z", **options).outcomes
+        return [(outcome.result, outcome.code) for outcome in found]
+
+    def slot():
+        with presentation.transaction() as tx:
+            return tx.fetch_one(
+                "SELECT c.drawn_on, c.current_revision FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.kind = 'slot'"
+            )
+
+    commit = mapping._Mapper.commit
+
+    def stop_at_the_page(mapper, source, **values):
+        if source.kind == "share":
+            raise RuntimeError("the run stopped before the page")
+        commit(mapper, source, **values)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(mapping._Mapper, "commit", stop_at_the_page)
+        assert run() == run() == [("deferred", "failed")]
+    assert slot() == {"drawn_on": _OTHER, "current_revision": 1}
+    assert mapping.mapped_component_id(presentation, "liveOneA") is None
+
+    _serve(presentation, "liveOneA", served)
+
+    def differs(_record, *, frame, **_):
+        if (frame.spec_id, frame.content_version) == served:
+            raise mapping.MappingDeferred("values_differ", "a value differs")
+        return frozenset()
+
+    assert run(check=differs) == [("deferred", "values_differ")]
+    assert mapping.mapped_component_id(presentation, "liveOneA") is None
+
+    if calculated:
+        _latest(store, _DERIVED)
+    assert run() == [("mapped", None)]
+    assert mapping.mapped_component_id(presentation, "liveOneA") is not None
+    assert slot() == {"drawn_on": _DERIVED, "current_revision": 1}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_an_ownerless_live_share_keeps_the_version_its_calculation_is_drawn_on(
+    presentation, store, copies
+):
+    saved = _calculation(store, "1")
+    _prove(store)
+    _latest(store, _OTHER)
+    with store.transaction() as tx:
+        assert get_version(tx, _OTHER).kept_at is None
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", owner=None, dataset=saved[0], version=saved[1])
+    _map(presentation, store, copies)
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert ("component", slot) in _holders(store, _OTHER)
+    with store.transaction() as tx:
+        assert get_version(tx, _OTHER).kept_at is not None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_every_revision_of_a_card_that_moved_on_an_earlier_one_stays_readable(
+    presentation, store, copies
+):
+    saved, later = _calculation(store, "1"), _calculation(store, "2")
+    _prove(store)
+    _latest(store, _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _card_revision(presentation, 2, later[1], dataset=later[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    _map(presentation, store, copies)
+    card = mapping.mapped_component_id(presentation, _CARD)
+    assert mapping.mapped_component_id(presentation, "liveOneA") is not None
+
+    def read(revision):
+        with presentation.transaction() as tx:
+            return saved_card_record(tx, _CARD, revision)[1].revision
+
+    assert [read(1), read(2)] == [1, 2]
+    for unknown in (3, None):
+        with pytest.raises(ProblemError) as refused:
+            read(unknown)
+        assert refused.value.code == "not_found"
+
+    with presentation.transaction() as tx:
+        (behind,) = tx.fetch_all(
+            "SELECT comp_id FROM presentation.v2_component_map WHERE old_id = %s", (_CARD,)
+        )
+    assert card is None
+    withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=behind["comp_id"],
+        cause="admin:wrong title",
+        by="operator",
+    )
+    for revision in (1, 2):
+        with pytest.raises(ProblemError) as refused:
+            read(revision)
+        assert refused.value.code == "component_withdrawn"
 
 
 def _bars(presentation):

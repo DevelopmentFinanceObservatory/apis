@@ -21,6 +21,8 @@ from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage import version_store
@@ -451,7 +453,11 @@ def test_a_lift_says_whether_a_build_would_make_the_withdrawn_version(
     assert ("release_unread" in line) == (served is None)
 
 
-def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets):
+def _full(*_, **__):
+    raise OperationBacklogFull(in_flight=20, limit=20)
+
+
+def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypatch):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
@@ -461,8 +467,23 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets):
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     _sql("UPDATE datasets.operation SET state = 'failed' WHERE state = 'pending'")
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
-    _sql("UPDATE datasets.operation SET updated_at = now() - interval '2 hours'")
+    _sql("UPDATE datasets.operation SET updated_at = now() - interval '61 minutes'")
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    # Each failure in a row doubles the wait, up to a day.
+    _sql(
+        "UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '61 minutes'"
+    )
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
+    for _ in range(6):
+        _sql(
+            "UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'"
+        )
+        assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    _sql("UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'")
+    # A full queue leaves the build to a later run, and the run reports no failure.
+    with monkeypatch.context() as patched:
+        patched.setattr(LiveJobStore, "create_or_join", _full)
+        assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
     _take_down(store, buckets)
 
     assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []

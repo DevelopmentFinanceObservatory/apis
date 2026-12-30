@@ -7,7 +7,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence, Set
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from time import monotonic
@@ -570,6 +570,9 @@ class _Source:
     owner: str | None
     deleted_at: datetime | None
     current: Row | None
+    off_page: bool = False
+    """Whether it is a slot whose component no page shows, left by a move that stopped before it
+    stored the page. V1 can have refreshed since, so it is compared and stored again."""
 
     @property
     def mapped_revision(self) -> int:
@@ -582,6 +585,7 @@ class _Source:
     def includes(self, revision: int) -> bool:
         return bool(
             self.current
+            and not self.off_page
             and (
                 self.current["authority"] == "v2"
                 or self.current["withdrawn_at"] is not None
@@ -761,7 +765,7 @@ class _Mapper:
                 self.selection(record, kind, [(saved, version)])
             target = self.slot_source(_slot_id(source, slot), source.head, served)
             if not target.includes(source.head):
-                self.slot_drawing(target.old_id, record, kind, served)
+                self.slot_drawing(target, record, kind, served)
         return True
 
     def read_layout(
@@ -864,7 +868,7 @@ class _Mapper:
             if live and (served := _frame(slot, prefix="served_") or saved):
                 target = self.slot_source(_slot_id(source, slot), source.head, served)
                 if not target.includes(source.head):
-                    self.slot_drawing(target.old_id, record, kind, served)
+                    self.slot_drawing(target, record, kind, served)
         if not live:
             return tuple(saved_items), tuple(saved_items), versions
         for slot in slots:
@@ -925,7 +929,8 @@ class _Mapper:
             }
 
     def slot_source(self, old_slot: str, revision: int, frame: Frame | None) -> _Source:
-        """The slot, without its current component when `revision` replaces a withdrawn one."""
+        """The slot, without its current component when `revision` replaces a withdrawn one, and
+        `off_page` when its component is on no page."""
         source = self.source(old_slot, kind="slot")
         if (
             source.current is not None
@@ -935,7 +940,26 @@ class _Mapper:
             and (frame is None or self.available({self.followed(frame).version_id}))
         ):
             return _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
+        if (
+            source.current is not None
+            and source.current["authority"] == "v1"
+            and source.current["withdrawn_at"] is None
+            and not self.on_page(source)
+        ):
+            return replace(source, off_page=True)
         return source
+
+    def on_page(self, slot: _Source) -> bool:
+        """Whether any revision of the share's page shows the component of its slot. Between two
+        live revisions the page shows the saved cards, and the slot stays on the earlier one."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            row = tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_page_item i ON i.page_id = m.comp_id "
+                "WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s LIMIT 1",
+                (slot.old_id.split(":", 1)[0], slot.mapped_id),
+            )
+        return row is not None
 
     def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
         frame = _frame(row, prefix="served_") or _frame(row)
@@ -1278,7 +1302,7 @@ class _Mapper:
         live = source.kind == "slot"
         resolved, intent = None, None
         if frame and live:
-            resolved, intent = self.slot_drawing(source.old_id, record, kind, frame)
+            resolved, intent = self.slot_drawing(source, record, kind, frame)
         elif frame:
             frames = self.card_frames(record)
             resolved = self.saved_version(frame, keep_calculation=keep_calculation)
@@ -1324,7 +1348,9 @@ class _Mapper:
                 source_dataset=resolved.dataset_id if resolved else None,
                 source_version=resolved.version_id if resolved and not live else None,
                 drawn=resolved.version_id if resolved else None,
-                retain_existing=resolved is not None and resolved.kept_at is not None,
+                # A version built for the calculation has no hold yet, and expires without one.
+                retain_existing=resolved is not None
+                and (resolved.kept_at is not None or (live and _calculated(frame) is not None)),
                 unavailable=unavailable,
                 history=self.slot_history(
                     source.old_id, card_id, card_revision, slot_revision=revision or card_revision
@@ -1392,11 +1418,11 @@ class _Mapper:
             raise
 
     def slot_drawing(
-        self, old_slot: str, record: RevisionRecord, kind: str, frame: Frame
+        self, slot: _Source, record: RevisionRecord, kind: str, frame: Frame
     ) -> tuple[v2_versions.Version, dict[str, object] | None]:
         """The version a live slot showing the card on `frame` is drawn on, with the card's intent
-        (`selection`). A slot that follows its calculation's dataset already stays where it is: v1's
-        frame and the dataset are refreshed apart, so the two are compared only once.
+        (`selection`). A slot on a page that follows its calculation's dataset already stays where
+        it is: v1's frame and the dataset are refreshed apart, so the two are compared only once.
 
         Raises:
             MappingDeferred: As `followed` and `selection`. The dataset is then `awaited`.
@@ -1404,9 +1430,9 @@ class _Mapper:
         if _calculated(frame) is None:
             version = self.resolve(frame)
             return version, self.selection(record, kind, [(frame, version)])
-        current = self.source(old_slot, kind="slot").current
+        current = None if slot.off_page else slot.current
         if current is not None and current["withdrawn_at"] is None and current.get("drawn_on"):
-            stored = self.stored_drawing(old_slot, "slot", record.component_id, record.revision)
+            stored = self.stored_drawing(slot.old_id, "slot", record.component_id, record.revision)
             with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
                 version = v2_versions.get_version(tx, cast(str, current["drawn_on"]))
             if (
@@ -1415,7 +1441,8 @@ class _Mapper:
                 and version.dataset_id == self.calculation(frame)
                 and self.available({version.version_id})
             ):
-                return version, mapped_intent(kind, record.stored_intent)
+                drawn = kind in INTENT_FIELDS
+                return version, mapped_intent(kind, record.stored_intent) if drawn else None
         version = self.followed(frame)
         try:
             return version, self.selection(record, kind, [(frame, version)])
