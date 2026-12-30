@@ -39,6 +39,7 @@ from search.eval.summary import pr_comment_markdown
 from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import build_view_release
+from tests.service_accounts import service_headers
 
 REGRESSING = "health ODA grants to Ethiopia since 2015"
 STEADY = "health ODA to Ethiopia"
@@ -1516,12 +1517,25 @@ def test_the_rate_pair_is_head_s_first_sample_against_the_first_probe_sample(
     assert m.rate_pair(state) == pair
 
 
-def test_native_context_uses_public_schema_and_records_principal():
+def test_a_paired_run_proves_itself_to_a_base_that_reads_a_secret_and_to_one_that_does_not(
+    monkeypatch,
+):
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "base-secret")
+    token = service_headers("records")
+    assert m.local_proof("records", secret_env="RECORDS_PRINCIPAL") == {
+        **token,
+        "x-dfo-principal": "base-secret",
+    }
+    monkeypatch.delenv("RECORDS_PRINCIPAL")
+    assert m.local_proof("records", secret_env="RECORDS_PRINCIPAL") == token
+
+
+def test_native_context_uses_public_schema_and_records_proof():
     reads = m.Reads(
         catalogue=CATALOGUE,
         release=get_release_service(),
         api_version=2,
-        records_principal="test-records",
+        records_headers=service_headers("records"),
     )
     document = {
         "components": {"schemas": {"Answer": {"properties": {"status": {"type": "string"}}}}}
@@ -1729,7 +1743,7 @@ def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
         release=release,
         base_release=release,
         api_version=2,
-        records_principal="test-records",
+        records_headers=service_headers("records"),
     )
     requests = []
 

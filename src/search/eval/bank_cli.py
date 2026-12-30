@@ -169,7 +169,7 @@ async def post_cases(
     concurrency: int,
     api_version: int = 1,
 ) -> dict[str, dict[str, Any]]:
-    from search.eval.native_replay import HEADERS, replay_case
+    from search.eval.native_replay import replay_case, request_headers
     from search.eval.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH, V2_RESOLVE_PATH
 
     if not 1 <= concurrency <= 8:
@@ -177,14 +177,13 @@ async def post_cases(
     native = api_version == 2
     bodies = native_requests(requests) if native else requests
     endpoint = V2_RESOLVE_PATH if native else RESOLVE_PATH
+    headers = request_headers() if native else None
     pending = iter(requests.items())
     answers = {}
 
     async def post(case_id: str) -> dict[str, Any]:
         async with asyncio.timeout(CASE_SECONDS):
-            response = await client.post(
-                endpoint, json=bodies[case_id], headers=HEADERS if native else None
-            )
+            response = await client.post(endpoint, json=bodies[case_id], headers=headers)
         bank.check()
         if response.status_code not in {200, 400, 409, 422, 501}:
             raise BankError(f"{case_id}: HTTP {response.status_code}")

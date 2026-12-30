@@ -65,13 +65,6 @@ from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 
-def test_account_principal_source_requires_an_audience(monkeypatch):
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
-    monkeypatch.delenv("DATASETS_SERVICE_TOKEN_AUDIENCE", raising=False)
-    with pytest.raises(DatasetsConfigError, match="DATASETS_SERVICE_TOKEN_AUDIENCE"):
-        DatasetsBuildSettings.from_env()
-
-
 @pytest.mark.parametrize("value", ["", "{bad json"])
 def test_invalid_principal_account_settings_get_a_datasets_configuration_error(monkeypatch, value):
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", value)

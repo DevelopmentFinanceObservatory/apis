@@ -2,9 +2,11 @@
 
 A deployed apis service admits only callers with ``roles/run.invoker``. Cloud Run reads
 the caller's ID token from ``X-Serverless-Authorization``, and the token's audience must be
-the service's origin. ``apis_auth()`` returns the one ``httpx.Auth`` every eval client and
-script shares. It sends a token on every ``https`` request and none on plain ``http``, so a
-local app, an in-process app, or ``gcloud run services proxy`` on localhost gets none.
+the service's origin. The service itself reads the same token from ``X-DFO-Service-Token``,
+which is how it knows a first-party caller. ``apis_auth()`` returns the one ``httpx.Auth``
+every eval client and script shares. It sends both on every ``https`` request and neither on
+plain ``http``, so a local app, an in-process app, or ``gcloud run services proxy`` on
+localhost gets none.
 
 The token comes from ``DFO_APIS_ID_TOKEN`` when it is set. Otherwise the process's one
 ``dfo_data_tools.platform.cloud_run_auth.IdTokenMinter`` mints it for the request's origin from
@@ -12,8 +14,8 @@ Application Default Credentials and refreshes it before it expires, so a run can
 token. That module lists the credentials that can mint.
 
 A token that cannot be had, or a tokened request answered with 401 or 403, which is Cloud Run
-refusing the caller, raises ``ApisAuthError``. It subclasses no ``httpx`` error, so no eval
-path scores it as an infrastructure loss.
+or the service refusing the caller, raises ``ApisAuthError``. It subclasses no ``httpx``
+error, so no eval path scores it as an infrastructure loss.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from dfo_data_tools.platform.cloud_run_auth import (
 )
 
 TOKEN_ENV = "DFO_APIS_ID_TOKEN"
+SERVICE_TOKEN_HEADER = "x-dfo-service-token"
 _REFUSED_STATUSES = frozenset({401, 403})
 _NO_IDENTITY_HINT = (
     f"set {TOKEN_ENV}, authenticate as a service account, or reach the service through "
@@ -46,7 +49,7 @@ class ApisAuthError(RuntimeError):
 
 
 class ApisAuth(httpx.Auth):
-    """Adds a Cloud Run ID token for the request's origin to every ``https`` request, and
+    """Adds an ID token for the request's origin to every ``https`` request, and
     raises ``ApisAuthError`` when no token can be had or such a request gets 401 or 403.
 
     ``minter`` defaults to the process's one minter.
@@ -62,7 +65,7 @@ class ApisAuth(httpx.Auth):
     def sync_auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
         origin = _tokened_origin(request.url)
         if origin is not None:
-            request.headers[TOKEN_HEADER] = f"Bearer {self._token(origin, request)}"
+            _attach(request, self._token(origin, request))
         response = yield request
         _check(response, origin)
 
@@ -78,7 +81,7 @@ class ApisAuth(httpx.Auth):
                 or self._minter.fresh(origin)
                 or await asyncio.to_thread(self._token, origin, request)
             )
-            request.headers[TOKEN_HEADER] = f"Bearer {token}"
+            _attach(request, token)
         response = yield request
         _check(response, origin)
 
@@ -89,6 +92,11 @@ class ApisAuth(httpx.Auth):
             return self._minter.token(origin, request=request)
         except CloudRunAuthError as exc:
             raise ApisAuthError(f"{exc}; {_NO_IDENTITY_HINT}") from exc
+
+
+def _attach(request: httpx.Request, token: str) -> None:
+    request.headers[TOKEN_HEADER] = f"Bearer {token}"
+    request.headers[SERVICE_TOKEN_HEADER] = token
 
 
 @functools.cache
@@ -112,6 +120,6 @@ def _check(response: httpx.Response, origin: str | None) -> None:
     if origin is not None and response.status_code in _REFUSED_STATUSES:
         raise ApisAuthError(
             f"{origin} refused the ID token with HTTP {response.status_code}: the caller "
-            "needs roles/run.invoker on the service, and the token's audience must be "
-            f"{origin}"
+            f"needs roles/run.invoker on the service, the token's audience must be {origin}, "
+            "and a first-party route needs the caller's account in DATASETS_PRINCIPAL_ACCOUNTS"
         )

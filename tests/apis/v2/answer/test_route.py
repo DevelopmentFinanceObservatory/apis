@@ -30,7 +30,7 @@ from pydantic import ValidationError
 
 from dfo_apis import contract
 from dfo_apis.datasets.admission.classes import WorkClass, current_classes
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.search.models.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -84,13 +84,13 @@ from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.class_admission import every_seat_taken
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
+from tests.service_accounts import granting, service_headers
 
 pytestmark = pytest.mark.usefixtures("_related_reads_inline")
 
-PUBLISH = "publish-secret"
-REFRESH = "refresh-secret"
-PIN = "pin-secret"
-PRINCIPAL_HEADER = "x-dfo-principal"
+PUBLISH = "publish"
+REFRESH = "refresh"
+PIN = "pin"
 SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _PANEL = dict(PANEL)
 _CARRIED = {
@@ -139,10 +139,7 @@ class SpendingLLM:
 
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
     """Route 4's services over the doubles."""
-    principals = Principals(
-        header=PRINCIPAL_HEADER,
-        secrets=((PUBLISH, Grant.publish), (REFRESH, Grant.refresh), (PIN, Grant.pin)),
-    )
+    principals = granting({PUBLISH: Grant.publish, REFRESH: Grant.refresh, PIN: Grant.pin})
     # A frozen clock: no bucket refills mid-test, so a refusal comes at the contract's limit.
     kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000 * 10**9))
     return AnswerServices(
@@ -1102,7 +1099,7 @@ def test_skip_cache_from_a_caller_that_is_not_first_party_is_forbidden_before_an
         app = _app(_services(Definitions(), ledger))
         reply = asyncio.run(call(app, {"question": "q", "skip_cache": True}))
         allowed = asyncio.run(
-            call(app, {"question": "q", "skip_cache": True}, headers={PRINCIPAL_HEADER: "nope"})
+            call(app, {"question": "q", "skip_cache": True}, headers=service_headers("nope"))
         )
     assert reply.status == allowed.status == 403
     assert reply.json()["code"] == "forbidden"
@@ -1116,7 +1113,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
             call(
                 _app(_services(Definitions(), Ledger())),
                 {"question": "q", "skip_cache": True},
-                headers={PRINCIPAL_HEADER: PUBLISH},
+                headers=service_headers(PUBLISH),
             )
         )
     assert reply.status == 200
@@ -2095,15 +2092,15 @@ def test_restore_link_checks_the_edit_before_running_and_keeps_one_budget():
         return recorded
 
     def restore(post):
-        return asyncio.run(call(app, post, path=path, headers={PRINCIPAL_HEADER: REFRESH}))
+        return asyncio.run(call(app, post, path=path, headers=service_headers(REFRESH)))
 
     with patch.object(route, "resolve_async", engine):
         denied = asyncio.run(call(app, body, path=path))
         assert (denied.status, denied.json()["code"]) == (401, "unauthenticated")
         for proof in (PUBLISH, PIN):
-            refused = asyncio.run(call(app, body, path=path, headers={PRINCIPAL_HEADER: proof}))
+            refused = asyncio.run(call(app, body, path=path, headers=service_headers(proof)))
             assert (refused.status, refused.json()["code"]) == (403, "forbidden")
-        public = asyncio.run(call(app, body, headers={PRINCIPAL_HEADER: REFRESH}))
+        public = asyncio.run(call(app, body, headers=service_headers(REFRESH)))
         assert (public.status, public.json()["code"]) == (400, "request_invalid")
         for edits in ([edit, edit], [{**edit, "entry": {"entry_kind": "parsed"}}], []):
             invalid = restore({**body, "edits": edits})
@@ -2147,7 +2144,7 @@ def test_restore_recorded_question_runs_the_edited_part_on_both_transports():
             "edits": [{"part": 0, "variableText": phrase, "entry": saved}],
         }
         buffered, streamed = _both(
-            app, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+            app, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
         )
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
@@ -2185,7 +2182,7 @@ def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
     }
     with patch.object(route, "resolve_async", engine):
         buffered, streamed = _both(
-            app, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+            app, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
         )
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
@@ -2212,7 +2209,7 @@ def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
     posted["edits"] = [edit(1, "old")]
     with patch.object(route, "resolve_async", engine):
         buffered, streamed = _both(
-            held, posted, path="/internal/search/restore", headers={PRINCIPAL_HEADER: REFRESH}
+            held, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
         )
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)

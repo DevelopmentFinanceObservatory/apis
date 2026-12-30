@@ -18,7 +18,12 @@ from dfo_data_tools.platform.cloud_run_auth import (
     IdTokenMinter,
 )
 from search.eval import apis_auth as module
-from search.eval.apis_auth import TOKEN_HEADER, ApisAuth, ApisAuthError
+from search.eval.apis_auth import (
+    SERVICE_TOKEN_HEADER,
+    TOKEN_HEADER,
+    ApisAuth,
+    ApisAuthError,
+)
 
 _ISSUED_AT = 1_000_000.0
 _LIFETIME_S = 3600.0
@@ -65,7 +70,11 @@ def _token_id(sent: str | None) -> str | None:
 
 def _echo(status: int = 200):
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"token": request.headers.get(TOKEN_HEADER)})
+        sent = request.headers.get(TOKEN_HEADER)
+        # The service names the caller by the token Cloud Run admitted it with.
+        named = request.headers.get(SERVICE_TOKEN_HEADER)
+        assert sent == (None if named is None else f"Bearer {named}")
+        return httpx.Response(status, json={"token": sent})
 
     return handler
 

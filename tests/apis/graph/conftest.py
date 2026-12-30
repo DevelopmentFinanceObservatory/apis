@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Literal
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.reader import NodeArcsByDcid
 from dfo_apis.graph.reads.code_lookup import CodeIndexCodes
@@ -27,6 +27,12 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.platform.web.app import create_app
+from tests.service_accounts import (
+    accepting_test_tokens,
+    granting,
+    principal_environment,
+    service_headers,
+)
 
 
 @pytest.fixture(scope="session")
@@ -282,7 +288,7 @@ def _wire_entries(subjects: Iterable[ArcSubject]) -> list[dict]:
 
 
 GRAPH_REFRESH_PRINCIPAL = "graph-fixture-refresh"
-GRAPH_REFRESH_HEADERS = {"x-dfo-principal": GRAPH_REFRESH_PRINCIPAL}
+GRAPH_REFRESH_HEADERS = service_headers(GRAPH_REFRESH_PRINCIPAL)
 
 
 def native_graph_app(**surface_options: object) -> FastAPI:
@@ -294,9 +300,7 @@ def native_graph_app(**surface_options: object) -> FastAPI:
         build_v2_app(
             [RouteGroup.GRAPH],
             graph_deps=cell,
-            read_principals=Principals(
-                header="x-dfo-principal", secrets=((GRAPH_REFRESH_PRINCIPAL, Grant.refresh),)
-            ),
+            read_principals=granting({GRAPH_REFRESH_PRINCIPAL: Grant.refresh}),
         ),
     )
     return outer
@@ -313,10 +317,14 @@ def native_graph_client(**surface_options: object) -> TestClient:
 
 
 @pytest.fixture
-def mount_native_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+def mount_native_graph(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Select authenticated Graph reads for tests of the composed factory."""
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", GRAPH_REFRESH_PRINCIPAL)
+    held = {GRAPH_REFRESH_PRINCIPAL: Grant.refresh}
+    for name, value in principal_environment(held).items():
+        monkeypatch.setenv(name, value)
+    with accepting_test_tokens():
+        yield
 
 
 def wait_until(condition: Callable[[], bool], *, timeout: float = 5.0) -> None:

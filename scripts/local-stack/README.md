@@ -61,17 +61,13 @@ In production the files routes answer 302 at a V4 URL that `dfo_apis.stores.arti
 | `STORAGE_EMULATOR_LINK_BASE`                                       | `http://127.0.0.1:58083`, the API's origin, which serves download links                                                                                  |
 | `DFO_LOCAL_STACK`                                                  | `1`, which lets `dfo_apis.stores.artifacts.signing` hand out the emulator's unsigned links                                                                          |
 | `DATASETS_ARTIFACT_BUCKET_WORKING`, `_PINNED`                      | `dfo-local-working`, `dfo-local-pinned`                                                                                                                  |
-| `DATASETS_FIRST_PARTY_PRINCIPAL` (publish)                         | `local-publish-principal`                                                                                                                                |
-| `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` (pin)                         | `local-pin-principal`                                                                                                                                    |
-| `LIVE_REFRESH_PRINCIPAL` (refresh)                                 | `local-refresh-principal`                                                                                                                                |
-| `VERIFY_PRINCIPAL` (verify)                                        | `local-verify-principal`                                                                                                                                 |
 | `DFO_CALLER_PRINCIPAL`                                             | `local-caller-principal`                                                                                                                                 |
 | `DFO_CALLER_HMAC_KEY`                                              | `local-caller-hmac-key`                                                                                                                                  |
 | `DATASETS_GRAPH_BASE_URL`                                          | `http://127.0.0.1:58083/local-stack/graph/core/api`, `local_app.py`'s `/v2/node` double over the fixture                                                 |
 | `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL`, `SEARCH_GRAPH_BASE` | `http://127.0.0.1:9`, which refuses connections                                                                                                          |
 | `DFO_PUBLIC_SITE_URL`                                              | `http://127.0.0.1:3000`                                                                                                                                  |
 
-The refresh grant authenticates the protected search-share operations. A caller standing in for the website sends `x-dfo-caller-principal: local-caller-principal` and its client in `x-dfo-caller`.
+A first-party call proves a test service account in `x-dfo-service-token`. `local_app.py` grants each grant to the account named after it and takes the unsigned tokens that `service_headers` in `tests/service_accounts.py` writes, for example `service_headers("refresh")` for the search-share operations. No deployed service takes them. A caller standing in for the website sends `x-dfo-caller-principal: local-caller-principal` and its client in `x-dfo-caller`.
 
 ## Limits
 

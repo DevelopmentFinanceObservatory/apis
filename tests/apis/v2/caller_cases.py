@@ -10,15 +10,15 @@ import time
 from collections.abc import Callable
 
 from tests.apis.v2.token_support import ADDRESS, GUEST
+from tests.service_accounts import service_token
 
 SERVICE = "ai@dfo-test.iam.gserviceaccount.com"
-SERVICE_TOKEN = "service.id.token"
-AUDIENCE = "https://api.test"
+SERVICE_TOKEN = service_token(SERVICE)
 ACCOUNT_DIGEST = "user:" + "a" * 32
 OTHER_ADDRESS = "ip:" + "c" * 32
 CONVERSATION = "conversation:" + "b" * 32
 _RELAY = ("x-dfo-caller-principal", "caller-secret")
-_SECRET = ("x-dfo-principal", "first-party")
+_SERVICE = ("x-dfo-service-token", SERVICE_TOKEN)
 
 CASES: dict[str, list[tuple[str, str]]] = {
     "none": [],
@@ -26,7 +26,7 @@ CASES: dict[str, list[tuple[str, str]]] = {
     "signed-in-token": [("authorization", "{user}")],
     "guest-token": [("authorization", "{guest}")],
     "guest-token-with-relay": [("authorization", "{guest}"), _RELAY],
-    "guest-token-with-datasets-secret": [("authorization", "{guest}"), _SECRET],
+    "guest-token-with-service-token": [("authorization", "{guest}"), _SERVICE],
     "guest-token-with-wrong-caller-principal": [
         ("authorization", "{guest}"),
         ("x-dfo-caller-principal", "wrong"),
@@ -35,16 +35,13 @@ CASES: dict[str, list[tuple[str, str]]] = {
     "malformed-token": [("authorization", "Bearer not-a-token")],
     "website-first-party-token": [("authorization", "{first_party}")],
     "website-first-party-listed-token": [("authorization", "{first_party_listed}")],
-    "user-token-with-datasets-secret": [("authorization", "{user}"), _SECRET],
-    "first-party-token-with-datasets-secret": [("authorization", "{first_party}"), _SECRET],
+    "user-token-with-service-token": [("authorization", "{user}"), _SERVICE],
+    "first-party-token-with-service-token": [("authorization", "{first_party}"), _SERVICE],
     "api-key": [("authorization", "Bearer dfo_k_" + "a" * 46)],
     "api-key-header": [("x-api-key", "dfo_k_" + "a" * 46)],
     "unprefixed-api-key-header": [("x-api-key", "a" * 52)],
-    "datasets-secret-stopgap": [_SECRET],
-    "wrong-datasets-secret-falls-back": [("x-dfo-principal", "wrong")],
-    "datasets-secret-with-relayed-account": [_SECRET, _RELAY, ("x-dfo-caller", ACCOUNT_DIGEST)],
-    "datasets-secret-with-named-address": [_SECRET, ("x-dfo-caller", OTHER_ADDRESS)],
-    "datasets-secret-with-end-address": [_SECRET, ("x-dfo-end-caller", OTHER_ADDRESS)],
+    "service-token-with-relayed-account": [_SERVICE, _RELAY, ("x-dfo-caller", ACCOUNT_DIGEST)],
+    "service-token-with-end-address": [_SERVICE, ("x-dfo-end-caller", OTHER_ADDRESS)],
     "relayed-account-stopgap": [_RELAY, ("x-dfo-caller", ACCOUNT_DIGEST)],
     "relayed-address": [_RELAY, ("x-dfo-caller", ADDRESS)],
     "relayed-without-caller": [_RELAY],
@@ -72,11 +69,8 @@ CASES: dict[str, list[tuple[str, str]]] = {
         ("authorization", "{user}"),
         ("x-dfo-caller-principal", "wrong"),
     ],
-    "service-token": [("x-dfo-service-token", SERVICE_TOKEN)],
-    "service-token-with-named-address": [
-        ("x-dfo-service-token", SERVICE_TOKEN),
-        ("x-dfo-caller", OTHER_ADDRESS),
-    ],
+    "service-token": [_SERVICE],
+    "service-token-with-named-address": [_SERVICE, ("x-dfo-caller", OTHER_ADDRESS)],
     "wrong-service-token-falls-back": [("x-dfo-service-token", "other.id.token")],
 }
 

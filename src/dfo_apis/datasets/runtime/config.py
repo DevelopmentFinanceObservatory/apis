@@ -305,48 +305,19 @@ class Grant(StrEnum):
     component_accounts = "component_accounts"
 
 
-class PrincipalSource(StrEnum):
-    """Which first-party credential grants access."""
-
-    SECRET = "secret"
-    ACCOUNT = "account"
-
-
 class PrincipalSettings(BaseSettings):
     """First-party grants shared by Graph, Search, Presentation, and Datasets."""
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    # Proxy header naming the authenticated caller. This API enforces pin permission.
-    principal_header: str = Field(default="x-dfo-principal")
-
-    # Roll out an audience in secret mode first to compare authenticated service accounts
-    # with existing grants before switching the decision to account mode.
-    principal_source: PrincipalSource = PrincipalSource.SECRET
+    # The service accounts that hold each grant, by email address.
     principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
         default_factory=dict
     )
+
+    # The audience of the Google ID token a calling service sends in `x-dfo-service-token`, the
+    # apis service's own URL. Empty grants nothing to any caller.
     service_token_audience: str = ""
-
-    # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
-    # irreversible on this surface.
-    first_party_principal: str = Field(default="")
-
-    # Sole pin principal, independent of publish. Empty denies all.
-    pin_first_party_principal: str = Field(default="")
-
-    # Sole principal of the live-refresh routes: the frame refresh here and the Presentation
-    # render routes. Read from `LIVE_REFRESH_PRINCIPAL`, the name the website and `ai` mount
-    # the same secret under. Empty denies all. It opens no publish or pin route.
-    live_refresh_principal: str = Field(default="", validation_alias="live_refresh_principal")
-
-    # Sole principal of verification: an analysis request with `verify` set and the
-    # Presentation share sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
-    # other route.
-    verify_principal: str = Field(default="", validation_alias="verify_principal")
-
-    # Only the two record readers accept this credential. It cannot sample shares or run a replay.
-    records_principal: str = Field(default="", validation_alias="records_principal", repr=False)
 
     @field_validator("principal_accounts", mode="before")
     @classmethod
@@ -357,15 +328,6 @@ class PrincipalSettings(BaseSettings):
             except (ValueError, RecursionError):
                 raise ValueError("expected a JSON object mapping grants to accounts") from None
         return value
-
-    @model_validator(mode="after")
-    def _check_account_audience(self) -> Self:
-        if (
-            self.principal_source is PrincipalSource.ACCOUNT
-            and not self.service_token_audience.strip()
-        ):
-            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
-        return self
 
 
 class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):

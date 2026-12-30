@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.contract import openapi_bytes
-from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
@@ -28,6 +27,7 @@ from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
 from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
 from tests.apis.v2.support import contract, schema_errors
+from tests.service_accounts import granting, service_headers
 
 RELEASE = "4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8"
 SHORT = contract()["components"]["headers"]["CacheShort"]["schema"]["const"]
@@ -141,16 +141,14 @@ def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh
     from dfo_apis.presentation.reads.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
-    )
+    principals = granting({"refresh": Grant.refresh, "pin": Grant.pin})
     v2 = build_v2_app(
         [RouteGroup.SERVICE],
         release_id=lambda: RELEASE,
         datasets=SimpleNamespace(principals=principals),
     )
     client = TestClient(v2)
-    response = client.get(CATALOGUE_PATH, headers={"x-dfo-principal": "refresh"})
+    response = client.get(CATALOGUE_PATH, headers=service_headers("refresh"))
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     expected = release_document(BakedReleaseRegistry().pinned())
@@ -164,7 +162,7 @@ def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh
     assert expected["limits"] and expected["retry_modes"] and expected["intent_schemas_tolerant"]
     for headers, status, code in (
         ({}, 401, "unauthenticated"),
-        ({"x-dfo-principal": "pin"}, 403, "forbidden"),
+        (service_headers("pin"), 403, "forbidden"),
     ):
         refused = client.get(CATALOGUE_PATH, headers=headers)
         assert (refused.status_code, refused.json()["code"]) == (status, code), refused.text

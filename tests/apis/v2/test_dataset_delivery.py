@@ -13,7 +13,7 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as entrypoint
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.delivery import logger
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version
@@ -24,6 +24,7 @@ from dfo_apis.v2.runtime import PageReads
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import Surface
 from tests.apis.v2.support import facts_of
+from tests.service_accounts import granting, service_headers
 
 _DATASET = "spec_" + "a" * 32
 _CV = "cv_" + "b" * 32
@@ -136,9 +137,7 @@ def _mounted_app(monkeypatch):
                 admission=SimpleNamespace(count_file=lambda _: None),
                 page_reads=PageReads(),
                 request_scope=nullcontext,
-                principals=Principals(
-                    header="x-dfo-principal", secrets=(("record-reader", Grant.refresh),)
-                ),
+                principals=granting({"record-reader": Grant.refresh}),
             )
         )
         try:
@@ -192,7 +191,7 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog):
         assert client.get(rows + "&page_token=not-issued").status_code == 400
         assert client.get(f"{version}/data?format=invalid").status_code == 400
         internal = f"/internal/presentation/datasets/{_DATASET}/versions/{_CV}/drawing"
-        assert client.get(internal, headers={"X-DFO-Principal": "record-reader"}).status_code == 200
+        assert client.get(internal, headers=service_headers("record-reader")).status_code == 200
         fail_file.add("csv")
         assert client.get(file).status_code == 410
         spoofed = {key: value for key, value in _HEADERS.items() if key != "X-DFO-Caller-Principal"}

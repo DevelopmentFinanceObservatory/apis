@@ -13,7 +13,6 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
@@ -52,13 +51,14 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     WDI_DATASET,
 )
 from tests.search_catalogue.support import origin_snapshot
+from tests.service_accounts import granting, service_headers
 
 _PATH = "/v2/graph/node"
-_SECRET = "graph-fixture-secret"
-_PUBLISH_SECRET = "graph-publish-only-fixture-secret"
+_READER = "graph-reader"
+_PUBLISHER = "graph-publish-only"
 _CODES_PATH = "/internal/graph/codes"
 _CRS_SYSTEM = "CRSPurposeCodeEnum"
-_FIRST_PARTY = {"x-dfo-principal": _SECRET}
+_FIRST_PARTY = service_headers(_READER)
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
 _UN_PROPERTY = "unCode"
 _UNADMITTED_DATASET = "dc/d/WorldBank_InternationalDebtStatistics"
@@ -228,10 +228,7 @@ def graph_client(
             )
         ]
     )
-    principals = Principals(
-        header="x-dfo-principal",
-        secrets=((_SECRET, Grant.refresh), (_PUBLISH_SECRET, Grant.publish)),
-    )
+    principals = granting({_READER: Grant.refresh, _PUBLISHER: Grant.publish})
     v2 = build_v2_app(
         [RouteGroup.GRAPH],
         graph_deps=cell,
@@ -325,10 +322,8 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     ],
     ids=["nodes", "names", "codes"],
 )
-@pytest.mark.parametrize(
-    "headers", [{}, {"x-dfo-principal": "not-the-secret"}], ids=["none", "wrong"]
-)
-def test_first_party_graph_reads_refuse_a_caller_without_a_principal_proof(
+@pytest.mark.parametrize("headers", [{}, {"x-dfo-service-token": "wrong"}], ids=["none", "wrong"])
+def test_first_party_graph_reads_refuse_a_caller_without_a_verified_account(
     graph_client, path, params, headers
 ) -> None:
     client, _, _ = graph_client
@@ -404,7 +399,7 @@ def test_typed_graph_codes_require_the_refresh_grant(graph_client) -> None:
     refused = client.get(
         _CODES_PATH,
         params={"code_system": _CRS_SYSTEM, "name": "PHC"},
-        headers={"x-dfo-principal": _PUBLISH_SECRET},
+        headers=service_headers(_PUBLISHER),
     )
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
 

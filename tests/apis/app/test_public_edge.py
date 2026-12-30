@@ -29,7 +29,7 @@ verify_accounts = identities.verify_accounts
 _KEY = "k" * 32
 _RELAY = "relay-secret"
 _SITE = {"x-dfo-service-token": identities._TOKEN}
-_UNKNOWN = {"x-dfo-service-token": "other.service.token"}
+_UNKNOWN = {"x-dfo-service-token": identities._UNLISTED}
 _OUTSIDE = {"cf-connecting-ip": "203.0.113.7"}
 _NAMED = "ip:" + "a" * 32
 _STUDIO = "conversation:" + "b" * 32
@@ -52,7 +52,6 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
         "DFO_GRAPH_SURFACE": "true",
         "DFO_CALLER_HMAC_KEY": _KEY,
         "DFO_CALLER_PRINCIPAL": _RELAY,
-        "DATASETS_PRINCIPAL_SOURCE": "account",
         "DATASETS_SERVICE_TOKEN_AUDIENCE": identities._AUDIENCE,
         "DATASETS_PRINCIPAL_ACCOUNTS": json.dumps({"refresh": [identities._ACCOUNT]}),
     }.items():
@@ -245,7 +244,7 @@ def test_every_response_stays_out_of_search_engines(
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATASETS_PRINCIPAL_SOURCE", "secret"),
+        ("DATASETS_SERVICE_TOKEN_AUDIENCE", ""),
         ("DATASETS_PRINCIPAL_ACCOUNTS", "{}"),
         ("DFO_CALLER_HMAC_KEY", ""),
         ("DFO_TRUSTED_PROXY_HOPS", "1"),

@@ -584,8 +584,6 @@ The surface mounts through the platform application factory when `DFO_PRESENTATI
 | `DATASETS_ARTIFACT_BUCKET_WORKING`         | _(Required)_      | GCS bucket name for unpinned/working frame artefacts.                           |
 | `DATASETS_ARTIFACT_BUCKET_PINNED`          | _(Required)_      | GCS bucket name for pinned presentation frame artefacts.                        |
 | `DFO_PUBLIC_SITE_URL`                      | _(Required)_      | Website origin the components door builds export bundle links on.               |
-| `LIVE_REFRESH_PRINCIPAL`                   | _(empty)_         | The one caller the render routes admit. Empty refuses every caller.             |
-| `DATASETS_PRINCIPAL_HEADER`                | `x-dfo-principal` | Header a calling service sends its principal value in.                          |
 
 ### Concurrency and thread pools
 

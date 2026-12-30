@@ -103,10 +103,10 @@ from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
 from search.eval.native_replay import (  # noqa: E402
     _CASE,
-    HEADERS,
     _V2Case,
     native_app,
     replay_case,
+    request_headers,
 )
 from search.eval.v2_requests import route_4_body  # noqa: E402
 
@@ -2124,7 +2124,7 @@ async def _v2_leg(
                 reply = await client.post(
                     V2_PATH,
                     json=body,
-                    headers=HEADERS,
+                    headers=request_headers(),
                 )
                 if reply.status_code == 200:
                     # Route 7 reads the definition rows route 4 wrote from the dataset store.
@@ -2184,7 +2184,7 @@ async def _route_7_pages(
     raises."""
     from scripts import project_consumer_fixtures as fixtures
 
-    headers = HEADERS
+    headers = request_headers()
     pages: list[dict[str, Any]] = []
     for call in fixtures.route_7_calls(v1, v2):
         params = {"axis": call.role, "page_size": ROUTE_7_PAGE_SIZE}

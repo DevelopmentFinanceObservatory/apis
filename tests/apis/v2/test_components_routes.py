@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.stores.database.store import REQUEST_DEADLINE, RequestDeadline
 from dfo_apis.v2.callers import address_caller, v2_caller
 from dfo_apis.v2.component_access import STATE_HEX
@@ -46,6 +46,7 @@ from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.v2.support import contract, facts_of, schema_errors
 from tests.apis.v2.token_support import install_signer
+from tests.service_accounts import granting, service_headers
 
 NOTE = "comp_" + "0" * 25 + "1"
 PAGE = "comp_" + "0" * 25 + "2"
@@ -176,7 +177,7 @@ class Store:
 
 
 _REFRESH = "refresh-fixture-secret"
-_FIRST_PARTY = {"x-dfo-principal": _REFRESH}
+_FIRST_PARTY = service_headers(_REFRESH)
 
 
 def _drawing(component_id: str) -> str:
@@ -192,7 +193,7 @@ def _client(
     raise_server_exceptions=True,
     enrichment=None,
 ):
-    principals = Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),))
+    principals = granting({_REFRESH: Grant.refresh})
     settings = CallerSettings()
     runtime = SimpleNamespace(
         store=store,
@@ -1237,7 +1238,7 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
                 {"id": PAGE, "kind": "page", "mode": "fixed", "created_at": NOW, "items": [NOTE]}
             ]
 
-    principals = Principals(header="x-dfo-principal", secrets=(("verify", Grant.verify),))
+    principals = granting({"verify": Grant.verify})
     inner = build_v2_app(
         [RouteGroup.COMPONENTS],
         datasets=SimpleNamespace(principals=principals),
@@ -1252,10 +1253,10 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     response = client.get(
         SAMPLE_PATH,
         params={"created_before": "9999-12-31T23:59:59-01:00"},
-        headers={"x-dfo-principal": "verify"},
+        headers=service_headers("verify"),
     )
     assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
-    response = client.get(SAMPLE_PATH + "?limit=2", headers={"x-dfo-principal": "verify"})
+    response = client.get(SAMPLE_PATH + "?limit=2", headers=service_headers("verify"))
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert response.json()["items"] == [
         {

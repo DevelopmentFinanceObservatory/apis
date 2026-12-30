@@ -4865,7 +4865,7 @@
      "internal"
     ],
     "summary": "The pinned component catalogue",
-    "description": "The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.",
+    "description": "The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -4936,7 +4936,7 @@
      "internal"
     ],
     "summary": "A component's drawing for Studio",
-    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -5069,7 +5069,7 @@
      "internal"
     ],
     "summary": "A mapped v1 card's original drawing",
-    "description": "The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -6985,7 +6985,7 @@
      "internal"
     ],
     "summary": "A version's frame for the chart selector",
-    "description": "The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.",
+    "description": "The frame dimensions and their values. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -7886,7 +7886,7 @@
      "internal"
     ],
     "summary": "Typed public facts of nodes",
-    "description": "The public node facts of each id. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The public node facts of each id. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -7975,7 +7975,7 @@
      "internal"
     ],
     "summary": "Typed name resolution",
-    "description": "Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -8075,7 +8075,7 @@
      "internal"
     ],
     "summary": "Typed code resolution",
-    "description": "The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",

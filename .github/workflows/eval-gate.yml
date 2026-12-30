@@ -573,7 +573,8 @@ jobs:
             fi
           done
 
-          # The base tree can be a build that reads these. The head tree reads none.
+          # The base tree can be a build that reads these. The head tree reads none, and
+          # both apps take the test accounts of tests/service_accounts.py.
           export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
           export DFO_V2_IDENTITY=true
           export RECORDS_PRINCIPAL=eval-records-ci-only

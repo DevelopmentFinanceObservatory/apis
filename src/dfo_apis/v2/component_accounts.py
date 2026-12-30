@@ -11,7 +11,6 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
-from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.datasets.serving.builds.component_retention import ReservationCancelled
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
 from dfo_apis.presentation.components.accounts import delete_account, move_guest
@@ -55,11 +54,7 @@ def account_router(
 
     def authorize(request: Request) -> Principal:
         principal = datasets().principals.parse(request)
-        if (
-            principal.source is not PrincipalSource.ACCOUNT
-            or not principal.service_account
-            or Grant.component_accounts not in principal.grants
-        ):
+        if Grant.component_accounts not in principal.grants:
             raise ProblemError("forbidden", detail="The website account service is required.")
         return principal
 

@@ -74,7 +74,7 @@ async def _probe() -> dict[str, Any]:
     from dfo_apis.v2 import edit_checks as checks_module
     from dfo_apis.v2.mount import mount_v2
     from scripts import replay_v1_v2 as replay
-    from search.eval.native_replay import HEADERS, native_app, replay_case
+    from search.eval.native_replay import native_app, replay_case, request_headers
     from tests.class_admission import class_admission
     from tests.fixtures import FakeLLM
 
@@ -97,7 +97,7 @@ async def _probe() -> dict[str, Any]:
                 reply = await client.post(
                     replay.V2_PATH,
                     json=body,
-                    headers=HEADERS,
+                    headers=request_headers(),
                 )
     engine = cell.get().graph
     return {

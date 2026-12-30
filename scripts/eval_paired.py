@@ -103,10 +103,12 @@ tier (``left_core``).
 
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
-``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` also needs ``RECORDS_PRINCIPAL`` to
-read a dataset's members and, in paired mode, ``BASE_GRAPH_RELEASE_URI``, the release base's
-answers are scored under. ``DATASETS_FIRST_PARTY_PRINCIPAL``, the apps' own setting, goes with
-every v2 question, which they answer at a guest's rate without it. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
+``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` in paired mode also needs
+``BASE_GRAPH_RELEASE_URI``, the release base's answers are scored under. It reads a dataset's
+members and asks every question as the test accounts ``tests/service_accounts.py`` has the apps
+admit (``local_proof``), and a deployed app takes ``search.eval.apis_auth``'s token instead.
+``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a base
+build that reads them, sent beside those tokens. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -238,8 +240,8 @@ class Reads:
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
     api_version: Literal[1, 2] = 1
-    records_principal: str = field(default="", repr=False)
-    first_party_principal: str = field(default="", repr=False)
+    records_headers: Mapping[str, str] | None = field(default=None, repr=False)
+    first_party_headers: Mapping[str, str] | None = field(default=None, repr=False)
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
 
@@ -248,8 +250,6 @@ class Reads:
     ) -> ScoreContext:
         """The context scoring answers of the app at `url`, whose members door names the
         StatVars its Specs serve."""
-        if self.api_version == 2 and not self.records_principal:
-            raise SetupError("RECORDS_PRINCIPAL is required for native membership reads")
         return ScoreContext(
             schema=WireSchema.from_openapi(schema)
             if self.api_version == 2
@@ -266,10 +266,22 @@ class Reads:
             if side == "head"
             else self.base_parser_observer,
             source_url=url if self.api_version == 2 else None,
-            records_principal=self.records_principal,
-            first_party_principal=self.first_party_principal,
+            records_headers=self.records_headers,
+            first_party_headers=self.first_party_headers,
             members=members_door_reader(url) if self.api_version == 1 else None,
         )
+
+
+def local_proof(grant: str, *, secret_env: str) -> dict[str, str]:
+    """The headers that prove `grant` to an app on this machine: the test account's token, and
+    the shared secret `secret_env` holds, for a base build that reads one."""
+    repo = str(Path(__file__).resolve().parents[1])
+    if repo not in sys.path:
+        sys.path.append(repo)
+    from tests.service_accounts import service_headers
+
+    secret = os.environ.get(secret_env)
+    return {**service_headers(grant), **({"x-dfo-principal": secret} if secret else {})}
 
 
 def _runner_for(ctx: ScoreContext) -> Any:
@@ -279,7 +291,7 @@ def _runner_for(ctx: ScoreContext) -> Any:
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
     if ctx.api_version == 1:
         return {}
-    return {"observer_url": ctx.parser_observer, "principal": ctx.first_party_principal}
+    return {"observer_url": ctx.parser_observer, "headers": ctx.first_party_headers}
 
 
 @dataclass(frozen=True)
@@ -1700,8 +1712,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sdmx=clients.sdmx,
                 coverage=clients.coverage,
                 api_version=args.api_version,
-                records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
-                first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
+                records_headers=local_proof("records", secret_env="RECORDS_PRINCIPAL"),
+                first_party_headers=local_proof(
+                    "publish", secret_env="DATASETS_FIRST_PARTY_PRINCIPAL"
+                ),
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
             )

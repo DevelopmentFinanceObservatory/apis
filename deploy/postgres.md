@@ -65,20 +65,11 @@ A deployment that hasn't provisioned every one of these must leave
 `DFO_DATASETS_SURFACE` off, or the service fails to serve any request once
 either door's lifespan runs.
 
-`LIVE_REFRESH_PRINCIPAL` is optional and has no safe value to default to. It
-names the one caller of the frame refresh (`POST /api/datasets/frames/refresh`)
-and of the Presentation render routes, which read it whether or not the
-Datasets surface is mounted. `infra` generates it as the
-`<namespace>-live-refresh-principal` secret and mounts it on this service, the
-website, and `ai`. Unset or empty, the service starts and those routes refuse
-every caller with `refresh_not_permitted`.
-
-`VERIFY_PRINCIPAL` is optional and has no safe value to default to. It names
-the one caller of an analysis request with `verify` set
-(`POST /api/datasets/analysis`) and of the Presentation share sample
-(`GET /api/presentation/share-sample`), which the replay probe sends. Unset or
-empty, the service starts and both refuse every caller with
-`verify_not_permitted`. It opens no other route.
+`DATASETS_SERVICE_TOKEN_AUDIENCE` and `DATASETS_PRINCIPAL_ACCOUNTS` are required
+on Cloud Run, whichever surfaces are on. The first is the audience of the Google ID
+token that a calling service sends in `x-dfo-service-token`, the apis service's URL.
+The second lists the service accounts that hold each grant. Without an audience
+and at least one account the apis service refuses to start. The worker needs neither.
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
 safe default. The pin door names a caller without the pin grant by them

@@ -34,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 RESOLVE_PATH = "/api/search/resolve"
 V2_RESOLVE_PATH = "/v2/search/resolve"
-PRINCIPAL_HEADER = "x-dfo-principal"
 SCHEMA_PATH = "/api/search/json-schema"
 MEMBERS_PATH = "/api/datasets/{spec_id}/members"
 DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
@@ -296,7 +295,7 @@ async def run_v2_cases(
     url: str,
     samples: int,
     concurrency: int,
-    principal: str = "",
+    headers: Mapping[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
@@ -306,8 +305,8 @@ async def run_v2_cases(
 ) -> dict[str, CaseRun]:
     """Resolve public v2 requests; reject a request v2 cannot state before posting.
 
-    ``principal`` is a first-party credential of the app under measure, which answers it at
-    the first-party rate. Without one the app counts the posts as a guest's.
+    ``headers`` prove a first-party caller to the app under measure, which answers it at
+    the first-party rate. Without them the app counts the posts as a guest's.
     """
     from search.eval.v2_requests import route_4_body
 
@@ -329,7 +328,7 @@ async def run_v2_cases(
         backoff_s=backoff_s,
         gate=gate,
         honour_repeat=honour_repeat,
-        headers={PRINCIPAL_HEADER: principal} if principal else None,
+        headers=headers,
         observer_url=observer_url,
         observer_client=observer_client,
     )

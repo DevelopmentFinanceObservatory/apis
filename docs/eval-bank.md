@@ -175,8 +175,10 @@ manually dispatched gate and nightly workflows expose the same choice through
 `Eval gate (v2)` and writes its report to the run summary, so `Eval gate` and the
 pull request comment always carry the v1 result. The native paired replay requires a
 complete guide index on each app and checks that its digest stays unchanged.
-It also uses a local reader-bank observer to count parser reads and a dedicated
-`RECORDS_PRINCIPAL` to read complete dataset membership. A missing proof,
+It also uses a local reader-bank observer to count parser reads, and reads complete dataset
+membership as an account with the `records` grant: a test account of
+`tests/service_accounts.py` on the gate's local apps, and the nightly's own account, whose ID
+token `search.eval.apis_auth` sends in `x-dfo-service-token`, on dev. A missing proof,
 incomplete membership, or missing parser observation remains visible as an
 infrastructure failure or an unverifiable check. A check that neither side of a paired
 v2 run can verify does not fail the run, and nor does one the v2 nightly cannot verify,

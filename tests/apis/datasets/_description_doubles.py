@@ -29,12 +29,13 @@ from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
 from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.service_accounts import service_headers
 
 if TYPE_CHECKING:
     from dfo_data_tools.description.records.facts import DescriptionRecord
 
 PRINCIPAL = "publisher-principal"
-AUTH_HEADERS = {"x-dfo-principal": PRINCIPAL}
+AUTH_HEADERS = service_headers(PRINCIPAL)
 
 FAMILY_MEMBERS = (family_fixture_fixtures._MEMBER_A, family_fixture_fixtures._MEMBER_B)
 FAMILY_AXIS = "testAxis"

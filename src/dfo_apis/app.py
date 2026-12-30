@@ -389,7 +389,8 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         )
     else:
         from dfo_apis.datasets.admission.classes import install_class_admission
-        from dfo_apis.datasets.admission.principals import Principals
+        from dfo_apis.datasets.admission.principals import Principals, check_first_party_callers
+        from dfo_apis.datasets.runtime.config import PrincipalSettings
         from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
         from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 
@@ -406,11 +407,11 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
-        grant_settings = settings
-        if grant_settings is None and flags.graph_surface:
-            from dfo_apis.datasets.runtime.config import PrincipalSettings
-
-            grant_settings = PrincipalSettings()
+        grant_settings = settings if settings is not None else PrincipalSettings()
+        # Cloud Run sets `K_SERVICE` on every service. One that admits no first-party caller
+        # refuses its own website and `ai`, so it does not start.
+        if os.environ.get("K_SERVICE"):
+            check_first_party_callers(grant_settings, needed_by="The API service")
         if flags.public_edge:
             from dfo_apis.public_edge import check_settings
             from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -426,7 +427,7 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             datasets_deps=link.cell if link is not None else None,
             search_deps=search_deps,
             read_principals=Principals.resolve(settings=grant_settings)
-            if ("search" in groups or "graph" in groups) and grant_settings is not None
+            if "search" in groups or "graph" in groups
             else None,
             graph_deps=graph_deps,
             allowed_origins=parse_cors_origins(),
@@ -465,13 +466,12 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         if flags.public_edge:
             from dfo_apis.public_edge import RequireServiceAccount
 
-            assert grant_settings is not None  # refused above without the settings it needs
             app.add_middleware(
                 RequireServiceAccount,
                 principals=Principals.resolve(settings=grant_settings, record_reads=True),
                 caller=edge_caller,
             )
-        if grant_settings is not None and grant_settings.service_token_audience:
+        if grant_settings.service_token_audience:
             from dfo_apis.datasets.admission.principals import (
                 ObserveServiceAccount,
                 service_account_unavailable_response,

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -28,6 +28,7 @@ from tests.apis.stores.database.test_v2_versions_live import (
     pytestmark,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.service_accounts import granting, service_headers
 
 _VERSION = _cv(1)
 _DIGEST = "sha256:" + "a" * 64
@@ -56,9 +57,7 @@ def _client(store, signer):  # noqa: F811
         DatasetsRuntime,
         SimpleNamespace(store=store, definition_deps=lambda: deps, request_scope=nullcontext),
     )
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("publish", Grant.publish))
-    )
+    principals = granting({"refresh": Grant.refresh, "publish": Grant.publish})
     app = FastAPI()
     install_problem_handlers(app)
     cell = RuntimeCell(runtime)
@@ -106,11 +105,9 @@ def test_exact_file_auth_ownership_and_withdrawal(store):  # noqa: F811
     client = _client(store, signer)
     assert client.get(_path()).status_code == 401
     assert client.get(_path(digest="bad")).status_code == 401
-    assert client.get(_path(), headers={"x-dfo-principal": "publish"}).status_code == 403
-    assert (
-        client.get(_path(digest="bad"), headers={"x-dfo-principal": "publish"}).status_code == 403
-    )
-    headers = {"x-dfo-principal": "refresh"}
+    assert client.get(_path(), headers=service_headers("publish")).status_code == 403
+    assert client.get(_path(digest="bad"), headers=service_headers("publish")).status_code == 403
+    headers = service_headers("refresh")
     result = client.get(_path(), headers=headers)
     assert result.status_code == 200, result.text
     assert result.json() == {"url": _URL}
@@ -163,8 +160,8 @@ def test_stored_download_prefers_the_bundle_and_checks_standing(store):  # noqa:
     client = _client(store, signer)
     path = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/download"
     assert client.get(path).status_code == 401
-    assert client.get(path, headers={"x-dfo-principal": "publish"}).status_code == 403
-    headers = {"x-dfo-principal": "refresh"}
+    assert client.get(path, headers=service_headers("publish")).status_code == 403
+    headers = service_headers("refresh")
     response = client.get(path, headers=headers)
     assert response.status_code == 200, response.text
     assert response.json() == {"url": _URL}
@@ -220,7 +217,7 @@ def test_stored_download_uses_first_data_file_and_never_frame_or_statistics(stor
             )
     client = _client(store, signer)
     path = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/download"
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     response = client.get(path, headers=headers)
     assert response.status_code == 200, response.text
     assert [call[0] for call in signer.calls] == [_DIGEST]
@@ -248,7 +245,7 @@ def test_mapped_v2_withdrawal_and_quarantine_never_sign(store):  # noqa: F811
             (_cv(3),),
         )
     client = _client(store, signer)
-    result = client.get(_path(), headers={"x-dfo-principal": "refresh"})
+    result = client.get(_path(), headers=service_headers("refresh"))
     assert (result.status_code, result.json()["code"]) == (410, "version_withdrawn")
     assert signer.calls == []
 
@@ -262,7 +259,7 @@ def test_quarantine_and_expired_location_do_not_sign(store):  # noqa: F811
             (_DATASET, b"bad"),
         )
     client = _client(store, signer)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     response = client.get(_path(), headers=headers)
     assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
     with store.transaction() as tx:
@@ -289,7 +286,7 @@ def test_withdrawal_of_same_data_closes_the_legacy_artifact(store):  # noqa: F81
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
             (_cv(4),),
         )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
     assert signer.calls == []
 
@@ -316,7 +313,7 @@ def test_derived_file_respects_the_stored_recipe_and_withdrawn_inputs(store, wit
             (ops, version, "rnf_" + "e" * 32, recipe),
         )
     client = _client(store, signer)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     path = _path(dataset=ops, version=version)
     response = client.get(path, headers=headers)
     assert response.status_code == 200, response.text
@@ -354,7 +351,7 @@ def test_same_data_withdrawal_without_a_pinned_mapping_blocks_old_artifact(store
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) VALUES (%s, 'test', 'removed')",
             (_cv(3),),
         )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
     assert signer.calls == []
 
@@ -373,7 +370,7 @@ def test_read_runs_under_the_configured_runtime_role(store):  # noqa: F811
     try:
         signer = _Signer()
         client = _client(LiveDatasetStore(connections=pool), signer)
-        response = client.get(_path(), headers={"x-dfo-principal": "refresh"})
+        response = client.get(_path(), headers=service_headers("refresh"))
         assert response.status_code == 200, response.text
         assert response.json() == {"url": _URL}
     finally:
@@ -392,7 +389,7 @@ def test_quarantined_mapped_identity_never_signs_the_original_file(store):  # no
             "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
             (_OTHER, b"bad"),
         )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
     assert signer.calls == []
 
@@ -410,7 +407,7 @@ def test_a_blocked_sibling_does_not_hide_a_sound_old_file(store):  # noqa: F811
             "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) VALUES (%s, %s, 'version_withdrawn', 'test')",
             (_DATASET, _cv(9)),
         )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     assert response.status_code == 200, response.text
     assert response.json() == {"url": _URL}
     assert [call[0] for call in signer.calls] == [_DIGEST]
@@ -436,7 +433,7 @@ def test_untrusted_signed_location_is_never_returned(store, unsafe):  # noqa: F8
             super().signed_location_url(digest, **kwargs)
             return unsafe
 
-    response = _client(store, UnsafeSigner()).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, UnsafeSigner()).get(_path(), headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
     assert "url" not in response.json()
 
@@ -450,7 +447,7 @@ def test_bound_alias_serves_only_its_linked_artifact_and_honours_revocation(stor
             (_OTHER, _DATASET),
         )
     client = _client(store, signer)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     path = _path(dataset=_OTHER, version=_cv(1))
     response = client.get(path, headers=headers)
     assert response.status_code == 200, response.text
@@ -477,7 +474,7 @@ def test_quarantined_known_ancestor_blocks_an_unmapped_old_file(store):  # noqa:
             "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes) VALUES ('spec', %s, %s)",
             (_OTHER, b"bad"),
         )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
     assert signer.calls == []
 
@@ -505,7 +502,7 @@ def test_derived_file_respects_transitive_v2_input_same_data_withdrawal(store): 
             (ops, version, "rnf_" + "b" * 32, recipe),
         )
     client = _client(store, signer)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     path = _path(dataset=ops, version=version)
     assert client.get(path, headers=headers).status_code == 200
     with store.transaction() as tx:
@@ -539,7 +536,7 @@ def test_derived_file_with_unverifiable_v2_input_fails_closed(store):  # noqa: F
             (ops, version, "rnf_" + "b" * 32, recipe),
         )
     response = _client(store, signer).get(
-        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+        _path(dataset=ops, version=version), headers=service_headers("refresh")
     )
     assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
     assert signer.calls == []
@@ -569,7 +566,7 @@ def test_derived_file_with_unknown_direct_root_is_not_signed(store):  # noqa: F8
             ),
         )
     response = _client(store, signer).get(
-        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+        _path(dataset=ops, version=version), headers=service_headers("refresh")
     )
     assert (response.status_code, response.json()["code"]) == (404, "version_unknown")
     assert signer.calls == []
@@ -606,7 +603,7 @@ def test_derived_file_follows_pinned_root_to_its_v2_input_chain(store):  # noqa:
         )
     client = _client(store, signer)
     path = _path(dataset=ops, version=version)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     assert client.get(path, headers=headers).status_code == 200
     with store.transaction() as tx:
         tx.execute(
@@ -650,7 +647,7 @@ def test_derived_file_resolves_rendering_alias_and_checks_its_base(store):  # no
         )
     client = _client(store, signer)
     path = _path(dataset=ops, version=version)
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     response = client.get(path, headers=headers)
     assert response.status_code == 200, response.text
     assert response.json() == {"url": _URL}
@@ -736,7 +733,7 @@ def test_rendering_alias_roots_fail_closed_on_invalid_or_withdrawn_inputs(
             ),
         )
     response = _client(store, signer).get(
-        _path(dataset=ops, version=version), headers={"x-dfo-principal": "refresh"}
+        _path(dataset=ops, version=version), headers=service_headers("refresh")
     )
     assert (response.status_code, response.json()["code"]) == (status, code)
     assert signer.calls == []
@@ -750,7 +747,7 @@ def test_local_media_links_need_the_configured_emulator(store, monkeypatch):  # 
 
     url = base + emulator_media_path(bucket="example", object_name=_DIGEST)
     client = _client(store, _Signer())
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     monkeypatch.setattr(__name__ + "._URL", url)
     assert client.get(_path(), headers=headers).status_code == 503
     monkeypatch.setenv("DFO_LOCAL_STACK", "1")
@@ -791,7 +788,7 @@ def test_a_replaced_saved_file_names_the_readable_successor(store, cause):  # no
                     "VALUES (%s, %s, 'made_from', 'test')",
                     (f"{_DATASET}@{_VERSION}", _cv(8)),
                 )
-    response = _client(store, signer).get(_path(), headers={"x-dfo-principal": "refresh"})
+    response = _client(store, signer).get(_path(), headers=service_headers("refresh"))
     if cause in {"independent", "prior"}:
         assert (response.status_code, response.json()["code"]) == (410, "version_withdrawn")
         assert "next" not in response.json()

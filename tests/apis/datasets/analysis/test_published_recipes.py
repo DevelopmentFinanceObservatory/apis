@@ -31,6 +31,7 @@ from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets._snapshot_doubles import make_client_for_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.service_accounts import service_headers
 
 _SPEC_ID = "ops_abc123"
 _CONTENT_VERSION = "ocv_abc123"
@@ -39,7 +40,7 @@ _OTHER_CONTENT_VERSION = "ocv_def456"
 _NORMAL_FORM_HASH = "rnf_" + "a" * 32
 _REPLAY_KEY = "rpk_" + "b" * 32
 _PRINCIPAL = "publisher-principal"
-_AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
+_AUTH_HEADERS = service_headers(_PRINCIPAL)
 
 
 def _recipe(**overrides: object) -> dict[str, object]:

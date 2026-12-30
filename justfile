@@ -422,8 +422,8 @@ eval-run URL *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_paired.py --single-url {{URL}} {{ARGS}}
 
 # Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment, and the
-# dataset store as `just dev` does. `eval-run` reads complete memberships from it, so set one
-# RECORDS_PRINCIPAL for both.
+# dataset store as `just dev` does. The app takes the unsigned tokens of the test service accounts
+# (tests/service_accounts.py), which `eval-run` reads complete memberships with.
 #
 # Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:
@@ -440,7 +440,7 @@ eval-app PORT:
     fi
     echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/v2"
     exec uv run {{SYNC_ARGS}} \
-        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
+        uvicorn --factory tests.service_accounts:create_local_app --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
 # Needs GEMINI_API_KEY, SEARCH_GRAPH_BASE, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI in the

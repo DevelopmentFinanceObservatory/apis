@@ -812,8 +812,18 @@ Query Insights stores the text of statements, which holds no row's value: every 
 
 The apis service serves `/v2` on every start, and no setting turns a part of it off. The service routes are always there. The graph routes follow the Graph surface, the datasets, jobs and search routes follow the Datasets surface, and the component routes need both the Presentation and the Datasets surface. Every surface is on unless its `DFO_*_SURFACE` setting turns it off. Each of these must be true in an environment before the first deploy of this build there:
 
-1. `DATASETS_SERVICE_TOKEN_AUDIENCE` holds the apis service's URL. The website, `ai` and the operators' tools send Google ID tokens for that audience.
-1. `DATASETS_PRINCIPAL_ACCOUNTS` names the service accounts that hold each grant: the website's and `ai`'s at least.
+1. `DATASETS_SERVICE_TOKEN_AUDIENCE` holds the apis service's URL, with no path. The website, `ai`, the analytics jobs and the operators' tools each send a Google ID token for that audience in `x-dfo-service-token`. That token is the only proof of a first-party caller, so each of them sends it before this build takes traffic.
+1. `DATASETS_PRINCIPAL_ACCOUNTS` lists the service accounts that hold each grant, and the website and `ai` each hold at least one:
+
+   | Grant | What it opens | Who needs it |
+   | :---- | :------------ | :----------- |
+   | `refresh` | The first-party reads, drawings, shares and restored searches | The website and `ai` |
+   | `publish` | The first-party search routes and answer options | `ai` |
+   | `component_accounts` | Moving, deleting and counting the use of a visitor's account | The website |
+   | `verify` | The replay of a stored version and the component sample | The replay job |
+   | `records` | The member and input readers under `/internal/datasets/records/` | The topics job, and on dev the account of the nightly evaluation |
+
+   The apis service does not start on Cloud Run without the audience and at least one of these accounts. A revision that fails to start takes no traffic, so the one before it keeps serving.
 1. `DFO_TOKEN_KEYS_FILE` names the mounted public keys of the website's visitor tokens, and `DFO_TOKEN_ISSUER` its issuer. Without them the component routes refuse every visitor token. In dfo-infra, `token_verify_keys_version` mounts the keys.
 1. The five-minute `recover` schedule is on (`datasets_recover_schedule_enabled` in dfo-infra). It is the only path that recovers a lost task, and it maps old cards wherever the maintenance job has `PRESENTATION_STORE_RUNTIME_DB_USER` ([recover and age-operations](#recover-and-age-operations)).
 1. The daily `reconcile-slot-holds` schedule is on (`datasets_reconcile_slot_holds_schedule_enabled`).
@@ -841,6 +851,8 @@ This build ignores the settings below, whatever their value. An image whose `src
 | `DFO_V2_ANSWER_SHARES` | It makes and serves no share of an answer. |
 | `DFO_ADMISSION` | It seats requests by module and not by class, unless its value is `classes`. |
 | `DFO_EMIT_V2_PATHS` | It writes `/v2` links in descriptions and bundles, and `/api` links when the value is `false`. |
+
+An image whose `src/dfo_apis/datasets/runtime/config.py` contains `principal_source` also reads `DATASETS_PRINCIPAL_SOURCE`. Set to `account`, it admits the same service accounts by the same tokens as this build. Unset or `secret`, it admits only callers that send a shared secret in `x-dfo-principal`, from `DATASETS_FIRST_PARTY_PRINCIPAL`, `DATASETS_PIN_FIRST_PARTY_PRINCIPAL`, `LIVE_REFRESH_PRINCIPAL`, `VERIFY_PRINCIPAL` and `RECORDS_PRINCIPAL`. So dfo-infra keeps `DATASETS_PRINCIPAL_SOURCE` at `account` for as long as a rollback to such an image is possible, and `v2_settings` below does not list it.
 
 Such an image also reads `DFO_V2_ANSWER_MEMO`, which lets Search save answers in the store and serve them again. It serves `/v2` without that setting, so a rollback does not need it.
 

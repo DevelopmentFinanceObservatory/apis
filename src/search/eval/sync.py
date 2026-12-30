@@ -688,8 +688,6 @@ def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> 
     """Refuse an incompatible target before syncing or spending on questions."""
     from search.eval.v2_requests import check_native_routes
 
-    if not os.environ.get("RECORDS_PRINCIPAL"):
-        raise _InfraError("RECORDS_PRINCIPAL is required for native membership reads")
     try:
         check_native_routes(schema)
         response = httpx.get(
@@ -713,7 +711,7 @@ def _check_native_resubmits(
     from search.eval.v2_members import members_reader
     from search.eval.v2_requests import unchanged_base
 
-    read = members_reader(url, principal=os.environ["RECORDS_PRINCIPAL"])
+    read = members_reader(url)
     with bound_release(release):
         for file in cases.values():
             for case in file:
@@ -772,7 +770,6 @@ def _run_nightly(
     # requests they build and the scoring threads inherit both bindings.
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
-        principal = os.environ.get("RECORDS_PRINCIPAL", "")
         ctx = ScoreContext(
             schema=WireSchema.from_openapi(schema)
             if api_version == 2
@@ -784,7 +781,6 @@ def _run_nightly(
             api_version=api_version,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url if api_version == 2 else None,
-            records_principal=principal,
             members=members_door_reader(url) if api_version == 1 else None,
         )
         return nightly(by_file, url=url, ctx=ctx)

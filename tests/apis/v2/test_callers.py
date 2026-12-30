@@ -7,9 +7,7 @@ from pydantic import SecretStr
 from starlette.requests import Request
 
 from dfo_apis.contract import code_rules
-from dfo_apis.datasets.admission.oidc import OidcRejected
-from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSource
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.v2.callers import (
     Tier,
     admit_operation,
@@ -20,13 +18,14 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.wire.caller import VERIFIED_VISITOR_LOG_FIELDS, address_key
 from tests.apis.v2.token_support import ADDRESS, GUEST, JTI, KID, install_signer
+from tests.service_accounts import granting, service_headers
 
 _SETTINGS = CallerSettings.model_construct(
     caller_principal=SecretStr("caller-secret"),
     caller_hmac_key=SecretStr("k"),
     trusted_proxy_hops=0,
 )
-_PRINCIPALS = Principals(header="x-dfo-principal", secrets=(("first-party", Grant.publish),))
+_PRINCIPALS = granting({"first-party": Grant.publish})
 
 
 def _request(headers: dict[str, str]) -> Request:
@@ -44,7 +43,7 @@ def _request(headers: dict[str, str]) -> Request:
 @pytest.mark.parametrize(
     ("headers", "tier"),
     [
-        ({"x-dfo-principal": "first-party"}, Tier.FIRST_PARTY),
+        (service_headers("first-party"), Tier.FIRST_PARTY),
         (
             {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32},
             Tier.SIGNED_IN,
@@ -134,7 +133,7 @@ def test_an_ipv6_caller_is_keyed_by_its_56(other: str, same: bool) -> None:
 def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_path, monkeypatch):
     headers = install_signer(tmp_path, monkeypatch)
     token = headers(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
-    request = _request({**token, "x-dfo-principal": "first-party"})
+    request = _request({**token, **service_headers("first-party")})
     caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
     assert (caller.tier, caller.subject, caller.count_keys) == (
         Tier.ANONYMOUS,
@@ -162,8 +161,8 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
 def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, monkeypatch):
     headers = install_signer(tmp_path, monkeypatch)
     requests = [
-        _request({"x-dfo-principal": "first-party"}),
-        _request({**headers(), "x-dfo-principal": "first-party"}),
+        _request(service_headers("first-party")),
+        _request({**headers(), **service_headers("first-party")}),
         _request(headers(tier="first-party", sub="website", scope="components")),
         _request(headers(tier="first-party", scope="components listed")),
     ]
@@ -180,7 +179,7 @@ def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, mon
 
 
 def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
-    relay = {**_STUDIO, "x-dfo-principal": "first-party", "x-dfo-end-caller": ADDRESS}
+    relay = {**_STUDIO, **service_headers("first-party"), "x-dfo-end-caller": ADDRESS}
     writer = component_caller(_request(relay), principals=_PRINCIPALS, caller=_SETTINGS)
     assert (writer.tier, writer.count_keys, writer.subject, writer.token) == (
         Tier.ANONYMOUS,
@@ -200,91 +199,35 @@ def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
         )
 
 
-_SERVICE = "site@dfo-test.iam.gserviceaccount.com"
-
-
-class _Verifier:
-    """A Google ID token verifier that accepts `good.id.token` as `_SERVICE`."""
-
-    def verified_email(self, token: str, *, audience: str) -> str:
-        if token != "good.id.token":
-            raise OidcRejected(reason="not a service token")
-        return _SERVICE
-
-
-_MODES = {
-    "secret": Principals(
-        header="x-dfo-principal",
-        secrets=(("live", Grant.refresh), ("pin", Grant.pin)),
-    ),
-    "account": Principals(
-        header="x-dfo-principal",
-        secrets=(("live", Grant.refresh),),
-        source=PrincipalSource.ACCOUNT,
-        accounts={Grant.refresh: frozenset({_SERVICE})},
-        audience="https://api.test",
-        verifier=_Verifier(),  # type: ignore[arg-type]  # a double of LiveOidcVerifier's one method
-    ),
-}
-_PINNED = Principals(
-    header="x-dfo-principal",
-    secrets=(),
-    source=PrincipalSource.ACCOUNT,
-    accounts={Grant.pin: frozenset({_SERVICE})},
-    audience="https://api.test",
-    verifier=_Verifier(),  # type: ignore[arg-type]  # a double of LiveOidcVerifier's one method
-)
-_PROOF = {
-    "secret": {"x-dfo-principal": "live"},
-    "account": {"x-dfo-service-token": "good.id.token"},
-}
 _RELAY = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
 
 
-@pytest.mark.parametrize("mode", list(_MODES))
 @pytest.mark.parametrize(
     ("headers", "code"),
     [
-        ("proof", None),
+        (service_headers("live"), None),
         ("proof-and-visitor", None),
         ({}, "unauthenticated"),
         ("visitor", "unauthenticated"),
         (_RELAY, "unauthenticated"),
-        ({"x-dfo-principal": "wrong"}, "unauthenticated"),
         ({"x-dfo-service-token": "other.id.token"}, "unauthenticated"),
+        ({"x-dfo-principal": "live"}, "unauthenticated"),
+        (service_headers("unlisted"), "forbidden"),
+        (service_headers("pin"), "forbidden"),
     ],
 )
-def test_a_first_party_operation_admits_only_the_refresh_proof_of_its_mode(
-    tmp_path, monkeypatch, mode, headers, code
+def test_a_first_party_operation_admits_only_an_account_with_the_refresh_grant(
+    tmp_path, monkeypatch, headers, code
 ):
+    principals = granting({"live": Grant.refresh, "pin": Grant.pin})
     token = install_signer(tmp_path, monkeypatch)()
-    sent = (
-        {
-            "proof": _PROOF[mode],
-            "proof-and-visitor": {**token, **_PROOF[mode]},
-            "visitor": token,
-        }.get(headers, headers)
-        if isinstance(headers, str)
-        else headers
-    )
-    request = _request(sent)
+    if isinstance(headers, str):
+        proof = service_headers("live") if headers == "proof-and-visitor" else {}
+        headers = {**token, **proof}
+    request = _request(headers)
     if code is None:
-        principal = admit_operation(request, principals=_MODES[mode])
-        assert Grant.refresh in principal.grants
+        assert Grant.refresh in admit_operation(request, principals=principals).grants
         return
     with pytest.raises(ProblemError) as refused:
-        admit_operation(request, principals=_MODES[mode])
+        admit_operation(request, principals=principals)
     assert refused.value.code == code
-
-
-@pytest.mark.parametrize(
-    ("principals", "headers"),
-    [
-        (_MODES["secret"], {"x-dfo-principal": "pin"}),
-        (_PINNED, {"x-dfo-service-token": "good.id.token"}),
-    ],
-    ids=["secret", "account"],
-)
-def test_a_proof_without_the_refresh_grant_is_forbidden(principals, headers):
-    with pytest.raises(ProblemError, match="forbidden"):
-        admit_operation(_request(headers), principals=principals)

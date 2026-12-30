@@ -750,10 +750,10 @@ def version_drawing(
 
 def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -> APIRouter:
     """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. It admits
-    a caller of `principals` with the `refresh` grant (`LIVE_REFRESH_PRINCIPAL`), which ai and
-    the website send, before the request is read, as every first-party operation does
-    (`service.first_party_route_class`). A request with no principal proof answers `401
-    unauthenticated` and a proof without the grant `403 forbidden`, whatever its query."""
+    a caller of `principals` with the `refresh` grant, which ai and the website hold, before the
+    request is read, as every first-party operation does (`service.first_party_route_class`). A
+    request that proves no service account answers `401 unauthenticated` and one without
+    the grant `403 forbidden`, whatever its query."""
     router = APIRouter(route_class=first_party_route_class(principals))
     site = PublicSiteSettings().public_site_url
 

@@ -1069,16 +1069,12 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
         return httpx.Response(200, json={"release": "r1"}, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(m.httpx, "get", get)
-    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
     m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2"]
     with pytest.raises(m._InfraError, match="release"):
         m._check_native_target("http://app", schema, "r2")
     with pytest.raises(m._InfraError, match="POST /v2/search/resolve"):
         m._check_native_target("http://app", {"paths": {}}, "r1")
-    monkeypatch.delenv("RECORDS_PRINCIPAL")
-    with pytest.raises(m._InfraError, match="RECORDS_PRINCIPAL"):
-        m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2", "http://app/v2"]
 
 
@@ -1128,7 +1124,7 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
             body = {"release": release.release_id}
         else:
             assert url == f"{prefix}/internal/datasets/records/{dataset}/members"
-            assert kwargs["headers"]["x-dfo-principal"] == "test-only"
+            assert kwargs["auth"] is m.apis_auth()
             status = member_status
             body = {"members": members, "served_count": len(members)}
         return httpx.Response(status, json=body, request=httpx.Request("GET", url))
@@ -1137,7 +1133,6 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         calls.append("score")
         return _empty_run()
 
-    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setattr(m, "_open_release", lambda: release)
     monkeypatch.setattr(m, "_connect", lambda project: FakeLangfuse())
