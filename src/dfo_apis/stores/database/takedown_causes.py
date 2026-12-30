@@ -4,10 +4,10 @@ closings that ended.
 
 An id is closed by a `withdrawal` row or by a `version_revocation` row. Here it is one text: a v2
 version by its `cv_`, a v1 one as `DATASET@VERSION` (`pair_name`). A takedown records a `Cause` for
-each id it closes (`record`). `rows` is the version named, or one that holds the same rows, and
-only a lift that names the id frees it (`free_rows`). `made_from` is one derived from it or cut
-from it, and a lift frees it once every block of its root is lifted (`free_made_from`).
-`takedown_closure.causes` tells the two apart.
+each id it closes (`record`). `rows` is the version named, or one that holds a withdrawn row, and
+`made_from` is one made from such a version. A lift frees the `made_from` ones once every block of
+their root is lifted, with the v2 versions whose rows are not all those of the root
+(`free_unnamed`). Any other `rows` one is freed only by a lift that names the id (`free_rows`).
 
 A freed id stays closed until a build issues it again. `freed_at` gives the time of the last lift
 for an id whose every cause is freed, by the database's own rule (`datasets.takedown_freed_at`),
@@ -27,7 +27,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database.dataset_blocks import SOURCE_CORRECTED
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Withdrawal, withdrawals_of
+from dfo_apis.stores.database.v2_versions import INHERITED, ROWS_PREFIX, Withdrawal, withdrawals_of
 
 type Why = Literal["rows", "made_from"]
 type State = Literal["closed", "freed", "public"]
@@ -144,15 +144,25 @@ def record(
     )
 
 
-def free_made_from(tx: Transaction, roots: Collection[str], *, freed_by: str, reason: str) -> None:
-    """Free each `made_from` cause of the `roots` that have a block and none that stands. A root is
-    blocked under its `cv_`, or for a v1 version under its dataset."""
+def free_unnamed(tx: Transaction, roots: Collection[str], *, freed_by: str, reason: str) -> None:
+    """Free what the takedowns of `roots` closed beside them, for each root that has a block and
+    none that stands: every id `made_from` one closed, and each v2 version that the run closed because
+    it holds a withdrawn source row (`v2_versions.ROWS_PREFIX`). One of those with equal rows to the
+    root's, or whose rows no digest tells, stays closed, since a build that gives it again gives the
+    withdrawn figures. A root is blocked under its `cv_`, or for a v1 version under its dataset."""
     tx.execute(
         "UPDATE datasets.takedown_cause c SET freed_at = clock_timestamp(), freed_by = %s, "
-        "free_reason = %s WHERE c.freed_at IS NULL AND c.why = 'made_from' AND c.root = ANY(%s) "
+        "free_reason = %s WHERE c.freed_at IS NULL AND c.root = ANY(%s) "
+        "AND (c.why = 'made_from' OR EXISTS (SELECT 1 FROM datasets.withdrawal w "
+        "JOIN datasets.v2_version v ON v.id = w.version_id WHERE w.version_id = c.closed "
+        "AND w.withdrawn_by = %s || c.root AND v.facts ->> 'rows_sha256' <> COALESCE("
+        "(SELECT r.facts ->> 'rows_sha256' FROM datasets.v2_version r WHERE r.id = c.root), "
+        "(SELECT o.frame_sha256 FROM datasets.version_record o "
+        "WHERE o.subject_id = split_part(c.root, '@', 1) "
+        "AND o.content_version = split_part(c.root, '@', 2))))) "
         "AND (SELECT bool_and(b.lifted_at IS NOT NULL) FROM datasets.dataset_block b "
         "WHERE c.root IN (b.version_id, b.dataset_id || '@' || b.version_id))",
-        (freed_by, reason, sorted(roots)),
+        (freed_by, reason, sorted(roots), ROWS_PREFIX),
     )
 
 
@@ -244,6 +254,16 @@ def closed_with(tx: Transaction, roots: Collection[str], datasets: Collection[st
         "UNION SELECT w.version_id FROM datasets.withdrawal w JOIN datasets.v2_version v "
         "ON v.id = w.version_id WHERE v.dataset_id = ANY(%s)",
         (named, named, sorted(datasets), sorted(datasets)),
+    )
+    return closed(tx, {cast(str, row["closed"]) for row in rows})
+
+
+def closed_by(tx: Transaction, root: str) -> set[str]:
+    """Every id closed now that the takedown of `root` closed, one without a cause included."""
+    rows = tx.fetch_all(
+        "SELECT closed FROM datasets.takedown_cause WHERE root = %s "
+        "UNION SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s)",
+        (root, [f"{prefix}{root}" for prefix in INHERITED]),
     )
     return closed(tx, {cast(str, row["closed"]) for row in rows})
 
@@ -356,10 +376,11 @@ __all__ = [
     "Why",
     "blocked_by",
     "closed",
+    "closed_by",
     "closed_with",
     "end",
-    "free_made_from",
     "free_rows",
+    "free_unnamed",
     "freed_at",
     "issued_again",
     "last_withdrawal",

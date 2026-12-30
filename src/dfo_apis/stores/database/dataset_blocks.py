@@ -85,10 +85,6 @@ class DatasetIds:
     names: NamesOf = _no_names
 
 
-type IdsOf = Callable[[Transaction, Collection[str]], Mapping[str, DatasetIds]]
-"""Reads the `DatasetIds` of each dataset it is given (`datasets.identities.dataset_ids`)."""
-
-
 _COLUMNS = "dataset_id, version_id, reason_code, set_by, set_at, lifted_at, lifted_by, lift_reason"
 
 
@@ -202,31 +198,6 @@ def add_names(
         ),
     )
     return sorted({cast(str, row["dataset_id"]) for row in rows})
-
-
-def would_block(
-    tx: Transaction, versions: Iterable[tuple[str, str]], *, closed_now: Collection[str] = ()
-) -> list[str]:
-    """The datasets `set_blocks` would write a row for if the (dataset, version) pairs of
-    `versions` were taken down now, `closed_now` being those the run would withdraw or revoke."""
-    rows = tx.fetch_all(
-        f"SELECT DISTINCT n.dataset_id FROM {_NAMED} "
-        "WHERE NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
-        "WHERE b.dataset_id = n.dataset_id AND b.version_id = n.version_id "
-        "AND (b.lifted_at IS NULL OR b.version_id <> ALL(%s))) ORDER BY n.dataset_id",
-        (*_columns(versions), sorted(closed_now)),
-    )
-    return [cast(str, row["dataset_id"]) for row in rows]
-
-
-def lifted_among(tx: Transaction, versions: Iterable[tuple[str, str]]) -> set[str]:
-    """The versions of the (dataset, version) pairs `versions` whose block was lifted."""
-    rows = tx.fetch_all(
-        f"SELECT version_id FROM datasets.dataset_block JOIN {_NAMED} "
-        "USING (dataset_id, version_id) WHERE lifted_at IS NOT NULL",
-        _columns(versions),
-    )
-    return {cast(str, row["version_id"]) for row in rows}
 
 
 # The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
@@ -369,6 +340,16 @@ def block_of_version(tx: Transaction, version_id: str) -> DatasetBlock | None:
     return None if row is None else _block(row)
 
 
+def blocks_of_version(tx: Transaction, version_id: str) -> list[DatasetBlock]:
+    """Every block that a takedown of `version_id` set, by dataset. Two v1 datasets can have the
+    same version, so its takedown under each sets one."""
+    rows = tx.fetch_all(
+        f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE version_id = %s ORDER BY dataset_id",
+        (version_id,),
+    )
+    return [_block(row) for row in rows]
+
+
 def import_blocks(
     tx: Transaction, dataset_id: str, *, also: Collection[str] = ()
 ) -> list[DatasetBlock]:
@@ -448,22 +429,20 @@ __all__ = [
     "BlockReason",
     "DatasetBlock",
     "DatasetIds",
-    "IdsOf",
     "add_names",
     "block_of_version",
     "blocked_datasets",
     "blocked_since",
     "blocks_of",
+    "blocks_of_version",
     "built_from",
     "ids_of",
     "import_blocks",
     "lift",
-    "lifted_among",
     "refused_among",
     "refusing_block",
     "set_blocks",
     "standing",
     "takedown_reason",
     "v2_pairs",
-    "would_block",
 ]

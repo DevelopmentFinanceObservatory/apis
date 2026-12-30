@@ -434,12 +434,12 @@ exhaustive = True
 layers =
     cli
     identity_snapshot
-    references | recipes | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files | reporter_verdicts | card_descriptions | withhold_rows
+    references | recipes | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale | excluded_versions | named_files | reporter_verdicts | card_descriptions | takedown_command
     cited_gate
     pin_migration
     job_budget
     upkeep
-    overlaps
+    takedown_reports
     reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
 
 [importlinter:contract:maintenance-recipes-layers]
@@ -969,13 +969,11 @@ ignore_imports =
     # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields
 
-[importlinter:contract:takedown-closure-layers]
-name = dfo_apis.stores.database: what a takedown closes reads the version map and never the reverse
+[importlinter:contract:takedown-records-layers]
+name = dfo_apis.stores.database: what a takedown reads of the version map, and never the reverse
 type = layers
 containers = dfo_apis.stores.database
 layers =
-    same_data
-    takedown_closure
     ops_proofs
     pinned_map
     withdrawals

@@ -72,15 +72,17 @@ _BY_MIGRATION = {
     "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
-        "api_versions",
+        "closed_by",
         "closed_with",
+        "free_unnamed",
         "get_withdrawal",
         "insert_purge",
         "insert_withdrawal",
+        "is_recorded",
+        "revoked_pairs",
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
-        "takedown_reason",
         "unpurged",
         "withdrawals_of",
     },
@@ -129,7 +131,7 @@ _BY_MIGRATION = {
 """The names that read a marker, by the module that uses them, which the check knows by the
 marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
 reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
+make (`amounts_check.py`), or when only a command that an operator runs on the serving image makes it (`closed_by`), or
 when it decides only whether a new version may be built
 (`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
 when an image without the read makes the same one in another module (`admission.py`,
@@ -150,11 +152,7 @@ _BY_STATEMENT = {
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
-        "datasets/serving/builds/takedown.py": {
-            "api_family",
-            "revoke_pairs",
-            "standing_versions",
-        },
+        "datasets/serving/builds/takedown.py": {"revoke_pairs"},
         "datasets/serving/reads/serve.py": {"write_version"},
     },
     "withdrawn_inputs_at_computed_addresses": {

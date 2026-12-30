@@ -267,6 +267,19 @@ LINEAGE_PREFIX = "lineage:"
 derived from: `lineage:<root cv>`, the version the takedown named. An operator's name never
 starts with it (`takedown.take_down` refuses one)."""
 
+ROWS_PREFIX = "rows:"
+"""The prefix of `withdrawn_by` on the withdrawal of a version that holds a source row withdrawn with
+another one (`takedown.withdraw_matches`): `rows:<root>`, the version the takedown named."""
+
+INHERITED = (LINEAGE_PREFIX, ROWS_PREFIX)
+"""The prefixes of a withdrawal that the takedown of another version brought."""
+
+
+def takedown_root(withdrawn_by: str) -> str | None:
+    """The version whose takedown brought a withdrawal, `None` for the version it named itself."""
+    prefix = next((each for each in INHERITED if withdrawn_by.startswith(each)), None)
+    return None if prefix is None else withdrawn_by.removeprefix(prefix)
+
 
 @dataclass(frozen=True)
 class Withdrawal:
@@ -1104,17 +1117,6 @@ def _clean_latest(column: str) -> str:
                SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = d.latest_version
            )
     )"""
-
-
-def api_latest(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, str]:
-    """The current version behind `/api` (`api_heads.api_latest`) of each of `dataset_ids` that
-    has one."""
-    rows = tx.fetch_all(
-        f"SELECT * FROM (SELECT n.id, {api_heads.api_latest('n.id')} AS latest "
-        "FROM unnest(%s::text[]) AS n(id)) AS read WHERE latest IS NOT NULL",
-        (sorted(dataset_ids),),
-    )
-    return {cast(str, row["id"]): cast(str, row["latest"]) for row in rows}
 
 
 _BLOCKED_DATASETS = f"""
@@ -2211,9 +2213,8 @@ _INPUT_OF_LIVE_DERIVE = (
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
 # version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet),
-# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what its rows were
-# and what it was made of, by which a repeat of the takedown finds what still has the figures
-# (`takedown_closure.standing_versions`).
+# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what it was made of,
+# by which a repeat of the takedown finds what is made from it (`takedown.take_down`).
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "

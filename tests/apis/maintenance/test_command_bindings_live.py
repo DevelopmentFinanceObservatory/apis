@@ -98,17 +98,12 @@ COMMANDS: dict[str, Run | str] = {
     "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run(
-        f"{{kept}} --reason test --serving {_COMMIT} --dry-run",
-        exits=4,
-        because="the seeded definition has a graph role with no v2 form, so its v2 id is not known",
+        f"{{kept}} --reason test --rows variable=SV --serving {_COMMIT} --dry-run",
+        exits=1,
+        because="no row of the kept version is one of those",
     ),
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
-    ),
-    "admin withhold-rows": Run(
-        f"cv_{'9' * 32} --rows variable=SV --by test --apply",
-        exits=1,
-        because="no block of the version stands",
     ),
     "admin list-excluded-versions": Run(),
     "admin mark-stale": Run("--all --before {now}"),

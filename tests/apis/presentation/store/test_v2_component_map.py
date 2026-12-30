@@ -29,7 +29,6 @@ from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
-from dfo_apis.presentation.shares.withdrawn_cards import find_drawings
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -1690,15 +1689,13 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     (item,) = first.json()["items"]
     assert saved_frame_read(item["payload"]["rows"]) == (1.0, saved[1])
 
-    # The card has no version on `/v2`, and a takedown of its input finds and closes it.
+    # The card has no version on `/v2`, and a takedown of its input closes it.
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     assert not _same_frame(store, selected, record.stored_intent["frame_ref"])
     with pytest.raises(ProblemError) as refused:
         saved_drawing(store=presentation, component_id=selected.id, revision=1, runtime=rig.runtime)
     assert refused.value.code == "component_withdrawn"
-    found = find_drawings(presentation, {saved}, datasets={saved[0]})
-    assert found.components == {saved: {_CARD}}
 
 
 @pytest.mark.live
