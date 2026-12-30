@@ -1,15 +1,13 @@
-"""Contract tests for the omission reason vocabulary and SSE
-wire shape, so `website` can build `types.ts` against a fixture. Payloads use
-the real constructors, app entry points, and encoder.
+"""Contract tests for the omission reason vocabulary and wire
+shape, so `website` can build `types.ts` against a fixture. Payloads use
+the real constructors, app entry points, and serializer.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import threading
 import time
-import types
 from typing import get_args
 from unittest.mock import patch
 
@@ -20,15 +18,17 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.models.spec.observations import omitted_observations
+from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from search.engine import enrichment
 from search.engine.codes import WARNING_CODES
-from search.engine.core import resolve_events
-from search.engine.events import ObservationsEvent, serialize_sse
+from search.engine.core import resolve_async
+from search.engine.region.observations import dispatch
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import parse_sse
+from tests.apis.search.test_observations_e2e_buffered_sse import (
+    _IND_OBS,
+    _india_materialise_double,
+)
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
@@ -97,18 +97,13 @@ def test_every_reason_forces_series_empty_total_zero_truncated_false():
 
 
 # ---------------------------------------------------------------------------
-# 3. Field-by-field wire capture: the real ObservationsEvent, through the
-#    real serialize_sse encoder the app uses for every SSE frame.
+# 3. Field-by-field wire capture: the payload a Spec carries, through its
+#    real serializer.
 # ---------------------------------------------------------------------------
 
 
-def _captured_frame(observations, *, spec_id: str = "s-contract") -> dict:
-    event = ObservationsEvent(spec_id=spec_id, observations=observations)
-    frame = serialize_sse(event)
-    assert frame.startswith("event: observations\ndata: ")
-    assert frame.endswith("\n\n")
-    data_line = frame.split("\n", 1)[1][len("data: ") :].rstrip("\n")
-    return json.loads(data_line)
+def _captured(observations: SpecObservations) -> dict:
+    return json.loads(observations.model_dump_json(exclude_none=True))
 
 
 def test_preview_too_large_wire_shape_field_by_field():
@@ -120,30 +115,26 @@ def test_preview_too_large_wire_shape_field_by_field():
         pairs=126,
         cap=120,
     )
-    payload = _captured_frame(observations)
+    payload = _captured(observations)
     assert payload == {
-        "kind": "observations",
-        "spec_id": "s-contract",
-        "observations": {
-            "series": [],
-            "total_obs": 0,
-            "truncated": False,
-            "omitted": {
-                "reason": "observations_preview_too_large",
-                "message": (
-                    "This selection has 126 series, above the 120 the preview fetches. "
-                    "Narrow the query."
-                ),
-                "pairs": 126,
-                "cap": 120,
-            },
+        "series": [],
+        "total_obs": 0,
+        "truncated": False,
+        "omitted": {
+            "reason": "observations_preview_too_large",
+            "message": (
+                "This selection has 126 series, above the 120 the preview fetches. "
+                "Narrow the query."
+            ),
+            "pairs": 126,
+            "cap": 120,
         },
     }
     # Unset counts are absent from the serialized payload, not null.
-    assert "dispatched" not in payload["observations"]["omitted"]
-    assert "empty" not in payload["observations"]["omitted"]
-    assert "hard_failed" not in payload["observations"]["omitted"]
-    assert "facet_rejected" not in payload["observations"]["omitted"]
+    assert "dispatched" not in payload["omitted"]
+    assert "empty" not in payload["omitted"]
+    assert "hard_failed" not in payload["omitted"]
+    assert "facet_rejected" not in payload["omitted"]
 
 
 def test_no_points_wire_shape_field_by_field():
@@ -155,29 +146,25 @@ def test_no_points_wire_shape_field_by_field():
         hard_failed=0,
         facet_rejected=2,
     )
-    payload = _captured_frame(observations)
+    payload = _captured(observations)
     assert payload == {
-        "kind": "observations",
-        "spec_id": "s-contract",
-        "observations": {
-            "series": [],
-            "total_obs": 0,
-            "truncated": False,
-            "omitted": {
-                "reason": "observations_no_points",
-                "message": "153 observations are recorded but none returned in the preview.",
-                "dispatched": 5,
-                "empty": 3,
-                "hard_failed": 0,
-                "facet_rejected": 2,
-            },
+        "series": [],
+        "total_obs": 0,
+        "truncated": False,
+        "omitted": {
+            "reason": "observations_no_points",
+            "message": "153 observations are recorded but none returned in the preview.",
+            "dispatched": 5,
+            "empty": 3,
+            "hard_failed": 0,
+            "facet_rejected": 2,
         },
     }
-    assert "pairs" not in payload["observations"]["omitted"]
-    assert "cap" not in payload["observations"]["omitted"]
+    assert "pairs" not in payload["omitted"]
+    assert "cap" not in payload["omitted"]
 
 
-def test_omitted_payload_round_trips_through_observationsevent():
+def test_omitted_payload_round_trips():
     for reason, kwargs in (
         (OBSERVATIONS_PREVIEW_TOO_LARGE, {"pairs": 126, "cap": 120}),
         (
@@ -186,107 +173,65 @@ def test_omitted_payload_round_trips_through_observationsevent():
         ),
     ):
         observations = omitted_observations(reason, "msg", **kwargs)
-        event = ObservationsEvent(spec_id="s-roundtrip", observations=observations)
-        frame = serialize_sse(event)
-        data_line = frame.split("\n", 1)[1][len("data: ") :].rstrip("\n")
-        rebuilt = ObservationsEvent.model_validate_json(data_line)
-        assert rebuilt.observations.omitted == observations.omitted
-        assert rebuilt.observations.series == []
-        assert rebuilt.observations.total_obs == 0
-        assert rebuilt.observations.truncated is False
+        rebuilt = SpecObservations.model_validate_json(
+            observations.model_dump_json(exclude_none=True)
+        )
+        assert rebuilt.omitted == observations.omitted
+        assert rebuilt.series == []
+        assert rebuilt.total_obs == 0
+        assert rebuilt.truncated is False
 
 
 # ---------------------------------------------------------------------------
-# 4. The always-emitted invariant, at the contract level: driven through the
-#    real pipeline (resolve_events), not a hand-built RegionResult. A
-#    definite spec that requested observations must carry exactly one
-#    ObservationsEvent even when the fetch itself never returns before the
-#    request deadline.
+# 4. The always-stated invariant, at the contract level: driven through the
+#    real pipeline (resolve_async), not a hand-built RegionResult. A definite
+#    spec that requested observations states why it has none, even when the
+#    read runs past the request deadline.
 # ---------------------------------------------------------------------------
 
 
-def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
-    monkeypatch, search_settings
-):
-    """Through the real pipeline, a timed-out observation fetch emits one
-    `ObservationsEvent` before `done`.
+def test_a_preview_past_the_deadline_states_its_omission_through_the_real_pipeline(monkeypatch):
+    """The answer stands with its definite Spec, whose preview read past the request deadline
+    states the timeout in `observations.omitted` and in one warning.
 
-    The resolve stages run on the real clock under the default deadline, so the
-    leg always commits its definite Spec. The trailing-enrichment clock reads one
-    request timeout ahead, so the observation fetch, held until the stream ends,
-    is past the request deadline when the stream first checks it.
-    """
-    released = threading.Event()
+    The resolve stages run under the default deadline. The preview read alone runs with one
+    that has passed."""
+    read = dispatch._build_observations
 
-    def _held_observations_events(*args, **kwargs):
-        released.wait(timeout=30)
-        raise AssertionError("should have been cancelled by the request deadline")
+    def _late(*args, **kwargs):
+        return read(*args, **{**kwargs, "deadline": time.monotonic() - 1})
 
-    # Hold the trailing read alone. The answer phase's own read of the same preview, which
-    # states the immediate response's facets, runs as usual.
-    monkeypatch.setattr(
-        "search.engine.region.observations.dispatch._observations_events",
-        _held_observations_events,
-    )
-    timeout_s = search_settings().request_timeout_s
-    monkeypatch.setattr(
-        enrichment,
-        "time",
-        types.SimpleNamespace(monotonic=lambda: time.monotonic() + timeout_s),
-    )
-
-    async def _body():
-        try:
-            return [
-                ev
-                async for ev in resolve_events(
-                    ResolveRequest(
-                        input=RawTextInput(query="total population India"),
-                        response_options=ResolveOptions(include_observations=True),
-                    ),
-                    identity_version="spec1",
-                    graph=FakeGraph(),
-                    llm=FakeLLM(),
-                    sdmx=FakeSdmxClient(),
-                    stream_slot_options=True,
-                )
-            ]
-        finally:
-            # Free the worker thread before `asyncio.run` waits for its executor.
-            released.set()
+    monkeypatch.setattr(dispatch, "_build_observations", _late)
+    materialise_graph, materialise_sdmx = _india_materialise_double()
 
     with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-        events = asyncio.run(_body())
+        response = asyncio.run(
+            resolve_async(
+                ResolveRequest(
+                    input=RawTextInput(query="total population India"),
+                    response_options=ResolveOptions(include_observations=True),
+                ),
+                identity_version="spec1",
+                graph=FakeGraph(obs=_IND_OBS),
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(),
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+            )
+        )
 
-    kinds = [e.kind for e in events]
-    assert kinds.count("response") == 1
-    assert kinds.count("done") == 1
-    obs_events = [e for e in events if e.kind == "observations"]
-    assert len(obs_events) == 1, (
-        f"expected exactly one ObservationsEvent for the definite, "
-        f"observations-requesting spec, even on deadline; got {len(obs_events)} "
-        f"among event kinds {kinds}"
-    )
-    (obs_event,) = obs_events
-    assert obs_event.observations.omitted is not None
-    assert obs_event.observations.omitted.reason == OBSERVATIONS_TIMED_OUT
-    assert obs_event.observations.series == []
-    assert obs_event.observations.total_obs == 0
-    assert obs_event.observations.truncated is False
+    (part,) = response.parts
+    observations = part.spec.resolved.observations
+    assert observations is not None
+    assert observations.omitted is not None
+    assert observations.omitted.reason == OBSERVATIONS_TIMED_OUT
+    assert observations.series == []
+    assert observations.total_obs == 0
+    assert observations.truncated is False
+    warnings = [*response.diagnostics.warnings, *part.warnings]
+    assert [w.code for w in warnings].count(OBSERVATIONS_TIMED_OUT) == 1
 
-    response_idx = kinds.index("response")
-    done_idx = kinds.index("done")
-    obs_idx = kinds.index("observations")
-    assert response_idx < obs_idx < done_idx
-
-    done_event = events[done_idx]
-    assert any(w.code == OBSERVATIONS_TIMED_OUT for w in done_event.warnings)
-
-    # The same synthesized event, captured through the real wire encoder --
-    # ties this pipeline-level proof back to the field-by-field pin above.
-    frame = serialize_sse(obs_event)
-    frames = parse_sse(frame)
-    ((sse_kind, sse_payload),) = frames
-    assert sse_kind == "observations"
-    assert sse_payload["observations"]["omitted"]["reason"] == "observations_timed_out"
-    assert sse_payload["observations"]["series"] == []
+    (sent,) = json.loads(response.model_dump_json())["parts"]
+    preview = sent["spec"]["resolved"]["observations"]
+    assert preview["omitted"]["reason"] == "observations_timed_out"
+    assert preview["series"] == []

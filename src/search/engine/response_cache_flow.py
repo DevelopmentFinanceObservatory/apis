@@ -7,11 +7,9 @@ layer 2, preventing a lease-order cycle.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import zlib
-from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
-from contextlib import aclosing
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal
@@ -45,23 +43,17 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
-from search.engine.enrichment import stream_place_options
 from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
+from search.engine.events import DoneEvent, Event, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
 from search.engine.response_cache_keys import (
-    StoredBundle,
-    from_bundle,
     from_entry,
     interpreted_key,
-    is_bundle_storable,
     is_storable,
     layer1_key,
     parsed_key,
-    refresh_response,
     scope_document,
-    to_bundle,
     to_entry,
 )
 
@@ -69,13 +61,6 @@ if TYPE_CHECKING:
     from search.engine.entry.interpreted import InterpretedRequest
 
 logger = logging.getLogger(__name__)
-
-type ReplayedPlaceOptions = Callable[
-    [ResolveResponse], Sequence[asyncio.Task[list[PlaceOptionsEvent]]]
-]
-"""Launches the place-options tasks a fresh run of a response launches
-(`place_options.replayed_place_options`, with the request's clients bound)."""
-
 
 MAX_PLAIN_ENTRY_BYTES = 8 * 1024 * 1024
 """The largest answer the response cache stores, in bytes before compression: what one hit
@@ -98,8 +83,7 @@ class _Final:
     it under (`CacheScope._finalise`): why it may not be stored, None when it may, and the
     timeout and degraded-leg status of this run or the leader it followed."""
 
-    # The response, or a bundle's recorded events from `response` to `done`.
-    entry: ResolveResponse | tuple[Event, ...]
+    response: ResolveResponse
     refused: NotStored | None
     timed_out: bool
     degraded_leg: bool
@@ -110,9 +94,7 @@ class _Final:
     def encoded(self) -> tuple[bytes, int]:
         """The entry's bytes and size, encoded once for both layers. The durable memo stores
         these bytes."""
-        if isinstance(self.entry, tuple):
-            return to_bundle(self.entry, row_identities=self.row_identities)
-        return to_entry(self.entry, row_identities=self.row_identities)
+        return to_entry(self.response, row_identities=self.row_identities)
 
     @cached_property
     def compressed(self) -> bytes:
@@ -177,13 +159,8 @@ class CacheScope:
     """One request's access to the two-layer response cache.
 
     `active` is fixed at construction. Inactive methods return `None`. A raw-text or
-    parsed request is active when the cache is enabled. A request that streams trailing
-    events (`trailing`) stores its event bundle: the `response` event, the slot-options and
-    observations events and the `done` event, published when `done` arrives (`observe`).
-    Place options stay out of it. They run on a best-effort budget and the options cache
-    keeps them, so a hit runs them again (`hit_events`). Any other request stores its
-    response at the `response` event. A hit sends either entry through `hit_events`. A follower of an in-flight streamed leader
-    therefore waits for the leader's `done` before it sends anything.
+    parsed request is active when the cache is enabled. It stores its response, taken at the
+    `ResponseEvent` (`observe`), and a hit sends it through `hit_events`.
     The generation stamp is read once and sets both the key
     and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
     `binder` is the binder the request was routed to. Its name and model join the key,
@@ -207,7 +184,8 @@ class CacheScope:
     coverage service again. The revision of the conversion catalogue and the
     build and UN System setting of the origin catalogue the request bound join the scope
     too, so an answer computed under one catalogue is never served once another is live.
-    A request without trailing events publishes layer 2 at `response` and layer 1 at `done`. Cache clearing belongs to app wiring.
+    Layer 2 is published at the `ResponseEvent` and layer 1 at the `DoneEvent`. Cache clearing
+    belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
     stores its answer only when that reader read it (`note_reader`), and so does the durable
     memo. Layer 2 keys a reading on the reader that made it (`lookup_interpreted`). A
@@ -240,7 +218,6 @@ class CacheScope:
         max_candidates: int,
         seam_default: bool,
         coverage: CoverageSnapshot,
-        trailing: bool,
         skills_index_incomplete: bool,
         mixer_verified: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
@@ -280,7 +257,6 @@ class CacheScope:
                 self.active = self._local = False
                 durable = None
         self._build_commit = build_commit
-        self._bundle = trailing
         # Read once, so the key and the stored bytes agree.
         self._row_identities = cache is not None and cache.row_identities
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
@@ -305,7 +281,6 @@ class CacheScope:
                 conversion_catalogue=conversion.revision if conversion is not None else None,
                 origin_catalogue=origin.build_id,
                 un_system_enabled=origin.un_system_enabled,
-                bundle=trailing,
                 studio_routing=studio_routing,
                 row_identities=self._row_identities,
                 profile=answer_profile.current(),
@@ -347,15 +322,10 @@ class CacheScope:
         self._keyed_texts: frozenset[str] = frozenset()
         self._timed_out = False
         self._degraded_leg = False
-        self._trailing_incomplete = False
         self._served_timed_out = False
         self._served_degraded_leg = False
         self._served_storable = True
         self._catalogue_drift = False
-        # Events from `response` on, while this request records its bundle.
-        self._recorded: list[Event] = []
-        # The stored bundle a hit replays.
-        self._replay: StoredBundle | None = None
         # The entry both layers publish and its verdict, taken once its bytes are final
         # (`_finalise`).
         self._final: _Final | None = None
@@ -445,7 +415,6 @@ class CacheScope:
                 try:
                     hit = self._hit(value, query=query)
                 except (ValueError, TypeError, IndexError, AssertionError):
-                    self._replay = None
                     self._outcome = "miss"
                     self.durable.invalid_answer()
                     logger.warning("Invalid memo entry, resolving afresh")
@@ -596,21 +565,11 @@ class CacheScope:
             step="response_cache_layer2",
         )
 
-    def note_health(
-        self,
-        *,
-        timed_out: bool = False,
-        degraded_leg: bool = False,
-        trailing_incomplete: bool = False,
-    ) -> None:
-        """Accumulate timeout, degraded-leg and trailing-loss flags; each stays true once set.
-
-        `trailing_incomplete` marks a stream that dropped a slot-options or observations
-        event (`enrichment._stream_slot_options`). Its bundle is not stored. No flag reaches
-        the wire."""
+    def note_health(self, *, timed_out: bool = False, degraded_leg: bool = False) -> None:
+        """Accumulate the timeout and degraded-leg flags. Each stays true once set. Neither
+        reaches the wire."""
         self._timed_out = self._timed_out or timed_out
         self._degraded_leg = self._degraded_leg or degraded_leg
-        self._trailing_incomplete = self._trailing_incomplete or trailing_incomplete
 
     @property
     def served_unstored(self) -> bool:
@@ -618,15 +577,12 @@ class CacheScope:
         return not self._served_storable
 
     async def observe(self, event: Event) -> None:
-        """Take one event of the live stream. Publish the answer once it is complete.
+        """Take one event of the run. Publish the answer once it is complete.
 
-        A request without trailing events publishes its response to layer 2 at `response` and
-        to layer 1 at `done`. A bundle request records events from `response` on, leaving out place
-        options, which a hit runs again. Its bundle is complete only at `done`, where it
-        publishes layer 2, then layer 1. The entry and its storability verdict are taken
-        once, where the entry's bytes are final, `response` or a bundle's `done`, whether or
-        not the request has a lease there (`_finalise`), and both layers publish that one
-        value.
+        The response is published to layer 2 at the `ResponseEvent` and to layer 1 at the
+        `DoneEvent`. The entry and its storability verdict are taken once, at the
+        `ResponseEvent`, whether or not the request has a lease there (`_finalise`), and both
+        layers publish that one value.
 
         Followers always receive the answer, even when `is_storable` rejects it; that
         verdict controls storage, not delivery. Fresh runs use `note_health`. Hits include
@@ -642,34 +598,21 @@ class CacheScope:
             )
         if self.durable is not None and isinstance(event, DoneEvent):
             self.note_health(timed_out=event.timed_out, degraded_leg=event.degraded_leg)
-        if not self._bundle:
-            if isinstance(event, ResponseEvent):
-                self._final = self._finalise(event.response)
-                await self._publish(layer=2, final=self._final)
-            elif isinstance(event, DoneEvent) and self._final is not None:
-                await self._publish(layer=1, final=self._final)
-            return
-        if (
-            self.active
-            and not isinstance(event, PlaceOptionsEvent)
-            and (isinstance(event, ResponseEvent) or self._recorded)
-        ):
-            self._recorded.append(event)
-        if isinstance(event, DoneEvent):
-            self._final = self._finalise(tuple(self._recorded))
+        if isinstance(event, ResponseEvent):
+            self._final = self._finalise(event.response)
             await self._publish(layer=2, final=self._final)
+        elif isinstance(event, DoneEvent) and self._final is not None:
             await self._publish(layer=1, final=self._final)
 
-    def _finalise(self, entry: ResolveResponse | tuple[Event, ...]) -> _Final:
-        """`entry` with the verdict both layers publish it under, taken where its bytes are
-        final (`observe`): storable when it has no fallback, no read cut, a stored verdict
-        that allows it where it served a hit, and passes the entry's checks
-        (`is_storable`, `is_bundle_storable`). A check that raises is logged and stores nothing. An
+    def _finalise(self, response: ResolveResponse) -> _Final:
+        """`response` with the verdict both layers publish it under: storable when it has no
+        fallback, no read cut, a stored verdict that allows it where it served a hit, and
+        passes `is_storable`. A check that raises is logged and stores nothing. An
         inactive scope judges nothing."""
         timed_out = self._timed_out or self._served_timed_out
         degraded_leg = self._degraded_leg or self._served_degraded_leg
         final = _Final(
-            entry,
+            response,
             refused="not_cacheable",
             timed_out=timed_out,
             degraded_leg=degraded_leg,
@@ -682,38 +625,24 @@ class CacheScope:
                 not self._fallbacks.reasons
                 and not self._request_reads.cut
                 and self._served_storable
-                and self._storable(entry)
+                and is_storable(
+                    response,
+                    timed_out=self._timed_out,
+                    degraded_leg=self._degraded_leg,
+                    refused_at_build=self._refused_at_build,
+                    skills_index_incomplete=self._skills_index_incomplete,
+                )
             )
         except Exception:
             logger.exception("response cache verdict failed; serving the fresh answer uncached")
             return final
         if storable:
             return replace(final, refused=None)
-        done = entry[-1] if isinstance(entry, tuple) else None
-        if timed_out or (isinstance(done, DoneEvent) and done.timed_out):
+        if timed_out:
             return replace(final, refused="timed_out")
         if degraded_leg:
             return replace(final, refused="degraded_leg")
         return replace(final, refused="read_cut") if self._request_reads.cut else final
-
-    def _storable(self, entry: ResolveResponse | tuple[Event, ...]) -> bool:
-        """Whether `entry` may be stored (`is_bundle_storable`, `is_storable`)."""
-        if isinstance(entry, tuple):
-            return is_bundle_storable(
-                entry,
-                timed_out=self._timed_out,
-                degraded_leg=self._degraded_leg,
-                trailing_incomplete=self._trailing_incomplete,
-                refused_at_build=self._refused_at_build,
-                skills_index_incomplete=self._skills_index_incomplete,
-            )
-        return is_storable(
-            entry,
-            timed_out=self._timed_out,
-            degraded_leg=self._degraded_leg,
-            refused_at_build=self._refused_at_build,
-            skills_index_incomplete=self._skills_index_incomplete,
-        )
 
     def _can_share(self) -> bool:
         """A flight cannot cross a purge or a change in database availability."""
@@ -757,7 +686,6 @@ class CacheScope:
                 and not self._fallbacks.reasons
                 and not self._timed_out
                 and not self._degraded_leg
-                and not self._trailing_incomplete
             ):
                 answer = final.encoded[0]
             await self.durable.publish(answer)
@@ -845,16 +773,6 @@ class CacheScope:
         step: str,
     ) -> ResolveResponse:
         elapsed = now_ms() - self._start_ms
-        if self._bundle:
-            self._replay = from_bundle(entry)
-            return refresh_response(
-                self._replay.response.response,
-                query=query,
-                extract_skipped=extract_skipped,
-                start_ms=self._start_ms,
-                llm_usage=llm_usage,
-                timing_by_step={step: elapsed},
-            )
         return from_entry(
             entry,
             query=query,
@@ -864,58 +782,28 @@ class CacheScope:
             timing_by_step={step: elapsed},
         )
 
-    async def hit_events(
-        self,
-        response: ResolveResponse,
-        *,
-        start_ms: int,
-        llm_usage: dict | None = None,
-        place_options: ReplayedPlaceOptions | None = None,
-        route_frame: bool = False,
-    ) -> AsyncGenerator[Event]:
+    def hit_events(self, response: ResolveResponse, *, offers_route: bool = False) -> list[Event]:
         """The events a cache hit sends for the `response` a lookup returned.
 
-        With `route_frame`, a response whose route offers Studio is preceded by the `route`
-        event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
-        the live route decision and reuses any route event already sent.
+        With `offers_route`, a response whose route offers Studio is preceded by the
+        `RouteEvent` a fresh run sends before it. Layer 1 sets it. Layer 2 runs after the
+        live route decision and reuses any route event already sent.
 
-        The `response` and `done` events are fresh (trace id, timing, usage). A bundle hit
-        sends the stored slot-options and observations events after `response`, then the
-        place options a fresh run streams, launched by `place_options` and awaited under
-        the place-options budget (`enrichment.stream_place_options`), and keeps the stored
-        `done` event's warnings and late departures. Any other hit sends `response` and
-        `done` alone. `place_options` is `None` when the request streams no place options.
-
-        A follower's `done` reports its leader's timeout and degraded-leg verdicts. A stored
-        layer-1 or layer-2 hit has no leader and reports neither, and neither applies: no
-        layer stores a timed-out or degraded answer (`is_storable`).
+        A follower's `DoneEvent` reports its leader's timeout and degraded-leg verdicts. A
+        stored layer-1 or layer-2 hit has no leader and reports neither, and neither applies:
+        no layer stores a timed-out or degraded answer (`is_storable`).
         """
         route = response.route
-        if route_frame and route is not None and route.mode == "offer":
-            yield RouteEvent.of(route, trace_id=response.diagnostics.trace_id)
-        replayed = ResponseEvent(response=response)
-        yield replayed
-        if self._replay is not None:
-            for event in self._replay.trailing:
-                yield event
-            if place_options is not None:
-                async with aclosing(
-                    stream_place_options(place_options(response), deadline=self._deadline)
-                ) as streamed:
-                    async for event in streamed:
-                        yield event
-        _, done_event = _terminal_events(
-            response,
-            start_ms=start_ms,
-            llm_usage=llm_usage,
-            timed_out=self._served_timed_out,
-            degraded_leg=self._served_degraded_leg,
+        offer = (
+            [RouteEvent.of(route, trace_id=response.diagnostics.trace_id)]
+            if offers_route and route is not None and route.mode == "offer"
+            else []
         )
-        if self._replay is not None:
-            done_event = done_event.model_copy(
-                update={
-                    "warnings": self._replay.warnings,
-                    "late_departures": self._replay.late_departures,
-                }
-            )
-        yield done_event
+        return [
+            *offer,
+            *_terminal_events(
+                response,
+                timed_out=self._served_timed_out,
+                degraded_leg=self._served_degraded_leg,
+            ),
+        ]

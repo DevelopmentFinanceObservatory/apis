@@ -40,16 +40,8 @@ from dfo_apis.search.families.values.walked_members import (
     canonical_pin_bindings,
     sole_shared_value,
 )
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.request import (
     Operation,
-)
-from dfo_apis.search.models.spec.observations import (
-    SpecObservations,
-    omitted_observations,
 )
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
@@ -102,19 +94,6 @@ from search.engine.region.state import (
 )
 
 logger = logging.getLogger(__name__)
-
-_UNIT_CHECK_NOT_PROBED: tuple[SpecObservations, Warning | None] = (
-    omitted_observations(
-        OBSERVATIONS_NOTHING_TO_PROBE,
-        "the observation preview was not fetched: this candidate carries no data to "
-        "check the requested unit against.",
-    ),
-    None,
-)
-"""The preview a streamed bound-unit survivor states when it is a flagged-unavailable
-carrier (`available_at_place is False`), which holds no data to read
-(`candidate_collapse._assemble_definite`). It carries a real, omitted `SpecObservations`, the
-form `_build_observations` returns."""
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@ Candidates come first, where the status rule offers readings beside the elected 
 (`candidates.resolve_candidates`). Else the elected shape's read answers: no data or
 unsupported (`_no_data_answer`), or grounding (`_ground_elected_answer`) and the definite
 Spec (`_assemble_definite_answer`). A bound unit is checked before grounding. Assembly
-builds the Spec, applies no-data carve-outs, and attaches buffered or streamed options
+builds the Spec, applies no-data carve-outs, and attaches options
 and observations.
 """
 
@@ -15,7 +15,6 @@ import asyncio
 import dataclasses
 import functools
 import logging
-from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 from dfo_apis.search.families.values.measure_election import (
@@ -93,20 +92,19 @@ from dfo_apis.search.runtime.errors import (
     raise_if,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
 )
-from search.engine.envelope import _emit_step, now_ms
+from search.engine.envelope import now_ms
 from search.engine.region.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
 )
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.candidates import resolve_candidates
-from search.engine.region.composite_answer import ComponentReads, CompositeRelaunch
+from search.engine.region.composite_answer import ComponentReads, CompositePreview
 from search.engine.region.convertibility import (
     composite_omission_departure,
     conversion_period_departure,
@@ -200,9 +198,6 @@ from search.engine.region.phase_shared import (
     withdraw_typed_unit,
 )
 from search.engine.region.place_roles import request_named_groups
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
 from search.engine.region.reading import (
     ReadingDecision,
     ReadScope,
@@ -217,7 +212,6 @@ from search.engine.region.related_read import (
     start_answer_related_read,
     with_related,
 )
-from search.engine.region.relaunch import _relaunch_place_options, _relaunch_slot_options
 from search.engine.region.requirements import (
     answer_terms,
     record_headline,
@@ -246,7 +240,6 @@ from search.engine.region.state import (
     whole_totals_as_read,
 )
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
-from search.engine.region.un_system import member_labels
 from search.engine.region.unshown_reads import (
     reads_preview_early,
     shows_preview,
@@ -887,12 +880,6 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     state.identity_entities = identity_entities
 
     state.timing["answer"] = now_ms() - t0
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "answer",
-        ms=state.timing["answer"],
-    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -905,10 +892,9 @@ class _DefiniteSetup:
     probe_role_entities: dict[str, list[str]]
     flat_probe_entities: list[str]
     role_axis_facts: list[RoleAxisFactInput]
-    # What the answer's preview reads, buffered or streamed (`dispatch.PreviewRead`).
+    # What the answer's preview reads (`dispatch.PreviewRead`).
     preview: PreviewRead
-    entity_task: asyncio.Task[tuple[list[EntityOptions], list[EntityOptions], Warning | None]]
-    slot_options_raw: list[SlotOptions]
+    entity_task: asyncio.Task[tuple[list[EntityOptions], Warning | None]]
     facet_probe: FacetProbe
     t0: int
     # The facets the answer's identity binds (`_answer_facet_bindings`), None when it binds
@@ -917,7 +903,7 @@ class _DefiniteSetup:
     # The answer's served test for counting options in memory. None for a subject-place
     # family (`option_coverage.role_served_filter`).
     served_filter: RoleServedFilter | None = None
-    # What `slot_options_raw` was counted from (`option_coverage.option_axis_facts`).
+    # What the counted menus were counted from (`option_coverage.option_axis_facts`).
     option_axis_facts: tuple[OptionServedFact, ...] = ()
 
     @property
@@ -965,8 +951,7 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
     # Bulk reads apply only to a plural, defaulted country scope. Single-place scopes use
     # the per-pair path.
     bulk_scope = bulk_scope_for(state.place, mat_result, sdmx=state.sdmx)
-    # Entity options have no bound-unit gate, so launch them immediately. Their raw
-    # values feed relaunch. Shared role-axis facts keep options and Spec aligned.
+    # Entity options have no bound-unit gate, so launch them immediately. Shared role-axis facts keep options and Spec aligned.
     t0 = now_ms()
     role_axis_facts = role_axis_facts_for_materialised(
         mat_result, shape=state.shape_draft, plan=state.elected_plan
@@ -1015,7 +1000,6 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         role_axis_facts=role_axis_facts,
         preview=preview,
         entity_task=entity_task,
-        slot_options_raw=state.slot_options,
         facet_probe=_answer_facet_probe(state, mat_result, probe_role_entities),
         t0=t0,
         facet_bindings=facet_bindings,
@@ -1058,7 +1042,7 @@ def _preview_reader(state: ResolveState, read: PreviewRead) -> PreviewReader:
 async def _fetch_definite_observations(
     setup: _DefiniteSetup, state: ResolveState
 ) -> tuple[SpecObservations, Warning | None]:
-    """Read the answer's preview in a worker thread, for the buffered and SSE paths alike."""
+    """Read the answer's preview in a worker thread."""
     return await asyncio.to_thread(_preview_reader(state, setup.preview).observations)
 
 
@@ -1116,8 +1100,8 @@ async def _preview_unless_composite(
 
 def _minted_setup(setup: _DefiniteSetup, answer: AnswerIdentity) -> _DefiniteSetup:
     """`setup` with its preview and its served test cut as a build of the definition the
-    answer is minted as cuts its frame (`party_totals.minted_party_totals`). So the preview,
-    buffered or streamed, the counted menus and the dataset the answer names agree."""
+    answer is minted as cuts its frame (`party_totals.minted_party_totals`). So the preview, the
+    counted menus and the dataset the answer names agree."""
     party_totals = minted_party_totals(answer.identity)
     preview = dataclasses.replace(setup.preview, party_totals=party_totals)
     served_filter = (
@@ -1175,10 +1159,8 @@ class _DefiniteCoverage:
     minted: MintedComposite | None
     slot_options: list[SlotOptions]
     facet_options: list[FacetOptions]
-    entity_options_raw: list[EntityOptions]
     entity_options: list[EntityOptions]
     obs_result: tuple[SpecObservations, Warning | None] | None
-    eager_obs_availability: tuple[SpecObservations, Warning | None] | None
 
 
 def _bound_unit_refusal(
@@ -1224,7 +1206,7 @@ async def _gather_definite_coverage(
     facet and observation reads. The slot probe starts from its counted menus once it
     ends. `decision_task` decides the answer's scope (`_decide_answer_scope`), which the
     preview read waits on. An answer whose scope compiles a composite reads no preview
-    here, buffered or streamed, nor does one whose preview waits for its Spec's count of
+    here, nor does one whose preview waits for its Spec's count of
     series (`unshown_reads.reads_preview_early`), and the decision and the composite it
     mints are kept for the finished answer's check (`finished_scope`,
     `_DefiniteCoverage.decision` and `.minted`). A decision that mints no composite for rows
@@ -1250,14 +1232,13 @@ async def _gather_definite_coverage(
             await asyncio.gather(*tasks, return_exceptions=True)
             return refusal
 
-    # Launch slot/facet probes with the buffered observations fetch to overlap network waits.
-    # Facet options are built for every answer. A streamed request with option coverage
-    # reads them in its trailing probe instead.
+    # Launch slot/facet probes with the observations fetch to overlap network waits.
+    # Facet options are built for every answer.
     slot_task: asyncio.Task[tuple[list[SlotOptions], Warning | None]] | None = None
     facet_task: asyncio.Task[tuple[list[FacetOptions], Warning | None]] | None = None
     if state.include_option_coverage and not skip_coverage_probe:
         slot_task = asyncio.create_task(_probe_counted_slot_options(state, setup, count_task))
-    if not state.stream_slot_options and not skip_coverage_probe:
+    if not skip_coverage_probe:
         facet_task = asyncio.create_task(
             asyncio.to_thread(
                 _maybe_build_facet_options,
@@ -1268,22 +1249,11 @@ async def _gather_definite_coverage(
             )
         )
     obs_fetch_task: asyncio.Task[tuple[SpecObservations, Warning | None] | None] | None = None
-    if (
-        state.include_observations
-        and not state.stream_observations
-        and not refuses
-        and reads_preview_early(setup.preview)
-    ):
+    if state.include_observations and not refuses and reads_preview_early(setup.preview):
         obs_fetch_task = asyncio.create_task(_preview_unless_composite(decision_task, setup, state))
     facet_options: list[FacetOptions] = []
     obs_result: tuple[SpecObservations, Warning | None] | None = None
-    eager_obs_availability: tuple[SpecObservations, Warning | None] | None = None
     try:
-        # Streaming defers points, but status and ``resolved.facets`` belong on the
-        # immediate response. Fetch eagerly for every streamed preview but a composite's.
-        # A later task sends points.
-        if state.stream_observations and not refuses:
-            eager_obs_availability = await _preview_unless_composite(decision_task, setup, state)
         answer_scope = await decision_task
         if answer_scope.decision is None:
             # Read within a composite's population, with no scope minting the composite.
@@ -1308,7 +1278,7 @@ async def _gather_definite_coverage(
         counted = await count_task
         # Keep the counted options unless a coverage probe ran.
         slot_options = counted.options
-        entity_options_raw, entity_options, entity_coverage_warn = await setup.entity_task
+        entity_options, entity_coverage_warn = await setup.entity_task
         if entity_coverage_warn is not None:
             state.warnings.append(entity_coverage_warn)
         obs_result = await obs_fetch_task if obs_fetch_task is not None else None
@@ -1338,7 +1308,6 @@ async def _gather_definite_coverage(
             for t in pending:
                 t.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
-    # Time inline enrichment only. Trailing SSE probes are excluded from response latency.
     state.timing["options"] = now_ms() - setup.t0
 
     return _DefiniteCoverage(
@@ -1348,10 +1317,8 @@ async def _gather_definite_coverage(
         minted=answer_scope.minted,
         slot_options=slot_options,
         facet_options=facet_options,
-        entity_options_raw=entity_options_raw,
         entity_options=entity_options,
         obs_result=obs_result,
-        eager_obs_availability=eager_obs_availability,
     )
 
 
@@ -1683,7 +1650,7 @@ async def finished_scope(
 
     Each producer of a definite answer, `_assemble_definite_answer` and
     `candidate_collapse._assemble_definite`, calls it once, before its related read is
-    awaited or any of its trailing tasks launch, and includes the decision it returns on the
+    awaited, and includes the decision it returns on the
     result (`RegionResult.scope_decision`)."""
     minted_as_spec = minted is not None and minted.mint.spec_id == spec.spec_id
     read_within = reading is not None and reading.table is not None
@@ -1719,20 +1686,18 @@ async def _finalize_definite_result(
     definite_spec: _DefiniteSpec,
     decision: ScopeDecision,
 ) -> RegionResult:
-    """Attach eager SSE data and related measures, launch relaunch tasks, and return the
-    definite result, which includes `decision`, the scope the finished answer states
+    """Attach the preview and related measures, and return the definite result, which includes `decision`, the scope the finished answer states
     (`finished_scope`, `RegionResult.scope_decision`). The preview follows it.
 
-    A Spec minted as a composite (`MintedComposite`) launches none of its table's slot
-    options, place options or preview, which would stream under the composite's spec_id. It
-    includes the closure that reads the composite's preview per component
-    (`composite_answer.CompositeRelaunch`), which `pipeline._with_composite_preview`
-    launches. Its `whole_total_available` warnings are read over the identity its rows were
+    A Spec minted as a composite (`MintedComposite`) attaches no preview of its table. It
+    includes the read of the composite's preview per component
+    (`composite_answer.CompositePreview`), which `pipeline._with_composite_preview`
+    makes. Its `whole_total_available` warnings are read over the identity its rows were
     read for and the populations its roles were read within
     (`state.whole_totals_as_read`)."""
     spec = await with_related(definite_spec.spec, state.related_read)
     minted = state.minted if decision.composite else None
-    if not decision.composite and state.include_observations and not state.stream_observations:
+    if not decision.composite and state.include_observations:
         # A bound-unit check fetches observations whether or not a preview is asked for.
         # Without one the answer states nothing from that fetch, as its resubmit, which
         # fetches only for a preview, states nothing. A preview the early decision skipped
@@ -1743,65 +1708,13 @@ async def _finalize_definite_result(
             observations = await _fetch_definite_observations(setup, state)
         if observations is not None:
             spec = _attach_observations(spec, observations, state.warnings)
-    # Include facet data on the immediate SSE response, including for unbound axes.
-    if state.stream_observations and coverage.eager_obs_availability is not None:
-        spec = _attach_observations(
-            spec,
-            coverage.eager_obs_availability,
-            state.warnings,
-            include_points=False,
-        )
-
     family = state.family_total_absent_departures((spec,))
-    relaunch_slot_options = functools.partial(
-        _relaunch_slot_options,
-        state=state,
-        shape_draft=state.shape_draft,
-        bindings=state.bindings,
-        entities=state.place.roles.resolved_entities,
-        open_axes=state.place.roles.open_axes,
-        # Option relaunches use the same probe entities as the initial task.
-        place_dcids=setup.flat_probe_entities,
-        entity_options=coverage.entity_options_raw,
-        default_facet_probe=setup.facet_probe,
-        facets_pinned=setup.facets_pinned,
-        variable_labels=member_labels((spec,)),
-        date_request=state.date_request,
-    )
-    # A composite streams no option of the table it read.
-    stream_slot_options = state.stream_slot_options and minted is None
-    slot_options_task = (
-        relaunch_slot_options(spec.spec_id, setup.slot_options_raw) if stream_slot_options else None
-    )
-
-    # Place options require both the graph reader and their dedicated executor. Omit the
-    # task when either dependency is absent.
-    place_options_materialise_graph = state.materialise_graph
-    stream_place_options = (
-        stream_slot_options
-        and place_options_materialise_graph is not None
-        and state.place_options_pool is not None
-    )
-    relaunch_place_options = functools.partial(
-        _relaunch_place_options,
-        state=state,
-        place_options_materialise_graph=cast(GraphReader, place_options_materialise_graph),
-    )
-    place_options_task = relaunch_place_options(spec) if stream_place_options else None
-
-    # Create the deferred SSE task only after the Spec has an ID for correlation.
-    observations_task: asyncio.Task[_ObsProbeResult] | None = None
-    observations_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
     # A composite's preview reads each component (`pipeline._with_composite_preview`).
-    if minted is not None:
-        observations_relaunch = CompositeRelaunch(
-            spec=spec, reads=component_reads(state), served=minted.mint.served
-        )
-    elif not decision.composite and state.stream_observations:
-        observations_relaunch = _preview_reader(state, setup.preview).relaunch(
-            member_labels((spec,))
-        )
-        observations_task = observations_relaunch(spec.spec_id)
+    pending_preview = (
+        CompositePreview(spec=spec, reads=component_reads(state), served=minted.mint.served)
+        if minted is not None
+        else None
+    )
 
     return RegionResult(
         variable_text=state.variable,
@@ -1816,13 +1729,8 @@ async def _finalize_definite_result(
         departure_facts={**state.departure_facts, **raised_facts(family)},
         timing_by_step=dict(state.timing),
         llm_usage=state.var_usage,
-        slot_options_task=slot_options_task,
         facet_probe=setup.facet_probe,
-        slot_options_relaunch=relaunch_slot_options if stream_slot_options else None,
-        place_options_task=place_options_task,
-        place_options_relaunch=relaunch_place_options if stream_place_options else None,
-        observations_task=observations_task,
-        observations_relaunch=observations_relaunch,
+        pending_preview=pending_preview,
         preview_read=setup.preview,
         measure_partition=definite_spec.measure_partition,
         measure_siblings=definite_spec.measure_siblings,
@@ -1860,8 +1768,8 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     decision_task = asyncio.create_task(
         asyncio.to_thread(_decide_answer_scope, state, mat_result, slots, setup)
     )
-    # Every menu the answer, its coverage probe and its trailing events offer is counted
-    # first, so an option that would serve nothing is dropped everywhere. The count runs beside
+    # Every menu the answer and its coverage probe offer is counted first, so
+    # an option that would serve nothing is dropped everywhere. The count runs beside
     # the coverage reads, which wait on the network.
     count_task = asyncio.create_task(_count_minted_options(state, mat_result, setup, decision_task))
     gathered = await _gather_definite_coverage(
@@ -1873,7 +1781,6 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     state.slot_options = coverage.counted.options
     setup = dataclasses.replace(
         _minted_setup(setup, coverage.answer),
-        slot_options_raw=coverage.counted.options,
         option_axis_facts=coverage.counted.facts,
     )
 
@@ -1889,8 +1796,7 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     )
     if early is not None:
         return early
-    # The scope the answer states is checked once, before its related read is awaited or
-    # any of its trailing tasks launch.
+    # The scope the answer states is checked once, before its related read is awaited.
     decision = await finished_scope(
         state,
         definite_spec.spec,

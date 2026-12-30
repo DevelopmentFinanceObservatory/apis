@@ -138,8 +138,8 @@ class PairPlan:
     `omitting`, `read_in_years`) has none until it is stated again.
     `_held` and `_served` have the groups `held` and `served` found, by the catalogue their
     points were cut under (`served_periods.cut_basis`). One plan is read under several source
-    scopes: a part elects and previews under its own, and a preview launched once the part has
-    returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`).
+    scopes: a part elects and previews under its own, and a merged part's preview reads the same
+    plan under the request's.
     """
 
     share_latest_year: bool = field(kw_only=True)

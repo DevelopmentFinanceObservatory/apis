@@ -1998,9 +1998,8 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     monkeypatch, caplog, door: str, mismatched: bool
 ):
     """A definite answer whose scope compiles to an identity other than its Spec answers
-    no_data `facet_not_available`, logs both spec_ids, reports a degraded leg and streams
-    no event under its spec_id, its trailing tasks cancelled; a fresh search stores no
-    response. Each door's producer refuses it: a fresh search's terminal and a resubmit's
+    no_data `facet_not_available`, logs both spec_ids, reports a degraded leg and names
+    its spec_id nowhere; a fresh search stores no response. Each door's producer refuses it: a fresh search's terminal and a resubmit's
     entry. The control states its own scope."""
     texts = ("total ODA net disbursements",)
     (bilateral,) = _ask_dac1_parts(monkeypatch, ("bilateral ODA net disbursements",))
@@ -2041,7 +2040,6 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
             graph=_dac1_lines_graph(texts if door == "fresh" else ()),
             llm=_PickingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            stream_slot_options=True,
             response_cache=cache,
         )
 
@@ -2063,7 +2061,7 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     else:
         assert isinstance(part, DefinitePart) and part.spec.spec_id == total.spec.spec_id
         assert not done.degraded_leg
-        assert len(carrying) > 1
+        assert carrying == ["response"]
         assert logged == []
     if door == "fresh":
         # The resubmit door stores no response, whatever its answer.

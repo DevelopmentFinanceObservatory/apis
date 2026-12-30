@@ -50,14 +50,8 @@ class EntryParams:
     # Place-as-constraint flag uses the config default across parsed and raw-text inputs.
     pac: bool
 
-    # SSE requests with coverage enabled stream trailing slot-options events,
-    # keeping `response` independent of the probe. Buffered responses embed coverage.
-    stream_option_coverage: bool
+    # Unset request options resolve to false.
     include_option_coverage: bool
-
-    # Unset request options resolve to false. `include_observations` feeds warnings.
-    # `stream_observations` selects trailing SSE events or inline buffered data.
-    stream_observations: bool
     include_observations: bool
 
     # The request option defaults to false. `dfo_data_tools.indexes.skills_index` is the request's shared

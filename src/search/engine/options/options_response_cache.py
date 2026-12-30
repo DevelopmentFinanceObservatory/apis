@@ -321,25 +321,6 @@ class OptionsResponseCache:
             key, _recording_degraded(compute), deadline=deadline, is_cacheable=is_cacheable
         )
 
-    def cached(self, key: str) -> ComputedOptions | None:
-        """The stored result under `key`, without computing or joining a flight. A result
-        found counts a hit. A key not found counts nothing, since the caller computes it
-        next and `get_or_compute` counts the miss."""
-        return self._cache.cached_many([key]).get(key)
-
-    def stamp_key(self) -> str:
-        """The current generation stamp's key, read before a compute whose result is then
-        passed to `offer`."""
-        return self._cache.stamp_key()
-
-    def offer(self, key: str, value: ComputedOptions, *, stamp_key: str) -> bool:
-        """Store `value`, computed outside the cache, without joining or waiting on a flight.
-
-        Stores only when the generation stamp still has `stamp_key`, `value` is cacheable and
-        no live entry has `key`, so an options request computing the same key can neither
-        delay nor fail the caller. Return whether it stored."""
-        return is_cacheable(value) and self._cache.offer(key, value, stamp_key=stamp_key)
-
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the
         `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""

@@ -36,7 +36,6 @@ from search.engine.options import population as population_module
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.population_memo import (
     OptionsPopulationMemo,
-    PopulationInFlight,
     _population_key,
 )
 from search.engine.options.resolve import resolve_options_target
@@ -257,35 +256,6 @@ def test_a_follower_past_its_deadline_raises_promptly_while_the_owner_keeps_deri
 
     # The owner's own result landed regardless of the timed-out follower: a
     # later call is a hit, not a fresh derivation.
-    calls_after_owner = reader.node_subjects_calls
-    result = memo.get_or_derive(identity, reader)
-    assert result.stat_var_dcids == ("LifeExpectancy_Person",)
-    assert reader.node_subjects_calls == calls_after_owner, "a later call must hit, not re-derive"
-
-
-def test_join_inflight_false_raises_at_once_without_affecting_the_owner():
-    """`join_inflight=False` raises `PopulationInFlight` immediately and leaves the owner running."""
-    memo = OptionsPopulationMemo(enabled=True, max_entries=10)
-    reader = _CountingReader(kenya_reader(), block_first=True)
-    identity = _identity()
-
-    def owner():
-        memo.get_or_derive(identity, reader)
-
-    t = threading.Thread(target=contextvars.copy_context().run, args=(owner,))
-    t.start()
-    assert reader.started.wait(timeout=5), "owner never reached the fake reader"
-
-    before = time.monotonic()
-    with pytest.raises(PopulationInFlight):
-        memo.get_or_derive(identity, reader, join_inflight=False)
-    assert time.monotonic() - before < 1, "a non-joining caller must never wait on the owner"
-
-    reader.release.set()
-    t.join(timeout=5)
-
-    # The owner's own result landed regardless of the non-joining caller: a
-    # later (joining) call is a hit, not a fresh derivation.
     calls_after_owner = reader.node_subjects_calls
     result = memo.get_or_derive(identity, reader)
     assert result.stat_var_dcids == ("LifeExpectancy_Person",)
@@ -635,10 +605,9 @@ def test_a_post_flip_caller_never_joins_a_pre_flip_in_flight_derivation():
 
     generation.advance("gen-b")
     follower_reader = _CountingReader(kenya_reader(), generation=generation)
-    # join_inflight=False, so this caller must not park behind the pre-flip
-    # owner at all. Its own (post-flip) key has no owner of its own yet, and its
+    # This caller must not park behind the pre-flip owner: its own (post-flip) key has no owner of its own yet, and its
     # reader's post-flip stamp keeps it off the owner's member enumerator flight.
-    result = memo.get_or_derive(identity, follower_reader, join_inflight=False)
+    result = memo.get_or_derive(identity, follower_reader, deadline=time.monotonic() + 5)
     assert result.stat_var_dcids == ("LifeExpectancy_Person",)
 
     owner_reader.release.set()

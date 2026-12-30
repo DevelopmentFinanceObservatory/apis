@@ -106,11 +106,3 @@ def test_headline_is_unchanged_without_delivered_points():
         spec, (_observations([_dated_series("Test_SV", "country/CHN", [])]), None), []
     )
     assert attached.resolved.headline == spec.resolved.headline
-
-    not_shipped = _attach_observations(
-        spec,
-        (_observations([_dated_series("Test_SV", "country/CHN", ["2024"])]), None),
-        [],
-        include_points=False,
-    )
-    assert not_shipped.resolved.headline == spec.resolved.headline

@@ -346,8 +346,8 @@ class SearchSettings(BaseSettings):
     # unfinished variables then and answers with what it has (`diagnostics.timed_out`).
     request_timeout_s: float = 45
 
-    # Seconds past the soft deadline before resolve's hard cap ends the request with a 504
-    # (JSON) or a terminal error event (SSE). The hard cap also bounds every graph and SDMX
+    # Seconds past the soft deadline before resolve's hard cap ends the request with a 504.
+    # The hard cap also bounds every graph and SDMX
     # read the request makes (`dfo_data_tools.platform.runtime.request_deadline`). Cancelling unfinished
     # variables and assembling the partial answer take milliseconds, so the grace covers
     # that work only. The `ai` repository's data-mcp gives up on a resolve at 50 s.
@@ -559,10 +559,6 @@ class SearchSettings(BaseSettings):
 
     # Maximum distinct (identity.shape, identity.slots) populations cached before LRU eviction.
     options_population_cache_max_entries: int = Field(default=256, ge=1)
-
-    # Dedicated workers and non-blocking gate keep place prefetch off asyncio's shared executor.
-    # Four workers cover the 2-job peers/children pair across overlapping requests.
-    place_options_workers: int = 4
 
     # Process-wide options cache, keyed after resolve_options_target and enabled by default.
     # Cache warning-free responses only. Run validation and role/anchor refusals on each request.
@@ -1040,10 +1036,6 @@ class SearchSettings(BaseSettings):
                 "SEARCH_RESPONSE_CACHE_MAX_ENTRY_BYTES "
                 f"({self.response_cache_max_entry_bytes!r}) must be <= "
                 f"SEARCH_RESPONSE_CACHE_MAX_BYTES ({self.response_cache_max_bytes!r})"
-            )
-        if self.place_options_workers < 1:
-            raise ValueError(
-                f"SEARCH_PLACE_OPTIONS_WORKERS must be >= 1; got {self.place_options_workers!r}"
             )
         if not math.isfinite(self.llm_memo_ttl_s) or self.llm_memo_ttl_s < 0:
             raise ValueError(

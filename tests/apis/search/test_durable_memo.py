@@ -409,7 +409,7 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
 def test_stream_replays_only_after_done() -> None:
     from dfo_apis.search.models.request import ResolveOptions
     from tests.apis.search.support._harness import member_walk_reader, offline_events
-    from tests.apis.search.test_response_cache_sse_bundle import _from_response, _replays
+    from tests.apis.search.test_response_cache_replay import from_response, replays
     from tests.fixtures import FakeGraph
 
     rows = Rows()
@@ -422,7 +422,6 @@ def test_stream_replays_only_after_done() -> None:
         return offline_events(
             request,
             response_cache=cache,
-            stream_slot_options=True,
             close_after=close_after,
             materialise_graph=graph,
         )
@@ -442,7 +441,7 @@ def test_stream_replays_only_after_done() -> None:
     first = stream(graph=reader)
     assert rows.writes
     second = stream(graph=reader)
-    assert _replays(_from_response(first), _from_response(second))
+    assert replays(from_response(first), from_response(second))
     assert len(second) < len(first)
 
 

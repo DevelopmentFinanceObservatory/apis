@@ -20,9 +20,6 @@ from dfo_apis.search.models.options import (
     OptionsRequest,
     OptionsSet,
 )
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
@@ -593,7 +590,6 @@ def _failed_un_read() -> None:
 # ---------------------------------------------------------------------------
 
 _EMPTY_OPTIONS = OptionsSet(items=[], truncated=False)
-_OFFER_WARNING = Warning(code="option_coverage_probe_failed", severity="warn", message="m")
 
 
 def _blocking_compute(
@@ -902,37 +898,6 @@ class TestGenerationKeying:
         assert len(follower_calls) == 1, "the post-flip caller must run its own compute"
         assert leader_result.options == _EMPTY_OPTIONS
         assert follower_result.options == _EMPTY_OPTIONS
-
-    @pytest.mark.parametrize(
-        ("advance", "transient", "occupied", "stored"),
-        [
-            (False, False, False, True),
-            (True, False, False, False),
-            (False, True, False, False),
-            (False, False, True, False),
-        ],
-        ids=["same-stamp", "stamp-moved", "transient", "live-entry"],
-    )
-    def test_an_offer_stores_only_under_the_stamp_it_was_computed_against(
-        self, advance: bool, transient: bool, occupied: bool, stored: bool
-    ):
-        """`offer` files a value computed outside the cache only when the stamp read before
-        the compute is still current, the value is cacheable and no live entry holds the
-        key."""
-        generation = FakeGeneration(token="gen-a")
-        cache = OptionsResponseCache(enabled=True, max_entries=10, generation=generation)
-        held = ComputedOptions(options=_EMPTY_OPTIONS, warnings=())
-        if occupied:
-            assert cache.offer("k", held, stamp_key=cache.stamp_key())
-        stamp_key = cache.stamp_key()
-        if advance:
-            generation.advance("gen-b")
-        offered = ComputedOptions(
-            options=_EMPTY_OPTIONS, warnings=(_OFFER_WARNING,), transient=transient
-        )
-
-        assert cache.offer("k", offered, stamp_key=stamp_key) is stored
-        assert cache.cached("k") is (offered if stored else held if occupied else None)
 
     def test_stats_counts_hits_misses_evictions_and_entries(self):
         async def scenario():

@@ -339,7 +339,6 @@ def _drift_counts(request: ResolveRequest, *, stream: bool) -> tuple[int, int, i
         events = offline_events(
             request,
             materialise_graph=materialise_graph,
-            stream_slot_options=stream,
             response_cache=cache,
         )
         (response,) = (e.response for e in events if isinstance(e, ResponseEvent))

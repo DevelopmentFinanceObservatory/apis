@@ -78,38 +78,6 @@ def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() ->
     assert [slot_key.label for slot_key in slot_keys[: len(properties)]] == expected_labels
 
 
-def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
-    """The direct pre-bind SlotKey construction follows the wire-label rule."""
-    import asyncio
-
-    from dfo_apis.search.families.shape import shape_draft_from
-    from search.engine.region.sentence_events import _build_shape_event
-
-    raw_property = "placeOfResidenceClassification"
-    shape = shape_draft_from(
-        shape_id="test_shape",
-        label="Test",
-        pop_type_dcid="",
-        meas_prop_dcid="",
-        stat_type_dcid="",
-        meas_qual_dcid=None,
-        meas_denom_dcid=None,
-        constraint_props=[raw_property, "residenceType"],
-        prop_labels={raw_property: raw_property, "residenceType": "Residence type"},
-        prop_observed_values={raw_property: [], "residenceType": []},
-        recalled=False,
-    )
-
-    assert [slot.label for slot in shape.slot_keys[:2]] == [raw_property, "Residence type"]
-
-    event = asyncio.run(_build_shape_event(shape, variable_index=0, graph=FakeGraph(nodes={})))
-
-    assert [slot_key.label for slot_key in event.slot_keys[:2]] == [
-        "place of residence classification",
-        "Residence type",
-    ]
-
-
 def test_graph_confirm_resolve_specificity_sort() -> None:
     """The StatVar matching both bound constraints sorts before its sibling, on a debtor
     flow confirmed against coverage."""

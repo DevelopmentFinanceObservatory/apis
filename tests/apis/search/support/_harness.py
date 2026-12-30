@@ -10,11 +10,11 @@ import logging
 import math
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import patch
 
 import httpx
@@ -97,7 +97,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.envelope import _terminal_events, now_ms
+from search.engine.envelope import _terminal_events
 from search.engine.events import Event
 from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
 from search.engine.region.convertibility import elected_unit_refs
@@ -105,7 +105,6 @@ from search.engine.region.facets import FacetAdmission, facet_admitted
 from search.engine.region.observations.bulk_role_series import _bulk_role_series
 from search.engine.region.observations.bulk_scope import BulkScope, _bulk_scope_series
 from search.engine.region.observations.fetch import _build_observations
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import CacheScope
@@ -121,9 +120,9 @@ _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
 
 
 async def observe_answer(scope: CacheScope, response: ResolveResponse) -> None:
-    """Drive `scope` through an answer's `response` and `done` events, as a request
-    without trailing events streams them (`CacheScope.observe`)."""
-    for event in _terminal_events(response, start_ms=now_ms(), degraded_leg=False):
+    """Drive `scope` through an answer's `response` and `done` events, as a run yields them
+    (`CacheScope.observe`)."""
+    for event in _terminal_events(response, degraded_leg=False):
         await scope.observe(event)
 
 
@@ -886,38 +885,56 @@ class FakeClock:
 
     def __init__(self, start: float) -> None:
         self.now = start
+        self._waits: list[tuple[float, asyncio.Future[None]]] = []
 
     def __call__(self) -> float:
         return self.now
 
+    def pass_by(self, seconds: float) -> None:
+        """Advance the clock and end each `wait` due by then."""
+        self.now += seconds
+        for until, due in self._waits:
+            if until <= self.now and not due.done():
+                due.set_result(None)
+
+    async def wait(
+        self, tasks: Collection[asyncio.Task], *, timeout: float
+    ) -> tuple[set[asyncio.Task], set[asyncio.Task]]:
+        """`asyncio.wait` until every task ends or this clock passes `timeout` seconds."""
+        due = asyncio.get_running_loop().create_future()
+        self._waits.append((self.now + timeout, due))
+        unfinished = set(tasks)
+        while unfinished and not due.done():
+            await asyncio.wait({*unfinished, due}, return_when=asyncio.FIRST_COMPLETED)
+            unfinished = {task for task in unfinished if not task.done()}
+        return set(tasks) - unfinished, unfinished
+
+
+class _ClockedAsyncio:
+    """`asyncio` with its `wait` timed by a `FakeClock`."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.wait = clock.wait
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
 
 def frozen_monotonic_clock(monkeypatch) -> FakeClock:
-    """Patch monotonic time across envelope, deadline, and fan-out modules."""
+    """Patch monotonic time across envelope, deadline, and fan-out modules, and the fan-out's
+    wait for its legs."""
     clock = FakeClock(time.monotonic())
     fake_time = SimpleNamespace(monotonic=clock)
     monkeypatch.setattr(envelope_mod, "time", fake_time)
     monkeypatch.setattr(deadline_mod, "time", fake_time)
     monkeypatch.setattr(fanout_mod, "time", fake_time)
+    monkeypatch.setattr(fanout_mod, "asyncio", _ClockedAsyncio(clock))
     return clock
 
 
 def run_pinned(coro):
     with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return asyncio.run(coro)
-
-
-def parse_sse(body: str) -> list[tuple[str, dict]]:
-    frames: list[tuple[str, dict]] = []
-    event_type: str | None = None
-    for line in body.splitlines():
-        if line.startswith(":"):
-            continue
-        if line.startswith("event:"):
-            event_type = line[len("event:") :].strip()
-        elif line.startswith("data:") and event_type is not None:
-            frames.append((event_type, json.loads(line[len("data:") :].strip())))
-            event_type = None
-    return frames
 
 
 def ref_dcid(ref: GraphRef | None) -> str:
@@ -1175,18 +1192,15 @@ def offline_events(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
-    stream_slot_options: bool = False,
     response_cache: ResponseCache | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     close_after: str | None = None,
     binder: Binder | None = None,
     record: ResolveRecord | None = None,
 ) -> list[Event]:
-    """Every event `resolve_events` streams for `request`, in order, under the shared fakes
+    """Every event `resolve_events` yields for `request`, in order, under the shared fakes
     and the pinned extraction date `offline_resolve` runs with. `graph` and `llm` replace
-    the shared fakes for this call, and `binder` the configured binder. `stream_slot_options`
-    streams the trailing events as the SSE route does; `response_cache` and
-    `place_options_pool` are the app's shared ones.
+    the shared fakes for this call, and `binder` the configured binder. `response_cache` is
+    the app's shared one.
     `close_after` names an event kind: the stream is closed after the first such event, as
     when a client disconnects. Pass `record` to read what the request's log line would report."""
     graph = FAKE_GRAPH if graph is None else graph
@@ -1202,9 +1216,7 @@ def offline_events(
             materialise_graph=_materialise_graph(request, graph, materialise_graph),
             materialise_sdmx=materialise_sdmx,
             rate_cache=rate_cache,
-            stream_slot_options=stream_slot_options,
             response_cache=response_cache,
-            place_options_pool=place_options_pool,
             binder=binder,
             record=record,
         )

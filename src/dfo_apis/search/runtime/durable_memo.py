@@ -299,7 +299,7 @@ def _answer_datasets(answer: bytes) -> tuple[str, ...]:
 
 
 def _datasets(value: object) -> tuple[str, ...]:
-    """Collect all named specs, including alternatives and trailing events."""
+    """Collect all named specs, including alternatives."""
     ids: set[str] = set()
 
     def visit(item: object) -> None:

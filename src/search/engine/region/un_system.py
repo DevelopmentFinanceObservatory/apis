@@ -14,9 +14,7 @@ it reports have failed.
 
 On a region's answer the warning includes an `entity_unavailable` departure naming the refused
 places the answer names as subjects, when every `StatVar` the answer reads is a UN one. Those
-places then have no values in it (`refused_places_fact`). A streamed answer reads its
-observations after its part is sent, so the departure for places refused there arrives on
-`done` (`enrichment.late_departures`). A failed read names variables and no role, so it
+places then have no values in it (`refused_places_fact`). A failed read names variables and no role, so it
 departs nowhere and stays with the warning.
 """
 

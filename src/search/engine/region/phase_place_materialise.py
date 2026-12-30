@@ -159,7 +159,7 @@ from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
-from search.engine.envelope import _emit_step, now_ms
+from search.engine.envelope import now_ms
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
@@ -2425,7 +2425,7 @@ def _materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
     )
     # Match the observation fetch's ``needs_dates=True`` cache key when a preview is enabled,
     # including dateless queries. The context scope applies only to this task.
-    with force_full_facets(state.include_observations or state.stream_observations):
+    with force_full_facets(state.include_observations):
         return asyncio.create_task(asyncio.to_thread(read))
 
 
@@ -2699,12 +2699,6 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
             materialise_task.cancel()
             await asyncio.gather(materialise_task, return_exceptions=True)
     state.timing["materialise"] = now_ms() - t0
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "materialise",
-        ms=state.timing["materialise"],
-    )
     return mat_result
 
 
@@ -2898,7 +2892,7 @@ async def _reelect_zero_observation_sibling(
     # The probes read facets with the date need the elected shape's read has
     # (`_materialise_task`), so a stand-in's replayed election is served what its probe read
     # (`_FacetReads`). Each task takes the block's context as it is created.
-    with force_full_facets(state.include_observations or state.stream_observations):
+    with force_full_facets(state.include_observations):
         probes = [
             asyncio.ensure_future(
                 asyncio.to_thread(
@@ -3104,8 +3098,7 @@ async def _replayed_election(
     shape, as a question electing it would, made as a fork of the part as it stood at election entry
     (`ResolveState.pre_election`) whose kept reply elects `index` (`elect_reply`), run through
     settlement, place binding, facet requests and the materialise read. The fork tries no stand-in
-    as a separate replay. `_phase_materialise` does not run on the part and the replay emits no
-    progress events. Returns
+    as a separate replay. `_phase_materialise` does not run on the part. Returns
     the fork when its read has data, else why it does not answer: a phase refused, the election
     settled on another index, the read has no data, or the fork raised. Any error the fork raises
     leaves the elected shape's no-data result standing. A refusal a replay expects
@@ -3114,7 +3107,7 @@ async def _replayed_election(
     a deadline crossed inside the fork, is noted and returns `_ReplayLostRead`, so no cache stores
     the no-data answer a later request may answer with the stand-in's data.
 
-    The fork skips a recursive materialise phase and emits no progress events. Its
+    The fork skips a recursive materialise phase. Its
     materialise read uses facets from the stand-in's probe (`facet_reads`). Other phases
     keep their deadline handling, so the clock alone does not discard a stand-in whose
     probe found data.
@@ -3146,7 +3139,6 @@ async def _replayed_election(
     snapshot = state.pre_election
     assert snapshot is not None  # `_phase_settle` takes it before any read
     fork = snapshot.fork()
-    fork.emit = None
     fork.replayed_index = index
     fork.read_empty = read_empty if read_empty is not None else frozenset({state.elected_index})
     listings = state.countries_listings
@@ -3624,8 +3616,7 @@ async def _nearest_real_for(
     (`_relaxed_from`), and each suggestion is read over that place (`SuggestionRead.place`):
     the preview binds the places the suggestion's statistical variables settle on. If the shape in play lacks the
     suggestion's scope warning, include that warning stamped with the suggestion's
-    `spec_id`. Fetch observations for survivors
-    only on the buffered path. Return ``None`` when no relaxation finds data.
+    `spec_id`. Fetch observations for survivors. Return ``None`` when no relaxation finds data.
 
     The probe runs under `nearest_real_budget_s` from here
     (`degraded_reads.fail_open_reads`), so a slow or stalled graph has the no-data answer
@@ -3717,16 +3708,11 @@ async def _suggestion_previews(
     near_reads: Mapping[str, SuggestionRead],
 ) -> tuple[list[Warning], dict[int, tuple[SpecObservations, Warning | None]]]:
     """The warnings choosing each suggestion's preview entities raised, in suggestion order,
-    and the observations each previewed suggestion reads, by index in `near_specs`. Only a
-    buffered request previews: nearest-real suggestions have no SSE observation event. A
+    and the observations each previewed suggestion reads, by index in `near_specs`. A
     suggestion minted as a composite has none (`SuggestionRead.composite`), since the rows
     read belong to the table, not the composite. An answer that leaves the unshown out
     previews none (`AnswerProfile.unshown_left_out`)."""
-    if (
-        not state.include_observations
-        or state.stream_observations
-        or answer_profile.current().unshown_left_out
-    ):
+    if not state.include_observations or answer_profile.current().unshown_left_out:
         return [], {}
     entity_warnings: list[Warning] = []
     jobs: list[tuple[int, dict[str, list[str]]]] = []

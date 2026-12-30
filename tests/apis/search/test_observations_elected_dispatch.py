@@ -5,7 +5,6 @@ cover buffered dispatch and the streaming relaunch path.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from unittest.mock import patch
 
@@ -21,7 +20,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -29,7 +27,6 @@ from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
 from search.engine.region.result import FacetAxisFilter
-from search.engine.region.un_system import NO_LABELS
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
@@ -629,16 +626,16 @@ def test_elected_dispatch_fallback_entity_reports_count_and_example():
     assert _SHA256_HEX.fullmatch(series.conversion.deflator_table_version)
 
 
-def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
-    """The streaming relaunch applies the elected conversion. Changing the
-    fake rate changes the value; omitting selections returns native points.
+def test_preview_reader_forwards_unit_request_and_elected_to_conversion():
+    """The preview read applies the elected conversion. Changing the fake rate changes the
+    value; omitting selections returns native points.
     """
     entity = "country/KEN"
     usd_fixture = _usd_fixture()
     elected = {_BARE_STAT_VAR: (_elected_combo(),)}
     unit_request = IdentityUnitRequest(currency="EUR", prices="current")
 
-    async def _relaunch(*, rate: float, unit_request, elected):
+    def _read(*, rate: float, unit_request, elected):
         graph = FakeGraphReader(
             arcs=_recipe_arcs(),
             facets={(_BARE_STAT_VAR, entity): [facet_from_fixture(usd_fixture)]},
@@ -649,48 +646,45 @@ def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
                 _BARE_STAT_VAR: _main_body(entity=entity, fixture=usd_fixture, value=100.0)
             },
         )
-        async with scoped_concurrency():
-            relaunch = PreviewReader(
-                read=PreviewRead(
-                    sv_dcids=(_BARE_STAT_VAR,),
-                    obs_entities={"observationAbout": [entity]},
-                    plan=pair_plan([_BARE_STAT_VAR], {"observationAbout": [entity]}, reader=graph),
-                    facet_filter=None,
-                    bulk_places=None,
-                    member_facts=None,
-                    unit_request=unit_request,
-                    elected=elected,
-                    years=None,
-                    party_totals=None,
-                ),
-                graph=FakeGraph(),
-                sdmx=None,
-                materialise_graph=graph,
-                materialise_sdmx=sdmx,
-                rate_cache=RateTableCache(),
-                deadline=None,
-                coverage=empty_coverage_snapshot(),
-            ).relaunch(NO_LABELS)
-            events, warns = await relaunch("spec-1")
-        assert not warns
-        assert len(events) == 1
-        return events[0].observations.series[0]
+        observations, warning = PreviewReader(
+            read=PreviewRead(
+                sv_dcids=(_BARE_STAT_VAR,),
+                obs_entities={"observationAbout": [entity]},
+                plan=pair_plan([_BARE_STAT_VAR], {"observationAbout": [entity]}, reader=graph),
+                facet_filter=None,
+                bulk_places=None,
+                member_facts=None,
+                unit_request=unit_request,
+                elected=elected,
+                years=None,
+                party_totals=None,
+            ),
+            graph=FakeGraph(),
+            sdmx=None,
+            materialise_graph=graph,
+            materialise_sdmx=sdmx,
+            rate_cache=RateTableCache(),
+            deadline=None,
+            coverage=empty_coverage_snapshot(),
+        ).observations()
+        assert warning is None
+        return observations.series[0]
 
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.9, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
 
     # Perturb the fake rate: the converted value moves with it.
-    series = asyncio.run(_relaunch(rate=0.5, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.5, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.5 / 1.0)]
 
     # Restore the original rate: the value returns.
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.9, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
 
-    # With both None, the relaunch yields the native points, unconverted.
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=None, elected=None))
+    # With both None, the read yields the native points, unconverted.
+    series = _read(rate=0.9, unit_request=None, elected=None)
     assert series.conversion is None
     assert [p.value for p in series.points] == [pytest.approx(100.0)]
