@@ -613,12 +613,14 @@ async def list_options(
     computed = await role_options(body, deps)
     options, warnings = computed.options, list(computed.warnings)
     if datasets is not None:
+        withdrawn = await datasets.current()
         held = await asyncio.to_thread(
             withhold_options,
             options.items,
             ("side", body.for_.role),
             content=Content(body.identity),
-            withdrawn=await datasets.current(),
+            withdrawn=withdrawn,
+            rows=datasets.rows(),
         )
         options = options.model_copy(update={"items": held.options})
         warnings += held.warnings

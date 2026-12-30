@@ -62,6 +62,8 @@ def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_sele
     ):
         asyncio.run(_read_denominators(state, []))
     assert state.denominator_read_failure is failure
+    # A traceback would refer to the frame that holds the state.
+    assert failure.__traceback__ is None
     assert not lost.degraded
     assert not lost.storable
 

@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import gc
 import logging
 import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -255,6 +257,28 @@ class TestMapInThreads:
 
         with pytest.raises(KeyError, match="item 0"):
             map_in_threads(call, range(3), max_workers=3, thread_name_prefix="t-map")
+
+    def test_a_failed_map_is_freed_without_a_garbage_collection(self):
+        """Both items fail, so the error that is not raised is freed too."""
+
+        def failed_map() -> weakref.ref:
+            both_started = threading.Barrier(2)
+
+            def call(index: int) -> int:
+                both_started.wait(timeout=5)
+                raise LookupError(index)
+
+            try:
+                map_in_threads(call, range(2), max_workers=2, thread_name_prefix="t-map")
+            except LookupError:
+                return weakref.ref(call)
+            pytest.fail("the map did not fail")
+
+        gc.disable()
+        try:
+            assert failed_map()() is None
+        finally:
+            gc.enable()
 
     def test_a_failure_starts_no_later_item(self):
         started: list[int] = []

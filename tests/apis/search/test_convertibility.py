@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import gc
 import threading
+import weakref
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from unittest.mock import patch
@@ -46,6 +48,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
 from search.engine.region.convertibility import (
     decide_option_units,
     decide_spec_unit,
@@ -1484,6 +1487,41 @@ def test_elected_unit_refs_skips_a_selection_with_a_none_unit_ref():
         )
     }
     assert elected_unit_refs(elected) == {_SV: frozenset()}
+
+
+@pytest.mark.parametrize("served", [_OTHER_PROVENANCE, "dc/base/ConvertSrcThird"])
+def test_an_unavailable_group_does_not_hold_the_reads(served: str):
+    """The unavailable group's refusal is kept while the next group is tried. With the
+    collector off, the graph client is freed when the decision ends, answered or refused."""
+
+    def decide() -> weakref.ref[object]:
+        obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD", provenance_id=served)]}
+        graph, sdmx = materialise_double_from_obs(obs)
+        graph._arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={served: False})
+        # `pytest.raises` would keep the refusal in this frame.
+        answered = True
+        try:
+            decide_spec_unit(
+                [_SV],
+                unit_request=IdentityUnitRequest(currency="USD", prices="current"),
+                role_bindings={"observationAbout": [_ENTITY]},
+                declared_roles=("observationAbout",),
+                bound_facets={"provenance": [_PROVENANCE, _OTHER_PROVENANCE]},
+                years=None,
+                graph=graph,
+                sdmx=sdmx,
+                coverage=_SUBJECT_ONLY_COVERAGE,
+            )
+        except DefaultFacetUndefinedError:
+            answered = False
+        assert answered == (served == _OTHER_PROVENANCE)
+        return weakref.ref(graph)
+
+    gc.disable()
+    try:
+        assert decide()() is None
+    finally:
+        gc.enable()
 
 
 def test_resubmit_provenance_set_no_member_has_candidate_raises_facet_not_available():

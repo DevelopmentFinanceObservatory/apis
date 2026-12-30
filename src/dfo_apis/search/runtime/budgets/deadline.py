@@ -101,6 +101,9 @@ async def gather_cancelling_siblings[T](coros: Iterable[Coroutine[Any, Any, T]])
             if not task.done():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # A failed task holds its error, whose traceback refers to this frame.
+        task = None
+        tasks.clear()
 
 
 class _CarriesTrailingTasks(Protocol):

@@ -930,8 +930,8 @@ _SHARED_ON_FORK = frozenset(
     }
 )
 
-# The fields of `ResolveState` a fork starts empty: memos whose entries close over the state
-# that built them, as each alternate judge reads its state's settlings
+# The fields of `ResolveState` a fork starts empty: memos of what was read from the state
+# that built them, as each alternate judge keeps verdicts on its state's settlings
 # (`phase_place_materialise._guard_judge`). The fork builds this memo on first use.
 _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 
@@ -950,8 +950,8 @@ _TAKEN_ON_ADOPT = frozenset({"pre_election", "alternate_settles_entry"})
 # Values a fork shares by reference wherever they sit, as no reader mutates them: scalars,
 # strings, enum members, classes, functions, frozensets, default-scope presence reads, which
 # a top-up replaces (`ConsultedPresence.read_more`), and the errors a failed read left,
-# which a later phase raises as they are. A function closing over the part, as the label
-# memo does (`ResolveState.opposite_labels`), reads through the request's one graph client.
+# which a later phase raises as they are. The label memo (`ResolveState.opposite_labels`)
+# is a function over the request's one graph client.
 _IMMUTABLE_TYPES: tuple[type, ...] = (
     type(None),
     bool,
@@ -1776,7 +1776,8 @@ class ResolveState:
     # conversion narrows the answer's plan. None when the gate is never reached.
     unit_gate_plan: ReadPlan | None = None
     # The memoised opposite-role label lookup the materialised warnings were built with
-    # (`grounding.memoised_labels`). Grounding restates them through it.
+    # (`grounding.memoised_labels`). Grounding restates them through it. It holds what
+    # `label_reader` reads and not this state, which would otherwise refer to itself.
     opposite_labels: Callable[[Sequence[str]], Sequence[str]] | None = None
     slots: list[Slot] = field(default_factory=list)
     source_refs: list[ProvenanceRef] = field(default_factory=list)
@@ -1924,7 +1925,7 @@ class ResolveState:
         their items forked, and mutable dataclasses and pydantic models, `bind_result` and
         `scope_selection` among them, are copied with their fields forked. Frozen
         dataclasses and models, and tuples of shared items, are shared. A field in
-        `_EMPTIED_ON_FORK`, a memo whose entries close over the state that built them,
+        `_EMPTIED_ON_FORK`, a memo of what was read from the state that built it,
         starts empty. A value of any other type raises `TypeError`, so a new field of an
         unclassified type fails loudly."""
         clone = copy.copy(self)
@@ -1944,7 +1945,7 @@ class ResolveState:
         is the one shared object and stays. Two shared fields are taken from the fork
         (`_TAKEN_ON_ADOPT`): the pre-election snapshot, which the fork took when its
         election began, and the entry its settle memo is keyed to. A field in `_EMPTIED_ON_FORK`
-        starts empty again, since the fork's entries close over the fork. A field in
+        starts empty again, since the fork's entries were read from the fork. A field in
         `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
 
         The part takes the reads the fork started and cancels each read not used by the adopted
@@ -2171,10 +2172,19 @@ class ResolveState:
 
     def label_dcids(self, dcids: Sequence[str]) -> list[str]:
         """Label DCIDs from query text, one batched graph lookup, or the DCID fallback."""
-        label_text_by_dcid = self.entity_label_text_by_dcid
-        unnamed = [dcid for dcid in dcids if not label_text_by_dcid.get(dcid)]
-        graph_labels = self.graph.node_labels_batch(unnamed) if unnamed else {}
-        return [label_text_by_dcid.get(dcid) or graph_labels.get(dcid, dcid) for dcid in dcids]
+        return self.label_reader()(dcids)
+
+    def label_reader(self) -> Callable[[Sequence[str]], list[str]]:
+        """`label_dcids` over the part's graph client and entity texts as they stand, for a
+        field of the part to hold: it does not refer to the part."""
+        graph, label_text_by_dcid = self.graph, self.entity_label_text_by_dcid
+
+        def label(dcids: Sequence[str]) -> list[str]:
+            unnamed = [dcid for dcid in dcids if not label_text_by_dcid.get(dcid)]
+            graph_labels = graph.node_labels_batch(unnamed) if unnamed else {}
+            return [label_text_by_dcid.get(dcid) or graph_labels.get(dcid, dcid) for dcid in dcids]
+
+        return label
 
     def family_total_absent_departures(self, specs: Iterable[Spec]) -> list[Departed]:
         """`family_total_absent` and its `closest_match` departure for each of `specs`, the

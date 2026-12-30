@@ -130,10 +130,7 @@ def judge_pinned_parts(
     measure_axes = frozenset(axis.axis for axis in get_measure_index().axes)
     names_source = state.scope is not None and state.scope.named
 
-    def judged(interpretation: Interpretation) -> Interpretation:
-        if interpretation.ratio_base is not None:
-            passes = judged(Interpretation(shape=interpretation.shape)).admissible
-            return interpretation if passes else replace(interpretation, ratio_base=None)
+    def on_these_rules(interpretation: Interpretation) -> Interpretation:
         shape = interpretation.shape
         if not interpretation.admissible:
             return interpretation
@@ -159,6 +156,12 @@ def judge_pinned_parts(
                 pinned_codes=unheld,
             )
         return interpretation
+
+    def judged(interpretation: Interpretation) -> Interpretation:
+        if interpretation.ratio_base is None:
+            return on_these_rules(interpretation)
+        passes = on_these_rules(Interpretation(shape=interpretation.shape)).admissible
+        return interpretation if passes else replace(interpretation, ratio_base=None)
 
     return [judged(interpretation) for interpretation in interpretations]
 

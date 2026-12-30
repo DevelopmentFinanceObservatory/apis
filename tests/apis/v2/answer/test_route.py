@@ -64,12 +64,14 @@ from dfo_apis.v2.limits.ledger import (
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.datacommons.graph import read_tally
+from dfo_data_tools.datacommons.sdmx import request_tally
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine import core
-from search.engine.core import RequestBudget
+from search.engine.core import RequestBudget, ResolveRecord
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.scope import test_basis as basis
@@ -2044,6 +2046,39 @@ def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method,
     assert response.status_code == 405
     assert response.json()["code"] == "method_not_allowed"
     assert response.headers["allow"] == allow
+
+
+def test_the_resolve_line_counts_every_engine_run_of_one_answer_as_one_search(caplog):
+    """An ambiguous name runs the engine once more per reading. The line has the requests of
+    every run, and none of them counts as another search."""
+    congo = _offline("ent-congo-ambiguous")
+    assert congo is not None
+    runs: list[str] = []
+
+    async def engine(
+        request: ResolveRequest, *, record: ResolveRecord | None = None, **_: object
+    ) -> ResolveResponse:
+        with (record or ResolveRecord()).measuring():
+            runs.append(request.input.kind)
+            request_tally.note_sent()
+            read_tally.note_sent()
+            await asyncio.sleep(0)
+        return congo
+
+    caplog.set_level("INFO", logger="search.engine.core")
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(
+            call(_app(_services(Definitions(), Ledger())), {"question": "aid to Congo"})
+        )
+    assert reply.status == 200
+    assert runs.count("parsed") >= 2
+    [line] = [
+        json.loads(r.getMessage().removeprefix("resolve "))
+        for r in caplog.records
+        if r.getMessage().startswith("resolve {")
+    ]
+    assert (line["sdmx_requests"], line["graph_requests"]) == (len(runs), len(runs))
+    assert line["other_searches"] == 0
 
 
 def test_restore_link_checks_the_edit_before_running_and_keeps_one_budget():

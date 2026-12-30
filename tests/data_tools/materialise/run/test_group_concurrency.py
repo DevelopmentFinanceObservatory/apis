@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gc
 import threading
+import weakref
 from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
 from concurrent.futures import wait as futures_wait
 
 import httpx
+import pyarrow as pa
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -614,6 +617,37 @@ def test_no_chunk_is_submitted_after_a_failure_that_ended_while_the_head_was_rea
         staged.close()
 
     assert staged.submitted() == [0, 1, 2]
+
+
+@pytest.mark.parametrize("failing", [0, 1])
+def test_a_failed_group_frees_its_landed_rows_without_a_garbage_collection(monkeypatch, failing):
+    """One of two chunks lands its rows, then the other fails. Chunk 1 is the last submitted,
+    and either is the last collected."""
+    landed = threading.Event()
+    tables: list[weakref.ref[pa.Table]] = []
+    real_generate = GroupRowStreamer._generate_one_chunk
+
+    def generate(streamer, chunk):
+        if chunk.member_indices[0] == failing:
+            assert landed.wait(timeout=5.0)
+            raise RuntimeError("chunk failed")
+        members = real_generate(streamer, chunk)
+        tables.extend(weakref.ref(member.table) for member in members.values())
+        landed.set()
+        return members
+
+    monkeypatch.setattr(GroupRowStreamer, "_generate_one_chunk", generate)
+    gc.disable()
+    try:
+        try:
+            _read_group_of(2, workers=2)
+        except RuntimeError:
+            pass
+        else:
+            pytest.fail("the group did not fail")
+        assert [table() for table in tables] == [None]
+    finally:
+        gc.enable()
 
 
 def test_finished_fetches_free_their_workers_before_the_next_chunks_are_submitted(monkeypatch):
