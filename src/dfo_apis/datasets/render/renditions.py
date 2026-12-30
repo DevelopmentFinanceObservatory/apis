@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 class Frame1PastDecodeBound(CapacityOverCeiling):
-    """`over_ceiling` (`bytes`) for a frame1 document recorded past the decode bound
+    """`too_many_rows` (`bytes`) for a frame1 document recorded past the decode bound
     (`refuse_frame1_past_decode_bound`). The bound is the process's
     `Frame1DecodeSettings.frame1_decode_max_bytes`, derived from its flat charge, so another
     instance can read what this one refuses: it is a refusal for capacity, and a comparison

@@ -82,7 +82,7 @@ def test_byte_cap_exceeded_labels_the_detail_in_bytes_not_rows():
             coverage=_coverage_index([(stat_var, _RECIPIENT)]),
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "1048576 bytes" in excinfo.value.detail
     assert "1048576 rows" not in excinfo.value.detail

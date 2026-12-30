@@ -1,5 +1,5 @@
-"""v1 problem codes reach `/v2` under the code table (`dfo_apis.v2.codes`), and a failed job's
-stored body renders as the problem the synchronous refusal answers."""
+"""A failed job's stored body renders as the problem the synchronous refusal answers, also where
+an earlier build stored it (`dfo_apis.v2.codes`)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import logging
 
 import pytest
 
+from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import code_rules, document
 from dfo_apis.datasets.execution.v2_jobs import VERSION_GONE, job_problem
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -14,80 +15,53 @@ from dfo_apis.datasets.serving.operations.jobs import (
     INTERNAL_ERROR,
     TOO_MANY_ROWS,
 )
-from dfo_apis.v2.codes import (
+from dfo_apis.datasets.wire.codes.derive_steps import (
     DERIVE_STEP,
     DERIVE_STEP_CODES,
-    RETIRED_BUILD_CODES,
-    V1_TO_V2,
+    derive_step_problem,
+)
+from dfo_apis.v2.codes import (
+    EARLIER_JOB_CODES,
     error_body,
     stored_problem,
-    v2_code,
 )
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
-# Every current code the code table retires. No `/v2` route answers one.
-RETIRED_V1_CODES = frozenset(
-    {
-        "artifact_not_found",
-        "capability_unavailable",
-        "children_anchor_ambiguous",
-        "children_anchor_required",
-        "column_not_droppable",
-        "column_unknown",
-        "definition_not_reproducible",
-        "directional_children_unsupported",
-        "door_not_implemented",
-        "exact_binding_unsupported",
-        "excel_illegal_character",
-        "frame_expired",
-        "frame_not_refreshable",
-        "frame_not_served",
-        "mixed_peers_anchor_types",
-        "observations_unavailable",
-        "operation_failed",
-        "over_ceiling",
-        "pivot_not_homogeneous",
-        "pivot_not_unique",
-        "pivot_over_cell_cap",
-        "pivot_over_column_cap",
-        "provider_ambiguous",
-        "publish_conflict",
-        "publish_not_permitted",
-        "recipe_frozen",
-        "recipe_not_found",
-        "recipe_not_migrated",
-        "refresh_not_permitted",
-        "release_mismatch",
-        "render_target_mismatch",
-        "rendering_not_recorded",
-        "resolution_ambiguous",
-        "shape_mismatch",
-        "share_id_taken",
-        "share_not_convertible",
-        "share_not_replaceable",
-        "skill_not_found",
-        "skill_resource_not_found",
-        "unsupported_children_anchor_type",
-        "unsupported_peers_anchor_type",
-        "unsupported_schema_version",
-        "verify_not_permitted",
-        "version_required",
-    }
-)
+# What a job that an earlier build failed can hold in place of a code of the contract.
+_EARLIER = {
+    "capability_unavailable": ("request_invalid", 400, "fix"),
+    "collection_probe_ceiling": ("scope_too_broad", 422, "fix"),
+    "definition_not_reproducible": ("role_signature_incompatible", 422, "fix"),
+    "excel_limit": ("too_many_rows", 422, "fix"),
+    "frame_too_large": ("too_many_rows", 422, "fix"),
+    "members_not_held": ("member_not_resolvable", 422, "fix"),
+    "op_spec_invalid": ("request_invalid", 400, "fix"),
+    "over_ceiling": ("too_many_rows", 422, "fix"),
+    "parquet_size_bound": ("too_many_rows", 422, "fix"),
+    "spec_not_exportable": ("scope_too_broad", 422, "fix"),
+    "spec_not_found": ("dataset_unknown", 404, "fix"),
+    "timeout": ("deadline_exceeded", 504, "retry"),
+}
 
 
-@pytest.mark.parametrize(("v1", "v2"), sorted(V1_TO_V2.items()))
-def test_every_kept_or_renamed_code_answers_a_registered_v2_code(v1: str, v2: str) -> None:
-    assert v1 not in RETIRED_V1_CODES
-    assert v2 in code_rules()
-    assert v2_code(v1) == v2
+@pytest.mark.parametrize("code", _EARLIER)
+def test_a_code_an_earlier_build_stored_answers_its_v2_code(code: str) -> None:
+    body = error_body(stored_problem({"code": code, "detail": "Refused.", "pointer": "/x"}))
+    assert (body["code"], body["status"], body["action"]) == _EARLIER[code]
+    assert (body["detail"], body["pointer"], body.get("cause")) == ("Refused.", "/x", None)
 
 
-def test_every_retired_code_the_build_path_classifies_answers_a_non_retryable_code() -> None:
-    for v1 in sorted(RETIRED_BUILD_CODES):
-        body = error_body(stored_problem({"code": v1, "detail": "Refused.", "pointer": "/x"}))
-        assert body["code"] == RETIRED_BUILD_CODES[v1]
-        assert (body["action"], body["pointer"]) == ("fix", "/x"), v1
+def test_the_earlier_codes_are_outside_the_contract() -> None:
+    assert not EARLIER_JOB_CODES.keys() & code_rules().keys()
+    assert _EARLIER.keys() - EARLIER_JOB_CODES.keys() == {"frame_too_large", "op_spec_invalid"}
+
+
+@pytest.mark.parametrize("code", [each.value for each in RefusalCode] + ["several_members"])
+def test_an_engine_code_reads_alike_stored_bare_and_as_the_step_problem(code: str) -> None:
+    bare = {"code": code, "detail": "No.", "pointer": "/steps/0"}
+    stored = {**bare, **derive_step_problem(code)}
+    first, second = (error_body(stored_problem(each)) for each in (bare, stored))
+    assert first | {"trace_id": None} == second | {"trace_id": None}
 
 
 def test_route_8_lists_every_code_a_refusal_or_failed_job_answers() -> None:
@@ -95,7 +69,7 @@ def test_route_8_lists_every_code_a_refusal_or_failed_job_answers() -> None:
     # and route 12 shows the same problem in the failed job's `problem` member.
     stored = (TOO_MANY_ROWS, BUILD_INTERRUPTED, INTERNAL_ERROR, VERSION_GONE)
     answered = {stored_problem(body).code for body in stored}
-    answered |= {stored_problem({"code": code}).code for code in RETIRED_BUILD_CODES}
+    answered |= {stored_problem({"code": code}).code for code in EARLIER_JOB_CODES}
     listed = document()["paths"]["/v2/datasets/{id}/versions"]["post"]["x-problem-codes"]
     assert answered - set(listed) == set()
 
@@ -111,7 +85,7 @@ def test_a_code_with_no_v2_code_answers_internal_error_and_logs_it(code: str, ca
 def test_a_stored_refusal_keeps_its_pointer_wait_and_next() -> None:
     spec = ProblemSpec(
         status=504,
-        code="timeout",
+        code="deadline_exceeded",
         retryable=True,
         detail="Slow.",
         pointer="/set/window",
@@ -131,7 +105,7 @@ def test_a_stored_next_request_answers_as_stored() -> None:
 
 
 def test_dataset_unknown_names_the_definition_post() -> None:
-    body = error_body(stored_problem({"code": "spec_not_found", "detail": "No spec."}))
+    body = error_body(stored_problem({"code": "dataset_unknown", "detail": "No spec."}))
     assert body["code"] == "dataset_unknown"
     assert body["next"] == [
         {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
@@ -164,7 +138,7 @@ def test_a_derive_step_refusal_answers_derive_step_invalid_with_its_code_as_caus
     ],
 )
 def test_a_refusal_outside_the_derive_steps_keeps_its_code(code: str) -> None:
-    assert v2_code(code) == code
+    assert stored_problem({"code": code}).code == code
 
 
 def test_a_stored_problem_keeps_its_params() -> None:
