@@ -29,6 +29,7 @@ from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
 from tests.apis.datasets.analysis.builds._inputs import (
@@ -171,7 +172,12 @@ def _stated(
         source, definition, versions=versions, lines=lines, own=own, sides=sides, years=years
     )
     return cast(
-        Any, [each.warning for each in (*own, *passed) if each.finding.kind == "measures_mixed"]
+        Any,
+        [
+            each.warning
+            for each in (*own, *beside_own(passed, own))
+            if each.finding.kind == "measures_mixed"
+        ],
     )
 
 

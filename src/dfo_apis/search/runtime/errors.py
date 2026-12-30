@@ -11,10 +11,11 @@ HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TypeGuard
+from typing import Self, TypeGuard
 
 import httpx
 from fastapi.exceptions import RequestValidationError
@@ -103,6 +104,13 @@ class EngineInputError(Exception):
         self.pointer = pointer
         self.alternatives = alternatives
         self.cause = cause
+
+    def at_pointer(self, pointer: str) -> Self:
+        """This refusal at `pointer`, with every other field the same. The copy has no
+        traceback, so it holds no frame this one passed."""
+        moved = copy.copy(self)
+        moved.pointer = pointer
+        return moved
 
 
 class EngineInfraError(Exception):

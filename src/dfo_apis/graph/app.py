@@ -63,7 +63,7 @@ import contextlib
 import functools
 import logging
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
@@ -181,6 +181,7 @@ from dfo_data_tools.platform.generation.registry import (
 )
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
+from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
@@ -217,6 +218,19 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
         warm_un_terms(deps, timeout_s=timeout_s),
         warm_variables(deps.coverage),
     )
+
+
+def _run_to_end(work: Coroutine[object, object, None]) -> None:
+    """Run `work` on an event loop of its own, for a swap callback on a worker thread.
+
+    An error leaves with its finished frames cleared: its traceback refers to the frame of
+    `asyncio.run`, whose task refers back to the error and, through its context, to the
+    catalogue or release the swap refused. The traceback's lines stay for the log."""
+    try:
+        asyncio.run(work, loop_factory=asyncio.SelectorEventLoop)
+    except BaseException as exc:
+        clear_frames(exc)
+        raise
 
 
 def _classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
@@ -719,9 +733,7 @@ def graph_surface(
                         if bundle is None:
                             return
                         with bound_catalogue(snapshot), bound_release(candidate), allow_cold():
-                            asyncio.run(
-                                install(deps, bundle), loop_factory=asyncio.SelectorEventLoop
-                            )
+                            _run_to_end(install(deps, bundle))
 
                     return commit
 
@@ -731,9 +743,7 @@ def graph_surface(
                         bound_served_release(release),
                         allow_cold(catalogue_swap=True),
                     ):
-                        asyncio.run(
-                            load(deps, startup=False), loop_factory=asyncio.SelectorEventLoop
-                        )
+                        _run_to_end(load(deps, startup=False))
 
                 if isinstance(release, ReleaseService):
                     if isinstance(catalogue, CatalogueService):

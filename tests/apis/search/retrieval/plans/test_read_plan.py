@@ -4,7 +4,9 @@ reads, and coverage follows that plan."""
 from __future__ import annotations
 
 import functools
+import gc
 import itertools
+import weakref
 from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
@@ -2517,6 +2519,100 @@ def test_a_plan_at_one_place_breaks_a_tie_on_the_variable_s_whole_breadth(
 
     assert {f.facet_id for s in plan.series for f in s.group} == group
     assert recorded == reads
+
+
+@pytest.mark.parametrize("narrowed_by", ["source-scope", "unit-filter"])
+def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) -> None:
+    """Two parts of one request read one variable under different sources, or one under a unit
+    filter. The dollars are the broader facet under one and the euros under the other, so each
+    part's tie reads its own breadth, and a third read under the first finds it kept."""
+    from dfo_data_tools.indexes.binding.catalogue import (
+        bound_catalogue,
+        current_source_scope,
+        current_unit_hold_key,
+        scoped_reads,
+        unit_held_reads,
+    )
+    from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
+    from dfo_data_tools.materialise.facets.candidates import (
+        BreadthUnread,
+        joined_breadth,
+        read_variable_breadths,
+    )
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    eur = Facet(
+        facet_id="fEUR",
+        provenance_id="P",
+        unit="CurrencyEUR",
+        obs_count=1,
+        earliest_date="2020",
+        latest_date="2020",
+    )
+    usd = replace(eur, facet_id="fUSD", unit="CurrencyUSD")
+    reads = 0
+
+    def reader(stat_vars, *, deadline):
+        nonlocal reads
+        reads += 1
+        whole = current_source_scope() is None and current_unit_hold_key() is None
+        counts = {"fUSD": 197, "fEUR": 25} if whole else {"fUSD": 3, "fEUR": 25}
+        return dict.fromkeys(stat_vars, counts)
+
+    def elected() -> set[str]:
+        plan = plan_standard(
+            {("sv", "country/FRA"): (eur, usd)},
+            share_latest_year=False,
+            members=["sv"],
+            years=None,
+            places=["country/FRA"],
+            declared=NO_DECLARED_POLICIES,
+        )
+        return {f.facet_id for s in plan.series for f in s.group}
+
+    hold = UnitRefHold(units=frozenset({"CurrencyEUR"}), stat_vars=frozenset({"sv"}))
+    with bound_catalogue(FakeCatalogue()), bound_variable_breadth(reader, refuse_unread=False):
+        whole = elected()
+        # Built here: `scoped_reads` narrows the catalogue bound when it is called.
+        narrowed = (
+            scoped_reads(frozenset({"P"}))
+            if narrowed_by == "source-scope"
+            else unit_held_reads(hold)
+        )
+        with narrowed:
+            narrow = elected()
+            kept = read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"]
+        again = elected()
+        later = (kept.known(), kept.resolve(), joined_breadth([kept, kept]).known())
+        whole_breadth = read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"]
+        mixed = joined_breadth([kept, whole_breadth])
+
+    assert (whole, narrow, again) == ({"fUSD"}, {"fEUR"}, {"fUSD"})
+    # What was probed under the narrower catalogue keeps its counts once that has ended.
+    assert later == ({"fUSD": 3, "fEUR": 25}, {"fUSD": 3, "fEUR": 25}, {"fUSD": 6, "fEUR": 50})
+    assert mixed is BreadthUnread.FALLBACK
+    assert reads == 2
+
+
+def test_a_breadth_s_catalogue_is_freed_with_its_request() -> None:
+    """A replaced catalogue is hundreds of megabytes, and the serving process collects rarely."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.materialise.facets.candidates import read_variable_breadths
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+
+    catalogue = FakeCatalogue()
+    held = weakref.ref(catalogue)
+    gc.disable()
+    try:
+        with (
+            bound_catalogue(catalogue),
+            bound_variable_breadth(lambda stat_vars, *, deadline: {}, refuse_unread=False),
+        ):
+            read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"].resolve()
+        del catalogue
+        assert held() is None
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize(

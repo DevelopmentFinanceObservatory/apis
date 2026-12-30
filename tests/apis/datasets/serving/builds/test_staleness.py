@@ -1,7 +1,9 @@
 """`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due. What
 each caller does about it is in `test_judgement`."""
 
+import contextlib
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -11,21 +13,39 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.frames.left_out import member_covers
-from dfo_apis.datasets.serving.builds import staleness
+from dfo_apis.datasets.serving.builds import publication, staleness
+from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
     VersionReads,
     dataset_stale_reason,
+    dataset_stale_reasons,
     judge,
     lacks_only_newer_data,
+    restating_reason,
     stale_reason,
 )
-from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import (
+    AmountsCheck,
+    cautions_read,
+    record_unmade_check,
+)
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts, LeftOutFacts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
+    LABELS_UNREAD,
+    BuildFacts,
+    CheckFacts,
+    FindingFacts,
+    FindingKind,
+    LeftOutFacts,
+    Statement,
+    TriedFacts,
+    cautions_digest,
+)
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from tests.apis.datasets.analysis.builds.test_leave_out import _ONE_BODY, _TWO_BODIES
 from tests.apis.v2.support import facts_of
@@ -536,3 +556,575 @@ def test_a_calculation_lacks_only_newer_data_while_its_inputs_do(
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.INPUT
     assert lacks_only_newer_data(tx, head, serving=None, now=now) is lacks
+
+
+_PARTIAL = {"code": "years_not_final", "severity": "warn", "detail": "2025 is partial."}
+_SHORT_OF_PLACES = {"code": "coverage_below_scope", "severity": "warn", "detail": "Some places."}
+_UNLABELLED = {"code": LABELS_UNREAD, "severity": "info", "detail": "Some labels are missing."}
+
+
+def _cautioned(*warnings: dict[str, Any], **build: Any) -> dict[str, Any]:
+    """The facts of a version with `warnings`, passed on where the `build` is of a calculation."""
+    check = CheckFacts(rules=SHARED_AMOUNTS_RULES)
+    return facts_of(build=BuildFacts(check=check, **build), warnings=list(warnings))
+
+
+def _over(*inputs: dict[str, Any], warnings: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+    """The facts of a calculation that read an input with each of `inputs` as its facts, and passes
+    `warnings` on. The inputs are `cv_0`, `cv_1` and so on."""
+    read = {f"cv_{at}": cautions_digest(facts) for at, facts in enumerate(inputs)}
+    passed = tuple(FindingFacts(kind=FindingKind.CODED, passed_on=True) for _ in warnings)
+    return _cautioned(
+        *warnings,
+        findings=passed,
+        input_cautions={each: digest for each, digest in read.items() if digest},
+    )
+
+
+def _chain(monkeypatch, *facts: dict[str, Any]) -> list[Head]:
+    """The heads of a chain of datasets, the base first, each at the version with its `facts` and
+    each calculation following the one before it."""
+    heads, versions = {}, {}
+    for at, stored in enumerate(facts):
+        dataset = replace(_dataset(), dataset_id=f"spec_{at}", latest_version=f"cv_{at}")
+        inputs = {"a": f"cv_{at - 1}"} if at else None
+        heads[dataset.dataset_id] = Head(dataset=dataset, sources=() if at else (_DFO,))
+        versions[f"cv_{at}"] = replace(
+            _version(f"cv_{at}", inputs=inputs), dataset_id=dataset.dataset_id, facts=stored
+        )
+
+    def definitions(_tx: object, ids: list[str]) -> tuple[None, dict[str, Any]]:
+        inputs = {each: {"a": f"spec_{int(each[5:]) - 1}"} for each in ids}
+        return None, {
+            each: SimpleNamespace(identity_bytes=json.dumps({"inputs": named, "steps": []}))
+            for each, named in inputs.items()
+        }
+
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, each: versions[each])
+    monkeypatch.setattr(
+        v2_versions,
+        "get_versions",
+        lambda _tx, ids: {each: versions[each] for each in ids if each in versions},
+    )
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, each: heads[each])
+    monkeypatch.setattr(
+        v2_versions, "get_heads", lambda _tx, ids: {each: heads[each] for each in ids}
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", definitions)
+    monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, followed: followed)
+    return list(heads.values())
+
+
+def _reasons(heads: list[Head]) -> list[StaleReason | None]:
+    """Why each calculation of a chain is stale, as the walk of one head and that of many say."""
+    tx, now = cast(Any, None), _READ + _SECOND
+    alone = [dataset_stale_reason(tx, head, serving=None, now=now) for head in heads[1:]]
+    together = dataset_stale_reasons(tx, heads[1:], serving=None, now=now)
+    assert list(together.values()) == alone
+    return alone
+
+
+@pytest.mark.parametrize(
+    ("read", "states", "reason"),
+    [
+        ([_PARTIAL], [_PARTIAL], None),
+        ([_PARTIAL, _SHORT_OF_PLACES], [_SHORT_OF_PLACES, _PARTIAL], None),
+        ([], [_UNLABELLED], None),
+        ([], [_PARTIAL], StaleReason.INPUT_RESTATED),
+        ([_PARTIAL], [], StaleReason.INPUT_RESTATED),
+        ([_PARTIAL], [{**_PARTIAL, "detail": "2024 is partial."}], StaleReason.INPUT_RESTATED),
+    ],
+    ids=["same", "other-order", "labels-alone", "gained", "lost", "other-words"],
+)
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+def test_a_calculation_is_stale_once_an_input_at_the_same_version_states_other_cautions(
+    monkeypatch, read, states, reason, fixed
+):
+    heads = _chain(monkeypatch, _cautioned(*states), _over(_cautioned(*read)))
+    if fixed:
+        monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, _followed: {})
+        stored = SimpleNamespace(
+            identity_bytes=json.dumps({"inputs": {"a": {"version": "cv_0"}}, "steps": []})
+        )
+        monkeypatch.setattr(
+            staleness,
+            "read_stored_definitions",
+            lambda _tx, ids: (None, dict.fromkeys(ids, stored)),
+        )
+
+    assert _reasons(heads) == [reason]
+
+
+@pytest.mark.parametrize("states", [(_PARTIAL,), ()], ids=["still-stated", "stated-no-more"])
+def test_a_calculation_that_passes_cautions_on_and_records_no_input_is_stale(monkeypatch, states):
+    unrecorded = _over(warnings=(_PARTIAL,))
+    del unrecorded["build"]["input_cautions"]
+
+    assert _reasons(_chain(monkeypatch, _cautioned(*states), unrecorded)) == [
+        StaleReason.INPUT_RESTATED
+    ]
+
+
+def test_a_changed_caution_reaches_each_calculation_above_it_by_one_build_of_each(monkeypatch):
+    base, before = _cautioned(_PARTIAL), _cautioned()
+    middle, top = _over(before), _over(before, before)
+    assert _reasons(_chain(monkeypatch, before, middle, top)) == [None, None]
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [StaleReason.INPUT_RESTATED] * 2
+
+    middle = _over(base, warnings=(_PARTIAL,))
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [None, StaleReason.INPUT_RESTATED]
+
+    top = _over(before, middle, warnings=(_PARTIAL,))
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [None, None]
+
+
+def _restating(top: str, *, after: timedelta) -> StaleReason | None:
+    """Why the version `top` of a `_chain` is to be stated again."""
+    versions = VersionReads(cast(Any, None))
+    version = versions.many([top])[0]
+    return restating_reason(version, versions=versions, now=_READ + after)
+
+
+_FAILED = TriedFacts(tries=1, tried_at=_READ)
+
+
+@pytest.mark.parametrize(
+    ("tried", "after", "due"),
+    [
+        ((None, None, None), _SECOND, (True, True, True)),
+        ((_FAILED, None, None), _RETRY - _SECOND, (False, False, False)),
+        ((_FAILED, None, None), _RETRY, (True, True, True)),
+        ((None, _FAILED, None), _RETRY - _SECOND, (True, False, False)),
+        ((None, _FAILED, None), _RETRY, (True, True, True)),
+    ],
+    ids=["none-tried", "lowest-waits", "lowest-waited", "middle-waits", "middle-waited"],
+)
+def test_a_calculation_is_due_while_one_anywhere_under_it_is_and_none_between_waits(
+    monkeypatch, tried, after, due
+):
+    """Three calculations over a base that states other cautions since. Each one above the lowest
+    still agrees with the one it reads."""
+    read = _cautioned()
+    calculations = [_over(read), _over(read, read), _over(read, read, read)]
+    for facts, record in zip(calculations, tried, strict=True):
+        if record is not None:
+            facts["build"]["cautions_tried"] = record.document
+    heads = _chain(monkeypatch, _cautioned(_PARTIAL), *calculations)
+    expected = [StaleReason.INPUT_RESTATED if each else None for each in due]
+
+    assert [_restating(f"cv_{at}", after=after) for at in (1, 2, 3)] == expected
+    judged = [judge(cast(Any, None), head, serving=None, now=_READ + after) for head in heads[1:]]
+    assert [each.due for each in judged] == [
+        f"rebuild:cv_{at}" if each else None for at, each in enumerate(due, 1)
+    ]
+
+
+@pytest.mark.parametrize("settled", [True, False], ids=["restated", "its-check-left-open"])
+def test_a_calculation_rebuilt_to_equal_rows_is_fresh_and_states_the_new_caution(
+    monkeypatch, settled
+):
+    """Its row takes the statement of the build, or where the build left the check of the amounts
+    open, the settled one with what the inputs pass on now, which a later build states again."""
+    own = {"code": "amounts_overlap", "severity": "warn", "detail": "Counted twice."}
+    gone = {**_PARTIAL, "detail": "2024 is partial."}
+    findings = (
+        FindingFacts(kind=FindingKind.CODED),
+        FindingFacts(kind=FindingKind.CODED, passed_on=True),
+    )
+    base = _cautioned(_PARTIAL)
+    stored = _cautioned(
+        own, gone, findings=findings, input_cautions={"cv_0": cautions_digest(_cautioned(gone))}
+    )
+    built = _cautioned(
+        own if settled else {**own, "detail": "Not checked."},
+        _PARTIAL,
+        findings=findings,
+        input_cautions={"cv_0": cautions_digest(base)},
+    )
+    assert _reasons(_chain(monkeypatch, base, stored)) == [StaleReason.INPUT_RESTATED]
+
+    statement = (
+        Statement.of(built) if settled else publication._settled_with(stored, built, at=_READ)
+    )
+    row = statement.over(stored)
+
+    assert row["warnings"] == [own, _PARTIAL]
+    _chain(monkeypatch, base, row)
+    later = None if settled else StaleReason.INPUT_RESTATED
+    assert [_restating("cv_1", after=each) for each in (_SECOND, _RETRY)] == [None, later]
+    assert AmountsCheck.of(row) == AmountsCheck.of(stored)
+
+
+def test_a_build_that_left_its_check_open_adds_no_caution_where_no_input_states_others():
+    """The settled check ruled out the caution that the build repeats."""
+    read = {"cv_0": cautions_digest(_cautioned(_PARTIAL))}
+    passed = (FindingFacts(kind=FindingKind.CODED, passed_on=True),)
+    stored = _cautioned(input_cautions=read)
+    built = _cautioned(_PARTIAL, findings=passed, input_cautions=read)
+
+    assert publication._settled_with(stored, built, at=_READ) == Statement.of(stored)
+
+
+@pytest.mark.parametrize("left_open", [False, True], ids=["settled", "left-open"])
+@pytest.mark.parametrize(
+    ("stored_names", "built_names"),
+    [(True, False), (False, True), (True, True)],
+    ids=["stored-one-does", "build-does", "both-do"],
+)
+def test_a_caution_is_passed_on_unless_the_calculation_that_is_kept_states_it_itself(
+    monkeypatch, stored_names, built_names, left_open
+):
+    """The build passes on an overlap of its input. Where it left its check open, the row keeps the
+    own cautions of the stored version, and none that the build states itself."""
+    params = {"check": "series", "members": [{"id": "a"}, {"id": "b"}]}
+    overlap = {"code": "amounts_overlap", "severity": "warn", "detail": "Own.", "params": params}
+    findings = (FindingFacts(kind=FindingKind.SERIES_FAULT),)
+    passed = (FindingFacts(kind=FindingKind.SERIES_FAULT, passed_on=True),)
+    of_input = {**overlap, "detail": "Passed on.", "inputs": ["a"]}
+    stored = _cautioned(
+        *[overlap] * stored_names, findings=findings * stored_names, input_cautions={}
+    )
+    built = _cautioned(
+        *[overlap] * built_names,
+        of_input,
+        findings=(*findings * built_names, *passed),
+        input_cautions={"cv_0": "the digest of its overlap"},
+    )
+
+    stored["build"]["check"] = CheckFacts(rules=_TODAY).document
+    built["build"]["check"] = CheckFacts(rules=_TODAY, tries=int(left_open)).document
+
+    stated = _written_over(monkeypatch, stored, built)
+
+    kept = overlap if (stored_names if left_open else built_names) else of_input
+    assert [each.warning for each in stated.cautions] == [kept]
+
+
+def test_a_version_given_again_with_its_check_open_records_when(monkeypatch):
+    """Its row keeps its `built_at`."""
+    left_open = _cautioned(input_cautions={})
+    left_open["build"]["check"] = CheckFacts(rules=_TODAY, tries=1).document
+
+    stated = _written_over(monkeypatch, left_open, left_open)
+
+    assert (stated.check.tries, stated.check.tried_at) == (1, _READ + _DAY)
+
+
+def _written_over(monkeypatch, stored: dict[str, Any], built: dict[str, Any]) -> Statement:
+    """What publication states a day later of the row with the `stored` facts, whose rows a build
+    with the facts `built` gave again."""
+    row = replace(_version("cv_0"), facts=stored, release="release")
+    stated: list[Statement] = []
+    for name, answer in {
+        "get_withdrawal": None,
+        "insert_version": False,
+        "lock_version": (row, None),
+        "refresh_expired_version": False,
+    }.items():
+        monkeypatch.setattr(v2_versions, name, lambda *_, answer=answer: answer)
+    monkeypatch.setattr(
+        v2_versions, "restate", lambda _tx, _row, statement, **_: stated.append(statement)
+    )
+    monkeypatch.setattr(publication, "_working_expiry", lambda *_, **__: None)
+    version = publication.BuiltVersion(
+        dataset_id=row.dataset_id,
+        version_id="cv_0",
+        read_at=_READ,
+        release="release",
+        release_read_at=_READ,
+        activation=None,
+        files={},
+        facts=built,
+        sources=(),
+    )
+    publication._write_version(
+        cast(Any, None),
+        job=cast(Any, SimpleNamespace(id="job")),
+        built=version,
+        now=_READ + _DAY,
+        copied=False,
+        lost=None,
+    )
+    [statement] = stated
+    return statement
+
+
+@pytest.mark.parametrize(
+    ("check", "tried", "after", "due"),
+    [
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), TriedFacts(), timedelta(0), True),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=3), TriedFacts(), timedelta(0), True),
+        (
+            AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ),
+            TriedFacts(),
+            timedelta(0),
+            True,
+        ),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), _FAILED, _RETRY - _SECOND, False),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), _FAILED, _RETRY, True),
+        (
+            AmountsCheck(rules=SHARED_AMOUNTS_RULES),
+            TriedFacts(tries=3, tried_at=_READ),
+            _DAY - _SECOND,
+            False,
+        ),
+        (
+            AmountsCheck(rules=SHARED_AMOUNTS_RULES),
+            TriedFacts(tries=3, tried_at=_READ),
+            _DAY,
+            True,
+        ),
+    ],
+    ids=[
+        "settled",
+        "check-left-open",
+        "check-failed",
+        "failed",
+        "failed-a-while-ago",
+        "failed-thrice",
+        "a-day-ago",
+    ],
+)
+def test_a_calculation_over_a_restated_input_waits_only_after_a_rebuild_that_did_not_state_it(
+    monkeypatch, check, tried, after, due
+):
+    build = BuildFacts(check=check.stated, input_cautions={}, cautions_tried=tried)
+    [_, head] = _chain(monkeypatch, _cautioned(_PARTIAL), facts_of(build=build))
+
+    reason = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + after)
+
+    assert reason is (StaleReason.INPUT_RESTATED if due else None)
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_calculation_is_judged_by_the_inputs_that_still_have_a_row(monkeypatch, recorded):
+    """It repeats a caution of the input whose row is gone."""
+    stored = _over(_cautioned(_PARTIAL), warnings=(_PARTIAL,))
+    if not recorded:
+        del stored["build"]["input_cautions"]
+    [_, head] = _chain(monkeypatch, _cautioned(), stored)
+    rows = {"cv_1": v2_versions.get_version(cast(Any, None), "cv_1")}
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, each: rows.get(each))
+    monkeypatch.setattr(v2_versions, "get_versions", lambda _tx, _ids: {})
+    monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, _followed: {})
+    monkeypatch.setattr(
+        staleness,
+        "read_stored_definitions",
+        lambda _tx, ids: (
+            None,
+            dict.fromkeys(ids, SimpleNamespace(identity_bytes='{"inputs": {}, "steps": []}')),
+        ),
+    )
+
+    now = _READ + _SECOND
+    assert dataset_stale_reason(cast(Any, None), head, serving=None, now=now) is None
+
+
+def test_the_digest_of_cautions_counts_a_member_that_this_instance_does_not_know():
+    facts = _cautioned(_PARTIAL, findings=(FindingFacts(kind=FindingKind.CODED, passed_on=True),))
+    later = json.loads(json.dumps(facts))
+    later["build"]["findings"][0]["of_a_later_image"] = True
+
+    assert cautions_digest(later) == cautions_digest(json.loads(json.dumps(later)))
+    assert cautions_digest(later) != cautions_digest(facts)
+
+
+_TODAY = SHARED_AMOUNTS_RULES
+
+
+def _rows_of_a_job(
+    monkeypatch, *facts: dict[str, Any], now: Callable[[], datetime]
+) -> dict[str, Version]:
+    """The rows of a `_chain`, which the end of a job locks and states again."""
+    _chain(monkeypatch, *facts)
+    tx = cast(Any, None)
+    rows = {f"cv_{at}": v2_versions.get_version(tx, f"cv_{at}") for at in range(len(facts))}
+    found = cast("dict[str, Version]", rows)
+    monkeypatch.setattr(
+        v2_versions, "get_versions", lambda _tx, ids: {i: found[i] for i in ids if i in found}
+    )
+    monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (found[each], None))
+    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: now())
+    monkeypatch.setattr(
+        v2_versions,
+        "restate",
+        lambda _tx, row, statement: found.update(
+            {row.version_id: replace(row, facts=statement.over(row.facts))}
+        ),
+    )
+    return found
+
+
+_QUEUED = _READ + _HOUR
+_ENDED = _QUEUED + _SECOND
+
+
+@pytest.mark.parametrize(
+    ("state", "ends", "tried"),
+    [
+        ("input-stuck", True, TriedFacts(tries=1, tried_at=_ENDED)),
+        ("input-stuck-again", True, TriedFacts(tries=2, tried_at=_ENDED)),
+        ("input-waits", True, TriedFacts()),
+        ("input-not-tried", True, TriedFacts(tries=1, tried_at=_ENDED)),
+        ("input-given-again", False, None),
+        ("open-check", False, None),
+        ("input-restated", False, None),
+        ("amounts-rules", False, None),
+        ("build-rules", False, None),
+        ("declared-tables", False, None),
+        ("expired", False, None),
+        ("no-release", False, None),
+        ("withdrawn", False, None),
+        ("refused", False, None),
+        ("row-named-since", False, None),
+    ],
+)
+def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck(
+    monkeypatch, state, ends, tried
+):
+    """The top of two calculations, once its inputs were taken. The one under it is stuck where the
+    base states a caution that its rebuild did not state."""
+    base = _cautioned() if state == "input-given-again" else _cautioned(_PARTIAL)
+    middle = _over(_cautioned())
+    failed = {"input-waits": _QUEUED - _SECOND, "input-not-tried": _READ}.get(state, _QUEUED)
+    middle["build"]["cautions_tried"] = TriedFacts(tries=1, tried_at=failed).document
+    top = _over(_cautioned(), middle)
+    build = top["build"]
+    match state:
+        case "input-stuck-again":
+            build["cautions_tried"] = _FAILED.document
+        case "open-check":
+            build["check"] = CheckFacts(rules=_TODAY, tries=1).document
+        case "input-restated":
+            build["input_cautions"] = {"cv_1": "the digest of other cautions"}
+        case "amounts-rules":
+            build["check"] = CheckFacts(rules=_TODAY - 1).document
+        case "build-rules":
+            build["rules"] = BUILD_RULES - 1
+        case "declared-tables":
+            build["declared"] = "the digest of other tables"
+    rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)
+    release = None if state == "no-release" else "release"
+    rows["cv_2"] = replace(rows["cv_2"], release=release)
+    if state == "expired":
+        rows["cv_2"] = replace(rows["cv_2"], expires_at=_ENDED)
+    if state == "withdrawn":
+        monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (rows[each], object()))
+    refused = object() if state == "refused" else None
+    monkeypatch.setattr(publication, "build_refusal", lambda *_, **__: refused)
+    monkeypatch.setattr(v2_versions, "lock_retention", lambda _tx: None)
+    completed: list[str] = []
+    job = cast(
+        Any, SimpleNamespace(id="job", attempt_count=1, dataset="spec_2", created_at=_QUEUED)
+    )
+    job.claimed_at = _QUEUED
+    monkeypatch.setattr(publication, "fence_job", lambda *_, **__: job)
+    monkeypatch.setattr(
+        publication,
+        "complete_job",
+        lambda *_, version_id, **__: completed.append(version_id) or job,
+    )
+    store = cast(Any, SimpleNamespace(transaction=lambda **_: contextlib.nullcontext()))
+    before = rows["cv_2"].facts
+
+    named = object() if state == "row-named-since" else None
+    monkeypatch.setattr(publication.withheld_rows, "set_since", lambda *_, **__: named)
+
+    ended = publication.finish_as_stored(
+        store, job=job, version_id="cv_2", rows_checked=cast(Any, None), read_at=_QUEUED
+    )
+
+    assert (ended is not None, completed) == (ends, ["cv_2"] * ends)
+    if tried is None:
+        assert rows["cv_2"].facts == before
+    else:
+        assert BuildFacts.model_validate(rows["cv_2"].facts["build"]).cautions_tried == tried
+
+
+def test_the_heads_of_tried_versions_that_inputs_are_fixed_to_are_read_with_the_others(monkeypatch):
+    read = _cautioned()
+    calculations = [_over(read), _over(read, read), _over(read, read, read)]
+    for facts in calculations[:2]:
+        facts["build"]["cautions_tried"] = _FAILED.document
+    heads = _chain(monkeypatch, _cautioned(_PARTIAL), *calculations)
+    monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, _followed: {})
+    fixed = SimpleNamespace(identity_bytes=json.dumps({"inputs": {"a": {}}, "steps": []}))
+    monkeypatch.setattr(
+        staleness, "read_stored_definitions", lambda _tx, ids: (None, dict.fromkeys(ids, fixed))
+    )
+    by_id = {each.dataset.dataset_id: each for each in heads}
+    reads: list[set[str]] = []
+    monkeypatch.setattr(
+        v2_versions,
+        "get_heads",
+        lambda _tx, ids: reads.append({*ids}) or {each: by_id[each] for each in ids},
+    )
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, each: pytest.fail(f"read {each}"))
+
+    found = dataset_stale_reasons(cast(Any, None), heads[3:], serving=None, now=_READ + _SECOND)
+
+    assert (found, reads) == ({"spec_3": None}, [{"spec_1", "spec_2"}])
+
+
+@pytest.mark.parametrize(
+    ("check", "retryable", "ends", "unmade"),
+    [
+        (CheckFacts(rules=_TODAY), False, CheckFacts(rules=_TODAY), False),
+        (CheckFacts(rules=_TODAY), True, CheckFacts(rules=_TODAY), False),
+        (CheckFacts(rules=_TODAY - 1), False, CheckFacts(rules=_TODAY), True),
+        (CheckFacts(rules=_TODAY, tries=1), False, CheckFacts(rules=_TODAY), True),
+        (
+            CheckFacts(rules=_TODAY, tries=1),
+            True,
+            CheckFacts(rules=_TODAY, tries=2, tried_under=_TODAY, tried_at=_READ),
+            False,
+        ),
+    ],
+    ids=["settled-lasting", "settled-passing", "earlier-lasting", "open-lasting", "open-passing"],
+)
+def test_a_rebuild_that_fails_ends_the_check_by_its_cause_and_the_cautions_are_tried_again(
+    monkeypatch, check, retryable, ends, unmade
+):
+    """Its input states a caution since. A settled check stays settled, and one that cannot be made
+    says so. The cautions are never given up, since an operator can lift what refused the
+    rebuild."""
+    stored = facts_of(build=BuildFacts(check=check, input_cautions={}))
+    failed_at = [_READ]
+    rows = _rows_of_a_job(monkeypatch, _cautioned(_PARTIAL), stored, now=lambda: failed_at[-1])
+    tx = cast(Any, None)
+
+    assert _restating("cv_1", after=timedelta(0)) is not None
+    # Two jobs that ran at the same time count once.
+    for _ in range(2):
+        record_unmade_check(tx, "cv_1", retryable=retryable, began=_READ)
+
+    build = BuildFacts.model_validate(rows["cv_1"].facts["build"])
+    assert (build.check, build.cautions_tried) == (ends, _FAILED)
+    assert [each.kind for each in build.findings] == [FindingKind.AMOUNTS_NOT_CHECKED] * unmade
+    found = [_restating("cv_1", after=each) for each in (_RETRY - _SECOND, _RETRY)]
+    assert found == [None, StaleReason.INPUT_RESTATED]
+    for _ in range(2):
+        failed_at.append(failed_at[-1] + _RETRY)
+        record_unmade_check(tx, "cv_1", retryable=retryable, began=failed_at[-1])
+    last = failed_at[-1] - _READ
+    found = [_restating("cv_1", after=last + each) for each in (_DAY - _SECOND, _DAY)]
+    assert found == [None, StaleReason.INPUT_RESTATED]
+
+
+def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
+    read = replace(_version("cv_0"), facts=_cautioned(_PARTIAL))
+    refusal = Refusal(
+        problem={},
+        inputs={"a": "cv_0"},
+        activation=1,
+        read_at=_READ,
+        input_cautions=cautions_read([read]),
+    )
+    stored = Refusal.of(replace(_dataset(), head_refused=refusal.document))
+    assert stored is not None
+
+    def stands(*inputs: Version) -> bool:
+        return stored.stands(_dataset(), activation=1, declared="", read=inputs)
+
+    assert stands(read) and stands()
+    assert not stands(replace(read, facts=_cautioned()))

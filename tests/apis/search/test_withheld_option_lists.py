@@ -24,6 +24,7 @@ from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
@@ -39,8 +40,14 @@ from tests.apis.search.support._base_identity import make_base, subject_entity
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._picks import named_rows
 from tests.apis.search.test_v2_dataset_options import converting
-from tests.apis.search.test_withheld_figures import _UNRELATED, _failing_at, _pick, _Reader
+from tests.apis.search.test_withheld_figures import (
+    _UNRELATED,
+    _failing_at,
+    _pick,
+    _Reader,
+)
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
@@ -272,6 +279,37 @@ def test_an_option_states_no_figure_while_the_dataset_a_pick_of_it_reads_is_with
     assert listing(doors).figures == before.figures
 
 
+def test_an_option_whose_pick_can_have_a_named_row_states_no_figure(doors: Doors) -> None:
+    """Of the providers of aid to Kenya, only the one the row names loses its figures. A row of the
+    listed dataset's own provider takes those of its other purposes, whose variables are not known.
+    One of a variable it serves takes the figures of every list of it."""
+    served = doors.spec.resolved.served_variables
+    assert served
+    usa, gbr, ken = provider._USA, provider._GBR, provider._KEN
+    before = {axis: doors.page(axis) for axis in ("provider", _PURPOSE)}
+
+    def left(axis: str) -> dict[str, dict[str, Any]]:
+        after = doors.page(axis)
+        assert (after.rest, after.warnings) == (before[axis].rest, before[axis].warnings)
+        return after.figures
+
+    doors.reader._rows = named_rows(gbr, ken, served=served)
+    assert left("provider") == before["provider"].figures | {gbr: {}}
+    assert left(_PURPOSE) == before[_PURPOSE].figures
+    doors.reader._rows = named_rows(usa, ken, served=served)
+    assert left("provider") == before["provider"].figures
+    assert left(_PURPOSE)[_HEALTH] == {} != before[_PURPOSE].figures[_HEALTH]
+
+    own = WithheldRows("cv_other", min(served), nodes=frozenset({usa, ken}))
+    doors.reader._rows = frozenset({own})
+    for axis, held in before.items():
+        after = doors.page(axis)
+        assert not any(after.figures.values())
+        (warning,) = [w for w in after.warnings if w not in held.warnings]
+        assert (warning["code"], after.partial) == ("observations_withdrawn", False)
+        assert warning["dataset"]["id"] == doors.spec.spec_id
+
+
 @pytest.mark.parametrize("checked", [True, False], ids=["withdrawn", "unchecked"])
 @pytest.mark.parametrize("listing", [row[0] for row in _LISTS.values()], ids=_LISTS)
 def test_no_option_of_a_withdrawn_dataset_states_a_figure(
@@ -322,11 +360,15 @@ def test_the_currencies_of_a_withdrawn_dataset_are_not_listed(
     assert listed
     doors.reader.ids = _UNRELATED
     assert doors.page(**params).rest == listed
-    for ids, code in (
-        (frozenset({doors.spec.spec_id}), "observations_withdrawn"),
-        (None, "withdrawal_check_failed"),
+    variable = min(doors.spec.resolved.served_variables or ())
+    row = WithheldRows("cv_other", variable, nodes=frozenset({provider._USA}))
+    for ids, rows, code in (
+        (frozenset({doors.spec.spec_id}), (), "observations_withdrawn"),
+        ((), (row,), "observations_withdrawn"),
+        (None, (), "withdrawal_check_failed"),
     ):
-        doors.reader.ids = ids
+        doors.reader.ids = None if ids is None else frozenset(ids)
+        doors.reader._rows = frozenset(rows)
         after = doors.page(**params)
         assert (after.rest, [w["code"] for w in after.warnings]) == ({}, [code])
 
