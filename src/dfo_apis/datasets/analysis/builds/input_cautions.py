@@ -74,8 +74,8 @@ def follows_open(
     definition: Mapping[str, Any], versions: Mapping[str, InputVersion], *, inputs: StoredInputs
 ) -> bool:
     """Whether an input that `definition` follows is a calculation whose check a later build may
-    settle, which would also settle the cautions it passes on. An input fixed to a version stays as
-    it is."""
+    settle, which would also settle the cautions it passes on. A version that an input is fixed to
+    is settled by a rebuild of its own, after which the calculation is stated again."""
     return any(
         isinstance(value, str)
         and AmountsCheck.of(inputs.version(versions[name].version_id).facts).tries > 0

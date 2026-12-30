@@ -41,6 +41,7 @@ from dfo_apis.stores.database.stored_facts import (
     FindingKind,
     LeftOutFacts,
     Statement,
+    TriedFacts,
     cautions_digest,
 )
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
@@ -675,12 +676,53 @@ def test_a_changed_caution_reaches_each_calculation_above_it_by_one_build_of_eac
     assert _reasons(_chain(monkeypatch, base, middle, top)) == [None, None]
 
 
+def _restating(top: str, *, after: timedelta) -> StaleReason | None:
+    """Why the version `top` of a `_chain` is to be stated again."""
+    versions = VersionReads(cast(Any, None))
+    version = versions.many([top])[0]
+    return restating_reason(version, versions=versions, now=_READ + after)
+
+
+_FAILED = TriedFacts(tries=1, tried_at=_READ)
+
+
+@pytest.mark.parametrize(
+    ("tried", "after", "due"),
+    [
+        ((None, None, None), _SECOND, (True, True, True)),
+        ((_FAILED, None, None), _RETRY - _SECOND, (False, False, False)),
+        ((_FAILED, None, None), _RETRY, (True, True, True)),
+        ((None, _FAILED, None), _RETRY - _SECOND, (True, False, False)),
+        ((None, _FAILED, None), _RETRY, (True, True, True)),
+    ],
+    ids=["none-tried", "lowest-waits", "lowest-waited", "middle-waits", "middle-waited"],
+)
+def test_a_calculation_is_due_while_one_anywhere_under_it_is_and_none_between_waits(
+    monkeypatch, tried, after, due
+):
+    """Three calculations over a base that states other cautions since. Each one above the lowest
+    still agrees with the one it reads."""
+    read = _cautioned()
+    calculations = [_over(read), _over(read, read), _over(read, read, read)]
+    for facts, record in zip(calculations, tried, strict=True):
+        if record is not None:
+            facts["build"]["cautions_tried"] = record.document
+    heads = _chain(monkeypatch, _cautioned(_PARTIAL), *calculations)
+    expected = [StaleReason.INPUT_RESTATED if each else None for each in due]
+
+    assert [_restating(f"cv_{at}", after=after) for at in (1, 2, 3)] == expected
+    judged = [judge(cast(Any, None), head, serving=None, now=_READ + after) for head in heads[1:]]
+    assert [each.due for each in judged] == [
+        f"rebuild:cv_{at}" if each else None for at, each in enumerate(due, 1)
+    ]
+
+
 @pytest.mark.parametrize("settled", [True, False], ids=["restated", "its-check-left-open"])
 def test_a_calculation_rebuilt_to_equal_rows_is_fresh_and_states_the_new_caution(
     monkeypatch, settled
 ):
     """Its row takes the statement of the build, or where the build left the check of the amounts
-    open, the settled one with what the inputs pass on now."""
+    open, the settled one with what the inputs pass on now, which a later build states again."""
     own = {"code": "amounts_overlap", "severity": "warn", "detail": "Counted twice."}
     gone = {**_PARTIAL, "detail": "2024 is partial."}
     findings = (
@@ -699,49 +741,88 @@ def test_a_calculation_rebuilt_to_equal_rows_is_fresh_and_states_the_new_caution
     )
     assert _reasons(_chain(monkeypatch, base, stored)) == [StaleReason.INPUT_RESTATED]
 
-    statement = Statement.of(built) if settled else publication._settled_with(stored, built)
+    statement = (
+        Statement.of(built) if settled else publication._settled_with(stored, built, at=_READ)
+    )
     row = statement.over(stored)
 
     assert row["warnings"] == [own, _PARTIAL]
-    assert _reasons(_chain(monkeypatch, base, row)) == [None]
+    _chain(monkeypatch, base, row)
+    later = None if settled else StaleReason.INPUT_RESTATED
+    assert [_restating("cv_1", after=each) for each in (_SECOND, _RETRY)] == [None, later]
+    assert AmountsCheck.of(row) == AmountsCheck.of(stored)
+
+
+def test_a_build_that_left_its_check_open_adds_no_caution_where_no_input_states_others():
+    """The settled check ruled out the caution that the build repeats."""
+    read = {"cv_0": cautions_digest(_cautioned(_PARTIAL))}
+    passed = (FindingFacts(kind=FindingKind.CODED, passed_on=True),)
+    stored = _cautioned(input_cautions=read)
+    built = _cautioned(_PARTIAL, findings=passed, input_cautions=read)
+
+    assert publication._settled_with(stored, built, at=_READ) == Statement.of(stored)
 
 
 def test_a_caution_that_the_calculation_states_itself_is_not_passed_on_beside_it():
-    """The stored version named the overlap. The build that left its check open passes on the same one
-    of its input."""
+    """The stored version named the overlap. The build that left its check open passes on the same
+    one of its input."""
     params = {"check": "series", "members": [{"id": "a"}, {"id": "b"}]}
     overlap = {"code": "amounts_overlap", "severity": "warn", "detail": "Own.", "params": params}
     findings = (FindingFacts(kind=FindingKind.SERIES_FAULT),)
     passed = (FindingFacts(kind=FindingKind.SERIES_FAULT, passed_on=True),)
-    stored = _cautioned(overlap, findings=findings)
-    built = _cautioned({**overlap, "detail": "Passed on.", "inputs": ["a"]}, findings=passed)
+    stored = _cautioned(overlap, findings=findings, input_cautions={})
+    built = _cautioned(
+        {**overlap, "detail": "Passed on.", "inputs": ["a"]},
+        findings=passed,
+        input_cautions={"cv_0": "the digest of its overlap"},
+    )
 
-    stated = publication._settled_with(stored, built)
+    stated = publication._settled_with(stored, built, at=_READ)
 
     assert [each.warning for each in stated.cautions] == [overlap]
 
 
 @pytest.mark.parametrize(
-    ("check", "after", "due"),
+    ("check", "tried", "after", "due"),
     [
-        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), timedelta(0), True),
-        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=3), timedelta(0), True),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), TriedFacts(), timedelta(0), True),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=3), TriedFacts(), timedelta(0), True),
         (
             AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ),
-            _RETRY - _SECOND,
+            TriedFacts(),
+            timedelta(0),
+            True,
+        ),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), _FAILED, _RETRY - _SECOND, False),
+        (AmountsCheck(rules=SHARED_AMOUNTS_RULES), _FAILED, _RETRY, True),
+        (
+            AmountsCheck(rules=SHARED_AMOUNTS_RULES),
+            TriedFacts(tries=3, tried_at=_READ),
+            _DAY - _SECOND,
             False,
         ),
-        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ), _RETRY, True),
-        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=3, tried_at=_READ), _DAY - _SECOND, False),
-        (AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=3, tried_at=_READ), _DAY, True),
+        (
+            AmountsCheck(rules=SHARED_AMOUNTS_RULES),
+            TriedFacts(tries=3, tried_at=_READ),
+            _DAY,
+            True,
+        ),
     ],
-    ids=["settled", "left-open", "failed", "failed-a-while-ago", "failed-thrice", "a-day-ago"],
+    ids=[
+        "settled",
+        "check-left-open",
+        "check-failed",
+        "failed",
+        "failed-a-while-ago",
+        "failed-thrice",
+        "a-day-ago",
+    ],
 )
-def test_a_calculation_over_a_restated_input_waits_only_after_a_rebuild_that_failed(
-    monkeypatch, check, after, due
+def test_a_calculation_over_a_restated_input_waits_only_after_a_rebuild_that_did_not_state_it(
+    monkeypatch, check, tried, after, due
 ):
-    stored = facts_of(build=BuildFacts(check=check.stated, input_cautions={}))
-    [_, head] = _chain(monkeypatch, _cautioned(_PARTIAL), stored)
+    build = BuildFacts(check=check.stated, input_cautions={}, cautions_tried=tried)
+    [_, head] = _chain(monkeypatch, _cautioned(_PARTIAL), facts_of(build=build))
 
     reason = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + after)
 
@@ -781,18 +862,39 @@ def test_the_digest_of_cautions_counts_a_member_that_this_instance_does_not_know
     assert cautions_digest(later) != cautions_digest(facts)
 
 
-@pytest.mark.parametrize("before", [False, True], ids=["checked", "checked-before"])
-@pytest.mark.parametrize("retryable", [False, True], ids=["lasting", "passing"])
-def test_a_rebuild_that_cannot_give_the_version_again_is_bounded(monkeypatch, retryable, before):
-    """A lasting failure is the last one until the input states others again, and a passing one is
-    tried again later. Only a version checked under earlier rules says that it could not be checked."""
-    check = CheckFacts(rules=SHARED_AMOUNTS_RULES - before)
+_TODAY = SHARED_AMOUNTS_RULES
+
+
+@pytest.mark.parametrize(
+    ("check", "retryable", "ends", "unmade"),
+    [
+        (CheckFacts(rules=_TODAY), False, CheckFacts(rules=_TODAY), False),
+        (CheckFacts(rules=_TODAY), True, CheckFacts(rules=_TODAY), False),
+        (CheckFacts(rules=_TODAY - 1), False, CheckFacts(rules=_TODAY), True),
+        (CheckFacts(rules=_TODAY, tries=1), False, CheckFacts(rules=_TODAY), True),
+        (
+            CheckFacts(rules=_TODAY, tries=1),
+            True,
+            CheckFacts(rules=_TODAY, tries=2, tried_under=_TODAY, tried_at=_READ),
+            False,
+        ),
+    ],
+    ids=["settled-lasting", "settled-passing", "earlier-lasting", "open-lasting", "open-passing"],
+)
+def test_a_rebuild_that_fails_ends_the_check_by_its_cause_and_the_cautions_are_tried_again(
+    monkeypatch, check, retryable, ends, unmade
+):
+    """Its input states a caution since. A settled check stays settled, and one that cannot be made
+    says so. The cautions are never given up, since an operator can lift what refused the
+    rebuild."""
     stored = facts_of(build=BuildFacts(check=check, input_cautions={}))
     _chain(monkeypatch, _cautioned(_PARTIAL), stored)
     tx = cast(Any, None)
-    rows = {"cv_1": v2_versions.get_version(tx, "cv_1")}
+    rows = {each: v2_versions.get_version(tx, each) for each in ("cv_0", "cv_1")}
+    failed_at = [_READ]
+    monkeypatch.setattr(v2_versions, "get_versions", lambda _tx, ids: {i: rows[i] for i in ids})
     monkeypatch.setattr(v2_versions, "lock_version", lambda _tx, each: (rows[each], None))
-    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _READ)
+    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: failed_at[-1])
     monkeypatch.setattr(
         v2_versions,
         "restate",
@@ -800,21 +902,23 @@ def test_a_rebuild_that_cannot_give_the_version_again_is_bounded(monkeypatch, re
             {row.version_id: replace(row, facts=statement.over(row.facts))}
         ),
     )
-    dataset = _dataset()
 
-    def due(after: timedelta) -> bool:
-        reads = VersionReads(tx)
-        reason = restating_reason(dataset, rows["cv_1"], versions=reads, now=_READ + after)
-        return reason is not None
+    assert _restating("cv_1", after=timedelta(0)) is not None
+    # Two jobs that ran at the same time count once.
+    for _ in range(2):
+        record_unmade_check(tx, "cv_1", retryable=retryable, began=_READ)
 
-    assert due(timedelta(0))
-    record_unmade_check(tx, "cv_1", retryable=retryable, began=_READ)
-
-    assert (due(timedelta(0)), due(_RETRY), due(10 * _DAY)) == (False, retryable, retryable)
-    warnings = rows["cv_1"].facts.get("warnings", [])
-    assert len(warnings) == (before and not retryable)
-    _chain(monkeypatch, _cautioned(_PARTIAL, _SHORT_OF_PLACES), stored)
-    assert due(_RETRY)
+    build = BuildFacts.model_validate(rows["cv_1"].facts["build"])
+    assert (build.check, build.cautions_tried) == (ends, _FAILED)
+    assert [each.kind for each in build.findings] == [FindingKind.AMOUNTS_NOT_CHECKED] * unmade
+    found = [_restating("cv_1", after=each) for each in (_RETRY - _SECOND, _RETRY)]
+    assert found == [None, StaleReason.INPUT_RESTATED]
+    for _ in range(2):
+        failed_at.append(failed_at[-1] + _RETRY)
+        record_unmade_check(tx, "cv_1", retryable=retryable, began=failed_at[-1])
+    last = failed_at[-1] - _READ
+    found = [_restating("cv_1", after=last + each) for each in (_DAY - _SECOND, _DAY)]
+    assert found == [None, StaleReason.INPUT_RESTATED]
 
 
 def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():

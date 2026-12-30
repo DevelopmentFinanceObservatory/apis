@@ -1544,13 +1544,16 @@ def _age(dataset_id: str, age: str) -> None:
         age,
         dataset_id,
     )
-    _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,check,tried_at}', "
-        "to_jsonb(now() - %s::interval)) "
-        "WHERE dataset_id = %s AND facts #> '{build,check,tried_at}' IS NOT NULL",
-        age,
-        dataset_id,
-    )
+    for tried_at in ("{build,check,tried_at}", "{build,cautions_tried,tried_at}"):
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, %s::text[], "
+            "to_jsonb(now() - %s::interval)) "
+            "WHERE dataset_id = %s AND facts #> %s::text[] IS NOT NULL",
+            tried_at,
+            age,
+            dataset_id,
+            tried_at,
+        )
 
 
 def _build_due(rig, dataset_id: str, *, served: str) -> None:
@@ -2261,8 +2264,8 @@ def test_a_stored_calculation_with_a_certain_fault_is_served_and_gets_its_cautio
 def test_a_calculation_over_one_that_gains_a_certain_fault_answers_and_gains_the_caution(
     rig, monkeypatch
 ):
-    """Both were stored under earlier rules, and the input, which adds the years of a debt, is checked
-    first. A build of the next version would be refused for it."""
+    """Both were stored under earlier rules, and the input, which adds the years of a debt, is
+    checked first. A build of the next version would be refused for it."""
     base = _of_series(rig, monkeypatch, _DEBT)
     every_year = {**_SUM, "by": ["recipient"], "period": "all"}
     faulty = _stored_before_the_rule(
@@ -3038,8 +3041,9 @@ def test_a_check_of_a_stored_version_ends_in_a_record_and_leaves_the_version_ser
         else:
             _deliver(rig, check)
 
-    # The record, and no other change of the version or its dataset.
+    # The two records, and no other change of the version or its dataset.
     after = _facts_of(stored)
+    assert after["build"].pop("cautions_tried", {}).get("tries", 0) == (kind is not None)
     record, cautions = after["build"].pop("check"), after.pop("warnings", [])
     findings = after["build"].pop("findings", [])
     expected = {"rules": SHARED_AMOUNTS_RULES}
@@ -6927,86 +6931,107 @@ def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
     assert _sql("SELECT 1 FROM datasets.v2_version") == []
 
 
-def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
-    rig, monkeypatch
-):
-    """A dataset, a ranking stored over it and a ranking of that one. Only the dataset is marked."""
+def _three_rankings(rig) -> tuple[str, list[tuple[str, str]]]:
+    """A dataset of figures of 2016, and three rankings with the version of each, the first over the
+    dataset and each other over the one before."""
     values = {"country/KEN": 9.0, "country/GHA": 5.0}
-    base = _countries(rig, values, _MANUFACTURING)
-    stored = _build(rig, base).json()
-    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
-    ranking = _build(rig, derived).json()
-    above = _derived(rig, {"inputs": {"top": derived}, "steps": [_rank("top", "once_more")]})
-    second = _build(rig, above).json()
-    for facts in (stored, ranking, second):
-        assert "figures_differ_from_source" not in str(facts.get("warnings"))
+    base = below = _countries(rig, values, _MANUFACTURING)
+    rankings = []
+    for name in ("top", "again", "once_more"):
+        below = _derived(rig, {"inputs": {"made": below}, "steps": [_rank("made", name)]})
+        built = _build(rig, below)
+        assert built.status_code == 201, built.text
+        assert "figures_differ_from_source" not in str(built.json().get("warnings"))
+        rankings.append((below, built.json()["id"]))
+    return base, rankings
+
+
+def _restate(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> None:
+    """Build `base` again, to the same version, once a figure of it is listed as differing."""
+    before = _latest(rig, base)
     listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
     monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
     _sql(_STALE_MARK, base)
-
     again = _build(rig, base)
+    assert (again.status_code, again.json()["id"]) == (201, before), again.text
 
-    assert (again.status_code, again.json()["id"]) == (201, stored["id"]), again.text
-    assert _stale(rig, derived) and _stale(rig, above)
-    _build_due(rig, derived, served=ranking["id"])
-    assert not _stale(rig, derived) and _stale(rig, above)
-    _build_due(rig, above, served=second["id"])
-    for dataset, before in ((base, stored), (derived, ranking), (above, second)):
-        built = rig.client.get(f"/v2/datasets/{dataset}/versions/{before['id']}")
-        assert "build" not in built.json()
-        assert not schema_errors("VersionFacts", built.json())
-        [caution] = [
-            each
-            for each in built.json()["warnings"]
-            if each["code"] == "figures_differ_from_source"
-        ]
+
+def _states_the_difference(rig, dataset: str, version: str) -> bool:
+    shown = rig.client.get(f"/v2/datasets/{dataset}/versions/{version}").json()
+    assert "build" not in shown
+    assert not schema_errors("VersionFacts", shown)
+    stated = [
+        each for each in shown.get("warnings", []) if each["code"] == "figures_differ_from_source"
+    ]
+    for caution in stated:
         [place] = caution["params"]["places"]
         assert (place["id"], place["years"]) == ("country/GHA", [2016])
         assert "(2016)" in caution["detail"]
-    for dataset, before in ((derived, ranking), (above, second)):
+    return len(stated) == 1
+
+
+def test_one_request_for_the_top_of_three_calculations_states_them_all_again(rig, monkeypatch):
+    base, rankings = _three_rankings(rig)
+    _restate(rig, monkeypatch, base)
+    assert all(_stale(rig, dataset) for dataset, _ in rankings)
+    top, version = rankings[-1]
+
+    _build_due(rig, top, served=version)
+
+    assert _states_the_difference(rig, base, _latest(rig, base))
+    for dataset, before in rankings:
+        assert _states_the_difference(rig, dataset, before)
         assert not _stale(rig, dataset)
         served = _build(rig, dataset)
-        assert (served.status_code, served.json()["id"]) == (200, before["id"])
+        assert (served.status_code, served.json()["id"]) == (200, before)
+        assert _pending(dataset) == []
+    assert _sql(
+        "SELECT dataset, request_identity->>'mode' FROM datasets.operation WHERE kind = 'build' "
+        "AND starts_with(request_identity->>'mode', 'rebuild:') ORDER BY created_at DESC"
+    ) == [(dataset, f"rebuild:{before}") for dataset, before in rankings]
 
 
-@pytest.mark.parametrize("lasting", [False, True], ids=["given-again", "input-gone"])
-def test_a_cited_calculation_is_stated_again_once_when_its_input_gains_a_caution(
-    rig, monkeypatch, lasting
+@pytest.mark.parametrize("refused", [False, True], ids=["given-again", "refused-until-lifted"])
+def test_a_cited_calculation_that_no_one_asks_for_is_stated_again_with_those_under_it(
+    rig, monkeypatch, refused
 ):
-    values = {"country/KEN": 9.0, "country/GHA": 5.0}
-    base = _countries(rig, values, _MANUFACTURING)
-    derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
-    ranking = _build(rig, derived).json()["id"]
+    """The top of three. An operator's block can refuse the rebuild until it is lifted."""
+    base, rankings = _three_rankings(rig)
+    top, version = rankings[-1]
     _sql(
-        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", ranking
+        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
     )
     assert upkeep.pinned_checks_due(rig.store) == []
-    listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
-    monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
-    _sql(_STALE_MARK, base)
-    assert _build(rig, base).status_code == 201
-
-    assert upkeep.pinned_checks_due(rig.store) == [(derived, f"rebuild:{ranking}")]
-
+    _restate(rig, monkeypatch, base)
     tasks = FakeTaskClient()
-    assert upkeep.enqueue_pinned_checks(
-        rig.store, jobs=rig.runtime.job_store, task_client=tasks
-    ) == (1, 0)
-    [job_id] = _pending(derived)
-    with monkeypatch.context() as ending:
-        if lasting:
 
-            def gone(*_args, **_kwargs):
-                raise v2_jobs.InputBuildFailed(v2_jobs.VERSION_GONE, input_name="made")
+    def rebuild() -> str:
+        assert upkeep.pinned_checks_due(rig.store) == [(top, f"rebuild:{version}")]
+        assert upkeep.enqueue_pinned_checks(
+            rig.store, jobs=rig.runtime.job_store, task_client=tasks
+        ) == (1, 0)
+        [job_id] = _pending(top)
+        if refused:
+            _sql(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'test')",
+                top,
+                "cv_" + "e" * 32,
+            )
+        return _deliver(rig, job_id).status
 
-            ending.setattr(v2_jobs, "_recorded_versions", gone)
-        assert _deliver(rig, job_id).status == ("failed" if lasting else "succeeded")
-    codes = [each["code"] for each in _facts_of(ranking).get("warnings", [])]
-    assert codes == [] if lasting else "figures_differ_from_source" in codes
+    if refused:
+        assert rebuild() == "failed"
+        _sql("DELETE FROM datasets.dataset_block WHERE dataset_id = %s", top)
+        assert not _states_the_difference(rig, top, version)
+        assert upkeep.pinned_checks_due(rig.store) == []
+        _age(top, "20 minutes")
+        refused = False
+    assert rebuild() == "succeeded"
+
+    assert all(_states_the_difference(rig, *each) for each in rankings)
     assert upkeep.pinned_checks_due(rig.store) == []
-    assert not _stale(rig, derived)
-    served = _build(rig, derived)
-    assert (served.status_code, served.json()["id"]) == (200, ranking)
+    assert not any(_stale(rig, dataset) for dataset, _ in rankings)
 
 
 def _change_base_year(listed: dict) -> None:

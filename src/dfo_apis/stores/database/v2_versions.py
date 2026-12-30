@@ -32,7 +32,7 @@ from typing import Any, Literal, NamedTuple, cast
 from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD, Statement, build_facts
+from dfo_apis.stores.database.stored_facts import BOUND_MEMBERS, BUILD, Statement, build_facts
 
 type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
 """The key a version records a file under. `parquet` is the canonical frame and `data` the named
@@ -1354,6 +1354,25 @@ def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Versi
     return {version.version_id: version for version in map(_version, rows)}
 
 
+def get_statements(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
+    """`get_versions` with no more of each version than what it states of its figures and what it
+    read: its `facts` have the `warnings` and the members of `stored_facts.Statement` alone, and it
+    has no `files`, `manifest` or periods. The rows of its preview and its manifest are most of the
+    bytes of a version."""
+    rows = tx.fetch_all(
+        "SELECT id, dataset_id, built_at, read_at, release, release_read_at, inputs, expires_at, "
+        "kept_at, released_at, cited_at, delete_marked_at, jsonb_build_object("
+        "'facts_format', facts -> 'facts_format', 'warnings', facts -> 'warnings', "
+        f"'{BUILD}', COALESCE(facts -> '{BUILD}', '{{}}'::jsonb) - %s::text[]) AS facts "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(BOUND_MEMBERS), list(version_ids)),
+    )
+    unread = {"files": {}, "window_end": None, "resolved_periods": None, "manifest": None}
+    return {
+        version.version_id: version for version in (_version({**row, **unread}) for row in rows)
+    }
+
+
 @dataclass(frozen=True)
 class Lineage:
     """What a version row records of where its rows came from: whether it has a manifest, the
@@ -1929,34 +1948,22 @@ released. A released hold stays as a row, so once a version has had a hold this 
 a holder may have stored the version's id."""
 
 
-def kept_checks(tx: Transaction, *, rules: int) -> list[str]:
+def kept_calculations(tx: Transaction) -> list[str]:
     """The ids of the calculations that something kept is fixed to, by a live `hold` row or a
-    citation, and that may have to be stated again. The check for amounts counted twice of such a one
-    is not settled under `rules`: it was made under earlier ones, or none, or left open
-    (`stored_facts.CheckFacts`). Or a caution of an input can differ from what it was made with
-    (`stored_facts.BuildFacts.input_cautions`): it recorded one, or it recorded nothing and has a
-    caution itself, or an input has one now. The caller compares them. Those whose last try, or
-    whose build where there was none, is oldest come first. A withdrawn or expired one is left out.
-
-    The `kept` part is materialised, so that the facts of a version, which are large, are read only
-    once a hold or a citation has selected it."""
+    citation. Those whose last rebuild that failed, or whose build where none did, is oldest come
+    first. A withdrawn or expired one is left out. What lies under one can ask for it to be stated
+    again, so the caller judges each (`staleness.restating_reason`)."""
+    tried_at = ", ".join(
+        f"(v.facts #>> '{{{BUILD},{record},tried_at}}')::timestamptz"
+        for record in ("check", "cautions_tried")
+    )
     rows = tx.fetch_all(
         "WITH held AS (SELECT version_id AS id FROM datasets.hold WHERE released_at IS NULL "
-        "UNION SELECT id FROM datasets.v2_version WHERE cited_at IS NOT NULL), "
-        "kept AS MATERIALIZED ("
-        f"SELECT v.id, v.built_at, v.inputs, v.facts #> '{{{BUILD},check}}' AS stated, "
-        f"COALESCE(v.facts #> '{{{BUILD},input_cautions}}', v.facts -> 'warnings', '{{}}'::jsonb) "
-        "<> '{}'::jsonb AS cautioned "
-        "FROM held JOIN datasets.v2_version v ON v.id = held.id "
+        "UNION SELECT id FROM datasets.v2_version WHERE cited_at IS NOT NULL) "
+        "SELECT v.id FROM held JOIN datasets.v2_version v ON v.id = held.id "
         "WHERE v.inputs <> '{}'::jsonb AND (v.expires_at IS NULL OR v.expires_at > now()) "
-        f"AND NOT {withdrawn_condition('v.id')}) "
-        "SELECT id FROM kept "
-        "WHERE COALESCE((stated ->> 'rules')::int, 0) < %s OR stated -> 'tries' IS NOT NULL "
-        "OR cautioned OR EXISTS (SELECT 1 FROM jsonb_each_text(kept.inputs) AS named "
-        "JOIN datasets.v2_version AS read ON read.id = named.value "
-        "WHERE read.facts -> 'warnings' IS NOT NULL) "
-        "ORDER BY COALESCE((stated ->> 'tried_at')::timestamptz, built_at), id",
-        (rules,),
+        f"AND NOT {withdrawn_condition('v.id')} "
+        f"ORDER BY COALESCE(GREATEST({tried_at}), v.built_at), v.id"
     )
     return [cast(str, row["id"]) for row in rows]
 

@@ -87,6 +87,14 @@ class CheckFacts(_Member):
     tried_at: datetime | None = None
 
 
+class TriedFacts(_Member):
+    """How many rebuilds of a calculation in a row did not state the cautions of its inputs, and
+    when the last one ended (`amounts_check`)."""
+
+    tries: int = 0
+    tried_at: datetime | None = None
+
+
 type Kind = Literal["amount", "ratio", "position"]
 """What a calculation makes of the values of a variable: amounts, a share, a quotient or a relative
 change, or a position in a ranking, 1 being first."""
@@ -273,6 +281,7 @@ class BuildFacts(_Member):
       read them (`cautions_digest`), by its id, without an input that stated none. `None` where it
       is not recorded. Once an input states others, the version is to be stated again
       (`amounts_check.inputs_restated`).
+    - `cautions_tried`: the rebuilds since then that did not state the cautions of the inputs.
     """
 
     rules: int = 0
@@ -285,6 +294,7 @@ class BuildFacts(_Member):
     left_out: tuple[LeftOutFacts, ...] = ()
     findings: tuple[FindingFacts, ...] = ()
     input_cautions: Mapping[str, str] | None = None
+    cautions_tried: TriedFacts = TriedFacts()
 
     @property
     def written_by(self) -> dict[str, str]:
@@ -353,8 +363,11 @@ LABELS_UNREAD = "enrichment_unavailable"
 """The code of the one caution about a version's files alone: some of its labels are missing. No
 calculation over the version states it."""
 
-_OF_THE_STATEMENT = ("rules", "check", "findings", "input_cautions")
+_OF_THE_STATEMENT = ("rules", "check", "findings", "input_cautions", "cautions_tried")
 """The members of `BuildFacts` that a `Statement` has."""
+
+BOUND_MEMBERS = tuple(name for name in BuildFacts.model_fields if name not in _OF_THE_STATEMENT)
+"""The members of `BuildFacts` that are bound to the rows or the files of a version."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,15 +422,16 @@ def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
 class Statement:
     """What a version states of its figures that another build of the same rows can state
     otherwise: its `cautions`, the `rules` of its build, how the check of its amounts ended, the
-    `input_cautions` that its own were taken from, and its `one_year_members`, by their name, empty
-    where it states none. The rows do not tell those members, so a build that computes the sums
-    under them again can say more. Every other member of the stored facts is bound to the rows or to
-    the files, which print it."""
+    `input_cautions` that its own were taken from with the rebuilds that did not state them since
+    (`cautions_tried`), and its `one_year_members`, by their name, empty where it states none. The
+    rows do not tell those members, so a build that computes the sums under them again can say more.
+    Every other member of the stored facts is bound to the rows or to the files, which print it."""
 
     cautions: Sequence[Caution] = ()
     rules: int = 0
     check: CheckFacts | None = None
     input_cautions: Mapping[str, str] | None = None
+    cautions_tried: TriedFacts = field(default_factory=TriedFacts)
     one_year_members: Mapping[str, object] = field(default_factory=dict)
 
     @classmethod
@@ -429,6 +443,7 @@ class Statement:
             rules=build.rules,
             check=build.check,
             input_cautions=build.input_cautions,
+            cautions_tried=build.cautions_tried,
             one_year_members={
                 name: value for name, value in facts.items() if name == ONE_YEAR_MEMBERS
             },
@@ -442,6 +457,7 @@ class Statement:
             check=self.check,
             findings=findings_of(self.cautions),
             input_cautions=self.input_cautions,
+            cautions_tried=self.cautions_tried,
         )
         build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
         warnings = [each.warning for each in self.cautions]
@@ -508,6 +524,7 @@ def build_facts(facts: Mapping[str, object]) -> BuildFacts:
 
 __all__ = [
     "AMOUNT_COLUMNS",
+    "BOUND_MEMBERS",
     "BUILD",
     "BUILD_RULES",
     "FACTS_FORMAT",
@@ -528,6 +545,7 @@ __all__ = [
     "StatedFacts",
     "Statement",
     "StoredFactsError",
+    "TriedFacts",
     "VariableFacts",
     "YearRuns",
     "YearsReported",

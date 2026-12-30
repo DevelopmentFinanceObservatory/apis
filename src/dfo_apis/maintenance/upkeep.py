@@ -9,7 +9,7 @@ import shlex
 from collections import Counter
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import batched
 from pathlib import Path
@@ -19,7 +19,6 @@ from dfo_spec_kit import identity
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
@@ -945,33 +944,34 @@ PINNED_CHECKS_BATCH = 100
 
 
 def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
-    """The dataset of each calculated version that a card, a share or a citation keeps and that is to
-    be stated again (`staleness.restating_reason`), with the mode of the rebuild that does so, at most
-    `PINNED_CHECKS_BATCH`, the longest untried first. One whose rebuild failed waits, and takes no
-    place meanwhile. The rebuild gives the version
-    again under its id and moves no head. A dataset a block refuses has none due, by id alone."""
+    """The dataset of each calculated version that a card, a share or a citation keeps and that is
+    to be stated again (`staleness.restating_reason`), with the mode of the rebuild that does so, at
+    most `PINNED_CHECKS_BATCH`, the longest untried first. One whose rebuild failed waits, and takes
+    no place meanwhile. The rebuild gives the version again under its id and moves no head. A
+    dataset a block refuses has none due, by id alone. Every kept calculation is judged, a batch at
+    a time."""
     due: list[tuple[str, str]] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
-        for ids in batched(
-            v2_versions.kept_checks(tx, rules=SHARED_AMOUNTS_RULES),
-            PINNED_CHECKS_BATCH,
-        ):
-            versions = VersionReads(tx)
-            kept = versions.many(ids)
-            versions.many({each for version in kept for each in version.inputs.values()})
-            datasets = {version.dataset_id for version in kept}
-            blocked = refused_among(tx, datasets)
-            heads = v2_versions.get_heads(tx, datasets - blocked)
-            for version in kept:
-                head = heads.get(version.dataset_id)
-                if head is not None and restating_reason(
-                    head.dataset, version, versions=versions, now=now
-                ):
-                    due.append((version.dataset_id, rebuild_mode(version.version_id)))
-                    if len(due) == PINNED_CHECKS_BATCH:
-                        return due
-    return due
+        for ids in batched(v2_versions.kept_calculations(tx), PINNED_CHECKS_BATCH):
+            due += _to_state_again(tx, ids, now=now)
+            if len(due) >= PINNED_CHECKS_BATCH:
+                break
+    return due[:PINNED_CHECKS_BATCH]
+
+
+def _to_state_again(tx: Transaction, ids: Sequence[str], *, now: datetime) -> list[tuple[str, str]]:
+    """Those of `pinned_checks_due` among the versions `ids`, whose rows are let go on return."""
+    versions = VersionReads(tx, statements=True)
+    kept = versions.many(ids)
+    blocked = refused_among(tx, {each.dataset_id for each in kept})
+    versions.read_heads({each.dataset_id for each in versions.under(kept) if each.inputs})
+    return [
+        (each.dataset_id, rebuild_mode(each.version_id))
+        for each in kept
+        if each.dataset_id not in blocked
+        and restating_reason(each, versions=versions, now=now) is not None
+    ]
 
 
 def enqueue_pinned_checks(

@@ -43,8 +43,8 @@ from dfo_apis.stores.database.v2_versions import Dataset, Version
 class Refusal:
     """The `problem` a build failed with, and what it read: the version of each of its `inputs`, or
     `None` for the one input that was refused itself, and the `activation` of its release. `read_at` is
-    when it began to read, by the database's clock, and `input_cautions` are the digests of the cautions
-    it read of the inputs (`amounts_check.cautions_read`)."""
+    when it began to read, by the database's clock, and `input_cautions` are the digests of the
+    cautions it read of the inputs (`amounts_check.cautions_read`)."""
 
     problem: Mapping[str, object]
     inputs: Mapping[str, str | None]
@@ -97,10 +97,10 @@ class Refusal:
         read: Collection[Version],
     ) -> bool:
         """Whether a build of `dataset` under the release of `activation`, today's rules and what is
-        `declared` for the series of its inputs would judge the same inputs alike: the rows `read` of
-        those state the cautions that the refused build read, that release is no later than the one
-        of that build, and the dataset was not marked stale since it began to read. A release with
-        no activation, or none known, counts as the same."""
+        `declared` for the series of its inputs would judge the same inputs alike: the rows `read`
+        of those state the cautions that the refused build read, that release is no later than the
+        one of that build, and the dataset was not marked stale since it began to read. A release
+        with no activation, or none known, counts as the same."""
         return (
             self.rules == SHARED_AMOUNTS_RULES
             and self.build_rules == BUILD_RULES

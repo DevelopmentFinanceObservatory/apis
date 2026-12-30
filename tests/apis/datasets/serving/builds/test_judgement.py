@@ -28,6 +28,7 @@ _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _NOW = _READ + timedelta(hours=1)
 _DATASET, _INPUT = "spec_" + "a" * 32, "spec_" + "b" * 32
 _LATEST, _OF_INPUT, _TAKEN_DOWN = ("cv_" + digit * 32 for digit in "abc")
+_UNDER = "cv_" + "d" * 32
 _SOURCES = (VersionSource(source="dfo/crs", revision="crs-1", known_by="release"),)
 _REFUSAL = Refusal(
     problem={"code": "derive_step_invalid", "cause": "stock_added_over_years"},
@@ -249,14 +250,12 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
 
 
 @pytest.mark.parametrize(
-    ("kind", "as_input", "kept"),
-    [("fresh", False, False), ("input-restated", True, True), ("left-open", False, True)],
+    ("kind", "due"),
+    [("fresh", False), ("input-restated", True), ("left-open", True), ("under-restated", True)],
 )
-def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(
-    monkeypatch, kind, as_input, kept
-):
+def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monkeypatch, kind, due):
     """As an input that a calculation is fixed to, and as one that a card, a share or a citation
-    keeps. One whose check was left open is read as it stands."""
+    keeps. The input of one `under-restated` is a calculation that is due itself."""
     dataset, version = _stored(kind)
     if kind == "left-open":
         failed = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ)
@@ -264,6 +263,15 @@ def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(
         version = replace(version, facts=facts_of(build=build))
     dataset = replace(dataset, latest_version=_TAKEN_DOWN)
     rows = {_LATEST: version, _OF_INPUT: _version(_INPUT, _OF_INPUT, facts=facts_of())}
+    if kind == "under-restated":
+        read = {_UNDER: "the digest of other cautions"}
+        build = BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES), input_cautions=read)
+        rows |= {
+            _OF_INPUT: _version(
+                _INPUT, _OF_INPUT, facts=facts_of(build=build), inputs={"aid": _UNDER}
+            ),
+            _UNDER: _version("spec_" + "c" * 32, _UNDER, facts=facts_of()),
+        }
     reads: list[str] = []
 
     def heads(_tx: object, ids: Any) -> dict[str, Head]:
@@ -274,19 +282,20 @@ def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(
         reads.append("versions")
         return {each: rows[each] for each in ids}
 
-    monkeypatch.setattr(v2_versions, "get_dataset", lambda _tx, _id: dataset)
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, _id: Head(dataset, _SOURCES))
     monkeypatch.setattr(v2_versions, "get_heads", heads)
-    monkeypatch.setattr(v2_versions, "get_versions", versions)
+    monkeypatch.setattr(v2_versions, "get_statements", versions)
     monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _NOW)
-    monkeypatch.setattr(v2_versions, "kept_checks", lambda _tx, *, rules: [_LATEST])
+    monkeypatch.setattr(v2_versions, "kept_calculations", lambda _tx: [_LATEST])
     monkeypatch.setattr(upkeep, "refused_among", lambda _tx, _ids: set())
 
-    due = upkeep.pinned_checks_due(cast(Any, _Store()))
+    kept = upkeep.pinned_checks_due(cast(Any, _Store()))
 
-    assert due == ([(_DATASET, f"rebuild:{_LATEST}")] if kept else [])
-    # The batch, its inputs and its datasets, each in one read.
-    assert sorted(reads) == ["heads", "versions", "versions"]
-    assert v2_jobs._check_due(cast(Any, None), version, follows=False, now=_NOW) is as_input
+    assert kept == ([(_DATASET, f"rebuild:{_LATEST}")] if due else [])
+    # The batch, each level of inputs and the datasets, each in one read.
+    assert sorted(reads) == ["heads", *["versions"] * len(rows)]
+    monkeypatch.setattr(v2_versions, "get_versions", versions)
+    assert v2_jobs._check_due(cast(Any, None), version, now=_NOW) is due
 
 
 @pytest.mark.parametrize("free", [0, 1])
