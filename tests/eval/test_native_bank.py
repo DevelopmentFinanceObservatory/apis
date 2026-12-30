@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from copy import deepcopy
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from search.eval import bank_cli
 from search.eval.bank import Bank, BankError
 from search.eval.bank_memo import ReplayStore
+from search.eval.native_replay import _CaseStore
 
 
 def test_a_native_bank_refuses_an_unversioned_recording_before_any_reads():
@@ -103,3 +105,22 @@ def test_the_native_bank_replays_a_real_answer_from_the_durable_memo(tmp_path):
 
     with _pinned_date():
         asyncio.run(exercise())
+
+
+def test_a_posted_base_reads_the_stored_dataset_of_its_case() -> None:
+    """Route 4 opens the store with the request's deadline to describe a posted `base`."""
+    from dfo_apis.stores.specs.reader import StoredDefinition
+    from dfo_apis.v2.builds import stored_dataset
+    from tests.apis.v2.options_support import StoredDatasets
+
+    held = StoredDefinition(
+        spec_id="spec_x",
+        schema_version=1,
+        identity={},
+        identity_bytes=b"{}",
+        identity_digest="sha256:replay",
+        identity_version="2",
+    )
+    case = SimpleNamespace(stored=StoredDatasets({"spec_x": held}))
+
+    assert stored_dataset(_CaseStore(lambda: case), "spec_x").id == "spec_x"

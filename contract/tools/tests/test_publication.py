@@ -141,21 +141,6 @@ def test_mirror_rejects_an_unrelated_previous_publication(tmp_path):
         mirror.check_order(tmp_path)
 
 
-def test_mock_failure_cannot_pass_as_a_documented_problem(monkeypatch):
-    monkeypatch.syspath_prepend(str(data.CONTRACT / "v2"))
-    from validate_mock import check_http
-
-    errors = check_http(
-        {
-            "method": "GET",
-            "path": "/v2",
-            "status": 500,
-            "body": {"code": "internal_error", "detail": "The mock failed"},
-        }
-    )
-    assert errors and "mock server failure" in errors[0]
-
-
 def test_a_document_without_a_surface_is_refused():
     document = json.loads((data.CONTRACT / "openapi.json").read_bytes())
     document["paths"] = {

@@ -703,23 +703,6 @@ def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
     return ProblemError(code, detail=str(exc), parameter="axis")
 
 
-def role_items(
-    part: Part,
-    role: str,
-    *,
-    base_id: str,
-    base: Mapping[str, Any] | None,
-    currency: str | None = None,
-) -> list[dict[str, Any]]:
-    """Every `OptionItem` `role` lists on `part` (`role_listing`), with its edits.
-
-    Raises:
-        ProblemError: as `role_listing` raises.
-    """
-    listing = role_listing(part, role, base_id=base_id, base=base, currency=currency)
-    return listing.decorate(listing.options)
-
-
 def role_listing(
     part: Part,
     role: str,
