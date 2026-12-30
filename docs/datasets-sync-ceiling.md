@@ -19,7 +19,7 @@ bound through `dfo_data_tools.datacommons.sdmx.query.ContainedIn` (a place-hiera
 than resolving with a graph read). When coverage has no row for an indicator, it returns
 `rows=0`/`requests=0`; coverage then has nothing to say about that request's cost, not that it costs
 nothing. Those members count in `uncovered_requests`, and more than `UNCOVERED_MEMBER_CAP` (700) of
-them refuse `over_ceiling` (`ceiling_kind` `member_cardinality`, 422) before any cost is computed.
+them refuse `too_many_rows` (`ceiling_kind` `member_cardinality`, 422) before any cost is computed.
 
 `dfo_apis.datasets.admission.admission.within_sync_budget(estimate, sync_budget_rows=..., sync_budget_requests=...)`
 returns `True` when both `estimate.rows` and `estimate.requests` stay at or under
@@ -33,7 +33,7 @@ plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's row ceiling,
 `dfo_data_tools.materialise.output.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
 checks still run for what an estimate can't predict.
 `dfo_apis.datasets.admission.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
-(`over_ceiling`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
+(`too_many_rows`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
 ceiling an inline run works under. The options route, which cannot submit an operation, calls it.
 
 ## The async operation
@@ -130,7 +130,7 @@ the coverage snapshot and the live SDMX read, and not a second admission decisio
 cases where the coverage index has no row for an indicator and where a caller has no estimate.
 It is `dfo_apis.datasets.models.recipe.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
 budget in `generation.py` and the post-fetch `OverCeilingError` from
-`dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
+`dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling` (problem code `too_many_rows`, 422), as a final backstop when
 the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabulary.ceiling.DEFAULT_SYNC_CEILING_ROWS`
 (250,000) is the general default in `dfo-data-tools` for callers of `materialise_*` outside
 `datasets_api` that supply no `ceiling`. The Datasets API always supplies a ceiling.
@@ -139,7 +139,7 @@ the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabu
 
 A frame the analysis runner computes has no coverage view to estimate against, so it keeps a fixed,
 non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
-(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`). A frame past it refuses `over_ceiling`
+(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`). A frame past it refuses `too_many_rows`
 (422) before it is digested or stored.
 
 ## Writer memory

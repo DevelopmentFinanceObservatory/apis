@@ -21,7 +21,11 @@ from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.operations.jobs import GUEST_QUEUE_FULL, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    GUEST_QUEUE_FULL,
+    OOM_ATTEMPTS_TO_FAIL,
+    LiveJobStore,
+)
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -496,8 +500,15 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
     # Failed builds that callers asked for do not hold it back.
     _sql("UPDATE datasets.operation SET caller = 'visitor', updated_at = now()")
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
+    # One that ran out of memory answers for the next build, so none is queued.
     _sql(
-        "UPDATE datasets.operation SET caller = NULL, state = 'failed', "
+        "UPDATE datasets.operation SET caller = 'visitor', state = 'failed', updated_at = now(), "
+        "oom_attempts = %s",
+        OOM_ATTEMPTS_TO_FAIL,
+    )
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
+    _sql(
+        "UPDATE datasets.operation SET caller = NULL, oom_attempts = 0, "
         "updated_at = now() - interval '25 hours'"
     )
     # Builds that a queue cap stopped are no failures of the build.

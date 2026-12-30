@@ -310,7 +310,7 @@ def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypat
             availability=graph.scope_availability(),
         )
 
-    assert refused.value.code == "collection_probe_ceiling"
+    assert refused.value.code == "scope_too_broad"
     assert graph.calls["observation_facets_batch_many"] == 0
 
 

@@ -25,7 +25,7 @@ raises an error mapped to 500.
 The door also serves `GET /api/datasets/{id}/{content_version}/definition`, the stored
 version's `definition` with its `identity` (`read_version_definition`). It reads the version as
 the snapshot route does, under the same served ids and revocations, and refuses as it does:
-`spec_not_found`, `identity_quarantined`, `snapshot_not_found` and `snapshot_revoked`. It
+`dataset_unknown`, `identity_quarantined`, `snapshot_not_found` and `snapshot_revoked`. It
 does not list any artefact, so it answers while the version is stored, after its working files expire,
 where the snapshot route answers `artifact_expired`. It rebuilds nothing and is a lookup, so it
 logs no `datasets.delivery` line.

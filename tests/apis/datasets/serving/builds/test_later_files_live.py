@@ -639,7 +639,7 @@ def test_an_xlsx_drops_the_characters_a_workbook_cannot_hold(store, jobs, object
     assert [row[column] for row in rows[1:]] == ["Kenya", "Kenya"]
 
 
-def test_an_xlsx_with_a_cell_past_excel_s_limit_fails_with_excel_limit(
+def test_an_xlsx_with_a_cell_past_excel_s_limit_fails_with_too_many_rows(
     store, jobs, objects, services
 ):
     labels = {**LABELS, "country/KEN": "K" * 40_000}
@@ -649,7 +649,7 @@ def test_an_xlsx_with_a_cell_past_excel_s_limit_fails_with_excel_limit(
 
     assert final.status == "failed"
     assert final.problem is not None
-    assert (final.problem["status"], final.problem["code"]) == (422, "excel_limit")
+    assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
     assert "xlsx" not in _version(store, version_id).files
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
 

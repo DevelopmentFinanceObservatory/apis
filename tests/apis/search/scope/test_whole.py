@@ -44,6 +44,7 @@ from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.withheld_options import Content, Picks
+from search.engine.withheld_previews import NO_ROWS, Rows
 from search.scope.whole import WholeRefusal, derive_whole
 from tests.apis.search.scope import _axes as axes
 from tests.apis.search.scope import test_basis as basis_fixture
@@ -52,6 +53,7 @@ from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._picks import named_rows
 from tests.fixtures import FakeGraph
 
 _FRA = "country/FRA"
@@ -141,8 +143,8 @@ def assert_the_part_is_withdrawn_under_each_id_it_has(
     )
     whole = whole.model_copy(update={"resolved": resolved})
 
-    def stated(withdrawn: str) -> DerivedWhole | None:
-        return _scope(Picks().shown(whole, frozenset({withdrawn}))).derived
+    def stated(*withdrawn: str, rows: Rows = NO_ROWS) -> DerivedWhole | None:
+        return _scope(Picks().shown(whole, frozenset(withdrawn), rows)).derived
 
     assert stated("spec_" + "f" * 32) == dated
     names = Content.of(part).names()
@@ -150,6 +152,15 @@ def assert_the_part_is_withdrawn_under_each_id_it_has(
     assert len(names) > 1
     for name in names:
         assert stated(name) == dated.model_copy(update={"years": None, "members": None})
+    # A source row that the part can have, by the provider it binds.
+    identity = part.definition.identity
+    (provider, *_), (recipient, *_) = (
+        identity.entities.get(role) or ["country/KEN"] for role in ("origin", "destination")
+    )
+    measure = identity.shape.measured_property
+    for node, kept in ((provider, False), ("country/ZZZ", True)):
+        rows = named_rows(node, recipient, measure=measure)
+        assert (stated(rows=rows) == dated) == kept, node
 
 
 def test_a_bilateral_crs_sector_parts_whole_is_the_crs_bilateral_total(monkeypatch):

@@ -485,11 +485,9 @@ async def _engine_answer(
                 raise spend.refusal
             if deps.withdrawn_datasets is not None:
                 withdrawn = await deps.withdrawn_datasets.current()
+                rows = deps.withdrawn_datasets.rows()
                 expanded = await off_the_loop(
-                    functools.partial(
-                        withheld, expanded, withdrawn, rows=deps.withdrawn_datasets.rows()
-                    ),
-                    withdrawn,
+                    functools.partial(withheld, expanded, withdrawn, rows=rows), withdrawn, rows
                 )
     record.mark("engine")
     # The edit checks read the graph, so their reads keep the request deadline.

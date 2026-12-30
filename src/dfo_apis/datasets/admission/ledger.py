@@ -165,7 +165,7 @@ def admitting_as(caller: CallerClass) -> Generator[None]:
 
 
 class CapacityOverCeiling(OverCeilingError):
-    """`over_ceiling` refused for capacity: the requested bytes exceed the class cap on this instance (`ByteLedger.cap`), as a price (`pricing`) finds, or pass what
+    """`too_many_rows` refused for capacity: the requested bytes exceed the class cap on this instance (`ByteLedger.cap`), as a price (`pricing`) finds, or pass what
     the holder reserved, or pass a
     bound the instance derives from its memory, as a frame1 document past the decode bound
     does (`render.Frame1PastDecodeBound`). The instance and its settings decide it, never the

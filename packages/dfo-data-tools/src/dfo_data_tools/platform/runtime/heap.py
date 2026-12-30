@@ -47,6 +47,7 @@ import gc
 import os
 import threading
 import time
+import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Final
@@ -167,3 +168,18 @@ def _refreeze() -> None:
     gc.collect()
     gc.freeze()
     last_freeze = clock()
+
+
+def clear_frames(exc: BaseException) -> None:
+    """Clear the locals of every finished frame in the tracebacks of `exc` and the exceptions
+    it chains, keeping the tracebacks' lines for the log."""
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [exc]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            traceback.clear_frames(current.__traceback__)
+        pending.extend((current.__cause__, current.__context__))

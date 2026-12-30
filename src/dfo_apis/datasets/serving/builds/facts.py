@@ -49,7 +49,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, parse_time_period, unit_cell_from_json
 from dfo_frame_grammar.columnar import unit_cells, unit_codes
-from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitCell
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.models.manifest import (
@@ -57,15 +57,11 @@ from dfo_apis.datasets.models.manifest import (
     PartyTotalsLeftOutModel,
     WarningModel,
 )
-from dfo_apis.datasets.serving.builds.native_units import (
-    NativeBasis,
-    native_label,
-    quotient_label,
-    stated_unit,
-    unit_words,
-)
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
+from dfo_apis.datasets.serving.builds.unit_composer import native_label, quotient_label
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.serving.reads.persisted_responses import (
@@ -115,7 +111,6 @@ from dfo_data_tools.materialise.frames.statistics import (
     series_identity,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
@@ -183,6 +178,24 @@ def _unit_cells(unit: pa.ChunkedArray) -> Iterable[object]:
         struct = cast("pa.StructType", unit.type)
         return () if struct.get_field_index("ref") < 0 else unit_cells(unit, unit_codes(unit))
     return unit.unique().to_pylist()
+
+
+def frame_units(frame_chunks: Callable[[], Iterator[Frame]]) -> list[tuple[str, UnitCell | None]]:
+    """Each distinct unit of the rows of each `stat_var` of a frame, an empty cell included, with
+    that `stat_var`, in first-seen order."""
+    units: dict[tuple[str, UnitCell | None], None] = {}
+    for chunk in frame_chunks():
+        table = chunk.table
+        if "unit" not in table.column_names:
+            continue
+        codes = unit_codes(table.column("unit"))
+        cells = unit_cells(table.column("unit"), codes)
+        pairs = pa.table({"stat_var": table.column("stat_var"), "code": codes.codes})
+        for pair in (
+            pairs.group_by(["stat_var", "code"], use_threads=False).aggregate([]).to_pylist()
+        ):
+            units[pair["stat_var"], cells[pair["code"]]] = None
+    return list(units)
 
 
 def unit_refs(cells: Iterable[object]) -> Iterator[str]:
@@ -557,14 +570,12 @@ def unit_facts(
     statistics: bytes,
     *,
     fields: EntityFields,
-    price_basis: Callable[[object], NativeBasis | None],
-    quotient_prices: PriceBasis | None = None,
+    units: VersionUnits,
 ) -> dict[str, Any] | None:
     """The one unit that the rows of a version are in, as the description of a card on it states
     it (`blocks.shared_unit`), from v1's `series-statistics/1` table. `None` where the rows are in
-    several units or name none. `fields` has the names of the units, and `price_basis` and
-    `quotient_prices` say what is known of native units, as for its files
-    (`files.CsvEnrichment`)."""
+    several units or name none. `fields` has the names of the units, and `units` the words that its
+    rows have for them."""
     if not statistics:
         return None
     table = pq.read_table(io.BytesIO(statistics), columns=["stat_var", "facet"])
@@ -572,8 +583,7 @@ def unit_facts(
     return unit_of_cells(
         [(pair["stat_var"], json.loads(pair["facet"]).get("unit")) for pair in pairs],
         fields=fields,
-        price_basis=price_basis,
-        quotient_prices=quotient_prices,
+        units=units,
     )
 
 
@@ -581,25 +591,23 @@ def unit_of_cells(
     cells: Iterable[tuple[str, Any]],
     *,
     fields: EntityFields,
-    price_basis: Callable[[object], NativeBasis | None],
-    quotient_prices: PriceBasis | None,
+    units: VersionUnits,
 ) -> dict[str, Any] | None:
     """The one unit of `cells`, each a `stat_var` with a `unit` cell of it in its JSON form, as
     `unit_facts` states that of the rows of a version."""
     names = {ref: name for ref, each in fields.items() if (name := each.get("label"))}
-    units: list[Unit] = []
+    stated: list[Unit] = []
     said: set[UnitWords | None] = set()
     for stat_var, cell in cells:
-        units.append(unit_from_cell(cell))
+        stated.append(unit_from_cell(cell))
         said.add(
-            unit_words(
+            units.words(
+                stat_var,
                 bare(cell) if isinstance(cell, str) else unit_cell_from_json(cell),
-                price_basis(stat_var),
                 lambda ref: None if names.get(ref) == ref else names.get(ref),
-                quotient_prices=quotient_prices,
             )
         )
-    return shared_unit(units, Words(release_vocabulary(names), evidence={}), said)
+    return shared_unit(stated, Words(release_vocabulary(names), evidence={}), said)
 
 
 def folded_series(
@@ -893,13 +901,14 @@ def version_facts(
     files: Mapping[FileFormat, RecordedFile],
     release: str,
     prices: NativePrices,
+    units: VersionUnits,
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
     `dataset`, `built_at` and `trace`, which route 10 renders from the version row.
     `release` is the graph release the build bound, and `prices` what is known of the native units
-    of the rows (`price_basis.native_prices`).
+    of the rows (`price_basis.native_prices`), and `units` the words for their units.
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
     definition that leaves party totals out left out of the frame, `None` for any other
@@ -919,7 +928,7 @@ def version_facts(
         rows_sha256=rows_sha256,
         coverage=coverage_facts(manifest, series=series_count, judged=described.judged, span=span),
         series=series,
-        unit=unit_facts(statistics, fields=fields, price_basis=prices.named_basis()),
+        unit=unit_facts(statistics, fields=fields, units=units),
         preview=preview_facts(*preview, fields=fields),
         citation=citation_facts(manifest),
         files=files_facts(files),
@@ -932,6 +941,7 @@ def version_facts(
             rules=BUILD_RULES,
             declared=declared_digest(names_read(manifest_facts_document(described.facts))),
             amounts=stored_amounts(prices),
+            units=tuple(units.stored.values()),
         ),
     )
 
@@ -952,6 +962,7 @@ __all__ = [
     "dimension_facts",
     "folded_series",
     "frame_refs",
+    "frame_units",
     "preview_rows",
     "read_build_fields",
     "read_entity_fields",
