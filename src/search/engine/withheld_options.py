@@ -7,6 +7,10 @@ the option bound, and `/v2/datasets` from the same edit of the dataset it stores
 looked up by the names of its content (`dataset_content`), which the dataset shares whichever version
 issued it.
 
+An option also loses its figures where the dataset its pick reads can have a source row that an
+operator named (`withheld_previews.can_have_one`). The identity of the pick decides that, with no
+look-up.
+
 A departure can state the year another dataset stops, the source's total of a side the part lists
 member by member. Its id is worked out the same way.
 """
@@ -52,6 +56,7 @@ from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
+from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one
 
 type Menu = SlotOptions | EntityOptions | SlotOptionsEvent | EntityOptionsEvent | PlaceOptionsEvent
 
@@ -66,11 +71,12 @@ MENU_EVENTS: Final = (SlotOptionsEvent, EntityOptionsEvent, PlaceOptionsEvent)
 
 @dataclass(frozen=True, slots=True)
 class Content:
-    """What a dataset holds: `identity`, one that states it, and the `sources` an answer read it
-    from."""
+    """What a dataset holds: `identity`, one that states it, the `sources` an answer read it
+    from, and the `variables` it serves, None where they are not known."""
 
     identity: BaseIdentity
     sources: tuple[str, ...] = ()
+    variables: frozenset[str] | None = None
 
     @classmethod
     def of(cls, spec: Spec) -> Self:
@@ -78,12 +84,22 @@ class Content:
         return cls(
             spec.definition.identity,
             tuple(source.ref for source in spec.resolved.trace.resolved_sources),
+            spec.resolved.served_variables,
         )
 
     def names(self, identity: BaseIdentity | None = None) -> frozenset[str]:
         """What the dataset is looked up by among the withdrawn ones, or `identity`, an edit of
         it."""
         return lookup_names(identity or self.identity, sources=self.sources)
+
+    def can_have_one(self, identity: BaseIdentity, rows: Rows) -> bool:
+        """Whether the dataset of `identity`, an edit of this one, can have one of `rows`. An edit
+        can serve other variables than this dataset does, unless it gives this dataset again."""
+        if not can_have_one(identity, None, rows):
+            return False
+        if self.variables is None or identity_spec_id(identity) != identity_spec_id(self.identity):
+            return True
+        return can_have_one(identity, self.variables, rows)
 
 
 class Picks:
@@ -98,13 +114,18 @@ class Picks:
     An option whose pick is about other places, years or measures than every withdrawn dataset
     (`shares_no_subject`) keeps its figures, and its names are not worked out. An option
     loses them where its pick gives no identity, as a pick of another measure of a version 2
-    identity does when no one dataset family holds it."""
+    identity does when no one dataset family holds it.
+
+    The methods that take the source `rows` an operator named treat a pick that can have one as a
+    pick of a withdrawn dataset. With no row named, no pick is compared."""
 
     def __init__(self) -> None:
         self._contents: dict[str, Content] = {}
         self._names: dict[_Key, frozenset[str]] = {}
         self._subjects: dict[_Key, frozenset[str]] = {}
         self._subject_names: dict[bytes, str] = {}
+        # Kept while a row is named, for a pick is then compared with the rows and by its names.
+        self._picked: dict[_Key, list[BaseIdentity]] = {}
         self._faults: dict[_Key, Exception] = {}
 
     def __enter__(self) -> Self:
@@ -123,6 +144,11 @@ class Picks:
         """Keep `content`, the one a pick of an option of `spec_id` edits."""
         self._contents.setdefault(spec_id, content)
 
+    def variables_of(self, spec_id: str) -> frozenset[str] | None:
+        """The variables the dataset `spec_id` serves, None where they are not known."""
+        content = self._contents.get(spec_id)
+        return None if content is None else content.variables
+
     def names_of(self, spec: Spec) -> frozenset[str]:
         """What the dataset of `spec` is looked up by, and none when that cannot be told, a fault
         logged here."""
@@ -134,28 +160,31 @@ class Picks:
             log_failure(exc, "answer_without_figures")
             return frozenset()
 
-    def shown[S: Spec](self, spec: S, withdrawn: frozenset[str] | None) -> S:
+    def shown[S: Spec](self, spec: S, withdrawn: frozenset[str] | None, rows: Rows = NO_ROWS) -> S:
         """`spec` with no row count or years on an option whose pick reads a dataset of
-        `withdrawn`, or on any option when it is None, and `spec` itself when nothing changes."""
+        `withdrawn` or one that can have a row of `rows`, or on any option when `withdrawn` is
+        None, and `spec` itself when nothing changes."""
         self.learn(spec.spec_id, Content.of(spec))
         resolved = spec.resolved
         update: dict[str, object] = {}
         for name in ("slot_options", "entity_options"):
             held = getattr(resolved, name)
-            menus = [self.shown_menu(menu, spec.spec_id, withdrawn) for menu in held]
+            menus = [self.shown_menu(menu, spec.spec_id, withdrawn, rows) for menu in held]
             if any(new is not old for new, old in zip(menus, held, strict=True)):
                 update[name] = menus
         if resolved.scope_choices is not None:
-            scope = self._shown_scope(resolved.scope_choices, spec.spec_id, withdrawn)
+            scope = self._shown_scope(resolved.scope_choices, spec.spec_id, withdrawn, rows)
             if scope is not resolved.scope_choices:
                 update["scope_choices"] = scope
         if not update:
             return spec
         return spec.model_copy(update={"resolved": resolved.model_copy(update=update)})
 
-    def shown_menu[M: Menu](self, menu: M, spec_id: str, withdrawn: frozenset[str] | None) -> M:
+    def shown_menu[M: Menu](
+        self, menu: M, spec_id: str, withdrawn: frozenset[str] | None, rows: Rows = NO_ROWS
+    ) -> M:
         """`menu` of the Spec `spec_id` as `shown` leaves it."""
-        options = self.shown_options(menu.options, _menu_axis(menu), spec_id, withdrawn)
+        options = self.shown_options(menu.options, _menu_axis(menu), spec_id, withdrawn, rows)
         if all(new is old for new, old in zip(options, menu.options, strict=True)):
             return menu
         return menu.model_copy(update={"options": options})
@@ -166,13 +195,15 @@ class Picks:
         axis: OptionAxis,
         spec_id: str,
         withdrawn: frozenset[str] | None,
+        rows: Rows = NO_ROWS,
     ) -> list[SlotOption]:
         """The `options` of `axis` of the dataset `spec_id`, each without its row count and years
-        where its pick reads a dataset of `withdrawn`, or where `withdrawn` is None."""
+        where its pick reads a dataset of `withdrawn` or one that can have a row of `rows`, or
+        where `withdrawn` is None."""
         return [
             _without_figures(option)
             if states_figures(option)
-            and self._withdrawn((spec_id, *axis, _ref(option)), withdrawn, self._bound)
+            and self._withdrawn((spec_id, *axis, _ref(option)), withdrawn, rows, self._bound)
             else option
             for option in options
         ]
@@ -182,23 +213,29 @@ class Picks:
         departures: Sequence[Departure],
         spec_ids: Sequence[str],
         withdrawn: frozenset[str] | None,
+        rows: Rows = NO_ROWS,
     ) -> list[Departure]:
         """The `departures` of a part answering with the Specs `spec_ids`, without the year of a
-        total whose dataset is in `withdrawn`."""
+        total whose dataset is in `withdrawn` or can have a row of `rows`."""
         return [
             departure.model_copy(update={"text": departure.undated, "undated": None, "total": None})
             if departure.undated is not None
-            and self._total_withdrawn(departure.total, spec_ids, withdrawn)
+            and self._total_withdrawn(departure.total, spec_ids, withdrawn, rows)
             else departure
             for departure in departures
         ]
 
     def _total_withdrawn(
-        self, total: SideTotal | None, spec_ids: Sequence[str], withdrawn: frozenset[str] | None
+        self,
+        total: SideTotal | None,
+        spec_ids: Sequence[str],
+        withdrawn: frozenset[str] | None,
+        rows: Rows,
     ) -> bool:
         """Whether a dataset that reads `total` in place of a side of one of `spec_ids` is
-        withdrawn. A total the departure does not name counts as one, unless none is."""
-        if withdrawn is not None and not withdrawn:
+        withdrawn or can have a row of `rows`. A total the departure does not name counts as one,
+        unless nothing is withdrawn."""
+        if withdrawn == frozenset() and not rows:
             return False
         if total is None or not spec_ids:
             return True
@@ -211,15 +248,17 @@ class Picks:
                 yield partial(_read_whole, content.identity, total, window)
 
         return any(
-            self._withdrawn((spec_id, "total", total.role, ",".join(total.refs)), withdrawn, edits)
+            self._withdrawn(
+                (spec_id, "total", total.role, ",".join(total.refs)), withdrawn, rows, edits
+            )
             for spec_id in spec_ids
         )
 
     def _shown_scope(
-        self, scope: PartScope, spec_id: str, withdrawn: frozenset[str] | None
+        self, scope: PartScope, spec_id: str, withdrawn: frozenset[str] | None, rows: Rows
     ) -> PartScope:
-        """`scope` with no years on an option whose pick reads a dataset of `withdrawn`. The
-        years of the option in force are the answer's own."""
+        """`scope` with no years on an option whose pick reads a dataset of `withdrawn` or one
+        that can have a row of `rows`. The years of the option in force are the answer's own."""
         choices = []
         for choice in scope.choices:
             options = [
@@ -229,6 +268,7 @@ class Picks:
                 and self._withdrawn(
                     (spec_id, "scope", choice.axis, option.option_id),
                     withdrawn,
+                    rows,
                     lambda _key, choice=choice, option=option: _switches(scope, choice, option),
                 )
                 else option
@@ -240,7 +280,7 @@ class Picks:
         if any(new is not old for new, old in zip(choices, scope.choices, strict=True)):
             update["choices"] = choices
         if (derived := scope.derived) is not None and self._part_withdrawn(
-            scope, derived, spec_id, withdrawn
+            scope, derived, spec_id, withdrawn, rows
         ):
             update["derived"] = derived.model_copy(update={"years": None, "members": None})
         return scope.model_copy(update=update) if update else scope
@@ -251,17 +291,21 @@ class Picks:
         derived: DerivedWhole,
         spec_id: str,
         withdrawn: frozenset[str] | None,
+        rows: Rows,
     ) -> bool:
-        """Whether the part that `scope` is the whole of reads a dataset of `withdrawn`. `derived`
-        names the part by its id, whose identity is compiled again to tell its content."""
-        if (derived.years is None and derived.members is None) or withdrawn == frozenset():
+        """Whether the part that `scope` is the whole of reads a dataset of `withdrawn` or one
+        that can have a row of `rows`. `derived` names the part by its id, whose identity is
+        compiled again to tell its content."""
+        if (derived.years is None and derived.members is None) or (
+            withdrawn == frozenset() and not rows
+        ):
             return False
 
         def part(_: _Key) -> Iterator[Callable[[], BaseIdentity]]:
             yield partial(_part_of, scope, derived)
 
         return self._withdrawn(
-            (spec_id, "part", derived.axis, derived.part.spec_id), withdrawn, part
+            (spec_id, "part", derived.axis, derived.part.spec_id), withdrawn, rows, part
         )
 
     def _bound(self, key: _Key) -> Iterator[Callable[[], BaseIdentity]]:
@@ -281,12 +325,15 @@ class Picks:
         self,
         key: _Key,
         withdrawn: frozenset[str] | None,
+        rows: Rows,
         edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]],
     ) -> bool:
-        """Whether one of the identities `edits` gives for `key` is that of a withdrawn dataset.
-        A pick whose datasets cannot be told is taken to read one."""
-        if withdrawn is None:
+        """Whether one of the identities `edits` gives for `key` is that of a withdrawn dataset
+        or can have a row of `rows`. A pick whose datasets cannot be told is taken to read one."""
+        if withdrawn is None or (rows and self._can_have_one(key, rows, edits)):
             return True
+        if not withdrawn:
+            return False
         if key not in self._names:
             subjects = self._subjects.get(key)
             if subjects is not None and shares_no_subject(subjects, withdrawn):
@@ -297,6 +344,28 @@ class Picks:
             self._names[key] = names
         names = self._names[key]
         return not names or not withdrawn.isdisjoint(names)
+
+    def _can_have_one(
+        self,
+        key: _Key,
+        rows: Rows,
+        edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]],
+    ) -> bool:
+        """Whether one of the identities `edits` gives for `key` can have a row of `rows`, or none
+        can be told. The identities are kept for `_worked_out`."""
+        try:
+            with admitting(2):
+                if key not in self._picked:
+                    self._picked[key] = _identities(edits(key))
+                picked = self._picked[key]
+                return not picked or any(
+                    self._contents[key[0]].can_have_one(identity, rows) for identity in picked
+                )
+        except (FamilyUnplaced, PartUnknown):
+            return True
+        except Exception as exc:
+            self._faults[key] = exc
+            return True
 
     def _worked_out(
         self,
@@ -312,10 +381,7 @@ class Picks:
         try:
             # An edit of a version 2 identity is read as one on `/api` too.
             with admitting(2):
-                picked: list[BaseIdentity] = []
-                for edited in edits(key):
-                    with suppress(ScopeTableError):
-                        picked.append(edited())
+                picked = self._picked[key] if key in self._picked else _identities(edits(key))
                 subjects = frozenset(map(self._subject, picked))
                 if subjects and shares_no_subject(subjects, withdrawn):
                     self._subjects[key] = subjects
@@ -336,6 +402,15 @@ class Picks:
         if digest not in self._subject_names:
             self._subject_names[digest] = subject_name(identity)
         return self._subject_names[digest]
+
+
+def _identities(edits: Iterable[Callable[[], BaseIdentity]]) -> list[BaseIdentity]:
+    """What `edits` give, less those of an edit the identity does not take."""
+    picked: list[BaseIdentity] = []
+    for edited in edits:
+        with suppress(ScopeTableError):
+            picked.append(edited())
+    return picked
 
 
 class PartUnknown(Exception):
