@@ -74,6 +74,7 @@ def _stored(kind: str) -> tuple[Dataset, Version]:
     `short-of-places` is so by its input."""
     dataset = _dataset(_DATASET, _LATEST)
     rules, checked = BUILD_RULES, SHARED_AMOUNTS_RULES
+    read: dict[str, str] = {}
     match kind:
         case "marked":
             dataset = replace(dataset, stale_at=_READ)
@@ -81,10 +82,13 @@ def _stored(kind: str) -> tuple[Dataset, Version]:
             rules -= 1
         case "to-check":
             checked -= 1
+        case "input-restated":
+            read = {_OF_INPUT: "the digest of other cautions"}
         case "refused" | "refused-to-check":
             dataset = replace(dataset, stale_at=_READ, head_refused=_REFUSAL.document)
             checked -= kind == "refused-to-check"
-    facts = facts_of(rules=rules, build=BuildFacts(check=CheckFacts(rules=checked)))
+    build = BuildFacts(check=CheckFacts(rules=checked), input_cautions=read)
+    facts = facts_of(rules=rules, build=build)
     return dataset, _version(_DATASET, _LATEST, facts=facts, inputs={"aid": _OF_INPUT})
 
 
@@ -96,6 +100,7 @@ _KINDS = (
     "to-check",
     "refused",
     "refused-to-check",
+    "input-restated",
 )
 _STATES: dict[str, dict[str, tuple[str, ...]]] = {
     # By the state of the version, what the caller does for each of `_KINDS`.
@@ -108,44 +113,45 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
             "serves, queues check",
             "refused",
             "refused, queues check",
+            "builds",
         ),
-        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused"),
-        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check"),
+        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused", "builds"),
+        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check", "latest"),
     },
     "kept": {
-        "route": ("serves",) * 7,
-        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks"),
-        "upkeep": ("-",) * 7,
+        "route": ("serves",) * 8,
+        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks", "reads"),
+        "upkeep": ("-",) * 8,
     },
     "blocked": {
-        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone"),
-        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone"),
-        "upkeep": ("-",) * 7,
+        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone", "gone"),
+        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone", "gone"),
+        "upkeep": ("-",) * 8,
     },
     "withdrawn": {
-        "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 5 + ("refused",) * 2,
-        "upkeep": ("-", *("latest",) * 4, "-", "-"),
+        "route": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "worker": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "upkeep": ("-", *("latest",) * 4, "-", "-", "latest"),
     },
     "withdrawn, kept": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
     "expired": {
-        "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 5 + ("refused",) * 2,
-        "upkeep": ("-", *("latest",) * 4, "-", "-"),
+        "route": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "worker": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "upkeep": ("-", *("latest",) * 4, "-", "-", "latest"),
     },
     "blocked, withdrawn": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
     "blocked, expired": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
 }
 

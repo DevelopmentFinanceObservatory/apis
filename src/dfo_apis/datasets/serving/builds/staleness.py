@@ -86,9 +86,12 @@ place of rules 4 and 5, since its rows depend on those versions alone (`dataset_
 is stale by rules 1 to 3, or when an input its definition names by dataset id, which
 follows that dataset's latest version, has moved on or is stale itself: the input dataset's latest
 version is not the `cv_` the head recorded for it, or its head is stale by these rules, its inputs
-included. A derived head whose only stale inputs are stale by rule 6 is stale by rule 6 too. A build
-is due by the same walk over the inputs' due builds. An input fixed to a version never makes the
-head stale.
+included. It is stale too when an input version, one it is fixed to included, states other cautions
+than those the head's own were taken from (`BuildFacts.input_cautions`), since a build of equal rows
+gives an input new cautions at the same version. A head that records none and passes cautions on, or
+has an input that states some, is such a head. A derived head whose only stale inputs are stale by
+rule 6 is stale by rule 6 too. A build is due by the same walk over the inputs' due builds. An input
+fixed to a version makes the head stale by its cautions alone.
 
 A derived head that nothing else makes stale is stale while the check of its amounts for a double
 count is to be made again, or that of a calculation it follows. A check is to be made again where
@@ -138,6 +141,8 @@ from dfo_apis.stores.database.stored_facts import (
     ONE_YEAR_MEMBERS,
     LeftOutFacts,
     build_facts,
+    cautions_digest,
+    cautions_of,
 )
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
@@ -395,9 +400,10 @@ def dataset_stale_reason(
     rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
     observation read (`Head.sources`), or for a derived head its mark, its observation, `RULES`,
     then `INPUT` when an input its definition names by dataset id has another latest version than
-    the head recorded, or a stale head. Where each stale input still answers (`ANSWERING_REASONS`),
-    it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or `AMOUNTS_OPEN`, the first that holds of the head or
-    of such an input, as the module docstring describes.
+    the head recorded, or a stale head, or when an input states other cautions than it recorded. Where
+    each stale input still answers (`ANSWERING_REASONS`), it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED`
+    or `AMOUNTS_OPEN`, the first that holds of the head or of such an input, as the module docstring
+    describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
@@ -583,6 +589,8 @@ def _walk(
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
+        if versions.inputs_restated(version):
+            return StaleReason.INPUT
         found: set[StaleReason] = set()
         if check_due(dataset, version, now=now):
             before = checked_before(version)
@@ -658,6 +666,19 @@ class VersionReads:
         steps = None if ONE_YEAR_MEMBERS in version.facts else self.steps_of(version.dataset_id)
         return steps is not None and bool(
             changes_a_sum(steps, version.inputs, version=self.get, steps_of=self.steps_of)
+        )
+
+    def inputs_restated(self, version: Version) -> bool:
+        """Whether an input of the derived `version` states other cautions than those its own were
+        taken from. One whose row is gone is not judged. `under_other_rules` has read the rows."""
+        recorded = build_facts(version.facts).input_cautions
+        if not recorded and any(each.finding.passed_on for each in cautions_of(version.facts)):
+            return True
+        rows = {each: self.get(each) for each in version.inputs.values()}
+        return any(
+            cautions_digest(row.facts) != recorded.get(each, "")
+            for each, row in rows.items()
+            if row is not None
         )
 
     def leaves_out_other_rows(self, version: Version, codes: Callable[[], CodeIndex]) -> bool:

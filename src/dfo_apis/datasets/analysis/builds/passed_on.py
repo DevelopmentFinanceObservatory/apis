@@ -38,7 +38,7 @@ from dfo_apis.datasets.wire.warnings import (
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
 )
-from dfo_apis.stores.database.stored_facts import Caution, FindingFacts
+from dfo_apis.stores.database.stored_facts import LABELS_UNREAD, Caution, FindingFacts
 
 type Warned = Mapping[str, Any]
 """A warning. Its `code`, `params` and `inputs` say what holds, and its `detail` is quoted alone."""
@@ -48,8 +48,6 @@ type Named = Mapping[str, frozenset[str]]
 _BELOW_SCOPE = "coverage_below_scope"
 _OF_PLACES = (PLACES_WITHOUT_DATA, FIGURES_KNOWN_WRONG)
 """The reasons whose caution names places."""
-_LABELS_UNREAD = "enrichment_unavailable"
-"""The one caution about a version's files alone: some of its labels are missing."""
 
 
 def readings(
@@ -239,7 +237,7 @@ def _holds(
 ) -> bool:
     """Whether `caution`, of an input with `lines` and `steps`, holds for a calculation that reads
     it as `read`. `several` are the party columns the input has several members of."""
-    if caution["code"] == _LABELS_UNREAD:
+    if caution["code"] == LABELS_UNREAD:
         return False
     if "inputs" in caution:
         # The steps of the input may have read the other members, or kept no column that names them.

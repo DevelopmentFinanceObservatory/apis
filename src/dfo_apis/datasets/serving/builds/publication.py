@@ -89,12 +89,13 @@ it or after it:
    An existing row is locked before the rewrite, and the lock returns its withdrawal
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
    refuses the version as step 2 does. A row that stays as it was takes what the build states of its
-   figures (`v2_versions.restate`): the warnings, how the check of its amounts ended and the periods
-   it resolved. Its rows, its files and the facts the files rest on stay. A build whose own check
-   failed does not state it over a check that was settled (`_leaves_settled`), and a repair of the
-   files keeps the settled one too. Either way its cautions of figures listed as wrong are
-   stated. A build that took the countries with data does not complete a row
-   that no release built. A version issued again takes this build whole: its
+   figures (`v2_versions.restate`): the warnings, the digests of the cautions of its inputs that they
+   were taken from, how the check of its amounts ended and the periods it resolved. Its rows, its
+   files and the facts the files rest on stay. A build whose own check failed does not state it over
+   a check that was settled (`_leaves_settled`), and a repair of the files keeps the settled one
+   too. Either way its cautions of figures listed as wrong, and those that its inputs pass on, are
+   stated. A build that took the countries with data does not complete a row that no release
+   built. A version issued again takes this build whole: its
    withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
    tombstones and whose facts lost their figures, is replaced as one with a lost object is.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
@@ -189,7 +190,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Statement, bound_facts
+from dfo_apis.stores.database.stored_facts import Caution, Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -1059,19 +1060,25 @@ def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
 
 
 def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> Statement:
-    """What the `stored` facts state, with the `rules` of the `built` ones and their cautions of
-    figures listed as wrong. Those come from the declared list, which a build that left the rest
-    open read too. The members of one year are those of the `built` facts where they know them, or
-    where the stored ones say nothing of them."""
+    """What the `stored` facts state, with the `rules` of the `built` ones, their cautions of figures
+    listed as wrong and those that their inputs pass on. Those come from the declared list and the rows
+    of the inputs, which a build that left the rest open read too. The members of one year are those
+    of the `built` facts where they know them, or where the stored ones say nothing of them."""
     settled, now = Statement.of(stored), Statement.of(built)
-    listed = [each for each in now.cautions if each.finding.kind == FIGURES_DIFFER]
-    others = [each for each in settled.cautions if each.finding.kind != FIGURES_DIFFER]
+
+    def read_too(caution: Caution) -> bool:
+        return caution.finding.passed_on or caution.finding.kind == FIGURES_DIFFER
+
     known = any(value is not None for value in now.one_year_members.values())
     members = now if known or not settled.one_year_members else settled
     return replace(
         settled,
-        cautions=[*others, *listed],
+        cautions=[
+            *(each for each in settled.cautions if not read_too(each)),
+            *filter(read_too, now.cautions),
+        ],
         rules=now.rules,
+        input_cautions=now.input_cautions,
         one_year_members=members.one_year_members,
     )
 

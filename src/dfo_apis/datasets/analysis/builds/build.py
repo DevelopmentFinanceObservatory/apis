@@ -196,6 +196,7 @@ from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
     BuildFacts,
     Caution,
+    cautions_digest,
     findings_of,
 )
 from dfo_apis.stores.database.v2_versions import (
@@ -968,6 +969,11 @@ class DerivedBuild:
                 years_reported=source.years_reported,
                 left_out=source.left_out,
                 findings=findings_of(stated),
+                input_cautions={
+                    each: digest
+                    for each in self.input_ids
+                    if (digest := cautions_digest(source.version(each).facts))
+                },
             ),
         )
 

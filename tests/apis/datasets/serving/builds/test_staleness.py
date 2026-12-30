@@ -11,12 +11,13 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.frames.left_out import member_covers
-from dfo_apis.datasets.serving.builds import staleness
+from dfo_apis.datasets.serving.builds import publication, staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
     VersionReads,
     dataset_stale_reason,
+    dataset_stale_reasons,
     judge,
     lacks_only_newer_data,
     stale_reason,
@@ -25,7 +26,17 @@ from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts, LeftOutFacts
+from dfo_apis.stores.database.stored_facts import (
+    BUILD_RULES,
+    LABELS_UNREAD,
+    BuildFacts,
+    CheckFacts,
+    FindingFacts,
+    FindingKind,
+    LeftOutFacts,
+    Statement,
+    cautions_digest,
+)
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from tests.apis.datasets.analysis.builds.test_leave_out import _ONE_BODY, _TWO_BODIES
 from tests.apis.v2.support import facts_of
@@ -536,3 +547,149 @@ def test_a_calculation_lacks_only_newer_data_while_its_inputs_do(
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.INPUT
     assert lacks_only_newer_data(tx, head, serving=None, now=now) is lacks
+
+
+_PARTIAL = {"code": "years_not_final", "severity": "warn", "detail": "2025 is partial."}
+_SHORT_OF_PLACES = {"code": "coverage_below_scope", "severity": "warn", "detail": "Some places."}
+_UNLABELLED = {"code": LABELS_UNREAD, "severity": "info", "detail": "Some labels are missing."}
+
+
+def _cautioned(*warnings: dict[str, Any], **build: Any) -> dict[str, Any]:
+    """The facts of a version with `warnings`, passed on where the `build` is of a calculation."""
+    check = CheckFacts(rules=SHARED_AMOUNTS_RULES)
+    return facts_of(build=BuildFacts(check=check, **build), warnings=list(warnings))
+
+
+def _over(*inputs: dict[str, Any], warnings: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+    """The facts of a calculation that read an input with each of `inputs` as its facts, and passes
+    `warnings` on. The inputs are `cv_0`, `cv_1` and so on."""
+    read = {f"cv_{at}": cautions_digest(facts) for at, facts in enumerate(inputs)}
+    passed = tuple(FindingFacts(kind=FindingKind.CODED, passed_on=True) for _ in warnings)
+    return _cautioned(
+        *warnings,
+        findings=passed,
+        input_cautions={each: digest for each, digest in read.items() if digest},
+    )
+
+
+def _chain(monkeypatch, *facts: dict[str, Any]) -> list[Head]:
+    """The heads of a chain of datasets, the base first, each at the version with its `facts` and
+    each calculation following the one before it."""
+    heads, versions = {}, {}
+    for at, stored in enumerate(facts):
+        dataset = replace(_dataset(), dataset_id=f"spec_{at}", latest_version=f"cv_{at}")
+        inputs = {"a": f"cv_{at - 1}"} if at else None
+        heads[dataset.dataset_id] = Head(dataset=dataset, sources=() if at else (_DFO,))
+        versions[f"cv_{at}"] = replace(
+            _version(f"cv_{at}", inputs=inputs), dataset_id=dataset.dataset_id, facts=stored
+        )
+
+    def definitions(_tx: object, ids: list[str]) -> tuple[None, dict[str, Any]]:
+        inputs = {each: {"a": f"spec_{int(each[5:]) - 1}"} for each in ids}
+        return None, {
+            each: SimpleNamespace(identity_bytes=json.dumps({"inputs": named, "steps": []}))
+            for each, named in inputs.items()
+        }
+
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, each: versions[each])
+    monkeypatch.setattr(
+        v2_versions, "get_versions", lambda _tx, ids: {each: versions[each] for each in ids}
+    )
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, each: heads[each])
+    monkeypatch.setattr(
+        v2_versions, "get_heads", lambda _tx, ids: {each: heads[each] for each in ids}
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", definitions)
+    monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, followed: followed)
+    return list(heads.values())
+
+
+def _reasons(heads: list[Head]) -> list[StaleReason | None]:
+    """Why each calculation of a chain is stale, as the walk of one head and that of many say."""
+    tx, now = cast(Any, None), _READ + _SECOND
+    alone = [dataset_stale_reason(tx, head, serving=None, now=now) for head in heads[1:]]
+    together = dataset_stale_reasons(tx, heads[1:], serving=None, now=now)
+    assert list(together.values()) == alone
+    return alone
+
+
+@pytest.mark.parametrize(
+    ("read", "states", "reason"),
+    [
+        ([_PARTIAL], [_PARTIAL], None),
+        ([_PARTIAL, _SHORT_OF_PLACES], [_SHORT_OF_PLACES, _PARTIAL], None),
+        ([], [_UNLABELLED], None),
+        ([], [_PARTIAL], StaleReason.INPUT),
+        ([_PARTIAL], [], StaleReason.INPUT),
+        ([_PARTIAL], [{**_PARTIAL, "detail": "2024 is partial."}], StaleReason.INPUT),
+    ],
+    ids=["same", "other-order", "labels-alone", "gained", "lost", "other-words"],
+)
+@pytest.mark.parametrize("fixed", [False, True], ids=["followed", "fixed"])
+def test_a_calculation_is_stale_once_an_input_at_the_same_version_states_other_cautions(
+    monkeypatch, read, states, reason, fixed
+):
+    heads = _chain(monkeypatch, _cautioned(*states), _over(_cautioned(*read)))
+    if fixed:
+        monkeypatch.setattr(staleness, "resolved_datasets", lambda _tx, _followed: {})
+        stored = SimpleNamespace(
+            identity_bytes=json.dumps({"inputs": {"a": {"version": "cv_0"}}, "steps": []})
+        )
+        monkeypatch.setattr(
+            staleness,
+            "read_stored_definitions",
+            lambda _tx, ids: (None, dict.fromkeys(ids, stored)),
+        )
+
+    assert _reasons(heads) == [reason]
+
+
+@pytest.mark.parametrize("states", [(_PARTIAL,), ()], ids=["still-stated", "stated-no-more"])
+def test_a_calculation_that_passes_cautions_on_and_records_no_input_is_stale(monkeypatch, states):
+    unrecorded = _over(warnings=(_PARTIAL,))
+
+    assert _reasons(_chain(monkeypatch, _cautioned(*states), unrecorded)) == [StaleReason.INPUT]
+
+
+def test_a_changed_caution_reaches_each_calculation_above_it_by_one_build_of_each(monkeypatch):
+    base, before = _cautioned(_PARTIAL), _cautioned()
+    middle, top = _over(before), _over(before, before)
+    assert _reasons(_chain(monkeypatch, before, middle, top)) == [None, None]
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [StaleReason.INPUT] * 2
+
+    middle = _over(base, warnings=(_PARTIAL,))
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [None, StaleReason.INPUT]
+
+    top = _over(before, middle, warnings=(_PARTIAL,))
+    assert _reasons(_chain(monkeypatch, base, middle, top)) == [None, None]
+
+
+@pytest.mark.parametrize("settled", [True, False], ids=["restated", "its-check-left-open"])
+def test_a_calculation_rebuilt_to_equal_rows_is_fresh_and_states_the_new_caution(
+    monkeypatch, settled
+):
+    """Its row takes the statement of the build, or where the build left the check of the amounts
+    open, the settled one with what the inputs pass on now."""
+    own = {"code": "amounts_overlap", "severity": "warn", "detail": "Counted twice."}
+    gone = {**_PARTIAL, "detail": "2024 is partial."}
+    findings = (
+        FindingFacts(kind=FindingKind.CODED),
+        FindingFacts(kind=FindingKind.CODED, passed_on=True),
+    )
+    base = _cautioned(_PARTIAL)
+    stored = _cautioned(
+        own, gone, findings=findings, input_cautions={"cv_0": cautions_digest(_cautioned(gone))}
+    )
+    built = _cautioned(
+        own if settled else {**own, "detail": "Not checked."},
+        _PARTIAL,
+        findings=findings,
+        input_cautions={"cv_0": cautions_digest(base)},
+    )
+    assert _reasons(_chain(monkeypatch, base, stored)) == [StaleReason.INPUT]
+
+    statement = Statement.of(built) if settled else publication._settled_with(stored, built)
+    row = statement.over(stored)
+
+    assert row["warnings"] == [own, _PARTIAL]
+    assert _reasons(_chain(monkeypatch, base, row)) == [None]

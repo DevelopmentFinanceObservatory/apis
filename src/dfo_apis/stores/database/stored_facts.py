@@ -18,6 +18,8 @@ from `build_facts`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -267,6 +269,9 @@ class BuildFacts(_Member):
       rows, and by which a head is stale once a name covers something else (`builds.staleness`). The version's id depends on it (`version_id.derived_version_id`).
     - `findings`: what each of the version's `warnings` states, in their order. It is empty where
       the code of each tells its kind, as of a base version (`cautions_of`).
+    - `input_cautions`: the digest of the cautions that each input version stated when the build
+      read them (`cautions_digest`), by its id, without an input that stated none. A head is stale
+      once an input states others (`builds.staleness`).
     """
 
     rules: int = 0
@@ -278,6 +283,7 @@ class BuildFacts(_Member):
     years_reported: Mapping[str, YearsReported] = {}
     left_out: tuple[LeftOutFacts, ...] = ()
     findings: tuple[FindingFacts, ...] = ()
+    input_cautions: Mapping[str, str] = {}
 
     @property
     def written_by(self) -> dict[str, str]:
@@ -342,7 +348,11 @@ ONE_YEAR_MEMBERS = "one_year_members"
 """The stored member with the places and parties that a change over a sum adds in one of its two years
 alone (`calculation_facts.one_year_facts`). It is `None` where they are not known."""
 
-_OF_THE_STATEMENT = ("rules", "check", "findings")
+LABELS_UNREAD = "enrichment_unavailable"
+"""The code of the one caution about a version's files alone: some of its labels are missing. No
+calculation over the version states it."""
+
+_OF_THE_STATEMENT = ("rules", "check", "findings", "input_cautions")
 """The members of `BuildFacts` that a `Statement` has."""
 
 
@@ -372,6 +382,18 @@ def cautions_of(facts: Mapping[str, object]) -> list[Caution]:
     return [Caution(*each) for each in zip(warnings, findings, strict=True)]
 
 
+def cautions_digest(facts: Mapping[str, object]) -> str:
+    """The digest of what a calculation takes from the cautions of an input with the stored `facts`:
+    each warning, its sentence included, with its finding, in any order. It is empty where the input
+    states none but `LABELS_UNREAD`."""
+    stated = sorted(
+        json.dumps([each.warning, each.finding.document], sort_keys=True)
+        for each in cautions_of(facts)
+        if each.warning["code"] != LABELS_UNREAD
+    )
+    return hashlib.sha256(json.dumps(stated).encode()).hexdigest() if stated else ""
+
+
 def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
     """The `BuildFacts.findings` of a version whose `warnings` are those of `cautions`."""
     told = all(each == Caution.of(each.warning) for each in cautions)
@@ -381,14 +403,16 @@ def findings_of(cautions: Sequence[Caution]) -> tuple[FindingFacts, ...]:
 @dataclass(frozen=True, slots=True)
 class Statement:
     """What a version states of its figures that another build of the same rows can state
-    otherwise: its `cautions`, the `rules` of its build, how the check of its amounts ended, and its
-    `one_year_members`, by their name, empty where it states none. The rows do not tell those, so a
-    build that computes the sums under them again can say more. Every other member of the stored facts
-    is bound to the rows or to the files, which print it."""
+    otherwise: its `cautions`, the `rules` of its build, how the check of its amounts ended, the
+    `input_cautions` that its own were taken from, and its `one_year_members`, by their name, empty
+    where it states none. The rows do not tell those members, so a build that computes the sums
+    under them again can say more. Every other member of the stored facts is bound to the rows or to
+    the files, which print it."""
 
     cautions: Sequence[Caution] = ()
     rules: int = 0
     check: CheckFacts | None = None
+    input_cautions: Mapping[str, str] = field(default_factory=dict)
     one_year_members: Mapping[str, object] = field(default_factory=dict)
 
     @classmethod
@@ -399,6 +423,7 @@ class Statement:
             cautions=cautions_of(facts),
             rules=build.rules,
             check=build.check,
+            input_cautions=build.input_cautions,
             one_year_members={
                 name: value for name, value in facts.items() if name == ONE_YEAR_MEMBERS
             },
@@ -408,7 +433,10 @@ class Statement:
         """The stored `facts` with this statement in place of theirs. A member that this instance
         does not know stays."""
         of_build = BuildFacts(
-            rules=self.rules, check=self.check, findings=findings_of(self.cautions)
+            rules=self.rules,
+            check=self.check,
+            findings=findings_of(self.cautions),
+            input_cautions=self.input_cautions,
         )
         build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
         warnings = [each.warning for each in self.cautions]
@@ -478,6 +506,7 @@ __all__ = [
     "BUILD",
     "BUILD_RULES",
     "FACTS_FORMAT",
+    "LABELS_UNREAD",
     "ONE_YEAR_MEMBERS",
     "SERVED_PERIODS",
     "AmountsFacts",
@@ -500,6 +529,7 @@ __all__ = [
     "ZeroFacts",
     "bound_facts",
     "build_facts",
+    "cautions_digest",
     "cautions_of",
     "findings_of",
     "public_facts",

@@ -2189,8 +2189,11 @@ def test_a_calculation_is_built_again_with_the_input_whose_check_was_cut_short(
     _age(over, "20 minutes")
     assert _stale(rig, over)
 
-    _build_due(rig, over, served=version)
+    # The input names the two now, so no answer is given with the caution it had.
+    built = _build(rig, over)
 
+    assert (built.status_code, built.json()["id"]) == (201, version), built.text
+    assert not _stale(rig, over)
     settled = _facts_of(version)
     assert "tries" not in settled["build"]["check"]
     assert all("params" in each for each in settled["warnings"])
@@ -6894,23 +6897,29 @@ def test_a_dataset_of_nothing_but_wrong_figures_is_refused(rig):
 def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its_rows(
     rig, monkeypatch
 ):
-    """A dataset, and a ranking stored over it."""
+    """A dataset, a ranking stored over it and a ranking of that one. Only the dataset is marked."""
     values = {"country/KEN": 9.0, "country/GHA": 5.0}
     base = _countries(rig, values, _MANUFACTURING)
     stored = _build(rig, base).json()
     derived = _derived(rig, {"inputs": {"made": base}, "steps": [_rank("made")]})
     ranking = _build(rig, derived).json()
-    for facts in (stored, ranking):
+    above = _derived(rig, {"inputs": {"top": derived}, "steps": [_rank("top", "once_more")]})
+    second = _build(rig, above).json()
+    for facts in (stored, ranking, second):
         assert "figures_differ_from_source" not in str(facts.get("warnings"))
     listed = {"caution": {_MANUFACTURING: {"country/GHA": frozenset({2015, 2016})}}}
     monkeypatch.setattr(wrong_figures, "known_wrong", lambda treatment: listed.get(treatment, {}))
-    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    _sql(_STALE_MARK, base)
 
     again = _build(rig, base)
 
+    assert _stale(rig, derived) and _stale(rig, above)
     ranked = _build(rig, derived)
-    for built, before in ((again, stored), (ranked, ranking)):
-        assert built.is_success and built.json()["id"] == before["id"], built.text
+    assert not _stale(rig, derived) and _stale(rig, above)
+    top = _build(rig, above)
+    for built, before in ((again, stored), (ranked, ranking), (top, second)):
+        assert (built.status_code, built.json()["id"]) == (201, before["id"]), built.text
+        assert "build" not in built.json()
         assert not schema_errors("VersionFacts", built.json())
         [caution] = [
             each
@@ -6920,6 +6929,10 @@ def test_a_stored_version_gains_the_caution_of_figures_that_differ_and_keeps_its
         [place] = caution["params"]["places"]
         assert (place["id"], place["years"]) == ("country/GHA", [2016])
         assert "(2016)" in caution["detail"]
+    for dataset, before in ((derived, ranking), (above, second)):
+        assert not _stale(rig, dataset)
+        served = _build(rig, dataset)
+        assert (served.status_code, served.json()["id"]) == (200, before["id"])
 
 
 def _change_base_year(listed: dict) -> None:
