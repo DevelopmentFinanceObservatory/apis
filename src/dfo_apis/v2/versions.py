@@ -64,6 +64,7 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.wire import json_text
 
 # The members a route takes from the row or renders at read. The writers also store `release`
 # and `files` in the facts (`facts.files_facts`), and the route serves the row's.
@@ -87,12 +88,12 @@ def decode_page_token(token: str) -> Any:
 
     Raises:
         ProblemError: `400 request_invalid` for a token longer than `PAGE_TOKEN_MAX_LENGTH` or
-            one that is not base64 of JSON the parser reads.
+            one that is not base64 of JSON the parser reads (`json_text.loads`).
     """
     if len(token) > PAGE_TOKEN_MAX_LENGTH:
         raise _token_invalid()
     try:
-        return json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+        return json_text.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
     except (binascii.Error, ValueError, RecursionError):
         # RecursionError covers JSON nested deeper than the parser allows.
         raise _token_invalid() from None

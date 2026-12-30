@@ -88,6 +88,31 @@ def test_a_request_outside_a_check_is_refused(
     assert response.headers["cache-control"] == "no-store"
 
 
+@pytest.mark.parametrize(
+    ("content", "pointer"),
+    [
+        pytest.param(r'{"a": ["ok", {"b/c": "x\ud800"}]}', "/a/1/b~1c", id="escaped"),
+        pytest.param(b'{"a": "\xed\xa0\x80"}', "/a", id="raw-bytes"),
+        pytest.param(r'{"a": {"\udfff": 1}}', "/a", id="member-name"),
+        pytest.param(r'{"a": "\ude00\ud83d"}', "/a", id="pair-reversed"),
+        pytest.param(r'{"a": ["ok", {"b/c": "x\u0000"}]}', "/a/1/b~1c", id="zero-character"),
+        pytest.param(r'{"a": {"\u0000": 1}}', "/a", id="zero-character-in-a-member-name"),
+    ],
+)
+def test_text_the_store_cannot_hold_is_refused_where_it_stands(
+    client: TestClient, content: str | bytes, pointer: str
+) -> None:
+    response = client.post("/v2/echo", headers=_json(), content=content)
+    assert response.status_code == 400
+    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", pointer)
+
+
+def test_an_emoji_pair_and_an_escaped_backslash_are_read_as_written(client: TestClient) -> None:
+    content = r'{"a": "\ud83d\ude00", "b": "\\ud800", "c": "\\u0000"}'
+    response = client.post("/v2/echo", headers=_json(), content=content)
+    assert response.json() == {"body": {"a": "\U0001f600", "b": "\\ud800", "c": "\\u0000"}}
+
+
 def test_a_body_of_another_media_type_names_the_one_the_route_takes(client: TestClient) -> None:
     response = client.post("/v2/echo", headers={"Content-Type": "text/plain"}, content="{}")
     assert response.headers["accept-post"] == "application/json"

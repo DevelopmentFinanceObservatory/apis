@@ -39,11 +39,11 @@ from typing import Any, Self
 from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
 from fastapi import Request, Response
-from fastapi.routing import APIRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
 from dfo_apis.datasets.runtime.config import Grant, PrincipalSettings, PrincipalSource
+from dfo_data_tools.platform.web.json_body import CheckedBodyRoute
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
@@ -361,12 +361,13 @@ class ObserveServiceAccount:
         await self.app(scope, receive, send)
 
 
-def granted_route_class(check: Callable[[Request], Principal]) -> type[APIRoute]:
+def granted_route_class(check: Callable[[Request], Principal]) -> type[CheckedBodyRoute]:
     """A route class that runs `check` before FastAPI validates the path or reads a body, and
     leaves the admitted caller in `request.state.principal`. Build a door's `APIRouter` with it
-    so every route on the router is gated."""
+    so every route on the router is gated. A body with text the store cannot hold is refused
+    (`CheckedBodyRoute`)."""
 
-    class _GrantedRoute(APIRoute):
+    class _GrantedRoute(CheckedBodyRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             handler = super().get_route_handler()
 

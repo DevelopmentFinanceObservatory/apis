@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute
 from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
@@ -63,6 +63,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
+from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -423,7 +424,13 @@ def build_v2_app(
                 await stack.enter_async_context(open_live_runtime(cell, datasets=datasets_deps))
             yield
 
-    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+        dependencies=[Depends(refuse_zero_character)],
+    )
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)

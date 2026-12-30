@@ -22,6 +22,7 @@ from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilt
 from dfo_data_tools.indexes.binding.catalogue import (
     UnUnserved,
     current_source_scope,
+    current_unit_hold_key,
     record_un_read_failure,
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
@@ -820,46 +821,59 @@ class VariableBreadthReader(Protocol):
     ) -> Mapping[str, Mapping[str, int] | BreadthUnread]: ...
 
 
+type _AdmissionKey = tuple[frozenset[str] | None, str | None]
+
+
+def _admission_key() -> _AdmissionKey:
+    """The bound catalogue's source scope and unit filter key. One request can read a variable
+    under several, one for each part that names its own sources."""
+    return current_source_scope(), current_unit_hold_key()
+
+
 class _BreadthReads:
-    """One binding's whole-variable breadths: each variable read through `reader` at most
-    once, its `PendingBreadth` shared by every probe of it, and its outcome kept, a failure
-    included, so a request starts at most one profile flight per variable. Two threads
-    missing the same variable at once both call `reader`, whose single-flight cache joins
-    them to one flight."""
+    """One binding's whole-variable breadths. Each variable is read through `reader` at most
+    once under each source scope and unit filter of the bound catalogue (`_admission_key`),
+    which decide the facets the breadth counts. Its `PendingBreadth` is shared by every probe
+    of it under them, and its outcome kept, a failure included, so a request starts at most one
+    profile flight per variable and admission. Two threads missing the same variable at once
+    both call `reader`, whose single-flight cache joins them to one flight."""
 
     def __init__(self, reader: VariableBreadthReader, *, refuse_unread: bool) -> None:
         self._reader = reader
         self._refuse_unread = refuse_unread
         self._lock = Lock()
-        self._read: dict[str, ReadBreadth] = {}
-        self._pending: dict[str, PendingBreadth] = {}
+        self._read: dict[tuple[_AdmissionKey, str], ReadBreadth] = {}
+        self._pending: dict[tuple[_AdmissionKey, str], PendingBreadth] = {}
 
     def pending(self, stat_var: str, *, deadline: float | None) -> PendingBreadth:
+        key = (_admission_key(), stat_var)
         with self._lock:
-            found = self._pending.get(stat_var)
+            found = self._pending.get(key)
             if found is None:
-                found = self._pending[stat_var] = PendingBreadth(
+                found = self._pending[key] = PendingBreadth(
                     stat_vars=(stat_var,), reads=self, deadline=deadline
                 )
             return found
 
     def read(self, stat_vars: Sequence[str], *, deadline: float | None) -> list[ReadBreadth]:
         """`stat_vars`' breadths in order, reading the ones not read yet in one call."""
+        under = _admission_key()
         with self._lock:
-            missing = [sv for sv in dict.fromkeys(stat_vars) if sv not in self._read]
+            missing = [sv for sv in dict.fromkeys(stat_vars) if (under, sv) not in self._read]
         if missing:
             found = self._reader(missing, deadline=deadline)
             with self._lock:
                 for stat_var in missing:
-                    self._read.setdefault(stat_var, self._outcome(found.get(stat_var)))
+                    self._read.setdefault((under, stat_var), self._outcome(found.get(stat_var)))
         with self._lock:
-            return [self._read[sv] for sv in stat_vars]
+            return [self._read[under, sv] for sv in stat_vars]
 
     def known(self, stat_vars: Sequence[str]) -> list[ReadBreadth]:
         """`stat_vars`' breadths in order, `UNREAD` for one no election has read. Reads
         nothing."""
+        under = _admission_key()
         with self._lock:
-            return [self._read.get(sv, BreadthUnread.UNREAD) for sv in stat_vars]
+            return [self._read.get((under, sv), BreadthUnread.UNREAD) for sv in stat_vars]
 
     def _outcome(self, found: Mapping[str, int] | BreadthUnread | None) -> ReadBreadth:
         if isinstance(found, Mapping):
@@ -876,15 +890,16 @@ class PendingBreadth:
     the first time an election needs it (`resolve`). A tie needs it when the leading
     candidates tie on every earlier key (`rank_candidates`, `dispatch_cadence`); a probe whose
     election has no such tie reads nothing. It compares by identity, and every probe of a
-    variable within one binding includes the same one."""
+    variable within one binding and admission (`_BreadthReads`) includes the same one."""
 
     stat_vars: tuple[str, ...]
     reads: _BreadthReads
     deadline: float | None
 
     def resolve(self) -> ReadBreadth:
-        """The breadth summed across `stat_vars`, read once per variable per binding. A
-        `BreadthUnread` when any variable's read failed, `DEFECT` ahead of `UNREAD`."""
+        """The breadth summed across `stat_vars`, read once per binding for each
+        variable and admission (`_BreadthReads`). A `BreadthUnread` when any variable's read
+        failed, `DEFECT` ahead of `UNREAD`."""
         return _summed_breadth(self.reads.read(self.stat_vars, deadline=self.deadline))
 
     def known(self) -> Mapping[str, int] | Literal[BreadthUnread.UNREAD]:
@@ -949,8 +964,8 @@ def bound_variable_breadth(
     """Binds `reader` for the body of the `with` block, so a probe of one bound place includes
     its variable's whole breadth, read through it when a tie needs it
     (`read_variable_breadths`). A door binds its process-level reader around each request, as
-    it binds the origin catalogue, and the binding reads each variable at most once
-    (`PendingBreadth`). With none bound, a single-place tie falls to the unit's name.
+    it binds the origin catalogue, and the binding reads each variable at most once under each
+    admission (`_BreadthReads`). With none bound, a single-place tie falls to the unit's name.
 
     `refuse_unread` is for a caller that stores its election, a Datasets mint: an election
     that needs a breadth the reader could not answer raises `VariableBreadthUnreadError`
