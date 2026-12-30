@@ -1,6 +1,6 @@
 """Route 4 with the anonymous share spent, end to end: the caller's tier from its headers
 (`callers.v2_caller`) reaches the ledger through the request's spend scope, so an anonymous
-question is refused while a signed-in question and a memo hit are answered."""
+question is refused while a signed-in question and a cache hit are answered."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ import pytest
 from pydantic import SecretStr
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, Share, SpendExhausted, Window
 from dfo_data_tools.platform.runtime.config import CallerSettings
-from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.test_route import (
@@ -66,11 +66,11 @@ class SpentAnonymousShare:
 
 
 def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
-    """A signed-in question is answered and stored in the memo; the same question asked
-    anonymously is a memo hit and is answered; another anonymous question needs the model
+    """A signed-in question is answered and stored in the response cache; the same question asked
+    anonymously is a cache hit and is answered; another anonymous question needs the model
     and is refused `503 model_unavailable`."""
     ledger = SpentAnonymousShare()
-    rows = Rows()
+    cache = ResponseCache()
     services = AnswerServices(
         callers=AnswerCallers(
             principals=Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),)),
@@ -81,7 +81,7 @@ def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
         release_id=lambda: RELEASE,
     )
     llm = PinnedReader()
-    app = _app(services, _cell(llm=SpendingLLM(llm), durable=rows))
+    app = _app(services, _cell(llm=SpendingLLM(llm), cache=cache))
 
     async def run() -> tuple[Reply, Reply, Reply]:
         signed_in = await call(app, {"question": QUERY_A}, headers=_SIGNED_IN)
@@ -96,7 +96,7 @@ def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
     assert signed_in.status == 200
     assert ledger.granted
     assert {caller.tier for caller in ledger.granted} == {"signed-in"}
-    assert rows.writes
+    assert cache.stats().entries
     assert hit.status == 200
     assert hit.json()["parts"] == signed_in.json()["parts"]
     assert miss.status == 503

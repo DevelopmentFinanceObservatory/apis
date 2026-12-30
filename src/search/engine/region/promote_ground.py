@@ -527,7 +527,7 @@ def _ground_answer_and_models(
 
 def _derive_observation_entities(state: _PromoteState, mat_result: Materialised) -> None:
     """Derive the observation and coverage-probe entities, before grounding, since the facet
-    check, the conversion and the slot-options relaunch read them. Discovered members use
+    check, the conversion and the slot-options probe read them. Discovered members use
     destination by default, or origin when the shape declares only that role and the request
     has no provider ref."""
     place = state.place
@@ -689,8 +689,8 @@ def _ground_and_build_spec(
         value_labels=state.shape_draft.value_labels or {},
     )
     state.open_axis_facts = _open_axis_facts
-    # Count the menus before the Spec takes them, so the finalisation probe and the
-    # trailing events start from the counted menus.
+    # Count the menus before the Spec takes them, so the finalisation probe starts from
+    # the counted menus.
     _conversion = counted_conversion(
         state.narrowed_plan, state.inp.identity.facets, catalogue=current_conversion_catalogue()
     )

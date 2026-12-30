@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Final, Literal, Protocol
 
@@ -177,7 +177,6 @@ class LiveDatasetStore:
     def transaction(
         self,
         *,
-        commit_guard: Callable[[], None] | None = None,
         deadline: float | RequestDeadline | None = REQUEST_DEADLINE,
         bound_io: bool = False,
     ) -> Generator[Transaction, None, None]:
@@ -224,8 +223,6 @@ class LiveDatasetStore:
                         bounded.bound()
                     else:
                         yield _LiveTransaction(conn)
-                    if commit_guard is not None:
-                        commit_guard()
                 except BaseException as exc:
                     # Mark failed rollbacks as broken so the pool discards the connection.
                     try:
@@ -237,12 +234,7 @@ class LiveDatasetStore:
                         ) from rollback_exc
                     raise
                 else:
-                    try:
-                        conn.commit()
-                    except Exception as exc:
-                        if commit_guard is None:
-                            raise
-                        raise DatasetStoreConnectionError("commit outcome unknown") from exc
+                    conn.commit()
         except DeadlinePassed:
             raise
         except Exception as exc:

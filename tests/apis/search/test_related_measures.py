@@ -878,7 +878,6 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
         unit_text="US dollars",
         llm=SetPlusAltBindLLM(),
         also_plausible_svs=[_UNIT_GATE_ALT],
-        stream_observations=True,
         nodes=nodes,
     )
 
@@ -915,7 +914,7 @@ def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door
                 executors=EXECUTORS,
                 free=FREE_CALLS,
             )
-            patched.setattr("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime)
+            patched.setattr("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime)
             requests.run(door())
         return requests.serial_depth(), [name for name, *_ in requests.spans]
 

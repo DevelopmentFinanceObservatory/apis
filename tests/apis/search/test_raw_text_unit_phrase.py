@@ -52,7 +52,7 @@ async def _legs_unit_texts(
     with (
         patch(READ_WITH_GEMINI, fallback_read(reading)),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.parsed._stream_combined_regions", fake_combined_regions([])),
+        patch("search.engine.entry.parsed.combined_answer_events", fake_combined_regions([])),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(

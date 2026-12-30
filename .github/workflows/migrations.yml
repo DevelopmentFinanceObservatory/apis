@@ -350,10 +350,8 @@ jobs:
           cp .live_durations dataset-store.durations
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             --durations-path=dataset-store.durations --store-durations --clean-durations \
-            tests/apis/stores/database/test_answer_memo_live.py \
             tests/apis/stores/database/test_capped_place_lists_live.py \
             tests/apis/stores/database/test_definition_rows_live.py \
-            tests/apis/search/test_durable_memo_live.py \
             tests/apis/stores/database/test_live.py \
             tests/apis/datasets/test_normalise_recipes_live.py \
             tests/apis/stores/database/test_v2_versions_live.py \

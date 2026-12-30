@@ -64,12 +64,11 @@ from search.engine.region import option_coverage
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
-    _stream_slot_options_events,
+    _maybe_enrich_slot_options,
     count_slot_options,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -537,7 +536,7 @@ def test_a_bound_slots_current_value_stays_when_it_counts_none():
 
 
 # ---------------------------------------------------------------------------
-# The trailing slot_options events start from the counted menus
+# The coverage probe starts from the counted menus
 # ---------------------------------------------------------------------------
 
 
@@ -545,8 +544,8 @@ def _gender_options(*genders: str) -> SlotOptions:
     return _options("gender", *genders)
 
 
-def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list]:
-    """Stream option events over `slot_options`. The probe counts every option it is asked
+def _probed_menus(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list]:
+    """The menus the probe leaves of `slot_options`. The probe counts every option it is asked
     about at its `_PROBED` series and records the menus it was handed in `probed`."""
 
     def probe(*, slot_options, pick_members, **_kwargs):
@@ -581,8 +580,7 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         slot_keys=(SlotKeyDraft(axis="how", property_dcid="gender", label="gender"),),
         sv_arc_facts={f"Unemployment_{g}": _gender_arcs(g) for g in _PROBED},
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
+    menus, _warning = _maybe_enrich_slot_options(
         shape,
         bindings,
         slot_options,
@@ -590,16 +588,13 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         entities={"observationAbout": ["country/KEN"]},
         date_request=None,
         graph=FakeGraph(),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=None,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
+        include_option_coverage=True,
         facets_pinned=False,
-        variable_labels=NO_LABELS,
         open_axes=frozenset(),
     )
     return {
-        ev.key.property.ref: [(o.value.ref.ref, o.served_rows) for o in ev.options] for ev in events
+        ev.key.property.ref: [(o.value.ref.ref, o.served_rows) for o in ev.options] for ev in menus
     }
 
 
@@ -616,8 +611,8 @@ def _gender_arcs(gender: str) -> dict:
 _PROBED = {"Male": 2, "Female": 0, "Other": 1}
 
 
-def test_trailing_events_carry_the_counted_menus_without_reprobing_them(monkeypatch):
-    """A counted menu streams as counted. The probe is not asked about it, so an option the
+def test_counted_menus_stay_without_reprobing_them(monkeypatch):
+    """A counted menu stays as counted. The probe is not asked about it, so an option the
     count dropped is not restored."""
     counted = count_slot_options(
         [_gender_options("Male", "Female", "Other")],
@@ -625,27 +620,29 @@ def test_trailing_events_carry_the_counted_menus_without_reprobing_them(monkeypa
         [],
     )
     probed: list[str] = []
-    events = _stream(monkeypatch, counted, [], probed)
+    menus = _probed_menus(monkeypatch, counted, [], probed)
 
     assert probed == []
-    assert events == {"gender": [("Male", 2)]}
+    assert menus == {"gender": [("Male", 2)]}
 
 
-def test_trailing_events_count_an_uncounted_bound_menu_from_the_probe(monkeypatch):
+def test_an_uncounted_bound_menu_is_counted_from_the_probe(monkeypatch):
     """A subject-place family's bound menu is counted by the probe. An option it finds no
     series for is dropped, except the current value."""
     bindings = [
         SlotBindingDraft(axis="how", property_dcid="gender", kind="value", value_dcids=["Female"])
     ]
     probed: list[str] = []
-    events = _stream(monkeypatch, [_gender_options("Male", "Female", "Other")], bindings, probed)
+    menus = _probed_menus(
+        monkeypatch, [_gender_options("Male", "Female", "Other")], bindings, probed
+    )
 
     assert probed == ["gender"]
-    assert events == {"gender": [("Male", 2), ("Female", 0), ("Other", 1)]}
+    assert menus == {"gender": [("Male", 2), ("Female", 0), ("Other", 1)]}
 
     probed.clear()
-    events = _stream(monkeypatch, [_gender_options("Male", "Female", "Other")], [], probed)
-    assert events == {"gender": [("Male", 2), ("Other", 1)]}
+    menus = _probed_menus(monkeypatch, [_gender_options("Male", "Female", "Other")], [], probed)
+    assert menus == {"gender": [("Male", 2), ("Other", 1)]}
 
 
 # ---------------------------------------------------------------------------
@@ -1467,8 +1464,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
             for g in ("Female", "Male")
         },
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
+    menus, _warning = _maybe_enrich_slot_options(
         shape,
         [
             SlotBindingDraft(
@@ -1480,15 +1476,12 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
         entities={"observationAbout": [_KEN]},
         date_request=None,
         graph=FakeGraph(obs=obs),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=materialise_graph,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
+        include_option_coverage=True,
         facets_pinned=False,
-        variable_labels=NO_LABELS,
         open_axes=frozenset(),
     )
-    [male] = [o for event in events for o in event.options if o.value.ref.ref == "Male"]
+    [male] = [o for menu in menus for o in menu.options if o.value.ref.ref == "Male"]
 
     # The men's answer a pick lands on: the resubmit elects the men's StatVar.
     identity = make_identity(
@@ -1628,10 +1621,10 @@ def test_a_constant_price_answer_the_tables_cannot_count_warns_rows_may_be_left_
 _DAC2A_MEMBER = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
 
 
-def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
+def test_a_dac2a_donor_menu_gives_the_trust_funds_dac2a_kind():
     """The IMF trust funds are a total in DAC2A and a party in the CRS. A DAC2A answer's open
-    donor menu reads them a total on the buffered response and on the trailing streamed event,
-    since both read the kind in the datasets that publish the Spec's members."""
+    donor menu reads them a total, since it reads the kind in the datasets that publish the
+    Spec's members."""
     shape = ShapeDraft(
         shape_id="s",
         label="s",
@@ -1648,7 +1641,7 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
             member_dcids=frozenset({"IMFConcessionalTrustFunds", "InternationalMonetaryFund"}),
         )
     ]
-    raw, buffered, _warn = _build_and_enrich_entity_options(
+    menus, _warn = _build_and_enrich_entity_options(
         shape,
         {},
         [],
@@ -1659,27 +1652,5 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
         include_option_coverage=True,
         role_axis_facts=facts,
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
-        shape,
-        [],
-        [],
-        identity_version="spec1",
-        entities={},
-        date_request=None,
-        graph=FakeGraph(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=None,
-        entity_options=raw,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
-        facets_pinned=False,
-        variable_labels={_DAC2A_MEMBER: "ODA"},
-        open_axes=frozenset(),
-    )
-
-    def kinds(menus) -> dict[str, str | None]:
-        return {o.value.ref.ref: o.party_kind for menu in menus for o in menu.options}
-
-    expected = {"IMFConcessionalTrustFunds": "total", "InternationalMonetaryFund": "party"}
-    assert (kinds(buffered), kinds(events)) == (expected, expected)
+    kinds = {o.value.ref.ref: o.party_kind for menu in menus for o in menu.options}
+    assert kinds == {"IMFConcessionalTrustFunds": "total", "InternationalMonetaryFund": "party"}

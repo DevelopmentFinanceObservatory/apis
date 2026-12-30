@@ -12,7 +12,6 @@ coverage on every route.
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
 import dataclasses
 import threading
@@ -22,6 +21,7 @@ import pytest
 
 import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
 import dfo_apis.search.retrieval.materialise.role_scope as role_scope
+import search.engine.region.candidate_collapse as candidate_collapse
 import search.engine.region.candidate_options as candidate_options
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
@@ -268,7 +268,6 @@ _STANDARD_FIRST = [
     # The menu's StatVar denominators, read for bind's list and the quantity gate
     # (`phase_rank_bind._read_denominators`).
     "node_arcs_batch",
-    "node_labels_batch",
     "default_facet_policies",
     "observation_facets_batch",
     "node_labels_batch",
@@ -843,13 +842,19 @@ def test_each_candidates_slot_options_read_its_own_settled_years(
     candidate's slot-option probe reads the range its own Spec states, the range a pick
     resubmits, and never the widened years the request read before it settled."""
     probed: dict[str, DateRequest | None] = {}
+    candidate: contextvars.ContextVar[str] = contextvars.ContextVar("candidate")
+    attach = candidate_collapse._attach_candidate_slot_options
 
-    def gather(batch, **_: object):
-        probed.update({spec_id: date_request for spec_id, *_rest, date_request in batch})
-        return asyncio.sleep(0, result=((), ()))
+    async def attach_one(state, grounded, spec):
+        candidate.set(spec.spec_id)
+        return await attach(state, grounded, spec)
 
-    monkeypatch.setattr(candidate_options, "_gather_slot_options_events", gather)
-    monkeypatch.setattr(candidate_options, "create_owned_task", asyncio.ensure_future)
+    def probe(_shape, _bindings, options, *, date_request, **_: object):
+        probed[candidate.get()] = date_request
+        return options, None
+
+    monkeypatch.setattr(candidate_collapse, "_attach_candidate_slot_options", attach_one)
+    monkeypatch.setattr(candidate_options, "_maybe_enrich_slot_options", probe)
     alt_flow = cited_sources.ALT_FLOW
     dates, _warning = parse_time_text("the last five years", current_year=2026)
     result, _index = role_answer(
@@ -865,7 +870,7 @@ def test_each_candidates_slot_options_read_its_own_settled_years(
         flows=(FLOW, alt_flow),
         llm=cited_sources.BindLLM(also_plausible=(1,)),
         date_request=dates_to_request(dates),
-        options=EngineOptions(stream_slot_options=True),
+        options=EngineOptions(include_option_coverage=True),
     )
 
     assert result.status == "candidates", (result.status, result.no_data_reason)

@@ -272,9 +272,7 @@ class _PartBase(StrictModel):
         default=None,
         description=(
             "the variable text this part answers, in the order asked. This part's "
-            "position in Resolution.parts equals the same variable_index every "
-            "SSE event keyed by variable_index uses (ShapeEvent, StepEvent, "
-            "SentenceEvent). Every dataset_resubmit entry kind (identity, "
+            "position in Resolution.parts is its variable_index. Every dataset_resubmit entry kind (identity, "
             "candidates, placeholder, and parsed through its nested ParsedPart) "
             "requires its own posted variable_text, so this field is always the "
             "posted text echoed back onto the rebuilt part, never null. Null only "
@@ -550,10 +548,7 @@ class DefinitePart(_AnsweredPart):
             "publisher of the answer's StatVars that no equivalent row names: those the "
             "origin's Spec listed in its provenance facet_options (`origin.publishers`), "
             "then any other the Spec's own lists. The same list follows every switch, with "
-            "`current` moved. On SSE with include_option_coverage the Spec's facet_options stream "
-            "after the response, so the list holds no same_series rows; the provenance "
-            "facet_options event carries the part's complete list instead, which replaces "
-            "this one. Empty where the origin pins a StatVar or measures no declared "
+            "`current` moved. Empty where the origin pins a StatVar or measures no declared "
             "quantity and its Spec lists no other publisher. Left out when empty"
         ),
     )

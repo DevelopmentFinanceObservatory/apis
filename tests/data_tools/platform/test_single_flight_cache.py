@@ -17,7 +17,6 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import (
-    AlreadyInFlight,
     SingleFlightCache,
     WaitTimeout,
 )
@@ -306,27 +305,6 @@ def test_sync_owner_pops_its_slot_only_if_still_owned_after_a_clear():
         f"the third caller must have joined the new owner's fetch, not issued its own; "
         f"got {len(new_owner_calls)} call(s)"
     )
-
-
-def test_sync_join_inflight_false_raises_at_once_without_touching_the_leader():
-    cache: SingleFlightCache[str, str] = _cache(maxsize=10)
-    started = threading.Event()
-    release = threading.Event()
-
-    def fetch(_deadline: float) -> str:
-        started.set()
-        assert release.wait(timeout=5), "test deadlocked waiting for release"
-        return "value"
-
-    t = threading.Thread(target=lambda: cache.get_or_fetch("k", fetch))
-    t.start()
-    assert started.wait(timeout=5), "leader never reached fetch"
-
-    with pytest.raises(AlreadyInFlight):
-        cache.get_or_fetch("k", fetch, join_inflight=False)
-
-    release.set()
-    t.join(timeout=5)
 
 
 # ---------------------------------------------------------------------------
@@ -1114,11 +1092,13 @@ def test_a_flight_that_never_gets_a_worker_ends_at_its_deadline_and_never_fetche
         assert not thread.is_alive(), "a flight with no worker must answer by its deadline"
         assert [type(exc) for exc in errors] == [TimeoutError]
         assert 0.04 <= elapsed[0] < 0.5
-        # The key is free: a new caller starts a new flight, where joining the old one would
-        # raise `AlreadyInFlight` (sync) or the old flight's `TimeoutError` (async).
+        # The key is free: a new caller starts a new flight, which waits for its own
+        # deadline, where joining the old one would raise at once.
         if entry == "sync":
+            restarted = time.monotonic()
             with pytest.raises(TimeoutError):
-                cache.get_or_fetch("k", fetch, join_inflight=False)
+                cache.get_or_fetch("k", fetch)
+            assert time.monotonic() - restarted >= 0.04
         else:
 
             async def fresh_call() -> str:
@@ -1143,9 +1123,12 @@ def test_a_caller_arriving_after_a_flights_deadline_starts_a_new_flight():
         with pytest.raises(WaitTimeout):
             cache.get_or_fetch("k", lambda _deadline: "value", deadline=time.monotonic() + 0.01)
         time.sleep(0.1)
+        restarted = time.monotonic()
         with pytest.raises(TimeoutError) as raised:
-            cache.get_or_fetch("k", lambda _deadline: "value", join_inflight=False)
-        assert not isinstance(raised.value, AlreadyInFlight | WaitTimeout)
+            cache.get_or_fetch("k", lambda _deadline: "value")
+        # Joining the expired flight would raise at once; a new one waits for its own deadline.
+        assert time.monotonic() - restarted >= 0.04
+        assert not isinstance(raised.value, WaitTimeout)
     finally:
         unblock.set()
         pool.shutdown()

@@ -10,7 +10,6 @@ index with the query "standard grants", which leaves crsTypeOfFlow open for the 
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 
 import pytest
@@ -36,9 +35,7 @@ from dfo_apis.search.models.response import (
     NoDataPart,
 )
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from search.engine.core import resolve_events
 from search.engine.entry.parsed import interpret_parts
-from search.engine.events import ResponseEvent, SentenceEvent
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
     RESOLVE_NODES,
@@ -438,33 +435,23 @@ def test_a_flow_breakdown_keeps_its_warning_beside_the_default(dropped, departs)
     assert _measures_not_applied(part) == departs
 
 
-def test_the_final_sentence_event_states_no_slot_default():
-    """slot_defaulted is the election's warning: the part carries it, and neither the final
-    sentence event nor the response's sentence, whose plans match, repeats it."""
-
-    async def collect():
-        return [
-            event
-            async for event in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="aid flows to Kenya"),
-                    response_options=ResolveOptions(),
-                ),
-                identity_version="spec1",
-                graph=e2e_graph_for("aid flows"),
-                llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
-                sdmx=EMPTY_SDMX,
-            )
-        ]
-
-    events = asyncio.run(collect())
-    response = next(event.response for event in events if isinstance(event, ResponseEvent))
+def test_the_answer_s_sentence_states_no_slot_default():
+    """slot_defaulted is the election's warning: the part carries it, and its sentence does
+    not repeat it."""
+    response = offline_resolve(
+        ResolveRequest(
+            input=RawTextInput(query="aid flows to Kenya"),
+            response_options=ResolveOptions(),
+        ),
+        graph=e2e_graph_for("aid flows"),
+        llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
+        sdmx=EMPTY_SDMX,
+    )
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
-    final_plan = [event for event in events if isinstance(event, SentenceEvent)][-1].sentence_plan
     assert _slot_defaulted_warnings(response) == [_ODA_DEFAULT_NOTE]
-    assert f" {_ODA_DEFAULT_NOTE}" not in [token.text for token in final_plan]
-    assert final_plan == part.spec.resolved.sentence_plan
+    assert part.spec.resolved.sentence_plan
+    assert f" {_ODA_DEFAULT_NOTE}" not in [token.text for token in part.spec.resolved.sentence_plan]
 
 
 def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():

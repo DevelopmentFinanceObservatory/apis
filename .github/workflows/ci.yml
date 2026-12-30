@@ -323,16 +323,8 @@ jobs:
           tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
       - name: Compare all eligible answers without cloud credentials
         if: vars.SEARCH_BANK_V2_SHA256 != ''
-        env:
-          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.base_ref == 'v2-both' || github.ref == 'refs/heads/v2' }}
         run: |
-          replay_bank() {
-            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
-          }
-          replay_bank false
-          if [[ "$CHECK_MEMO" == true ]]; then
-            replay_bank true
-          fi
+          env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
 
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split.
@@ -866,12 +858,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check answer version and migration numbering
+      - name: Check migration numbering
         if: github.event_name == 'pull_request' || !github.event.created
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          python3 scripts/check_answer_version.py "$BASE_SHA"
           python3 scripts/check_migration_numbers.py "$BASE_SHA"
 
   # Records that this run's tree passed, for `passed-tree` to find in a later

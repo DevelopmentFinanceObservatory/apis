@@ -111,8 +111,7 @@ from dfo_data_tools.materialise.output.reshape import (
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.enrichment import late_departures, part_sources
-from search.engine.events import ObservationsEvent, ResponseEvent
+from search.engine.events import ResponseEvent
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
@@ -1324,14 +1323,16 @@ def test_a_first_pass_refusing_on_another_reason_runs_no_second_pass(
     assert part.no_data.reason == "qualifier_not_bound"
 
 
-def test_a_streamed_read_keeps_the_dataset_defaulted_departure():
-    """A streamed part ships before its observations are read, and `done` carries its
-    complete departures once the read lands (`enrichment.late_departures`). The
-    `dataset_defaulted` departure the part shipped stays in that list."""
+def test_a_read_with_no_points_keeps_the_dataset_defaulted_departure():
+    """The part states `dataset_defaulted` alone, also where its preview holds no points."""
     fact = dataset_defaulted(
         shown="IATI", defaulted_from=["OECD Creditor Reporting System (CRS)"], last_year=2025
     )
     spec = conjoin_spec(shape_five_tuple("FinancialFlow", "amount"), "disbursements")
+    read = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
+    spec = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"observations": read})}
+    )
     region = RegionResult(
         variable_text="disbursements",
         status="definite",
@@ -1342,17 +1343,15 @@ def test_a_streamed_read_keeps_the_dataset_defaulted_departure():
         inferred_facts=(fact,),
     )
     response = assemble_region(
-        region, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
+        region,
+        extra_warnings=[],
+        start_ms=0,
+        engine_build="test",
+        max_candidates=5,
+        include_observations=True,
     )
-    (source,) = part_sources(response, answered=[region], streaming=[region])
-    assert [departure.code for departure in source.part.departures] == ["dataset_defaulted"]
-    read = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-
-    late = late_departures(
-        source, events=(ObservationsEvent(spec_id=spec.spec_id, observations=read),), warnings=()
-    )
-
-    assert late is None
+    (part,) = response.parts
+    assert [departure.code for departure in part.departures] == ["dataset_defaulted"]
 
 
 def _unknown_measure(_shape, _bindings) -> None:

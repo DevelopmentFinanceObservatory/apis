@@ -18,7 +18,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from search.engine.app import create_app
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
 from tests.apis.search.support._search_deps import set_search_deps as set_search_deps
 from tests.apis.search.support._search_deps import with_fake_search_deps as with_fake_search_deps
 
@@ -37,7 +36,6 @@ def search_app(
     response_cache: ResponseCache | None = None,
     options_response_cache: OptionsResponseCache | None = None,
     population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
 ) -> FastAPI:
     app = create_app(
@@ -66,7 +64,6 @@ def search_app(
         response_cache=response_cache,
         options_response_cache=options_response_cache,
         population_memo=population_memo,
-        place_options_pool=place_options_pool,
         generation=generation,
     )
     return app

@@ -85,7 +85,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     served_dates_hull,
     year_of,
 )
-from dfo_apis.search.runtime import durable_memo
+from dfo_apis.search.runtime import request_clock
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -107,8 +107,8 @@ if TYPE_CHECKING:
 
 
 def current_year() -> int:
-    """The year of the request's UTC day (`durable_memo.today`)."""
-    return durable_memo.today().year
+    """The year of the request's UTC day (`request_clock.today`)."""
+    return request_clock.today().year
 
 
 class NoYearsToRead(Exception):

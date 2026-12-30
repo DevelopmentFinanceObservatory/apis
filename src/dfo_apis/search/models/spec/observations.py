@@ -469,9 +469,8 @@ class SpecObservations(StrictModel):
     # of the Spec serves that period. It reaches the wire there alone.
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
     # The headline the answer states once the read departs from its plan's
-    # (`fetch._restated_headline`):
-    # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
-    # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
+    # (`fetch._restated_headline`), which replaces the Spec's
+    # (`dispatch._attach_observations`).
     _headline: Headline | None = PrivateAttr(default=None)
 
     @property

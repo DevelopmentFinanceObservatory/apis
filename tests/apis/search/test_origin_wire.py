@@ -33,6 +33,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
@@ -68,7 +69,6 @@ from dfo_data_tools.indexes.binding.catalogue import (
     UnReadFailure,
     current_catalogue,
     note_un_blocked_places,
-    recording_un_blocked_places,
     un_unavailability_record,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
@@ -81,12 +81,15 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.core import _with_stale_catalogue_warning
 from search.engine.events import ResponseEvent
-from search.engine.region import option_coverage, resubmit, withheld
+from search.engine.region import resubmit, withheld
 from search.engine.region.facets import _resolved_facets
-from search.engine.region.observations import dispatch
 from search.engine.region.resubmit_request import _rebind_source_slot
 from search.engine.region.result import RegionResult
-from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
+from search.engine.region.un_system import (
+    NO_LABELS,
+    un_unavailable_warning,
+    with_un_unavailable_warning,
+)
 from search.engine.region.withheld import with_withheld_warning
 from search.engine.spec_build import build_shape_model
 from tests.apis.search.render._helpers import _unbound_source_slot
@@ -778,7 +781,7 @@ def test_posted_source_slot_prefers_the_catalogue_label(bind_catalogue):
 
 
 # ---------------------------------------------------------------------------
-# un_system_unavailable on trailing streamed reads
+# un_system_unavailable
 # ---------------------------------------------------------------------------
 
 
@@ -826,99 +829,6 @@ def _variable_labels(warns) -> list[list[str]]:
     ]
 
 
-def test_trailing_observations_report_places_the_un_refused(monkeypatch):
-    omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", _refusing_read((omitted, None)))
-
-    # The region's own record is already read when the trailing event runs.
-    with recording_un_blocked_places():
-        _events, warns = dispatch._observations_events(
-            "spec-1",
-            ["undata/who/MORT"],
-            {"observationAbout": ["country/XYZ"]},
-            graph=FakeGraph(),
-            materialise_graph=None,
-            materialise_sdmx=None,
-            coverage=empty_coverage_snapshot(),
-            variable_labels=NO_LABELS,
-        )
-
-    ((message, spec_id),) = _refusal_warnings(warns)
-    assert "country/XYZ" in message
-    assert spec_id == "spec-1"
-
-
-def _slot_options_events(*, graph: FakeGraph, variable_labels):
-    return option_coverage._stream_slot_options_events(
-        "spec-2",
-        ShapeDraft(
-            shape_id="s",
-            label="s",
-            pop_type_dcid="Person",
-            meas_prop_dcid="count",
-            stat_type_dcid="measuredValue",
-            meas_qual_dcid=None,
-            meas_denom_dcid=None,
-            slot_keys=(),
-            slot_taxonomy={},
-        ),
-        [],
-        [],
-        identity_version="spec1",
-        entities={},
-        date_request=None,
-        graph=graph,
-        sdmx=FakeSdmxClient(),
-        materialise_graph=None,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
-        facets_pinned=False,
-        open_axes=frozenset(),
-        variable_labels=variable_labels,
-    )
-
-
-def test_trailing_slot_options_report_places_the_un_refused(monkeypatch):
-    monkeypatch.setattr(option_coverage, "_maybe_enrich_slot_options", _refusing_read(([], None)))
-
-    with recording_un_blocked_places():
-        _events, warns = _slot_options_events(graph=FakeGraph(), variable_labels=NO_LABELS)
-
-    ((message, spec_id),) = _refusal_warnings(warns)
-    assert "country/XYZ" in message
-    assert spec_id == "spec-2"
-
-
-def test_trailing_slot_options_name_a_failed_un_part_with_the_un_down(monkeypatch):
-    """The warning names the failed variables from the Spec's members, with no label read
-    of the deployment that just failed."""
-    monkeypatch.setattr(option_coverage, "_maybe_enrich_slot_options", _failing_read(([], None)))
-
-    _events, warns = _slot_options_events(
-        graph=_UnDown(), variable_labels={"undata/who/MORT": "Mortality rate"}
-    )
-
-    assert _variable_labels(warns) == [["Mortality rate"]]
-
-
-def test_trailing_reads_without_a_refusal_add_no_warning(monkeypatch):
-    omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **k: (omitted, None))
-
-    _events, warns = dispatch._observations_events(
-        "spec-1",
-        ["undata/who/MORT"],
-        {"observationAbout": ["country/KEN"]},
-        graph=FakeGraph(),
-        materialise_graph=None,
-        materialise_sdmx=None,
-        coverage=empty_coverage_snapshot(),
-        variable_labels=NO_LABELS,
-    )
-
-    assert _refusal_warnings(warns) == []
-
-
 def test_a_failed_un_part_of_a_mixed_read_is_reported_beside_refused_places():
     record = UnBlockedPlaces()
     record.add(["country/XYZ"])
@@ -956,29 +866,6 @@ def test_refused_places_alone_name_no_variable():
     assert warning is not None
     assert warning.params == {"places": ["country/XYZ"], "variables": [], "variable_labels": []}
     assert un_unavailable_warning(UnBlockedPlaces(), labels=NO_LABELS) is None
-
-
-def test_trailing_observations_report_a_failed_un_part(monkeypatch):
-    """The warning names the failed variable from the Spec's members, with no label read of
-    the deployment that just failed."""
-    omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", _failing_read((omitted, None)))
-
-    _events, warns = dispatch._observations_events(
-        "spec-3",
-        ["undata/who/MORT", "Count_Person"],
-        {"observationAbout": ["country/KEN"]},
-        graph=_UnDown(),
-        materialise_graph=None,
-        materialise_sdmx=None,
-        coverage=empty_coverage_snapshot(),
-        variable_labels={"undata/who/MORT": "Mortality rate", "Count_Person": "Population"},
-    )
-
-    ((message, spec_id),) = _refusal_warnings(warns)
-    assert "undata/who/MORT at country/KEN failed" in message
-    assert spec_id == "spec-3"
-    assert _variable_labels(warns) == [["Mortality rate"]]
 
 
 _RESUBMIT_SHAPE = {
@@ -1082,7 +969,7 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
 
 
 @pytest.mark.parametrize(
-    ("sv_dcid", "unserved", "late"),
+    ("sv_dcid", "unserved", "added"),
     [
         pytest.param(
             "undata/who/MORT",
@@ -1108,18 +995,14 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
         ),
     ],
 )
-def test_a_streamed_read_states_the_refused_places_on_done(
-    sv_dcid: str, unserved: tuple[tuple[str, str], ...], late: tuple[str, str] | None
+def test_a_read_states_the_places_it_was_refused(
+    sv_dcid: str, unserved: tuple[tuple[str, str], ...], added: tuple[str, str] | None
 ):
-    """A streamed part ships before its observations are read, so when the UN front door
-    refuses places in that read, `done` carries the part's complete departures
-    (`late_departures`) as a buffered answer's part states them. That is one `entity_unavailable`
-    for the role naming every place, and nothing when the list is the one the part
-    shipped."""
+    """When the UN front door refuses places in the read of a part's observations, the part
+    states one `entity_unavailable` for the role naming every place, and nothing more when
+    it names the places already."""
     from dfo_apis.search.models.parts.departure import Departure
     from search.engine.conjoin import assemble_region
-    from search.engine.enrichment import late_departures, part_sources
-    from search.engine.events import ObservationsEvent
 
     spec = conjoin_spec(
         shape_five_tuple("Person", "count"),
@@ -1131,31 +1014,30 @@ def test_a_streamed_read_states_the_refused_places_on_done(
         ],
     )
     spec = spec.model_copy(update={"resolved": spec.resolved.stating_unserved(unserved)})
-    region = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
     record = UnBlockedPlaces()
     record.add(["country/XYZ"])
-    warning = un_unavailable_warning(record, labels=NO_LABELS)
-    assert warning is not None
     omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-
-    response = assemble_region(
-        region,
-        extra_warnings=[],
-        start_ms=0,
-        engine_build="test",
-        max_candidates=5,
+    read = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"observations": omitted})}
     )
-    (source,) = part_sources(response, answered=[region], streaming=[region])
 
-    result = late_departures(
-        source,
-        events=(ObservationsEvent(spec_id=spec.spec_id, observations=omitted),),
-        warnings=(warning.model_copy(update={"spec_id": spec.spec_id}),),
-    )
+    def departures(spec: Spec, record: UnBlockedPlaces) -> list[Departure]:
+        region = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
+        (part,) = assemble_region(
+            with_un_unavailable_warning(region, record),
+            extra_warnings=[],
+            start_ms=0,
+            engine_build="test",
+            max_candidates=5,
+            include_observations=True,
+        ).parts
+        return part.departures
+
+    stated = departures(read, record)
 
     expected = (
-        [Departure(code="entity_unavailable", binding_ref="where:", asked=late[0], text=late[1])]
-        if late is not None
-        else None
+        [Departure(code="entity_unavailable", binding_ref="where:", asked=added[0], text=added[1])]
+        if added is not None
+        else departures(spec, UnBlockedPlaces())
     )
-    assert (result.departures if result is not None else None) == expected
+    assert stated == expected

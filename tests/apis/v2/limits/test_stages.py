@@ -172,7 +172,7 @@ ANSWER_PATHS: tuple[AnswerPath, ...] = (
     ),
     AnswerPath(
         name="a part's pass",
-        origin="search.engine.fanout:_stream_one_variable._run",
+        origin="search.engine.fanout:_run_one_variable._run",
         calls="resolve_variable",
         reserved="admission",
         stages=part_stages,

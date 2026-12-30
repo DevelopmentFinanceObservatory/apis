@@ -31,17 +31,12 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowRange,
 )
-from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
-from search.engine.entry import dataset_resubmit
-from search.engine.events import ResponseEvent
-from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
+from tests.apis.search.support._harness import offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_composite_mint import headline_coverage, recorded_builds
 from tests.apis.search.test_dac2a_destination_populations import (
@@ -210,47 +205,28 @@ def test_a_composite_resubmit_answers_as_the_composite(
     assert answered.spec.spec_id == identity_spec_id(answered.spec.definition.identity)
 
 
-def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
+def test_a_composite_resubmit_previews_its_components_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The table identity a composite reads offers slot options to stream. The composite
-    launches none and reads its preview per component under its own spec_id."""
     patched_coverage(monkeypatch, HELD)
     composite = base_identity(DAC2A_INCLUSIVE)
-    document = composite.model_dump(mode="json", exclude_none=True)
-    table = BaseIdentity.model_validate(dict(table_identity(get_index(), document).identity))
-    launched: list[RegionResult] = []
-    launch = dataset_resubmit._launch_trailing_tasks
+    materialise_graph, materialise_sdmx = materialise()
+    request = resubmit_request(composite, observations=True)
+    options = request.response_options.model_copy(update={"include_option_coverage": True})
 
-    def recording(region: RegionResult, **kwargs: bool) -> RegionResult:
-        launched.append(region)
-        return launch(region, **kwargs)
+    response = offline_resolve(
+        request.model_copy(update={"response_options": options}),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+    )
 
-    monkeypatch.setattr(dataset_resubmit, "_launch_trailing_tasks", recording)
-    for identity in (table, composite):
-        materialise_graph, materialise_sdmx = materialise()
-        request = resubmit_request(identity, observations=True)
-        options = request.response_options.model_copy(update={"include_option_coverage": True})
-        events = offline_events(
-            request.model_copy(update={"response_options": options}),
-            graph=graph_with_parties(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=fake_sdmx(),
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            stream_slot_options=True,
-        )
-
-    read, minted = launched
-    assert read.slot_options_relaunch is not None
-    assert minted.slot_options_relaunch is None
-    assert minted.place_options_relaunch is None
-    assert isinstance(minted.observations_relaunch, CompositeRelaunch)
-    assert [(e.kind, getattr(e, "spec_id", None)) for e in events if e.kind != "sentence"] == [
-        ("response", None),
-        ("observations", identity_spec_id(composite)),
-        ("done", None),
-    ]
+    part = _part(response)
+    assert part.spec.spec_id == identity_spec_id(composite)
+    assert part.spec.resolved.observations is not None
+    assert len(part.spec.resolved.observations.series) == 2
 
 
 @pytest.mark.parametrize(
@@ -295,12 +271,11 @@ def test_a_composite_states_the_years_its_components_have_outside_its_window(
     assert years == YearsWithData(start_year=2019, end_year=2021)
 
 
-def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
+def test_a_fresh_composite_previews_its_components_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fresh part whose read elected the bilateral composite streams no slot or place
-    option of the table it read, and reads its preview per component under the composite's
-    spec_id."""
+    """A fresh part whose read elected the bilateral composite states the preview of its
+    components."""
     patched_coverage(monkeypatch, HELD)
     materialise_graph, materialise_sdmx = materialise()
     request = SCENARIOS["H1"]().model_copy(
@@ -311,25 +286,19 @@ def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
         }
     )
 
-    events = offline_events(
+    response = offline_resolve(
         request,
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
-        stream_slot_options=True,
     )
 
-    (response,) = [e for e in events if isinstance(e, ResponseEvent)]
-    part = _part(response.response)
+    part = _part(response)
     assert (part.spec.definition.identity.facets or {}).get("provenance") is not None
-    trailing = events[events.index(response) :]
-    assert [(e.kind, getattr(e, "spec_id", None)) for e in trailing if e.kind != "sentence"] == [
-        ("response", None),
-        ("observations", part.spec.spec_id),
-        ("done", None),
-    ]
+    assert part.spec.resolved.observations is not None
+    assert part.spec.resolved.observations.series
 
 
 def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(

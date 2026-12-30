@@ -1,4 +1,4 @@
-"""Tests request-scoped concurrency and owned tasks (#624).
+"""Tests request-scoped concurrency (#624).
 A mixed resubmit shares one semaphore across promote and parsed fan-out work.
 """
 
@@ -27,12 +27,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.runtime.budgets.concurrency import (
     MissingConcurrencyScope,
     bounded_semaphore,
-    create_owned_task,
     scoped_concurrency,
 )
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.core import resolve_events
-from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
+from search.engine.fanout import FanOutDeps, RunPolicy, run_parts
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -85,35 +84,8 @@ def test_bounded_semaphore_without_a_scope_raises():
         bounded_semaphore()
 
 
-def test_create_owned_task_without_a_scope_raises_and_never_schedules_the_coroutine():
-    """The missing-scope error must precede task creation.
-    An unchanged task count and cooperative yield catch leaked work.
-    """
-
-    async def _scenario() -> None:
-        before = len(asyncio.all_tasks())
-        ran = False
-
-        async def _coro() -> None:
-            nonlocal ran
-            ran = True
-
-        with pytest.raises(MissingConcurrencyScope):
-            create_owned_task(_coro())
-
-        # One cooperative yield: if create_owned_task had scheduled the
-        # coroutine despite raising, it would have had a chance to run here.
-        await asyncio.sleep(0)
-        assert not ran, "the coroutine ran despite MissingConcurrencyScope -- it was scheduled"
-        assert len(asyncio.all_tasks()) == before, (
-            "a task was created despite MissingConcurrencyScope"
-        )
-
-    asyncio.run(_scenario())
-
-
 def test_run_parts_use_semaphore_without_a_scope_raises():
-    """The N>=2 streaming path requires `core.resolve_events` to open its scope."""
+    """The N>=2 fan-out requires `core.resolve_events` to open its scope."""
 
     async def _scenario() -> None:
         graph = FakeGraph()
@@ -121,10 +93,9 @@ def test_run_parts_use_semaphore_without_a_scope_raises():
         admission = Admission(graph=graph)
         sdmx = FakeSdmxClient(observations={}, availability={})
         llm = FakeLLM(responses={})
-        out = _FanOutResult()
 
         with pytest.raises(MissingConcurrencyScope):
-            async for _ev in run_parts(
+            await run_parts(
                 interpreted_request(
                     interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
                 ),
@@ -143,15 +114,13 @@ def test_run_parts_use_semaphore_without_a_scope_raises():
                     degrade_on_error=True,
                     use_semaphore=True,
                 ),
-                out=out,
-            ):
-                pass
+            )
 
     asyncio.run(_scenario())
 
 
 def test_scoped_concurrency_lets_the_same_call_succeed():
-    """The same streaming call succeeds inside `scoped_concurrency()`."""
+    """The same call succeeds inside `scoped_concurrency()`."""
 
     async def _scenario() -> None:
         graph = FakeGraph()
@@ -159,10 +128,9 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
         admission = Admission(graph=graph)
         sdmx = FakeSdmxClient(observations={}, availability={})
         llm = FakeLLM(responses={})
-        out = _FanOutResult()
 
         async with scoped_concurrency():
-            async for _ev in run_parts(
+            out = await run_parts(
                 interpreted_request(
                     interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
                 ),
@@ -181,9 +149,7 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
                     degrade_on_error=True,
                     use_semaphore=True,
                 ),
-                out=out,
-            ):
-                pass
+            )
         assert len(out.regions) == 2
 
     asyncio.run(_scenario())

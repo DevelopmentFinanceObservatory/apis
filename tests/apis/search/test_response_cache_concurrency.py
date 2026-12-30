@@ -21,7 +21,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.core import resolve_async, resolve_events
 from search.engine.envelope import now_ms
-from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
+from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.region.result import RegionResult
 from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._binders import KeyedBinder
@@ -89,9 +89,7 @@ def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -
         max_candidates=_MAX_CANDIDATES,
         seam_default=_SEAM_DEFAULT,
         coverage=empty_coverage_snapshot(),
-        trailing=False,
         skills_index_incomplete=False,
-        mixer_verified=True,
     )
 
 
@@ -170,7 +168,7 @@ def _stall_leader_past_deadline_once_followers_wait(monkeypatch, cache, clock, *
     """A `resolve_variable` stand-in for the leader's fan-out, and the variables it was given.
 
     It waits until `n_followers` requests are waiting on a leader in `cache`, then moves the
-    fake `clock` past the request deadline and wakes the fan-out loop. The deadline passes
+    fake `clock` past the request deadline, which ends the fan-out's wait. The deadline passes
     only once the followers wait, so no step of the leader or a follower races it.
     """
     waiting = 0
@@ -191,8 +189,7 @@ def _stall_leader_past_deadline_once_followers_wait(monkeypatch, cache, clock, *
     async def _stub(variable, **kwargs):
         calls.append(variable)
         await all_waiting.wait()
-        clock.now += DEADLINE_TIMEOUT_S * 10
-        await kwargs["emit"](StepEvent(step="materialise", ran=True))
+        clock.pass_by(DEADLINE_TIMEOUT_S * 10)
         await asyncio.Event().wait()
         return _no_data_region(variable)  # pragma: no cover (the deadline fires first)
 
@@ -295,7 +292,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
         return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         r1, r2 = asyncio.run(asyncio.wait_for(_run_both(), timeout=10))
 
     assert llm.calls.count("_UniversalBindOutput") == 2

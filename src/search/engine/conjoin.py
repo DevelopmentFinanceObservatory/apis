@@ -1322,15 +1322,13 @@ def combine_regions(
     Refused groups and other regions keep their payloads.
 
     Returns the response and post-collapse regions. Untouched entries retain
-    object identity. Merged entries are new with ``slot_options_task`` and
-    ``place_options_task`` cleared. Identity lets the caller cancel and relaunch enrichment.
-    Its graph reads go through the injected ``set_ref_for``, ``facet_options_for`` and
+    object identity. Its graph reads go through the injected ``set_ref_for``, ``facet_options_for`` and
     ``preview_reads``. A same-shape merge calls the first two, and ``scope_for`` builds a
     merged region's scope, which every part it folds states. A merge of composite answers
     answers the composite over its merged identity, and composite answers stay apart without
     ``preview_reads``. When members embed previews, fetch a preview for the merged region through ``preview_reads``, the request's clients, in the calling thread
     (`same_shape._read_merged_previews`), so the caller runs this function off the event
-    loop. It performs no task operations.
+    loop.
 
     ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
     verbatim. Otherwise a raw-text echo is built from ``query``. Skills-index
