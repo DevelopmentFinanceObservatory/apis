@@ -252,14 +252,19 @@ class JobProgress(RowProgress):
     @contextmanager
     def writing(self) -> Generator[None]:
         """Run the writer thread for the block, with one write as it ends or as `stop` runs."""
-        self._writer = threading.Thread(
-            target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
-        )
-        self._writer.start()
+        self.start()
         try:
             yield
         finally:
             self.stop()
+
+    def start(self) -> None:
+        """Start the writer thread, or start it again after `stop`."""
+        self._stopping.clear()
+        self._writer = threading.Thread(
+            target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
+        )
+        self._writer.start()
 
     def stop(self) -> None:
         """Make the writer's last write and wait for it. `build_and_publish` stops the writer
