@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as dfo_apis_app
@@ -30,7 +30,7 @@ from dfo_apis.v2.mount import (
     mount_v2,
     operation_prefixes,
 )
-from dfo_apis.v2.problems import ProblemError, install_problem_handlers
+from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
@@ -379,7 +379,6 @@ def test_the_citation_links_reach_the_v2_app_while_the_datasets_group_mounts() -
 
 
 def test_the_operation_routers_join_by_name_while_their_groups_mount(monkeypatch) -> None:
-    from fastapi import APIRouter
 
     def router(name: str, _deps: object) -> APIRouter:
         built = APIRouter()
@@ -404,6 +403,18 @@ def test_the_operation_routers_join_by_name_while_their_groups_mount(monkeypatch
         "/internal/presentation/stored_files",
         "/internal/presentation/citation",
     }
+
+
+def test_a_route_whose_body_fastapi_would_parse_unchecked_is_not_included() -> None:
+    router = APIRouter()
+    router.add_api_route("/v2/later", lambda: None, methods=["POST"])
+    include_routes(FastAPI(), router)
+
+    def declared(body: dict[str, str]) -> None: ...
+
+    router.add_api_route("/v2/later", declared, methods=["POST"])
+    with pytest.raises(ValueError, match="/v2/later"):
+        include_routes(FastAPI(), router)
 
 
 def test_the_built_v2_app_claims_its_groups_prefixes() -> None:

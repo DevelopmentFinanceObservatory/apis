@@ -14,6 +14,7 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.builds import admission, staleness
 from dfo_apis.datasets.serving.builds.refusals import Refusal
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -27,6 +28,7 @@ _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _NOW = _READ + timedelta(hours=1)
 _DATASET, _INPUT = "spec_" + "a" * 32, "spec_" + "b" * 32
 _LATEST, _OF_INPUT, _TAKEN_DOWN = ("cv_" + digit * 32 for digit in "abc")
+_UNDER = "cv_" + "d" * 32
 _SOURCES = (VersionSource(source="dfo/crs", revision="crs-1", known_by="release"),)
 _REFUSAL = Refusal(
     problem={"code": "derive_step_invalid", "cause": "stock_added_over_years"},
@@ -74,6 +76,7 @@ def _stored(kind: str) -> tuple[Dataset, Version]:
     `short-of-places` is so by its input."""
     dataset = _dataset(_DATASET, _LATEST)
     rules, checked = BUILD_RULES, SHARED_AMOUNTS_RULES
+    read: dict[str, str] = {}
     match kind:
         case "marked":
             dataset = replace(dataset, stale_at=_READ)
@@ -81,10 +84,13 @@ def _stored(kind: str) -> tuple[Dataset, Version]:
             rules -= 1
         case "to-check":
             checked -= 1
+        case "input-restated":
+            read = {_OF_INPUT: "the digest of other cautions"}
         case "refused" | "refused-to-check":
             dataset = replace(dataset, stale_at=_READ, head_refused=_REFUSAL.document)
             checked -= kind == "refused-to-check"
-    facts = facts_of(rules=rules, build=BuildFacts(check=CheckFacts(rules=checked)))
+    build = BuildFacts(check=CheckFacts(rules=checked), input_cautions=read)
+    facts = facts_of(rules=rules, build=build)
     return dataset, _version(_DATASET, _LATEST, facts=facts, inputs={"aid": _OF_INPUT})
 
 
@@ -96,6 +102,7 @@ _KINDS = (
     "to-check",
     "refused",
     "refused-to-check",
+    "input-restated",
 )
 _STATES: dict[str, dict[str, tuple[str, ...]]] = {
     # By the state of the version, what the caller does for each of `_KINDS`.
@@ -108,44 +115,45 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
             "serves, queues check",
             "refused",
             "refused, queues check",
+            "serves, queues check",
         ),
-        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused"),
-        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check"),
+        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused", "checks"),
+        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check", "check"),
     },
     "kept": {
-        "route": ("serves",) * 7,
-        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks"),
-        "upkeep": ("-",) * 7,
+        "route": ("serves",) * 8,
+        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks", "checks"),
+        "upkeep": ("-",) * 8,
     },
     "blocked": {
-        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone"),
-        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone"),
-        "upkeep": ("-",) * 7,
+        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone", "serves"),
+        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone", "checks"),
+        "upkeep": ("-",) * 8,
     },
     "withdrawn": {
-        "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 5 + ("refused",) * 2,
-        "upkeep": ("-", *("latest",) * 4, "-", "-"),
+        "route": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "worker": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "upkeep": ("-", *("latest",) * 4, "-", "-", "latest"),
     },
     "withdrawn, kept": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
     "expired": {
-        "route": ("builds",) * 5 + ("refused",) * 2,
-        "worker": ("builds",) * 5 + ("refused",) * 2,
-        "upkeep": ("-", *("latest",) * 4, "-", "-"),
+        "route": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "worker": ("builds",) * 5 + ("refused",) * 2 + ("builds",),
+        "upkeep": ("-", *("latest",) * 4, "-", "-", "latest"),
     },
     "blocked, withdrawn": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
     "blocked, expired": {
-        "route": ("gone",) * 7,
-        "worker": ("gone",) * 7,
-        "upkeep": ("-",) * 7,
+        "route": ("gone",) * 8,
+        "worker": ("gone",) * 8,
+        "upkeep": ("-",) * 8,
     },
 }
 
@@ -239,6 +247,64 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         else {None: "reads", "latest": "builds"}.get(mode, "checks"),
         "upkeep": _NAMES[due[0][1]] if due else "-",
     } == {caller: does[at] for caller, does in _STATES[state].items()}
+
+
+@pytest.mark.parametrize(
+    ("kind", "due"),
+    [
+        ("fresh", False),
+        ("input-restated", True),
+        ("left-open", True),
+        ("left-open-by-its-build", True),
+        ("under-restated", True),
+    ],
+)
+def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monkeypatch, kind, due):
+    """As an input that a calculation is fixed to, and as one that a card, a share or a citation
+    keeps. The input of one `under-restated` is a calculation that is due itself."""
+    dataset, version = _stored(kind)
+    if kind.startswith("left-open"):
+        at = _READ if kind == "left-open" else None
+        failed = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=at)
+        build = BuildFacts(check=failed.stated, input_cautions={})
+        version = replace(version, facts=facts_of(build=build))
+    dataset = replace(dataset, latest_version=_TAKEN_DOWN)
+    rows = {_LATEST: version, _OF_INPUT: _version(_INPUT, _OF_INPUT, facts=facts_of())}
+    if kind == "under-restated":
+        read = {_UNDER: "the digest of other cautions"}
+        build = BuildFacts(check=CheckFacts(rules=SHARED_AMOUNTS_RULES), input_cautions=read)
+        rows |= {
+            _OF_INPUT: _version(
+                _INPUT, _OF_INPUT, facts=facts_of(build=build), inputs={"aid": _UNDER}
+            ),
+            _UNDER: _version("spec_" + "c" * 32, _UNDER, facts=facts_of()),
+        }
+    reads: list[str] = []
+
+    def heads(_tx: object, ids: Any) -> dict[str, Head]:
+        reads.append("heads")
+        return {each: Head(dataset, _SOURCES) for each in ids}
+
+    def versions(_tx: object, ids: Any) -> dict[str, Version]:
+        reads.append("versions")
+        return {each: rows[each] for each in ids}
+
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, _id: Head(dataset, _SOURCES))
+    monkeypatch.setattr(v2_versions, "get_heads", heads)
+    monkeypatch.setattr(v2_versions, "get_statements", versions)
+    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _NOW)
+    monkeypatch.setattr(v2_versions, "kept_calculations", lambda _tx: [_LATEST])
+    monkeypatch.setattr(upkeep, "refused_among", lambda _tx, _ids: set())
+
+    kept = upkeep.pinned_checks_due(cast(Any, _Store()))
+
+    assert kept == ([(_DATASET, f"rebuild:{_LATEST}")] if due else [])
+    # The batch, each level of inputs and the datasets, each in one read.
+    assert sorted(reads) == ["heads", *["versions"] * len(rows)]
+    reads.clear()
+    # The light rows again, a level of inputs at a time.
+    assert v2_jobs._check_due(_LATEST, store=cast(Any, _Store())) is due
+    assert reads == ["versions"] * len(rows)
 
 
 @pytest.mark.parametrize("free", [0, 1])

@@ -211,7 +211,7 @@ class HttpKeyIssuer:
                 logger.warning("The API key issuer answered %s", response.status_code)
                 raise IssuerUnavailable
             reply = response.json()
-        except (CloudRunAuthError, httpx.HTTPError, ValueError) as exc:
+        except (CloudRunAuthError, httpx.HTTPError, ValueError, RecursionError) as exc:
             logger.warning("The API key issuer gave no answer: %s", type(exc).__name__)
             raise IssuerUnavailable from None
         if not isinstance(reply, dict) or type(reply.get("known")) is not bool:
@@ -247,7 +247,7 @@ class ApiKeyVerifier:
     seen within `FRESH_SECONDS`.
     """
 
-    secrets: tuple[str, ...]
+    secrets: tuple[str, ...] = field(repr=False)
     issuer: KeyIssuer
     clock: Callable[[], float] = time.monotonic
     max_answers: int = _CACHE_MAX

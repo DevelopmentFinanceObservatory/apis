@@ -143,7 +143,8 @@ def test_a_service_account_without_a_grant_is_refused_on_every_path(edge, path) 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
 
-@pytest.mark.parametrize("grant", list(Grant))
+# `share_import` opens nothing, so its account has no grant.
+@pytest.mark.parametrize("grant", [grant for grant in Grant if grant is not Grant.share_import])
 def test_any_grant_admits_an_account_and_records_makes_it_nobody_on_v2(
     composed, monkeypatch, grant
 ) -> None:

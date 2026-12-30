@@ -89,14 +89,18 @@ it or after it:
    An existing row is locked before the rewrite, and the lock returns its withdrawal
    (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
    refuses the version as step 2 does. A row that stays as it was takes what the build states of its
-   figures (`v2_versions.restate`): the warnings, how the check of its amounts ended and the periods
-   it resolved. Its rows, its files and the facts the files rest on stay. A build whose own check
-   failed does not state it over a check that was settled (`_leaves_settled`), and a repair of the
-   files keeps the settled one too. Either way its cautions of figures listed as wrong are
-   stated. A build that took the countries with data does not complete a row
-   that no release built. A version issued again takes this build whole: its
-   withdrawal moves to the history (`takedown_causes.end`), and an unexpired row, whose files are
-   tombstones and whose facts lost their figures, is replaced as one with a lost object is.
+   figures (`v2_versions.restate`): the warnings, the digests of the cautions of its inputs that
+   they were taken from, how the check of its amounts ended, with the time where it was left open,
+   and the periods it resolved. The cautions that the inputs pass on are stated without those that
+   say what one of the row's own does (`repeated_cautions`). Its rows,
+   its files and the facts the files rest on stay. A build whose own check failed does not state it
+   over a check that was settled (`_leaves_settled`), and a repair of the files keeps the settled
+   one too. Either way its cautions of figures listed as wrong are stated, and so are those that its
+   inputs pass on where they state others than the row was made with (`_settled_with`). A
+   build that took the countries with data does not complete a row that no release built. A version
+   issued again takes this build whole: its withdrawal moves to the history (`takedown_causes.end`),
+   and an unexpired row, whose files are tombstones and whose facts lost their figures, is replaced
+   as one with a lost object is.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
    this build read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): a build's observation is the activation of the
@@ -155,16 +159,21 @@ from dfo_apis.datasets.serving.builds.admission import (
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own, without_repeats
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
+    VersionReads,
     dataset_stale_reason,
+    held_by_one_under,
     lacks_only_newer_data,
     release_moved,
+    restating_reason,
     serves_excluded_head,
+    tried_under,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
-from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck, tried_again
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     REBUILD_MODE_PREFIX,
@@ -230,6 +239,8 @@ class BuiltVersion:
     facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
+    `facts` state every caution that the inputs pass on, the repeated ones too, which publication
+    leaves out (`repeated_cautions`).
     `description` is the record of how the version was made, which cards drawn from it are described
     from, and sits outside both too. It is `None` where none could be made.
     `scope_unsettled` says whether the build took the countries with data because a read of the
@@ -562,7 +573,7 @@ def _publish(
             and head.dataset.latest_version == built.version_id
             and AmountsCheck.of(built.facts).tries
         ):
-            # The wait for the next check of its amounts starts again (`staleness.check_due`).
+            # The wait for the next check of its amounts starts again (`VersionReads.waits`).
             v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
@@ -981,7 +992,7 @@ def _write_version(
         left = None if issued_again else v2_versions.get_withdrawal(tx, built.version_id)
         if left is not None:
             return left
-    facts = built.facts
+    facts = without_repeats(built.facts)
     if built.inputs_built_at:
         dates = v2_versions.oldest_built_at(tx, built.inputs_built_at).values()
         if None not in dates:
@@ -1020,7 +1031,7 @@ def _write_version(
         if not issued_again and _leaves_settled(built, row):
             version = replace(
                 version,
-                facts=_settled_with(row.facts, facts).over(facts),
+                facts=_settled_with(row.facts, built.facts, at=now).over(facts),
                 resolved_periods=row.resolved_periods or built.resolved_periods,
             )
         written = _Written(repaired=v2_versions.replace_build(tx, version, expected=row.files))
@@ -1035,14 +1046,77 @@ def _write_version(
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     if not any(written):
         if _leaves_settled(built, row):
-            v2_versions.restate(tx, row, _settled_with(row.facts, facts))
+            v2_versions.restate(tx, row, _settled_with(row.facts, built.facts, at=now))
         else:
-            v2_versions.restate(tx, row, Statement.of(facts), periods=built.resolved_periods)
+            statement, check = Statement.of(facts), AmountsCheck.of(facts)
+            if check.tries:
+                # The row keeps its `built_at`, from which the next check would count its wait.
+                statement = replace(statement, check=replace(check, tried_at=now).stated)
+            v2_versions.restate(tx, row, statement, periods=built.resolved_periods)
         if description is not None:
             v2_versions.fill_description(tx, built.version_id, description)
     elif description is not None or issued_again:
         v2_versions.put_description(tx, built.version_id, description)
     return written
+
+
+def finish_as_stored(
+    store: DatasetStore,
+    *,
+    job: Job,
+    version_id: str,
+    rows_checked: RowsChecked,
+    read_at: datetime,
+) -> Publication | None:
+    """Complete `job`, the rebuild of the stored calculation `version_id` whose inputs were taken,
+    with the row as it stands, where a version under it holds it (`staleness.held_by_one_under`).
+    `None` where the version is to be computed: that does not hold, the row is gone, has expired or
+    is one no release built, or the version is withdrawn or refused, also for a row that an operator
+    named since the caller, which began reading at `read_at`, compared those under it
+    (`rows_checked`, `withheld_rows.set_since`). The caller checks that no file of it is missing
+    (`keeping.lost_files`).
+
+    Where a rebuild of a version under it failed since `job` was queued, this one counts as a try of
+    the cautions too (`amounts_check`), and waits before the next. So does one that leaves the
+    version due: the rebuild of the version under it was answered by an earlier failure."""
+    with store.transaction() as tx:
+        v2_versions.lock_retention(tx)
+        if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+            return Superseded(version_id=version_id)
+        row, withdrawal = v2_versions.lock_version(tx, version_id)
+        now = v2_versions.database_now(tx)
+        if row is None or withdrawal is not None:
+            return None
+        if row.release is None or (row.expires_at is not None and row.expires_at <= now):
+            return None
+        versions = VersionReads(tx, (row,))
+        if not held_by_one_under(row, versions=versions):
+            return None
+        inputs = row.inputs.values()
+        if build_refusal(
+            tx, job.dataset, version_id=version_id, inputs=inputs, read_at=job.claimed_at
+        ):
+            return None
+        if withheld_rows.set_since(tx, rows_checked, read_at=read_at) is not None:
+            return None
+        still_due = restating_reason(row, versions=versions, now=now) is not None
+        if still_due or tried_under(row, versions=versions, since=job.created_at):
+            statement = Statement.of(row.facts)
+            tried = tried_again(statement.cautions_tried, at=now, began=job.created_at)
+            v2_versions.restate(tx, row, replace(statement, cautions_tried=tried))
+        head = versions.head(row.dataset_id)
+        succeeded = complete_job(
+            tx, job_id=job.id, attempt=job.attempt_count, version_id=version_id
+        )
+        # The fence locked the row at this attempt, so the completion cannot miss.
+        assert succeeded is not None
+        return Published(
+            version_id=version_id,
+            inserted=False,
+            refreshed=False,
+            latest=head is not None and head.dataset.latest_version == version_id,
+            job=succeeded,
+        )
 
 
 def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
@@ -1055,22 +1129,46 @@ def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
     )
 
 
-def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> Statement:
+def _settled_with(
+    stored: Mapping[str, object], built: Mapping[str, object], *, at: datetime
+) -> Statement:
     """What the `stored` facts state, with the `rules` of the `built` ones and their cautions of
-    figures listed as wrong. Those come from the declared list, which a build that left the rest
-    open read too. The members of one year are those of the `built` facts where they know them, or
-    where the stored ones say nothing of them."""
+    figures listed as wrong, which come from the declared list that a build that left the rest open
+    read too. The members of one year are those of the `built` facts where they know them, or where
+    the stored ones say nothing of them.
+
+    Where the inputs state other cautions than the stored version was made with, those that the
+    build passed on take the place of the stored ones, but for those that say what one of the
+    version's own cautions here does. `built` has each of them, but for those that the check of the
+    calculation itself covers. The build can repeat one that
+    its open check would have ruled out, so no digest is recorded, and the version counts a try `at` the time, by
+    which a later build corrects them (`amounts_check`)."""
     settled, now = Statement.of(stored), Statement.of(built)
-    listed = [each for each in now.cautions if each.finding.kind == FIGURES_DIFFER]
-    others = [each for each in settled.cautions if each.finding.kind != FIGURES_DIFFER]
+    restated = settled.input_cautions != now.input_cautions
+    own = [
+        each
+        for each in settled.cautions
+        if not each.finding.passed_on and each.finding.kind != FIGURES_DIFFER
+    ]
+    own += [
+        each
+        for each in now.cautions
+        if not each.finding.passed_on and each.finding.kind == FIGURES_DIFFER
+    ]
+    of_inputs = (now if restated else settled).cautions
+    passed_on = [each for each in of_inputs if each.finding.passed_on]
     known = any(value is not None for value in now.one_year_members.values())
     members = now if known or not settled.one_year_members else settled
-    return replace(
+    kept = replace(
         settled,
-        cautions=[*others, *listed],
+        cautions=[*own, *beside_own(passed_on, own)],
         rules=now.rules,
         one_year_members=members.one_year_members,
     )
+    if not restated:
+        return kept
+    tried = tried_again(settled.cautions_tried, at=at)
+    return replace(kept, input_cautions=None, cautions_tried=tried)
 
 
 def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:
@@ -1127,6 +1225,7 @@ __all__ = [
     "UnregisteredFiles",
     "began_reading_at",
     "fenced_withdrawal",
+    "finish_as_stored",
     "keep_after_failure",
     "log_orphaned_pinned",
     "publish_version",

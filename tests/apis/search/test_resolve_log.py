@@ -10,6 +10,7 @@ import unicodedata
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from dataclasses import replace
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -21,6 +22,8 @@ from dfo_apis.search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
+    RawTextInput,
+    ResolveOptions,
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
@@ -39,6 +42,7 @@ from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.request_facets import RequestFacets, request_facets
+from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID
 from dfo_data_tools.platform.telemetry.trace import (
     reset_trace_id,
     set_trace_id,
@@ -59,6 +63,8 @@ from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
+    materialise_double_from_obs,
+    offline_resolve,
     resolve_log_lines,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -346,6 +352,34 @@ def test_the_resolve_line_reports_the_outcome_of_each_answer_family(
 
 _BOOM = RuntimeError("boom")
 _NOT_RAN = EngineInputError("no such door", code="door_not_implemented", status=501)
+
+
+def test_the_resolve_line_reports_the_sdmx_requests_and_processor_time_of_a_search():
+    """A search whose preview reads SDMX logs every request its transport saw, the process's
+    processor time, the searches beside it and the instance's id."""
+    graph = FakeGraph()
+    reader, sdmx = materialise_double_from_obs(
+        {key: facets for key, facets in graph._obs.items() if key.endswith("|country/KEN")}
+    )
+    sent: list[httpx.Request] = []
+    sdmx._client.event_hooks["request"].append(sent.append)
+    record = ResolveRecord()
+    request = ResolveRequest(
+        input=RawTextInput(query="fertility rate in Kenya"),
+        response_options=ResolveOptions(include_observations=True),
+    )
+
+    offline_resolve(
+        request, graph=graph, materialise_graph=reader, materialise_sdmx=sdmx, record=record
+    )
+    logged = _logged(request, record)
+
+    assert sent
+    assert logged["sdmx_requests"] == len(sent)
+    assert logged["sdmx_request_ms"] >= 0
+    assert logged["process_cpu_ms"] > 0
+    assert logged["other_searches"] == 0
+    assert logged["instance_id"] == INSTANCE_ID
 
 
 def _raising(exc: Exception) -> AsyncGenerator[Event]:

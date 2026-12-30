@@ -11,7 +11,8 @@ import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Literal, Self
+from time import perf_counter
+from typing import Final, Literal, Self
 
 import httpx
 import pyarrow as pa
@@ -46,6 +47,7 @@ from dfo_data_tools.datacommons.sdmx.query import (
     time_period_param,
     validate_component_id,
 )
+from dfo_data_tools.datacommons.sdmx.request_tally import note_sent
 from dfo_data_tools.datacommons.sdmx.response import (
     CappedByteReader,
     check_csv_content_type,
@@ -99,11 +101,27 @@ _DEFAULT_CHUNK_CONCURRENCY = 8
 _DEFAULT_TOTAL_CONCURRENCY = 8
 
 
-def _count_request(_request: httpx.Request) -> None:
+# `httpx.Request.extensions` keys: the tally a request counted on, and when it was sent.
+_TALLIED: Final = "dfo_sdmx_tallied"
+_SENT_AT: Final = "dfo_sdmx_sent_at"
+
+
+def _count_request(request: httpx.Request) -> None:
     """Count each request this client sends, retries and hedge duplicates included, on the
-    calling door's timings as `sdmx_requests`. The `sdmx_hedges` count is the duplicates'
-    share."""
+    calling door's timings as `sdmx_requests` and on the bound request tally
+    (`request_tally`), and note when it was sent for `_time_response`. The `sdmx_hedges` count
+    is the duplicates' share."""
     count("sdmx_requests")
+    request.extensions[_TALLIED] = note_sent()
+    request.extensions[_SENT_AT] = perf_counter()
+
+
+def _time_response(response: httpx.Response) -> None:
+    """Add the milliseconds from sending the request to its response headers to the tally
+    `_count_request` counted it on."""
+    extensions = response.request.extensions
+    if (tallied := extensions.get(_TALLIED)) is not None:
+        tallied.answered((perf_counter() - extensions[_SENT_AT]) * 1000)
 
 
 def _continue_trace(request: httpx.Request) -> None:
@@ -172,7 +190,10 @@ class SdmxClient:
             auth=cloud_run_auth(),
             timeout=timeout,
             transport=transport,
-            event_hooks={"request": [_count_request, _continue_trace]},
+            event_hooks={
+                "request": [_count_request, _continue_trace],
+                "response": [_time_response],
+            },
         )
         self._timeout = timeout
         self._url_budget_bytes = url_budget_bytes

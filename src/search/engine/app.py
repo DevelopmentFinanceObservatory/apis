@@ -132,7 +132,7 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.heap import collection_paused
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import until_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
@@ -842,14 +842,9 @@ async def _run_first_search(
     )
     failure: BaseException | None = None
     try:
-        # The request deadline stops the reads of worker threads the timeout cannot cancel.
-        with (
-            admitting(2),
-            answering(V2),
-            request_scope(),
-            request_deadline(limit),
-        ):
-            async with asyncio.timeout(limit - started):
+        with admitting(2), answering(V2), request_scope():
+            # Its request deadline stops the reads of worker threads, which it cannot cancel.
+            async with until_deadline(limit):
                 await refresh_generation(deps)
                 await resolve_async(body, identity_version=2, **pipeline_deps(deps, uncached=True))
     except asyncio.CancelledError as exc:
