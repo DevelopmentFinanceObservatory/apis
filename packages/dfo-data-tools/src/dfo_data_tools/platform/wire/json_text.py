@@ -14,15 +14,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any
 
 from dfo_data_tools.platform.wire.validation import pointer_segment
 
 _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
-_UNSTORABLE_WRITTEN = re.compile("\\\\u(?:0000|[dD][89a-fA-F])|[\ud800-\udfff]")
-"""An unstorable character in JSON text: the zero character, which JSON takes only escaped, or a
-surrogate, escaped or as itself. A whole escaped pair matches too, and so does the text after an
-escaped backslash."""
+_UNSTORABLE_WRITTEN = re.compile(rb"\\u(?:0000|[dD][89a-fA-F])")
+"""An unstorable character in JSON text, which takes the zero character only escaped and, in UTF-8,
+a surrogate too. A whole escaped pair matches, and so does the text after an escaped backslash."""
 
 
 class UnstorableTextError(ValueError):
@@ -46,38 +46,48 @@ class UnstorableTextError(ValueError):
 
 
 def loads(raw: bytes) -> Any:
-    """The value of the JSON `raw`, as `json.loads` gives it.
+    """The value of the JSON `raw`, which is UTF-8, as RFC 8259 asks of JSON sent between systems.
+    A byte order mark is skipped.
 
     Raises:
         UnstorableTextError: a string or a member name of the value holds a lone surrogate or the
             zero character.
-        ValueError: what `json.loads` raises for `raw`.
+        ValueError: `raw` is not UTF-8 or not JSON, or it nests deeper than the parser reads.
     """
-    # `json.loads` reads bytes as this text.
-    text = raw.decode(json.detect_encoding(raw), "surrogatepass")
-    value = json.loads(text)
-    if _UNSTORABLE_WRITTEN.search(text):
+    try:
+        value = json.loads(raw.decode("utf-8-sig"))
+    except RecursionError:
+        raise ValueError("the JSON nests deeper than the parser reads") from None
+    if _UNSTORABLE_WRITTEN.search(raw):
         _refuse_unstorable(value)
     return value
 
 
 def _refuse_unstorable(value: object) -> None:
     """Raise for the first unstorable text of `value`, parsed JSON. The parser joins an escaped
-    pair into one character, so a surrogate left in a string is alone."""
-    left: list[tuple[tuple[str | int, ...], object]] = [((), value)]
-    while left:
-        path, current = left.pop()
-        texts: list[str] = []
-        if isinstance(current, str):
-            texts = [current]
-        elif isinstance(current, dict):
-            texts = list(current)
-            left.extend(((*path, name), member) for name, member in reversed(current.items()))
-        elif isinstance(current, list):
-            left.extend(((*path, i), current[i]) for i in reversed(range(len(current))))
-        for text in texts:
-            if bad := _UNSTORABLE.search(text):
-                raise UnstorableTextError(value, path, character=bad[0])
+    pair into one character, so a surrogate left in a string is alone. The walk holds one iterator
+    and one name for each level it is in, however many members a level has."""
+    names: list[str | int] = []
+    levels: list[Iterator[tuple[str | int, object]]] = [iter((("", value),))]
+    while levels:
+        for name, current in levels[-1]:
+            texts = (current,) if isinstance(current, str) else ()
+            inside: Iterator[tuple[str | int, object]] | None = None
+            if isinstance(current, dict):
+                texts, inside = current, iter(current.items())
+            elif isinstance(current, list):
+                inside = iter(enumerate(current))
+            for text in texts:
+                if bad := _UNSTORABLE.search(text):
+                    raise UnstorableTextError(value, (*names, name)[1:], character=bad[0])
+            if inside is not None:
+                names.append(name)
+                levels.append(inside)
+                break
+        else:
+            levels.pop()
+            if names:
+                names.pop()
 
 
 __all__ = ["UnstorableTextError", "loads"]

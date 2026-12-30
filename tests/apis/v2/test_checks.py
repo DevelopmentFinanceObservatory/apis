@@ -77,10 +77,19 @@ def test_a_request_inside_every_check_passes(
         pytest.param(_json(), _nested(DEPTH + 1), 400, "request_invalid", id="over-depth-cap"),
         pytest.param(_json(), "{", 400, "request_invalid", id="not-json"),
         pytest.param(_json(), "", 400, "request_invalid", id="empty"),
+        pytest.param(_json(), b'{"a": "\xed\xa0\x80"}', 400, "request_invalid", id="not-utf-8"),
+        # The sign holds the byte of a quotation mark in UTF-16, which hides the depth.
+        pytest.param(
+            _json(),
+            f'["\u2200", {_nested(DEPTH + 1)}]'.encode("utf-16-le"),
+            400,
+            "request_invalid",
+            id="utf-16",
+        ),
     ],
 )
 def test_a_request_outside_a_check_is_refused(
-    client: TestClient, headers: dict[str, str], content: str, status: int, code: str
+    client: TestClient, headers: dict[str, str], content: str | bytes, status: int, code: str
 ) -> None:
     response = client.post("/v2/echo", headers=headers, content=content)
     assert response.status_code == status
@@ -92,7 +101,6 @@ def test_a_request_outside_a_check_is_refused(
     ("content", "pointer"),
     [
         pytest.param(r'{"a": ["ok", {"b/c": "x\ud800"}]}', "/a/1/b~1c", id="escaped"),
-        pytest.param(b'{"a": "\xed\xa0\x80"}', "/a", id="raw-bytes"),
         pytest.param(r'{"a": {"\udfff": 1}}', "/a", id="member-name"),
         pytest.param(r'{"a": "\ude00\ud83d"}', "/a", id="pair-reversed"),
         pytest.param(r'{"a": ["ok", {"b/c": "x\u0000"}]}', "/a/1/b~1c", id="zero-character"),

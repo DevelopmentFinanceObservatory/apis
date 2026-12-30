@@ -2532,6 +2532,7 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
         unit_held_reads,
     )
     from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
+    from dfo_data_tools.materialise.facets.candidates import joined_breadth, read_variable_breadths
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     eur = Facet(
@@ -2574,9 +2575,13 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
         )
         with narrowed:
             narrow = elected()
+            kept = read_variable_breadths(["sv"], places=["country/FRA"], deadline=None)["sv"]
         again = elected()
+        later = (kept.known(), kept.resolve(), joined_breadth([kept, kept]).known())
 
     assert (whole, narrow, again) == ({"fUSD"}, {"fEUR"}, {"fUSD"})
+    # What was probed under the narrower catalogue keeps its counts once that has ended.
+    assert later == ({"fUSD": 3, "fEUR": 25}, {"fUSD": 3, "fEUR": 25}, {"fUSD": 6, "fEUR": 50})
     assert reads == 2
 
 

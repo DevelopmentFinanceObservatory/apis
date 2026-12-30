@@ -94,8 +94,7 @@ def decode_page_token(token: str) -> Any:
         raise _token_invalid()
     try:
         return json_text.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
-    except (binascii.Error, ValueError, RecursionError):
-        # RecursionError covers JSON nested deeper than the parser allows.
+    except (binascii.Error, ValueError):
         raise _token_invalid() from None
 
 
