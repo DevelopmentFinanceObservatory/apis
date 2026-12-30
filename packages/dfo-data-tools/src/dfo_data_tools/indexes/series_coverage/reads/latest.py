@@ -175,12 +175,18 @@ def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHor
         .aggregate([])
         .num_rows
     )
-    role_counts: dict[Role, int] = {}
+    role_members: dict[Role, frozenset[str]] = {}
     for role, column in ROLE_COLUMNS.items():
-        found = set(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
-        if count := len(found - {ABSENT_ENTITY}):
-            role_counts[role] = count
-    return YearCount(year=year, observations=series, series=series, role_counts=role_counts)
+        found = frozenset(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
+        if members := found - {ABSENT_ENTITY}:
+            role_members[role] = members
+    return YearCount(
+        year=year,
+        observations=series,
+        series=series,
+        role_counts={role: len(members) for role, members in role_members.items()},
+        role_members=role_members,
+    )
 
 
 def elected_count(

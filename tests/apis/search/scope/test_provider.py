@@ -414,6 +414,9 @@ def test_a_covered_total_answers_the_composite_with_its_components(monkeypatch):
     assert headline is not None
     assert (headline.year, headline.series) == (2020, 4)
     assert [year.year for year in headline.recent_years] == [2020, 2019, 2018]
+    assert [year.party_counts for year in headline.recent_years] == [
+        {"origin": 1, "destination": 1}
+    ] * 3
     components = component_identities(
         get_index(), spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )

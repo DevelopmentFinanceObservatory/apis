@@ -2,11 +2,19 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.entity import is_none
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
+from dfo_apis.search.models.terms.vocab import RoleAxis
 
 # ---------------------------------------------------------------------------
 # Coverage arms
@@ -182,6 +190,24 @@ class HeadlineYear(StrictModel):
             "property dcid; a role with no dcid in the year is absent"
         )
     )
+    party_counts: SkipJsonSchema[dict[RoleAxis, int] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "how many members each flow axis has in the year, without the group totals a "
+            "source publishes beside them, counted as RoleAxisFact.member_count counts an "
+            "axis's members. None where they were not counted. Only the engine sets it, and a "
+            "dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.party_counts is not None and info.context and info.context.get(ROW_IDENTITY):
+            data["party_counts"] = self.party_counts
+        return data
 
 
 class MissingYear(StrictModel):

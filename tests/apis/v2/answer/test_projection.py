@@ -2785,6 +2785,70 @@ def test_a_part_of_one_year_states_the_years_its_series_hold(
     assert coverage.get("years_with_data") == stated
 
 
+@pytest.mark.parametrize("unsettled", [False, True])
+def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettled: bool) -> None:
+    def counted(year: int, members: int, parties: int) -> dict[str, Any]:
+        """`parties` providers with data in `year`, `members` with the groups' totals."""
+        role = "financingProvider"
+        return {
+            "year": year,
+            "observations": members,
+            "series": members,
+            "role_counts": {role: members} if members else {},
+            "party_counts": {"origin": parties, "destination": 1} if parties else {},
+        }
+
+    counts = [counted(2025, 69, 55), counted(2024, 78, 64), counted(2023, 0, 0)]
+    coverage = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_years": counts},
+            "role_axis_facts": [{"role": "origin", "member_count": 81}],
+            "scope": {"unsettled": "limit"} if unsettled else {},
+        }
+    )["coverage"]
+    assert coverage.get("recent_years") == (
+        None
+        if unsettled
+        else [
+            {"year": 2025, "providers": 55},
+            {"year": 2024, "providers": 64},
+            {"year": 2023, "providers": 0},
+        ]
+    )
+
+
+def test_a_part_open_on_both_sides_counts_both_beside_its_year() -> None:
+    counts = [{"year": 2025, "party_counts": {"origin": 3, "destination": 9}}]
+    part = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_years": counts},
+            "role_axis_facts": [{"role": role} for role in ("origin", "destination")],
+        }
+    )
+    assert part["coverage"]["recent_years"] == [{"year": 2025, "providers": 3, "recipients": 9}]
+
+
+def test_a_recorded_answer_without_party_counts_states_no_recent_years() -> None:
+    """The v1 wire leaves `party_counts` out, and its `role_counts` count the totals."""
+    counts = [{"year": 2025, "role_counts": {"financingProvider": 69}}]
+    part = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_years": counts},
+            "role_axis_facts": [{"role": "origin", "member_count": 81}],
+        }
+    )
+    assert "recent_years" not in part["coverage"]
+
+
+def test_a_part_that_names_every_side_counts_none_beside_its_year() -> None:
+    counts = [{"year": 2025, "party_counts": {"origin": 1, "destination": 1}}]
+    part = _projected({"coverage": _EXACT_COVERAGE, "headline": {"recent_years": counts}})
+    assert "recent_years" not in part["coverage"]
+
+
 def _registry_group(group: dict[str, Any], registry: bool) -> str:
     """The node that names `group`: its graph node, or with `registry` the membership
     registry id it holds in place of one."""

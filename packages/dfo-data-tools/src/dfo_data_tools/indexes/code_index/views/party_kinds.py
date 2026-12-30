@@ -4,7 +4,7 @@ so their counts agree."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.types import AnyAxis, PartyKind, PartyRow
@@ -89,3 +89,28 @@ def party_split(
     if not kept and not residuals:
         kept = tuple(ordered)
     return PartySplit(parties=kept, residuals=residuals)
+
+
+def party_counts_by_year(
+    years: Sequence[Mapping[RoleAxis, Collection[str]]],
+    *,
+    parties: Mapping[str, PartyRow],
+    datasets: Collection[str],
+) -> list[dict[RoleAxis, int]]:
+    """How many members each axis has in each of `years`, the members with data in it, as
+    `party_split` counts those of all `years` together. A year with a group's total alone
+    therefore counts none where another year has its members. An axis with no member in any of
+    `years` is left out of each, and one with none in a year counts 0 in it."""
+    held: dict[RoleAxis, frozenset[str]] = {}
+    for axis in dict.fromkeys(axis for year in years for axis in year):
+        split = party_split(
+            {member for year in years for member in year.get(axis, ())},
+            axis=axis,
+            parties=parties,
+            datasets=datasets,
+        )
+        held[axis] = frozenset((*split.parties, *split.residuals))
+    return [
+        {axis: len(members.intersection(year.get(axis, ()))) for axis, members in held.items()}
+        for year in years
+    ]

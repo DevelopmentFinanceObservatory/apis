@@ -27,12 +27,20 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_apis.search.scope.composite import (
+    CompositeMint,
+    _headline_year,
+    _headline_years,
+    served_components,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.convertibility import composite_omission_departure
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_promote_shape_sample import SampleReader
@@ -147,6 +155,31 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
     )
     assert kept[2024] == whole[2024]
     assert (kept[2022].observations, whole[2022].observations) == (1, 2)
+    assert [year.party_counts["origin"] for year in (kept[2022], whole[2022])] == [1, 2]
+
+
+def test_a_composite_s_year_counts_a_party_of_two_reads_once():
+    """Two components read under different opt-ins share Germany, counted once."""
+    coverage = build_coverage_index(
+        [
+            ("V1", "f1", _GERMANY, "country/KEN", [2024]),
+            ("V1", "f1", _TAIWAN, "country/KEN", [2024]),
+            ("V2", "f2", _GERMANY, "country/KEN", [2024]),
+            ("V2", "f2", _AZERBAIJAN, "country/KEN", [2024]),
+        ],
+        role_names=dict.fromkeys(("V1", "V2"), RoleNames(donor="creditor", recipient="debtor")),
+    )
+    places = (("recipient", frozenset({"country/KEN"})),)
+    reads = {
+        (places, None, frozenset[str]()): {"V1"},
+        (places, None, frozenset({"projected"})): {"V2"},
+    }
+    counted = _headline_year(coverage, reads, 2024)
+    assert counted is not None
+    assert counted.series == 4
+    (year,) = _headline_years([counted], [], index=get_index())
+    assert year.role_counts == {"creditor": 3, "debtor": 1}
+    assert year.party_counts == {"origin": 3, "destination": 1}
 
 
 def test_an_entity_left_no_row_names_the_years_its_deflators_lack():

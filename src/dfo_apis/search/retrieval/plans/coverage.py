@@ -66,7 +66,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_counts_by_year, party_split
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
     COVERAGE_ROLE_AXES,
     SeriesSelection,
@@ -548,6 +548,15 @@ def headline_from_coverage_index(
             if coverage_role in role_dcid_by_coverage_role
         }
 
+    index = get_index()
+    party_counts = party_counts_by_year(
+        [
+            {COVERAGE_ROLE_AXES[role]: members for role, members in counted.role_members.items()}
+            for counted in result.recent_years
+        ],
+        parties=index.parties,
+        datasets=index.statvar_provenances(variables),
+    )
     return Headline(
         year=result.year,
         year_named=named_window is not None,
@@ -563,7 +572,8 @@ def headline_from_coverage_index(
                 observations=counted.observations,
                 series=counted.series,
                 role_counts=role_dcid_counts(counted.role_counts),
+                party_counts=parties,
             )
-            for counted in result.recent_years
+            for counted, parties in zip(result.recent_years, party_counts, strict=True)
         ],
     )

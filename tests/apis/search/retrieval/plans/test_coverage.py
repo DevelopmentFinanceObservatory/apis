@@ -10,6 +10,7 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
 )
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
@@ -1031,6 +1032,38 @@ def test_headline_from_coverage_index_role_counts_and_observations_series() -> N
     assert headline.observations == 2
     assert headline.series == 2
     assert headline.role_counts == {"financingProvider": 2, "financingRecipient": 1}
+
+
+def test_a_headline_year_counts_parties_without_the_groups_totals() -> None:
+    """`role_counts` counts the DAC countries' total as a provider and `party_counts` leaves
+    it out, also of 2025, which holds nothing else. A plain dump, which `/api` serves, lacks
+    `party_counts`."""
+    index = build_coverage_index(
+        [
+            ("V1", "f1", "country/FRA", "country/KEN", [2023, 2024]),
+            ("V1", "f1", "country/DEU", "country/KEN", [2023]),
+            ("V1", "f1", "DACCountriesTotal", "country/KEN", [2023, 2024, 2025]),
+        ],
+        role_names={"V1": RoleNames(donor="creditor", recipient="debtor")},
+    )
+    headline = headline_from_coverage_index(
+        index,
+        variables=["V1"],
+        bound={},
+        role_dcid_by_coverage_role={"donor": "creditor", "recipient": "debtor"},
+        served=[("V1", "f1", None, None)],
+        date_request=None,
+    )
+    assert headline is not None
+    assert [year.role_counts["creditor"] for year in headline.recent_years] == [1, 2, 3]
+    assert [year.party_counts for year in headline.recent_years] == [
+        {"origin": 0, "destination": 1},
+        {"origin": 1, "destination": 1},
+        {"origin": 2, "destination": 1},
+    ]
+    newest = headline.recent_years[0]
+    assert "party_counts" not in newest.model_dump()
+    assert newest.model_dump(context=ROW_IDENTITY_CONTEXT)["party_counts"] == newest.party_counts
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:

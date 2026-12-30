@@ -1292,7 +1292,8 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
     settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
     is stated, and `from` and `to` come from a stated window alone, since the served members'
-    dates are the countries' only. `years_with_data` is left out there for the same reason."""
+    dates are the countries' only. `years_with_data` and `recent_years` are left out there for
+    the same reason."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1316,8 +1317,32 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "held_back_runs": [run_entry(run) for run in runs],
             "gaps_known": years.get("gaps_known"),
             "years_with_data": {} if _unsettled(res) else _years_with_data(years),
+            "recent_years": [] if _unsettled(res) else _recent_years(res),
         }
     )
+
+
+_SIDES = {"origin": "providers", "destination": "recipients"}
+
+
+def _recent_years(res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """How many members each side the request left open (`_entity_axes`) has with data in each
+    of the last three years, newest first, from the engine's `Headline.recent_years`. Like the
+    axis's own count they leave out the group totals (`HeadlineYear.party_counts`). Empty where
+    the request names every side, or the engine counted none."""
+    open_axes = {axis["role"] for axis in _entity_axes(res)}
+    sides = {axis: side for axis, side in _SIDES.items() if ROLES[axis] in open_axes}
+    years = (res.get("headline") or {}).get("recent_years") or []
+    counted = {axis for year in years for axis in year.get("party_counts") or {}}
+    if not (sides := {axis: side for axis, side in sides.items() if axis in counted}):
+        return []
+    return [
+        {
+            "year": year["year"],
+            **{side: (year.get("party_counts") or {}).get(axis, 0) for axis, side in sides.items()},
+        }
+        for year in years
+    ]
 
 
 def _years_with_data(years: Mapping[str, Any]) -> dict[str, Any]:

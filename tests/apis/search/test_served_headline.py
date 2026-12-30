@@ -100,6 +100,31 @@ def test_delivered_series_leave_the_headline_as_coverage_counted_it():
     )
 
 
+def test_a_restated_headline_of_the_planned_year_keeps_the_planned_party_counts():
+    """The planned counts of the years beside it leave out the rows a unit conversion drops,
+    which a read restating the year does not know."""
+    spec = _headline_spec()
+    planned = spec.resolved.headline
+    assert planned is not None
+    (year,) = planned.recent_years
+    planned = planned.model_copy(
+        update={"recent_years": [year.model_copy(update={"party_counts": {"origin": 1}})]}
+    )
+    spec = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"headline": planned})}
+    )
+    restated = planned.model_copy(
+        update={
+            "observations": 3,
+            "recent_years": [year.model_copy(update={"party_counts": {"origin": 2}})],
+        }
+    )
+    attached = _attach_observations(spec, (_observations([]).stating_headline(restated), None), [])
+    assert attached.resolved.headline is not None
+    assert attached.resolved.headline.observations == 3
+    assert attached.resolved.headline.recent_years == planned.recent_years
+
+
 def test_headline_is_unchanged_without_delivered_points():
     spec = _headline_spec()
     attached = _attach_observations(
