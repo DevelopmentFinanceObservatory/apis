@@ -256,41 +256,6 @@ def operation_output(vector: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _population(population: dict[str, Any]) -> str:
-    """A population in its one spelling: each binding's values sorted, once."""
-    bindings = {
-        column: sorted(set(values))
-        for column, values in population.get("bindings", {}).items()
-    }
-    return jcs({"spec_id": population["spec_id"], "bindings": bindings})
-
-
-def rolling_anchor(vector: dict[str, Any]) -> str:
-    stated = {
-        jcs(sorted({_population(p) for p in step["population"]}))
-        for step in vector["steps"]
-    }
-    if len(stated) > 1:
-        raise RuleError("rolling_populations_differ")
-    held = []
-    for population in vector["steps"][0]["population"]:
-        bindings = population.get("bindings", {})
-        series = [
-            set(item["periods"])
-            for item in vector["series"]
-            if item["spec_id"] == population["spec_id"]
-            and all(item["coordinates"].get(c) in v for c, v in bindings.items())
-        ]
-        if not series:
-            raise RuleError("rolling_anchor_unresolved")
-        held.append(series)
-    periods = {period for series in held for periods in series for period in periods}
-    for period in sorted(periods, reverse=True):
-        if all(2 * sum(period in s for s in series) >= len(series) for series in held):
-            return period
-    raise RuleError("rolling_anchor_unresolved")
-
-
 def _slots(cards: list[str], held: list[str | None]) -> list[str | None]:
     count = max(len(cards), len(held))
     return [cards[i] if i < len(cards) else None for i in range(count)]
@@ -425,18 +390,6 @@ def test_operation_outputs(vector: dict[str, Any]) -> None:
         assert excinfo.value.code == vector["error"]
         return
     assert _rows(operation_output(vector)) == _rows(vector["rows"])
-
-
-@pytest.mark.parametrize(
-    "vector", _vectors("rolling-composition"), ids=_ids("rolling-composition")
-)
-def test_rolling_composition(vector: dict[str, Any]) -> None:
-    if "error" in vector:
-        with pytest.raises(RuleError) as excinfo:
-            rolling_anchor(vector)
-        assert excinfo.value.code == vector["error"]
-        return
-    assert rolling_anchor(vector) == vector["period"]
 
 
 @pytest.mark.parametrize("vector", _vectors("publication"), ids=_ids("publication"))

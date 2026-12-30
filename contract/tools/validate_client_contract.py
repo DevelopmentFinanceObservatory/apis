@@ -1250,7 +1250,8 @@ def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
     has and which names no role the item's `by` names, "2" or "3" when
     `dfo.ref` holds a derived member and none does, "4" when it holds /v2
     version members, whose `dfo.version_files` holds one entry each and which a
-    file without them leaves without the key, and "1" when it is absent;
+    file without them leaves without the key, and "1" when it is absent; one
+    `dfo.version_parts` entry per version member when the key is present;
     one member citation and
     one row count per member of `dfo.ref`, none when it is absent; one
     `dfo.retention` entry per member when the key is present; the members'
@@ -1271,6 +1272,8 @@ def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
     derived = any(map(_derived, members))
     versions = sum(map(_version_member, members))
     if len(decoded.get("dfo.version_files", [])) != versions:
+        return "format_invalid"
+    if "dfo.version_parts" in decoded and len(decoded["dfo.version_parts"]) != versions:
         return "format_invalid"
     steps = decoded.get("dfo.steps", [])
     partitioned = [step for step in steps if "per" in step]
@@ -1394,8 +1397,8 @@ def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
     `ref`'s ref rules; one `members` entry per member of `ref`, none when it
     is null, each naming its ref member's `spec_id`, `content_version`,
     artifact digest, `parts` and `sentence`, a version member's `spec_id` being
-    its `dataset`, its `content_version` its `version`, its `parts` empty, and
-    its `digest` and `sentence` the entry's own; the record's `pinned` and
+    its `dataset`, its `content_version` its `version`, and
+    its `digest`, `parts` and `sentence` the entry's own; the record's `pinned` and
     `held_until` agreeing with its members' (`_retention_agrees`); and
     `complete` true exactly when `missing` is empty. A key the format does not
     name is ignored, at the top level and in a member."""
@@ -1417,12 +1420,12 @@ def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
     for member, entry in zip(members, provenance["members"], strict=True):
         if _version_member(member):
             # The ref names the dataset and version alone, so the entry holds the
-            # member's digest and sentence, and no parts.
+            # member's digest, parts and sentence.
             named = {
                 "spec_id": member["dataset"],
                 "content_version": member["version"],
                 "digest": entry["digest"],
-                "parts": [],
+                "parts": entry["parts"],
                 "sentence": entry["sentence"],
             }
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(entry["digest"])):

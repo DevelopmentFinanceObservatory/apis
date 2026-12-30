@@ -120,8 +120,6 @@
 !packages/client-contract/src/dfo_client_contract/refs/ref-without-party-totals.json
 !packages/client-contract/src/dfo_client_contract/rules/README.md
 !packages/client-contract/src/dfo_client_contract/rules/base-url.json
-!packages/client-contract/src/dfo_client_contract/rules/cache-dir.json
-!packages/client-contract/src/dfo_client_contract/rules/cache-layout.json
 !packages/client-contract/src/dfo_client_contract/rules/client-identity.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-file.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-path.json
@@ -134,7 +132,6 @@
 !packages/client-contract/src/dfo_client_contract/rules/publication.json
 !packages/client-contract/src/dfo_client_contract/rules/reading-order.json
 !packages/client-contract/src/dfo_client_contract/rules/role-keys.json
-!packages/client-contract/src/dfo_client_contract/rules/rolling-composition.json
 !packages/client-contract/src/dfo_client_contract/rules/rules.schema.json
 !packages/client-contract/src/dfo_client_contract/rules/series-left-out.json
 !packages/client-contract/src/dfo_client_contract/rules/timeout-and-retries.json
@@ -181,6 +178,8 @@
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-version-files-without-sentence-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-version-member-format-1-rejected.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-version-member.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-parts-count-rejected.json
+!packages/client-contract/src/dfo_client_contract/saved-files/saved-version-parts.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-without-dataset-rejected.json
 !packages/client-contract/src/dfo_client_contract/stored-versions.schema.json
 !packages/client-contract/src/dfo_client_contract/warning-codes.json

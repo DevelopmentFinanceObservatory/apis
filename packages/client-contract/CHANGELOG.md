@@ -8,13 +8,18 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 
 - The contract of `/api/v1`: `served/`, `scenarios/`, `scenarios-v2/`, `scenario-source.json`, `scenario.schema.json`, `strict-fields.json` and `strict-fields.schema.json`, and their accessors `openapi`, `served_source`, `scenarios`, `scenario_schema`, `strict_fields` and `strict_fields_schema`. This breaks a reader of those files, so the package moves to 0.2.0.
 - The `scenario` member of each example in `refs/`.
+- The `cache-dir` and `cache-layout` rules and their vectors. No client keeps a disk cache.
+- The `rolling-composition` rule and its vectors, which no client read. The analysis engine's own tests and the `rolling` vectors of `dfo-frame-grammar` cover it.
 - The 106 rows of `actions.json` whose code no `/v2`, `/v` or platform reply carries.
 - The `analysis-summary` rule and its vectors, and everything `analysis_summary` built or checked with them: `bounded_summary`, `check_wire_summary`, `bounded_summary_schema` and the summary tables. No `/v2` answer states a bounded summary. The module keeps the list limits `LIST_CAP` (20) and `NAMED_CAP` (5).
 
 ### Changed
 
 - `gap_kind` moves from `scenario.schema.json` to `actions.schema.json#/$defs/gap_kind`, which the provenance and saved-file schemas reference. The classes that a client raises move to `client-codes.schema.json#/$defs/error_class`.
-- `rules/base-url.json` gains seven vectors with `/v2` paths.
+- The `base-url` rule's public default is `https://developmentfinance.org/v2`. A base URL with no path gets `/v2`, and one whose path ends in `/api` or `/api/v1` raises `base_url_invalid`. Its vectors are the clients' own.
+- A provenance record's version member may state the `parts` it answers, where the rule required none.
+- The `reading-order` rule states what the `part` column holds: the words of the question the member answers, or its sentence when it answers none or shares its words with another member.
+- A saved file may hold `dfo.version_parts`, the words each `/v2` version member answers. `saved-version-parts` and `saved-version-parts-count-rejected` pin it.
 - `stored-versions.schema.json` takes `format_version` 2, a check of `/v2`, whose heads can name a calculation by its `ops_` id. Format 1 keeps `spec_` ids only.
 - The served schema's `ObservationsOmission.reason` gains `observations_withdrawn` and `withdrawal_check_failed`.
 - `route-tombstones.json` makes `GET /api/datasets/{dataset}` and `GET /api/datasets/{dataset}/{version}` redirect rows. A `GET` or `HEAD` with an empty query on either path now answers `308` to the equivalent `/v2` read, which `next` names, where it answered `410 route_removed`. A request with a query on either path still answers `410 route_removed` with the row's detail and recovery requests.

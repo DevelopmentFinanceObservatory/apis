@@ -16,8 +16,6 @@ RULES = (
     "key-lookup",
     "base-url",
     "timeout-and-retries",
-    "cache-dir",
-    "cache-layout",
     "reading-order",
     "client-identity",
     "role-keys",
@@ -26,7 +24,6 @@ RULES = (
     "output-digest",
     "output-comparison",
     "operation-outputs",
-    "rolling-composition",
     "publication",
 )
 
