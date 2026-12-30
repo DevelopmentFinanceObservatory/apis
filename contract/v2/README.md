@@ -3,13 +3,12 @@
 [openapi.json](../openapi.json) is the v1 document. The app does not serve it. The
 SDK's contract sync copies it.
 
-[openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
-tool descriptions. Run these commands from this directory after an edit.
+[openapi.yaml](openapi.yaml) defines the preview routes, schemas and
+limits. Run these commands from this directory after an edit.
 
 ```sh
 python gen_identity_schemas.py
 python strict.py
-python gen_tool_schemas.py
 python policy.py
 python ../../scripts/sync_v2_openapi.py
 python test_trial_conformance.py
@@ -19,8 +18,15 @@ python validate_mock.py
 
 `gen_identity_schemas.py` rewrites part of `openapi.yaml`, so it comes first. `strict.py` writes `openapi.strict.json`, the closed form the service's tests and the mock
 validate against. `sync_v2_openapi.py` writes the packaged copy the service serves,
-`src/dfo_apis/v2/openapi.json`. The first four commands accept `--check` to detect stale
+`src/dfo_apis/v2/openapi.json`. The first three commands accept `--check` to detect stale
 generated files.
+
+The service serves the packaged copy without the operations under `/internal/` and the schemas
+only they use, so `GET /v2/openapi.json` lists public operations alone. `openapi.yaml`, the
+packaged copy and the strict form keep those operations for tests and mocks, each with its
+callers in `x-called-by`: the public repositories `website` and `ai`, `evaluation` for this
+repository's answer evaluation, and `analytics jobs`.
+
 `test_trial_conformance.py`, `replay_journeys.py` and `validate_mock.py` start local mocks. The journey replay checks the
 quickstart and journeys (a) through (i), including refused requests.
 The task replay follows scripted calls. It cannot score an agent's answer.

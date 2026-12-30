@@ -332,8 +332,8 @@ def build_v2_app(
     `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
     the one the environment configures, and with none configured every key is refused.
 
-    Route 2 serves the packaged document cut to the method and path pairs of the routes the app
-    includes (`contract.served_openapi_bytes`), computed once as the app is built.
+    Route 2 serves the packaged document cut to the method and path pairs of the public routes
+    the app includes (`contract.served_openapi_bytes`), computed once as the app is built.
     """
     serves_graph = RouteGroup.GRAPH in groups
     if serves_graph and graph_deps is None:
