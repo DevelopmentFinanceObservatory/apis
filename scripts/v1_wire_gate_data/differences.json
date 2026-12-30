@@ -710,6 +710,15 @@
    "why": "`TokenSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   },
   {
+   "pointer": "/static/settings/dfo_apis.v2.api_keys.ApiKeySettings",
+   "base": "<absent>",
+   "head": {
+    "issuer_url": "",
+    "tag_secrets": "<SecretStr>"
+   },
+   "why": "`ApiKeySettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
    "pointer": "/static/settings/dfo_apis.v2.limits.ledger._DailyLimitSettings",
    "base": "<absent>",
    "head": {
