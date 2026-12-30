@@ -21,7 +21,7 @@ from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 class InterpretationEvent(BaseModel):
     """The query's reading; fires once, right after the extract step succeeds.
 
-    It carries the request's door-time reading, before any part's recall."""
+    It gives the request's door-time reading, before any part's recall."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["interpretation"] = "interpretation"
@@ -45,7 +45,7 @@ class RouteEvent(BaseModel):
 
     Fires at most once, on a raw_text request that set `studio_routing`, after the extract
     step and before the interpretation, and the run goes on to its answer, whose response
-    carries the same route. A layer-1 cache hit on such an answer yields it before
+    states the same route. A layer-1 cache hit on such an answer yields it before
     the response. An 'auto' route does not yield the event, since the response it ends with
     has it.
     `probability` is the router's probability when one exists. A route read by the parser
@@ -81,7 +81,7 @@ class RouteEvent(BaseModel):
 
 
 class ResponseEvent(BaseModel):
-    """The full ResolveResponse — the answer the run ends with."""
+    """The full ResolveResponse, the answer the run ends with."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["response"] = "response"

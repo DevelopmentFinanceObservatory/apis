@@ -566,7 +566,7 @@ class CacheScope:
         )
 
     def note_health(self, *, timed_out: bool = False, degraded_leg: bool = False) -> None:
-        """Accumulate the timeout and degraded-leg flags; each stays true once set. Neither
+        """Accumulate the timeout and degraded-leg flags. Each stays true once set. Neither
         reaches the wire."""
         self._timed_out = self._timed_out or timed_out
         self._degraded_leg = self._degraded_leg or degraded_leg
