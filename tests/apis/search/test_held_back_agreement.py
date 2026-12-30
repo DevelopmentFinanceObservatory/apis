@@ -561,6 +561,23 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
 
     assert found == {"bilateral": (served, served), "imputed": (served, served)}
 
+    # The counts of the years beside the headline's read the partial year as the headline does.
+    mint = CompositeMint(
+        identity=BaseIdentity.model_validate(identity),
+        spec_id="spec_" + "0" * 32,
+        served=tuple(served_components(identity, facts=facts)),
+        facts=facts,
+    )
+    headline = mint.headline(None)
+    assert headline is not None and headline.recent_parties is not None
+    assert headline.year == max({2024, *served})
+    beside = headline.recent_parties[headline.year]
+    assert beside == {
+        axis: headline.role_counts.get(role, 0)
+        for axis, role in (("origin", "financingProvider"), ("destination", "financingRecipient"))
+    }
+    assert all(beside.values())
+
 
 def _two_year_sdmx() -> httpx.MockTransport:
     """Both of `test_serve_groupby_collapse`'s members at Kenya in 2019 and 2020."""

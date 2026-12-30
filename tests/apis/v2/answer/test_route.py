@@ -37,7 +37,7 @@ from dfo_apis.search.models.response import (
     Resolution,
     ResolveResponse,
 )
-from dfo_apis.search.models.spec.coverage import Headline, HeadlineYear, YearParties
+from dfo_apis.search.models.spec.coverage import Headline, HeadlineYear
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
@@ -435,7 +435,7 @@ def _counted(part: DefinitePart) -> DefinitePart:
         series=55,
         role_counts={"financingProvider": 55},
         recent_years=[HeadlineYear(year=2025, observations=55, series=55, role_counts={})],
-        recent_parties=[YearParties(year=2025, counts={"origin": 55})],
+        recent_parties={2025: {"origin": 55}},
     )
     facts = [RoleAxisFact(role="origin", member_count=81, members_available=True)]
     resolved = part.spec.resolved.model_copy(

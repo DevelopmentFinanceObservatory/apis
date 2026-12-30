@@ -9,7 +9,6 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
-    YearParties,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -1057,14 +1056,14 @@ def test_a_headline_year_counts_parties_without_the_groups_totals() -> None:
     )
     assert headline is not None
     assert [year.role_counts["creditor"] for year in headline.recent_years] == [1, 2, 3]
-    assert headline.recent_parties == [
-        YearParties(year=2025, counts={"origin": 0, "destination": 1}),
-        YearParties(year=2024, counts={"origin": 1, "destination": 1}),
-        YearParties(year=2023, counts={"origin": 2, "destination": 1}),
-    ]
+    assert headline.recent_parties == {
+        2025: {"origin": 0, "destination": 1},
+        2024: {"origin": 1, "destination": 1},
+        2023: {"origin": 2, "destination": 1},
+    }
     assert "recent_parties" not in headline.model_dump()
     dumped = headline.model_dump(context=ROW_IDENTITY_CONTEXT)
-    assert dumped["recent_parties"][0] == {"year": 2025, "counts": {"origin": 0, "destination": 1}}
+    assert dumped["recent_parties"]["2025"] == {"origin": 0, "destination": 1}
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:

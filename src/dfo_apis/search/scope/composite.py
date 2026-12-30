@@ -42,7 +42,6 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
     Headline,
     HeadlineYear,
-    YearParties,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
@@ -745,6 +744,18 @@ class CompositeMint:
                 {**document, "requested_window": {"kind": "all"}}, facts=self.facts
             )
 
+    def _counted_beside(self) -> Sequence[ServedComponent]:
+        """`served_in_every_year`, with the held-back years the identity's window opts in to
+        (`window_include`), so a year the headline counts under them is counted alike."""
+        document = self.identity.model_dump(mode="json", exclude_none=True)
+        include = sorted(window_include(document))
+        if self.identity.requested_window.kind == "all" or not include:
+            return self.served_in_every_year
+        return served_components(
+            {**document, "requested_window": {"kind": "all", "include": include}},
+            facts=self.facts,
+        )
+
     @cached_property
     def window(self) -> TimeWindow | None:
         """The window the served years span, None where no component serves a year."""
@@ -766,7 +777,7 @@ class CompositeMint:
             return _headline(
                 self.served,
                 stated,
-                in_every_year=self.served_in_every_year,
+                in_every_year=self._counted_beside(),
                 latest=self.identity.requested_window.kind == "latest",
                 facts=self.facts,
             )
@@ -1299,7 +1310,9 @@ def _headline(
     if not latest:
         end = head.year
     beside = range(end, end - HEADLINE_YEARS, -1)
-    found = {year.year: year for year in _headline_years(in_every_year, beside, facts=facts)}
+    found = {year.year: year for year in counted} if in_every_year is served else {}
+    unread = [year for year in beside if year not in found]
+    found |= {year.year: year for year in _headline_years(in_every_year, unread, facts=facts)}
     parties = party_counts_by_year(
         [
             {COVERAGE_ROLE_AXES[role]: members for role, members in found[year].parties.items()}
@@ -1326,10 +1339,7 @@ def _headline(
             )
             for year in counted
         ],
-        recent_parties=[
-            YearParties(year=year, counts=counts)
-            for year, counts in zip(beside, parties, strict=True)
-        ],
+        recent_parties=dict(zip(beside, parties, strict=True)),
     )
 
 

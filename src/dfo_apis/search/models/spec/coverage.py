@@ -192,14 +192,6 @@ class HeadlineYear(StrictModel):
     )
 
 
-class YearParties(StrictModel):
-    """How many members each flow axis has with data in one calendar year, without the group
-    totals a source publishes beside them, as `RoleAxisFact.member_count` counts them."""
-
-    year: int
-    counts: dict[RoleAxis, int]
-
-
 class MissingYear(StrictModel):
     """The series a `latest` answer reads that its cross-section leaves out of the year its
     headline counts: how many, and the oldest and newest of their own latest years before
@@ -313,11 +305,13 @@ class Headline(StrictModel):
             "series holds `year` and for a named window"
         ),
     )
-    recent_parties: SkipJsonSchema[list[YearParties] | None] = Field(
+    recent_parties: SkipJsonSchema[dict[int, dict[RoleAxis, int]] | None] = Field(
         default=None,
         exclude=True,
         description=(
-            "the members with data in each of three calendar years, newest first, whether or "
+            "how many members each flow axis has with data in each of three calendar years, "
+            "by year, newest first, without the group totals a source publishes beside them, "
+            "as `RoleAxisFact.member_count` counts them, whether or "
             "not the answer's window reaches them: for a latest window ending at the newest "
             "year with data, otherwise at `year`. None where they were not counted. Only the "
             "engine sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
@@ -330,7 +324,9 @@ class Headline(StrictModel):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
         if self.recent_parties is not None and info.context and info.context.get(ROW_IDENTITY):
-            data["recent_parties"] = [year.model_dump(mode="json") for year in self.recent_parties]
+            data["recent_parties"] = {
+                str(year): dict(counts) for year, counts in self.recent_parties.items()
+            }
         return data
 
     @model_validator(mode="after")

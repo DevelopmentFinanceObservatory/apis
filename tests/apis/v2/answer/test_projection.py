@@ -2787,10 +2787,10 @@ def test_a_part_of_one_year_states_the_years_its_series_hold(
 
 @pytest.mark.parametrize("unsettled", [False, True])
 def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettled: bool) -> None:
-    counts = [
-        {"year": year, "counts": {"origin": parties, "destination": 1}}
+    counts = {
+        str(year): {"origin": parties, "destination": 1}
         for year, parties in ((2025, 55), (2024, 64), (2023, 0))
-    ]
+    }
     coverage = _projected(
         {
             "coverage": _EXACT_COVERAGE,
@@ -2811,7 +2811,7 @@ def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettle
 
 
 def test_a_part_open_on_both_sides_counts_both_beside_its_year() -> None:
-    counts = [{"year": 2025, "counts": {"origin": 3, "destination": 9}}]
+    counts = {"2025": {"origin": 3, "destination": 9}}
     part = _projected(
         {
             "coverage": _EXACT_COVERAGE,
@@ -2836,7 +2836,7 @@ def test_a_recorded_answer_states_no_recent_years() -> None:
 
 
 def test_a_part_that_names_every_side_counts_none_beside_its_year() -> None:
-    counts = [{"year": 2025, "counts": {"origin": 1, "destination": 1}}]
+    counts = {"2025": {"origin": 1, "destination": 1}}
     part = _projected({"coverage": _EXACT_COVERAGE, "headline": {"recent_parties": counts}})
     assert "recent_years" not in part["coverage"]
 

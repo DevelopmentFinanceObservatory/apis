@@ -845,7 +845,7 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
     assert stated.recent_years[0].year == 2023
     # The read found 2024 empty, so no count of it stands beside the year served.
     assert stated.recent_parties is not None
-    assert [counted.year for counted in stated.recent_parties] == [2023, 2022]
+    assert list(stated.recent_parties) == [2023, 2022]
 
     buffering = World._options
 

@@ -39,7 +39,6 @@ from dfo_apis.search.models.response import (
     NoDataPart,
     Resolution,
 )
-from dfo_apis.search.models.spec.coverage import YearParties
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
@@ -415,10 +414,9 @@ def test_a_covered_total_answers_the_composite_with_its_components(monkeypatch):
     assert headline is not None
     assert (headline.year, headline.series) == (2020, 4)
     assert [year.year for year in headline.recent_years] == [2020, 2019, 2018]
-    assert headline.recent_parties == [
-        YearParties(year=year, counts={"origin": 1, "destination": 1})
-        for year in (2020, 2019, 2018)
-    ]
+    assert headline.recent_parties == {
+        year: {"origin": 1, "destination": 1} for year in (2020, 2019, 2018)
+    }
     components = component_identities(
         get_index(), spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )

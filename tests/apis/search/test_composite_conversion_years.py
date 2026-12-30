@@ -163,8 +163,37 @@ def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
         )
         assert headline is not None and headline.recent_parties is not None
         assert [year.year for year in headline.recent_years] == [2023]
-        assert [year.year for year in headline.recent_parties] == [2023, 2022, 2021]
-        assert [year.counts["origin"] for year in headline.recent_parties] == counts
+        assert list(headline.recent_parties) == [2023, 2022, 2021]
+        assert [year["origin"] for year in headline.recent_parties.values()] == counts
+
+
+def test_a_latest_composite_counts_the_years_before_its_newest():
+    """Of three donors one alone reaches 2025, and the counts show the two years before it
+    fuller."""
+    donors = (_GERMANY, _TAIWAN, _AZERBAIJAN)
+    facts = provider._dac1_facts(
+        extra=[
+            (member, donor, range(2015, 2026 if donor == _GERMANY else 2025))
+            for member in (_NET, _GRANT_EQUIVALENT)
+            for donor in donors
+        ]
+    )
+    identity = provider._dac1_identity(provider._DAC1_TOTAL_ODA, donors, window=None, headline=True)
+    document = identity.model_dump(mode="json", exclude_none=True)
+    mint = CompositeMint(
+        identity=identity,
+        spec_id=identity_spec_id(identity),
+        served=tuple(served_components(document, facts=facts)),
+        facts=facts,
+    )
+    headline = mint.headline(None)
+    assert headline is not None and headline.recent_parties is not None
+    assert headline.year == 2025
+    assert [(year, counts["origin"]) for year, counts in headline.recent_parties.items()] == [
+        (2025, 1),
+        (2024, 3),
+        (2023, 3),
+    ]
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():

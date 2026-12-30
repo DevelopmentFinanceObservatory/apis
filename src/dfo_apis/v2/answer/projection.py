@@ -1331,20 +1331,17 @@ def _recent_years(res: Mapping[str, Any]) -> list[dict[str, Any]]:
     member count of the axis they leave out the group totals. Empty where no side is open, or
     the engine counted none."""
     open_axes = {axis["role"] for axis in _entity_axes(res)}
-    years = (res.get("headline") or {}).get("recent_parties") or []
+    years = (res.get("headline") or {}).get("recent_parties") or {}
     sides = {
         axis: side
         for axis, side in _SIDES.items()
-        if ROLES[axis] in open_axes and any(axis in year["counts"] for year in years)
+        if ROLES[axis] in open_axes and any(axis in counts for counts in years.values())
     }
     if not sides:
         return []
     return [
-        {
-            "year": year["year"],
-            **{side: year["counts"].get(axis, 0) for axis, side in sides.items()},
-        }
-        for year in years
+        {"year": int(year), **{side: counts.get(axis, 0) for axis, side in sides.items()}}
+        for year, counts in years.items()
     ]
 
 
