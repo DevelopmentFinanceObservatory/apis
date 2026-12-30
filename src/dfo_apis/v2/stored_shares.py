@@ -22,6 +22,7 @@ from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAG
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
+from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.components import saved_drawing
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
@@ -30,6 +31,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.platform.wire.caller import CallerUnresolved
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 _COLLECTION = "/internal/presentation/shares"
 _SHARE = _COLLECTION + "/{share_id}"
@@ -67,7 +69,9 @@ def _operation(request: Request, runtime: DatasetsRuntime):
     except PathParamInvalid as exc:
         raise ProblemError("request_invalid", parameter=exc.name) from None
     except Exception as exc:
-        failure = shares.classify_shares_exception(exc)
+        # The registry gives some of these codes another status on other endpoints.
+        with bound_registry_endpoint(SHARES_ENDPOINT):
+            failure = shares.classify_shares_exception(exc)
         if failure is None:
             raise
         code = failure.code
