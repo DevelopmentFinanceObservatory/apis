@@ -207,6 +207,22 @@ def unmatched(
     return [row for row in rows if not any(has(base, row) for base in bases)]
 
 
+def row_of(
+    version: v2_versions.Version,
+    rows: Collection[WithheldRows],
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> WithheldRows | None:
+    """The first of `rows` that a stored row of the v2 `version` itself matches, whatever it is made
+    from. `None` when none does, or when its file cannot be read."""
+    try:
+        return stored_row(v2_base(version), rows, reads=reads, index=index)
+    except Exception as exc:
+        _why(exc)
+    return None
+
+
 _ONE_LARGE_FILE = Lock()
 
 
@@ -369,4 +385,4 @@ def _v1_versions(
     ]
 
 
-__all__ = ["Artifacts", "Matches", "find_matches", "unmatched"]
+__all__ = ["Artifacts", "Matches", "find_matches", "row_of", "unmatched"]

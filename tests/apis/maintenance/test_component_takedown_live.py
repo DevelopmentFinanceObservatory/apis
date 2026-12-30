@@ -813,7 +813,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given |= {"serving": _COMMIT, "accept_other_image": True, "again": True}
     rows = ["variable=SV;nodes=A+B;periods=2019..;source=dc/base/WDI", "variable=SV2"]
     given |= {"rows": rows, "matches": "3-1f2e3d4c"}
-    given |= {"unread": "leave:2-0a1b2c3d"}
+    given |= {"unread": "leave:2-0a1b2c3d", "accept_public": "4-5e6f7a8b"}
     command = command_line("admin", "takedown", _INPUT, **{**given, "rows": [*rows, *rows]})
     # `gcloud run jobs execute --args` refuses a word that occurs twice.
     assert len(shlex.split(command)) == len({*shlex.split(command)})

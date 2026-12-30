@@ -35,14 +35,17 @@ def start(
     set_by: str,
     replaced_by: str | None,
     source_corrected: bool,
+    anew: bool,
 ) -> datetime:
-    """Record that a run is to search for the rows of `root`, and return when, for `finish`."""
+    """Record that a run is to search for the rows of `root`, and return when, for `finish`. With
+    `anew` the takedown begins again, and `since` with it."""
     row = tx.fetch_one(
         "INSERT INTO datasets.takedown_search AS s (root, reason, set_by, replaced_by, "
         "source_corrected) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (root) DO UPDATE SET reason = EXCLUDED.reason, "
         "set_by = EXCLUDED.set_by, replaced_by = EXCLUDED.replaced_by, source_corrected = EXCLUDED.source_corrected, "
-        "started_at = EXCLUDED.started_at RETURNING s.started_at",
-        (root, reason, set_by, replaced_by, source_corrected),
+        "started_at = EXCLUDED.started_at, "
+        "since = CASE WHEN %s THEN EXCLUDED.since ELSE s.since END RETURNING s.started_at",
+        (root, reason, set_by, replaced_by, source_corrected, anew),
     )
     assert row is not None
     return cast(datetime, row["started_at"])
@@ -59,8 +62,8 @@ def finish(tx: Transaction, root: str, *, started_at: datetime | None) -> None:
 
 
 def unfinished(tx: Transaction) -> list[UnfinishedSearch]:
-    """Every search that has not ended while its rows are in force, oldest first. One whose block an
-    operator lifted is left out: the lift named it."""
+    """Every search that has not ended while its rows are in force, oldest first. A lift names those
+    of its dataset and ends them."""
     return _read(
         tx,
         "s.source_corrected OR EXISTS (SELECT 1 FROM datasets.dataset_block b "

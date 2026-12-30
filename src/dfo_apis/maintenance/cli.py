@@ -32,9 +32,10 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown VERSION --reason TEXT --serving COMMIT --rows=ROWS... [--dry-run] [--matches CODE]
-[--unread withdraw:CODE|leave:CODE] [--source-corrected] [--replaced-by cv_...] [--by NAME] [--again]
-[--accept-unnamed N] [--withdraw-live-slots] [--accept-other-image] [--time-limit SECONDS]` runs by
-hand (`dfo_apis.maintenance.takedown_command`, `dfo_apis.datasets.serving.builds.takedown`). A
+[--unread withdraw:CODE|leave:CODE] [--accept-public CODE] [--source-corrected]
+[--replaced-by cv_...] [--by NAME] [--again] [--accept-unnamed N] [--withdraw-live-slots]
+[--accept-other-image] [--time-limit SECONDS]` runs by hand
+(`dfo_apis.maintenance.takedown_command`, `dfo_apis.datasets.serving.builds.takedown`). A
 withdrawal is of source rows. `VERSION`, a `cv_` or a `DATASET@VERSION` of version 1, is a version
 that shows them, and each `--rows` names some of them, as
 `variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID`, of which only `variable` is required. A row
@@ -51,13 +52,18 @@ version that can have one (`versions.storage.matching_versions`), names each tha
 gives the code of their list, a count and a digest, which the dry run prints in the command. A
 search that finds another list closes none of it. One whose rows cannot be read is on a
 `datasets_takedown_unread` line, and `--unread` says whether to close or leave those, with the code
-of their list. A match that is the replacement, or that the replacement is made from, stays public,
-and `left_public` on its line says so. `matches_revoked_before` has the v1 versions with the rows
-that an earlier takedown revoked: this one becomes a cause of each too.
+of their list. A `--replaced-by` that has one of the rows itself is refused. A match that the
+replacement is made from stays public, and so does a version that cannot be compared when it is the
+replacement or the replacement is made from it, each with `left_public` on its line.
+`left_public_for_replacement` lists those with all that is made from them. The run exits 4 and
+its search stays open until `--accept-public` gives the code of that list. `matches_revoked_before`
+has the v1 versions with the rows that an earlier takedown revoked: this one becomes a cause of each
+too.
 
 The run records that its search began (`datasets.takedown_search`), and deletes that when nothing is
 left to decide. While the row stays, `recover` names the takedown on a
-`datasets_takedown_searches_unfinished` line, and a lift of the block warns (`search_unfinished`).
+`datasets_takedown_searches_unfinished` line. A lift of the block warns (`search_unfinished`) and
+ends the search.
 
 The first run for a version is refused without `--rows`, and when a `--rows` matches no row of the
 version, as one with a mistyped id. A repeat can leave them out. Those it
@@ -1309,6 +1315,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="withdraw:CODE | leave:CODE",
         help="what to do with the versions whose rows cannot be compared, once you have read them; "
         "`next` has the CODE of their list",
+    )
+    takedown.add_argument(
+        "--accept-public",
+        type=approval,
+        metavar="CODE",
+        help="leave the versions of `left_public_for_replacement` public, once you have checked the "
+        "figures of each; `next` has the CODE of their list",
     )
     takedown.add_argument(
         "--withdraw-live-slots",

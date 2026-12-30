@@ -33,6 +33,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     closing_with,
     content_version,
     finish_search,
+    kept_public,
     lift_block,
     planned_matches,
     planned_takedown,
@@ -42,7 +43,12 @@ from dfo_apis.datasets.serving.builds.takedown import (
     withdraw_matches,
 )
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
-from dfo_apis.datasets.versions.storage.matching_versions import Matches, find_matches, unmatched
+from dfo_apis.datasets.versions.storage.matching_versions import (
+    Matches,
+    find_matches,
+    row_of,
+    unmatched,
+)
 from dfo_apis.datasets.versions.storage.withheld_inputs import BaseVersion, bases_under
 from dfo_apis.maintenance.edge import (
     EdgePurge,
@@ -85,6 +91,7 @@ from dfo_apis.stores.database import (
     dataset_blocks,
     ops_proofs,
     takedown_causes,
+    v2_versions,
     withheld_rows,
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
@@ -391,8 +398,9 @@ def lift_block_command(
         **(
             {
                 "search_unfinished_action": "other stored versions can still show the rows of these "
-                "takedowns, and a repeat after the lift closes none of them: finish each first with "
-                "its `admin takedown` command, which `recover` gives"
+                "takedowns, and the lift ends the search for them: finish each first with its `admin "
+                "takedown` command, which `recover` gives until the lift. After it, take down each "
+                "version that is still wrong by its name"
             }
             if lifted.unfinished_searches
             else {}
@@ -501,7 +509,8 @@ def _inputs_fields(found: ops_proofs.ComputedFrom | None) -> dict[str, object]:
 @dataclass(frozen=True)
 class _Run:
     """What an operator gave a takedown of `version`. `matches` approves the versions the search may
-    close (`approval_of`), and `on_unread` says what to do with those whose rows cannot be compared."""
+    close (`approval_of`), `on_unread` says what to do with those whose rows cannot be compared, and
+    `accept_public` approves the list of those that stay public for the replacement."""
 
     version: str
     reason: str
@@ -514,6 +523,7 @@ class _Run:
     accept_unnamed: int
     matches: str | None
     on_unread: OnUnread | None
+    accept_public: str | None
     withdraw_live_slots: bool
     time_limit: int
     index: CodeIndex | None
@@ -536,6 +546,7 @@ class _Run:
             "accept_unnamed": self.accept_unnamed,
             "matches": self.matches if version is None else None,
             "unread": None if self.on_unread is None or version else str(self.on_unread),
+            "accept_public": self.accept_public if version is None else None,
             "withdraw_live_slots": self.withdraw_live_slots,
             "time_limit": None
             if self.time_limit == TAKEDOWN_TIME_LIMIT.total_seconds()
@@ -560,6 +571,7 @@ def takedown_command(
     accept_unnamed: int = 0,
     matches: str | None = None,
     unread: OnUnread | None = None,
+    accept_public: str | None = None,
     withdraw_live_slots: bool = False,
     time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
 ) -> int:
@@ -571,8 +583,12 @@ def takedown_command(
     version, as a mistyped id does. A repeat can leave them out, and gives others by naming them. The
     search names each version it found on a `datasets_takedown_match` line, and each it could not
     compare on a `datasets_takedown_unread` one. It closes those it found when `matches` is the code of
-    their list (`approval_of`), and those it could not compare when `unread` says so of theirs. One
-    that would close the replacement with it stays public, which its line says.
+    their list (`approval_of`), and those it could not compare when `unread` says so of theirs.
+
+    A replacement that has one of the rows itself is refused. A match, or a version that could not be
+    compared, stays public when the replacement is made from it or is it, with all that is made from
+    it. The run is unfinished until `accept_public` is the code of that list,
+    `left_public_for_replacement`.
 
     With `dry_run` it writes nothing to a store and one `datasets_takedown_planned` line. A run
     writes one `datasets_version_taken_down` line, and `datasets_takedown_unfinished` after it when
@@ -606,6 +622,7 @@ def takedown_command(
         accept_unnamed=accept_unnamed,
         matches=matches,
         on_unread=unread,
+        accept_public=accept_public,
         withdraw_live_slots=withdraw_live_slots,
         time_limit=time_limit,
         index=None if release is None else release.views.code_index,
@@ -620,7 +637,10 @@ def takedown_command(
         )
         store = LiveDatasetStore(connections=shared_pool())
         if analysis:
-            return _refuse_analysis(store, run)
+            try:
+                return _refuse_analysis(store, run)
+            finally:
+                close_shared_pool()
         artifacts = _live_artifacts(store, MaintenanceSettings())
     except (ValidationError, EdgePurgeFailed, ValueError) as exc:
         close_shared_pool()
@@ -715,6 +735,31 @@ def _check_rows(
         )
 
 
+def _check_replacement(
+    store: DatasetStore, artifacts: LiveArtifactStore, run: _Run, plan: Takedown
+) -> None:
+    """Refuse a public replacement that has one of the rows, since readers of the version would be
+    sent to the wrong figure.
+
+    Raises:
+        TakedownRefused: It has one.
+    """
+    if run.replaced_by is None or not plan.searches or not plan.rows:
+        return
+    with store.transaction() as tx:
+        if takedown_causes.closed(tx, [run.replaced_by]):
+            return
+        better = v2_versions.get_version(tx, run.replaced_by)
+    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
+    if better is None or not (row := row_of(better, plan.rows, reads=reads, index=run.index)):
+        return
+    raise TakedownRefused(
+        f"the replacement {run.replaced_by} has a row that this takedown withdraws, "
+        f"{_rows_option(row)!r}: take it down first by its name. The first run for "
+        f"{run.version} can name another replacement, and a repeat has to keep its own"
+    )
+
+
 def _said_of_rows(bases: Iterable[BaseVersion]) -> str:
     """The variables and sources of a version, as its record names them."""
     traces = [each.trace for each in bases]
@@ -729,7 +774,8 @@ def _said_of_rows(bases: Iterable[BaseVersion]) -> str:
 class _Search(NamedTuple):
     """The versions a run may close for their rows, `closing`, among those the search `found`, and
     what it leaves, with the steps for it. `causes` are the v1 pairs revoked before that get this
-    takedown's cause too. `left_public` are those that would close the replacement with them.
+    takedown's cause too. `left_public` are those that would close the replacement with them, and
+    `kept` all that stays public for it: those and what is made from them.
     `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet."""
 
     found: Matches
@@ -738,28 +784,36 @@ class _Search(NamedTuple):
     steps: Sequence[str] = ()
     causes: Set[tuple[str, str]] = frozenset()
     left_public: Set[VersionReference] = frozenset()
+    kept: Set[VersionReference] = frozenset()
     closed_unread: Set[tuple[str, str]] = frozenset()
 
     @property
+    def matches(self) -> Set[VersionReference]:
+        """The versions found that `--matches` approves for closing."""
+        return self.found.found.keys() - self.left_public
+
+    @property
     def unread(self) -> Set[VersionReference]:
-        return self.found.unread.keys() | self.closed_unread
+        """The versions that `--unread` settles."""
+        return (self.found.unread.keys() - self.left_public) | self.closed_unread
 
     @property
     def would_close(self) -> Set[VersionReference]:
         """What the run closes once the operator approves what it found."""
-        return (self.found.found.keys() - self.left_public) | self.closing
+        return self.matches | self.closing
 
-    @property
-    def fields(self) -> dict[str, object]:
+    def fields(self, reached: Set[VersionReference]) -> dict[str, object]:
+        """What the line of a run says of its search, `reached` being all that it closes."""
         return {
             "matches": len(self.found.found),
-            "versions_unread": len(self.unread),
+            "versions_unread": len(self.found.unread) + len(self.closed_unread),
             "approvals": {
-                "matches": _approval(self.found.found),
+                "matches": _approval(self.matches),
                 "unread": _approval(self.unread),
+                "left_public": _approval(self.kept),
             },
             "versions_compared": self.found.compared,
-            "left_public_for_replacement": sorted(map(_name, self.left_public)),
+            "left_public_for_replacement": sorted(map(_name, self.kept - reached)),
             "matches_revoked_before": sorted(map(_name, self.found.closed)),
         }
 
@@ -836,15 +890,18 @@ def _search(
                 "wrong, add --again to `command`, which blocks the dataset again"
             )
         return _Search(found, closing, not_done, steps, left_public=left_public)
-    code, unread_code = _approval(found.found), _approval(unread)
+    matches = found.found.keys() - left_public
+    kept = kept_public(store, left_public, closing=matches, closed=plan.references)
+    unread = unread.keys() - left_public
+    count, code, unread_code = len(matches), _approval(matches), _approval(unread)
     if count and run.matches == code:
-        closing |= found.found.keys() - left_public
+        closing |= matches
     elif count:
         given = "" if run.matches is None else ", and --matches approves another list"
         not_done.append(NotDone(f"{count} versions that hold these rows are public{given}"))
         steps.append(
             "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
-            "closes them. If one is sound, name fewer rows, since its places, periods or source tell "
+            "closes those with no `left_public`. If one is sound, name fewer rows, since its places, periods or source tell "
             "them apart: once a run has put rows in force, add --again to --rows, which replaces them"
         )
     if unread and run.on_unread is not None and run.on_unread.approval == unread_code:
@@ -861,6 +918,20 @@ def _search(
             f"--unread=withdraw:{unread_code} to close them all, or --unread=leave:{unread_code} to "
             "leave them as they are"
         )
+    if kept and run.accept_public != (kept_code := _approval(kept)):
+        given = "" if run.accept_public is None else ", and --accept-public approves another list"
+        not_done.append(
+            NotDone(
+                f"{len(kept)} versions that can show these rows stay public for the replacement "
+                f"{run.replaced_by}{given}"
+            )
+        )
+        steps.append(
+            "check the figures of each version of `left_public_for_replacement`, which the run "
+            "leaves public because it is the replacement, or is made from the same version as it. "
+            "If one is wrong, take it down by its name, then repeat `command`. If none is, add "
+            f"--accept-public={kept_code} to leave them public"
+        )
     return _Search(
         found,
         closing,
@@ -868,6 +939,7 @@ def _search(
         steps,
         causes=causes,
         left_public=left_public,
+        kept=kept,
         closed_unread=closed_unread,
     )
 
@@ -932,6 +1004,7 @@ def _take_down(
         again=run.again,
     )
     _check_rows(store, artifacts, run, plan)
+    _check_replacement(store, artifacts, run, plan)
     with store.transaction() as tx:
         earlier = {_reference(each) for each in takedown_causes.closed_by(tx, run.version)}
     if dry_run:
@@ -960,6 +1033,8 @@ def _take_down(
     search: _Search | None = None
     try:
         search = _search(store, artifacts, run, outcome)
+        # `_repeat` leaves out the causes that are recorded, which none is yet.
+        causes, search = search.causes, search._replace(causes=frozenset())
         planned = planned_matches(store, run.version, search.closing)
         refusal = _slots_refusal(run, _slots(store, planned.versions))
         if refusal is not None:
@@ -976,10 +1051,9 @@ def _take_down(
                 source_corrected=run.source_corrected,
                 time_limit=run.limit,
             )
-            if outcome.searches and search.causes:
-                record_matches(
-                    store, outcome, search.causes, withdrawn_by=run.by, time_limit=run.limit
-                )
+            if outcome.searches and causes:
+                record_matches(store, outcome, causes, withdrawn_by=run.by, time_limit=run.limit)
+                search = search._replace(causes=causes)
             if not search.not_done:
                 finish_search(store, outcome)
     except Exception as exc:
@@ -1078,7 +1152,7 @@ def _plan(
         **_rows_fields(plan),
         versions=plan.versions,
         would_revoke=[pair_name(each) for each in plan.revoked],
-        **search.fields,
+        **search.fields(reached),
         versions_with_matches=sorted(_name(each) for each in found.references - known),
         **_blocks_fields(plan),
         reason_is_public=_REASON_IS_PUBLIC,
@@ -1087,7 +1161,11 @@ def _plan(
         **reports.fields,
         not_closed=open_.states,
         next=[*search.steps, *open_.steps, *reports.shares.steps] or ["run `command`"],
-        command=run.command(matches=_approval(search.found.found)),
+        command=run.command(
+            matches=_approval(search.matches),
+            unread=str(run.on_unread) if _settles(run, search) else None,
+            accept_public=run.accept_public if _accepts(run, search) else None,
+        ),
     )
     return status
 
@@ -1202,7 +1280,7 @@ def _finish(
         already_withdrawn=outcome.already,
         revoked_pairs=[pair_name(each) for each in outcome.revoked],
         already_revoked=[pair_name(each) for each in outcome.already_revoked],
-        **({} if search is None else search.fields),
+        **({} if search is None else search.fields(reached)),
         not_closed=open_.states,
         stale_datasets=outcome.stale,
         **_blocks_fields(outcome),
@@ -1233,12 +1311,24 @@ def _repeat(run: _Run, search: _Search | None, reached: Set[VersionReference]) -
     if search is None:
         return run.command(again=None)
     given, code = run.on_unread, _approval(search.unread - reached - search.causes)
-    kept = given is not None and given.approval == _approval(search.unread)
     return run.command(
         again=None,
-        matches=_approval(search.found.found.keys() - reached),
-        unread=str(given._replace(approval=code)) if given and kept and code else None,
+        matches=_approval(search.matches - reached),
+        unread=str(given._replace(approval=code))
+        if given and code and _settles(run, search)
+        else None,
+        accept_public=_approval(search.kept - reached) if _accepts(run, search) else None,
     )
+
+
+def _settles(run: _Run, search: _Search) -> bool:
+    """Whether `--unread` is for the list that the search found."""
+    return run.on_unread is not None and run.on_unread.approval == _approval(search.unread)
+
+
+def _accepts(run: _Run, search: _Search) -> bool:
+    """Whether `--accept-public` is for the list that the search found."""
+    return run.accept_public is not None and run.accept_public == _approval(search.kept)
 
 
 def _settle_components(

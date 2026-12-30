@@ -6,6 +6,7 @@ Kenya in 2015 and 2016, and the figure of 2016 is the wrong one."""
 from __future__ import annotations
 
 import json
+import shlex
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
@@ -337,33 +338,116 @@ def test_a_v1_version_is_read_when_the_v2_one_it_is_bound_to_expired(
     assert _found(take_down(root, dry_run=True)[1]) == {f"{old}@{_V1}"}
 
 
-@pytest.mark.parametrize("path", ["is the match", "is made from it"])
-def test_a_match_that_would_close_the_replacement_is_named_and_left(
-    store, jobs, buckets, build, take_down, path
+def test_a_replacement_that_has_the_wrong_row_is_refused_before_anything_is_written(
+    store, build, take_down
 ):
-    """It needs the operator's approval as every match does, and the other matches close."""
+    """Readers of the version withdrawn would be sent to the same wrong figure."""
+    root, better = build().result_version, build(_window(2016, 2016)).result_version
+
+    for options in ({"dry_run": True}, {}, {"matches": 1}):
+        status, lines = take_down(root, better, **options)
+        assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
+        assert f"the replacement {better} has a row that this takedown withdraws" in str(
+            lines[-1]["error"]
+        )
+    assert _closed(store, root, better) == set()
+    assert _unfinished(store) == []
+
+
+def test_a_repeat_whose_added_row_is_in_the_replacement_is_refused(store, build, take_down):
+    root, better = build().result_version, build(_window(2015, 2015)).result_version
+    assert take_down(root, better)[0] == 0
+
+    status, lines = take_down(root, better, rows=(named_rows(f"variable={_STAT_VAR}"),))
+    assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
+    # The row was not added, and a repeat goes on as before.
+    assert take_down(root, better, rows=())[0] == 0
+
+
+def _computed_from(store, jobs, buckets, version: str, name: str, year: int) -> str:
+    computed = register_definition(build_deps(store), window=_window(year, year))
+    _publish(store, jobs, buckets, computed, name, inputs={"x": version})
+    return name
+
+
+def test_what_stays_public_for_the_replacement_waits_for_its_own_approval(
+    store, jobs, buckets, build, take_down
+):
+    """The replacement and another version are computed from a match. The three stay public, and no
+    other option settles them."""
     root, match = build().result_version, build(_window(2016, 2016)).result_version
     other = build(_window(2015, 2016)).result_version
-    better = match
-    if path == "is made from it":
-        better = _DERIVED
-        computed = register_definition(build_deps(store), window=_window(2001, 2001))
-        _publish(store, jobs, buckets, computed, better, inputs={"x": match})
+    better = _computed_from(store, jobs, buckets, match, _DERIVED, 2001)
+    sibling = _computed_from(store, jobs, buckets, match, "cv_" + "e" * 32, 2002)
+    everything = (root, match, other, better, sibling)
+    kept = sorted([match, better, sibling])
 
-    for options in ({"dry_run": True}, {}):
-        status, lines = take_down(root, better, **options)
-        noted = {each["match"] for each in _lines(lines, "takedown_match") if "left_public" in each}
-        assert (status, _found(lines), noted) == (4, {match, other}, {match})
-    assert _closed(store, root, match, other, better) == {root}
+    status, lines = take_down(root, better, dry_run=True)
+    noted = {each["match"] for each in _lines(lines, "takedown_match") if "left_public" in each}
+    plan = lines[-1]
+    assert (status, _found(lines), noted) == (4, {match, other}, {match})
+    assert plan["left_public_for_replacement"] == kept
+    assert plan["versions_with_matches"] == [other]
+    codes = plan["approvals"]
+    assert codes["left_public"].startswith("3-") and codes["matches"].startswith("1-")
+    assert "--accept-public" not in plan["command"]
+    assert any(f"--accept-public={codes['left_public']}" in each for each in plan["next"])
 
-    assert take_down(root, better, matches=2)[0] == 0
-    assert _closed(store, root, match, other, better) == {root, other}
+    # The match that has nothing to do with the replacement closes, and the search stays open.
+    for given in (None, "3-00000000"):
+        status, lines = take_down(root, better, matches=codes["matches"], accept_public=given)
+        assert (status, _closed(store, *everything)) == (4, {root, other})
+        assert lines[-2]["left_public_for_replacement"] == kept
+        assert lines[-2]["state"] == "unfinished"
+        assert "--accept-public" not in lines[-1]["command"]
+        assert "--matches" not in lines[-1]["command"]
+        assert _unfinished(store) == [root]
+
+    status, lines = take_down(root, better, accept_public=codes["left_public"])
+    assert (status, lines[-1]["left_public_for_replacement"]) == (0, kept)
     assert _unfinished(store) == []
+    # The approval is of one run, and a repeat asks again.
+    assert take_down(root, better)[0] == 4
 
     # Once the match is taken down by its name, a repeat finds nothing.
     assert take_down(match)[0] == 0
+    assert _closed(store, *everything) == set(everything)
     status, lines = take_down(root, better)
-    assert (status, _found(lines)) == (0, set())
+    assert (status, _found(lines), _unfinished(store)) == (0, set(), [])
+
+
+def test_an_approval_of_what_stays_public_covers_no_version_made_since(
+    store, jobs, buckets, build, take_down
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    better = _computed_from(store, jobs, buckets, match, _DERIVED, 2001)
+    code = take_down(root, better, dry_run=True)[1][-1]["approvals"]["left_public"]
+    since = _computed_from(store, jobs, buckets, match, "cv_" + "e" * 32, 2002)
+
+    status, lines = take_down(root, better, accept_public=code)
+    assert status == 4
+    assert since in lines[-2]["left_public_for_replacement"]
+    assert "--accept-public approves another list" in " ".join(lines[-1]["not_done"])
+
+
+@pytest.mark.parametrize("given", [None, "withdraw", "leave"])
+def test_a_replacement_that_cannot_be_compared_waits_for_its_own_approval(
+    store, buckets, build, take_down, given
+):
+    root, better = build().result_version, build(_window(2015, 2015)).result_version
+    for name in buckets[Tier.working].names(f"{better}/"):
+        buckets[Tier.working].delete(name)
+
+    status, lines = take_down(root, better, unread=given)
+    assert (status, set(_unread(lines))) == (4, {better})
+    [line] = _lines(lines, "version_taken_down")
+    assert line["left_public_for_replacement"] == [better]
+    assert line["approvals"]["unread"] is None
+    assert (_closed(store, root, better), _unfinished(store)) == ({root}, [root])
+
+    code = line["approvals"]["left_public"]
+    assert take_down(root, better, accept_public=code)[0] == 0
+    assert (_closed(store, better), _unfinished(store)) == (set(), [])
 
 
 def test_a_revoked_pair_brings_no_public_version(store, buckets, build, take_down, lift):
@@ -654,6 +738,106 @@ def test_matches_that_nobody_approved_keep_the_search_open(store, build, take_do
     _, line = lift(_dataset_of(root), "--apply")
     assert line["search_unfinished"] == [root]
     assert _unfinished(store) == []
+
+
+def test_a_lift_ends_the_search_of_a_takedown_whose_source_was_corrected(
+    store, build, take_down, lift
+):
+    """Its blocks were lifted at once. Issued again, the version cannot be taken down by a repeat, so
+    `recover` would name a command that is always refused."""
+    root = build().result_version
+    build(_window(2016, 2016))
+    assert take_down(root, source_corrected=True)[0] == 4
+    assert _unfinished(store) == [root]
+
+    dataset, reissue = _dataset_of(root), f"--reissue={root}"
+    _, line = lift(dataset, reissue)
+    assert (line["search_unfinished"], line["severity"]) == ([root], "WARNING")
+    assert _unfinished(store) == [root]
+
+    assert lift(dataset, "--apply", reissue)[1]["search_unfinished"] == [root]
+    assert build(dataset=dataset).result_version == root
+    assert _unfinished(store) == []
+
+
+def test_a_lift_with_nothing_else_to_do_ends_a_search(store, build, take_down, lift):
+    """This closes a search whose matches the operator found sound."""
+    root = build().result_version
+    build(_window(2016, 2016))
+    assert take_down(root, source_corrected=True)[0] == 4
+
+    status, line = lift(_dataset_of(root), "--apply")
+    assert (status, line["search_unfinished"], _unfinished(store)) == (0, [root], [])
+    assert _closed(store, root) == {root}
+    assert lift(_dataset_of(root), "--apply")[0] == 1
+
+
+def test_a_lift_ends_a_search_that_a_repeat_called_corrected(store, build, take_down, lift):
+    root = build().result_version
+    build(_window(2016, 2016))
+    take_down(root)
+    take_down(root, rows=(), source_corrected=True)
+    assert _unfinished(store) == [root]
+
+    assert lift(_dataset_of(root), "--apply")[1]["search_unfinished"] == [root]
+    assert _unfinished(store) == []
+
+
+def test_a_takedown_that_begins_again_is_not_overdue_at_once(store, build, take_down):
+    root = build().result_version
+    build(_window(2016, 2016))
+    take_down(root)
+    _sql("UPDATE datasets.takedown_search SET since = now() - interval '40 days'")
+
+    take_down(root, rows=())
+    assert [each.overdue for each in upkeep.unfinished_searches(store)] == [True]
+    take_down(root, rows=(), again=True)
+    assert [each.overdue for each in upkeep.unfinished_searches(store)] == [False]
+
+
+def test_the_command_after_a_failure_approves_the_pairs_not_yet_recorded(
+    store, buckets, build, take_down, monkeypatch
+):
+    """A public version and a revoked pair cannot be compared, and closing them fails."""
+    root, unread = build().result_version, build(_window(2016, 2016)).result_version
+    old = _bind(store, buckets, None, revoked=True)
+    for prefix in (f"{unread}/", "sha256:"):
+        for name in buckets[Tier.working].names(prefix):
+            buckets[Tier.working].delete(name)
+
+    def broken(*args, **options):
+        raise ConnectionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(takedown_command, "withdraw_matches", broken)
+        status, lines = take_down(root, unread="withdraw")
+    assert (status, set(_unread(lines))) == (1, {unread, f"{old}@{_V1}"})
+
+    command = shlex.split(lines[-1]["command"])
+    [code] = [each.removeprefix("--unread=") for each in command if each.startswith("--unread=")]
+    assert take_down(root, unread=takedown_command.on_unread(code))[0] == 0
+    assert {unread, f"{old}@{_V1}"} <= _caused_by(store, root)
+
+
+def test_a_dry_run_repeats_no_outdated_approval(store, buckets, build, take_down):
+    root, unread = build().result_version, build(_window(2016, 2016)).result_version
+    for name in buckets[Tier.working].names(f"{unread}/"):
+        buckets[Tier.working].delete(name)
+
+    old = takedown_command.on_unread("leave:5-00000000")
+    _, lines = take_down(root, dry_run=True, unread=old, accept_public="5-00000000")
+    assert "--unread" not in lines[-1]["command"]
+    assert "--accept-public" not in lines[-1]["command"]
+    current = old._replace(approval=lines[-1]["approvals"]["unread"])
+    _, lines = take_down(root, dry_run=True, unread=current)
+    assert f"--unread={current}" in lines[-1]["command"]
+
+
+def test_a_refused_analysis_closes_the_shared_pool(take_down, monkeypatch):
+    closed: list[bool] = []
+    monkeypatch.setattr(takedown_command, "close_shared_pool", lambda: closed.append(True))
+    assert take_down(f"ops_{'a' * 16}@ocv_{'b' * 16}")[0] == 1
+    assert closed
 
 
 def test_an_analysis_shown_brings_the_expired_version_it_was_computed_from(

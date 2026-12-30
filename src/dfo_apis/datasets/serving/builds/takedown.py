@@ -506,6 +506,25 @@ def closing_with(
         return {each for each in matches if version_id in _closure(tx, [each]).versions}
 
 
+def kept_public(
+    store: DatasetStore,
+    left_public: Collection[VersionReference],
+    *,
+    closing: Collection[VersionReference],
+    closed: Set[VersionReference],
+) -> set[VersionReference]:
+    """The public versions that stay so because `left_public` do: those, and all that is made from
+    them. What closes with one of `closing` is left out, and so is `closed`, which the takedown of
+    the version named closes."""
+    if not left_public:
+        return set()
+    with store.transaction() as tx:
+        kept, gone = _closure(tx, left_public), _closure(tx, closing)
+        left = {*kept.versions, *kept.pairs} - {*gone.versions, *gone.pairs} - closed
+        withdrawn = takedown_causes.closed(tx, set(map(_name, left)))
+    return {each for each in left if _name(each) not in withdrawn}
+
+
 def record_matches(
     store: DatasetStore,
     outcome: Takedown,
@@ -614,6 +633,7 @@ def take_down(
                 set_by=withdrawn_by,
                 replaced_by=replaced_by,
                 source_corrected=source_corrected,
+                anew=again or outcome.first,
             )
             if outcome.replaced_rows or outcome.rows:
                 withheld_rows.replace_rows(tx, version, outcome.rows, set_by=withdrawn_by)
@@ -907,8 +927,8 @@ class LiftedBlock:
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `blocked_by` has, for each freed id that a block still
     keeps closed, the datasets blocked, such as that of another version that closed it.
-    `unfinished_searches` are the versions named by the lifted blocks whose takedown has not finished
-    with the other versions that have its rows.
+    `unfinished_searches` are the versions of the dataset whose takedown has not finished with the
+    other versions that have its rows. The lift ends the search of each one that no block keeps.
     `figures` is what withholds the figures once the lift is done."""
 
     blocks: list[DatasetBlock]
@@ -947,7 +967,8 @@ def lift_block(
     The withdrawals stay, and the lift frees ids that the next build may issue again. An id made
     from a version taken down is free once every block of that version is lifted. One that was
     named in a takedown, or that holds the same rows, is freed only when `reissue` names it, by its
-    `cv_` or as `DATASET@VERSION`, which works after the blocks are lifted too. It takes the
+    `cv_` or as `DATASET@VERSION`, which works after the blocks are lifted too. It ends the search of
+    each takedown that no block keeps, one with `source_corrected` too, and names it. It takes the
     retention lock shared, so it commits wholly before a takedown or after it.
 
     Raises:
@@ -986,7 +1007,8 @@ def lift_block(
             figures = _figures_withheld(
                 tx, {dataset_id, *also, *(block.dataset_id for block in (*every, *derived))}
             )
-            if not own and not reissue and freed.keys() == before.keys():
+            searches = [each.root for each in takedown_searches.unfinished_of(tx, roots)]
+            if not (own or reissue or searches) and freed.keys() == before.keys():
                 raise NotBlocked(
                     f"{dataset_id} has no block"
                     if not every
@@ -1016,10 +1038,12 @@ def lift_block(
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
                 figures=figures,
-                unfinished_searches=[
-                    each.root for each in takedown_searches.unfinished_of(tx, _root_names(own))
-                ],
+                unfinished_searches=searches,
             )
+            # A repeat closes no match after a lift, and none is accepted for a root that is free.
+            for root in searches:
+                if root in freed or not takedown_causes.root_blocked(tx, root):
+                    takedown_searches.finish(tx, root, started_at=None)
             if not apply:
                 raise _DryRun
     except _DryRun:
