@@ -24,6 +24,8 @@ import json
 from dataclasses import dataclass
 from datetime import date
 
+from dfo_data_tools.platform.wire import json_text
+
 _DIGEST_CHARS = 16
 
 # The revision of the relations' sort keys. Revision 2 orders a code system's uncoded rows after
@@ -92,7 +94,7 @@ def decode(cursor: str, binding: Binding) -> Position:
     """
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
-        payload = json.loads(raw)
+        payload = json_text.loads(raw)
     except (binascii.Error, UnicodeDecodeError, ValueError):
         raise CursorInvalid("the cursor does not decode") from None
     if not isinstance(payload, dict):

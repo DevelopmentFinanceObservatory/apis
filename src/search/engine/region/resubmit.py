@@ -223,16 +223,9 @@ def resolve_spec_resubmit(
             )
     except EngineInputError as exc:
         pointer = _nested_identity_pointer(exc.pointer)
-        if pointer == exc.pointer:
+        if pointer is None or pointer == exc.pointer:
             raise
-        raise EngineInputError(
-            str(exc),
-            code=exc.code,
-            status=exc.status,
-            pointer=pointer,
-            alternatives=exc.alternatives,
-            cause=exc.cause,
-        ) from exc
+        raise exc.at_pointer(pointer) from exc
     result = with_un_unavailable_warning(result, un_blocked)
     # A read the promote swallowed marks the part degraded, so no cache stores it.
     return stating_lost_reads(result, lost)

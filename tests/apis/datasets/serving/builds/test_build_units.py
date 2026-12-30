@@ -492,6 +492,17 @@ class TestJobProgress:
 
         assert {write["rows_written"] for write in store.writes} == {0}
 
+    def test_a_writer_started_again_after_a_stop_renews_the_lease(self):
+        store = _ProgressStore(owns=True)
+        progress = JobProgress(job=_job(), job_store=store, interval=0.01, memory=lambda: 0.0)  # ty: ignore[invalid-argument-type]
+
+        with progress.writing():
+            progress.stop()
+            stopped = len(store.writes)
+            progress.start()
+            while len(store.writes) < stopped + 3:
+                time.sleep(0.005)
+
 
 class TestJobProblem:
     def test_a_classified_refusal_keeps_its_status_code_and_cause(self):
@@ -584,6 +595,7 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     )
     monkeypatch.setattr(v2_jobs, "ceiling_problem", lambda _estimate: None)
     monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
+    monkeypatch.setattr(v2_jobs, "_check_due", lambda *_, **__: False)
     monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
     job = SimpleNamespace(

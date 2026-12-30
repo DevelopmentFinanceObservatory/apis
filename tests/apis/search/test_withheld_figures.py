@@ -109,7 +109,7 @@ from tests.apis.search.support._harness import (
     offline_resolve,
 )
 from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
-from tests.apis.search.support._picks import Pick, stated_picks
+from tests.apis.search.support._picks import Pick, named_rows, stated_picks
 from tests.apis.search.test_minted_sources import (
     _coverage,  # noqa: F401  # fixture
     _extender_release,  # noqa: F401  # fixture
@@ -555,6 +555,22 @@ def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> Non
         assert rows == [bare if source is row else source for source in before.sources]
     assert after == before.model_copy(update={"sources": after.sources})
     assert first.response.rendered_sentence == response.rendered_sentence
+
+    # A named row of a variable the answer does not serve can be in every other source.
+    named = named_rows(served=before.spec.resolved.served_variables or ())
+
+    async def beside_a_row() -> list[Event]:
+        return [event async for event in withholding(_replay(events), _Reader((), rows=named))]
+
+    answered, relisted = asyncio.run(beside_a_row())
+    assert isinstance(answered, ResponseEvent) and isinstance(relisted, FacetOptionsEvent)
+    (held,) = answered.response.parts
+    assert isinstance(held, DefinitePart) and relisted.sources is not None
+    assert held.spec.resolved.headline == before.spec.resolved.headline
+    for rows in (held.sources, relisted.sources[0].sources):
+        assert [r.key for r in rows if r.years] == [
+            r.key for r in before.sources if r.years and r.current
+        ]
     with edit_checks.unchecked():
         answer = project(first.response, context=CONTEXT)
         assert answer == project(response, context=CONTEXT)
@@ -607,9 +623,14 @@ def _beside(part: Part) -> dict[str, set[tuple[str, str]]]:
     return {key: numbers for key, numbers in found.items() if numbers and key not in answering}
 
 
+_ANY_PLACE = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/unlisted")})
+"""A named row that every dataset can have whose variables are not known."""
+
+
 def test_a_recorded_part_states_nothing_of_another_dataset_that_is_withdrawn() -> None:
     """Every dataset a recorded part names beside its own is withdrawn in turn. Its years and
-    counts go, and those of the other datasets, the part's figures and its sentence stay."""
+    counts go, and those of the other datasets, the part's figures and its sentence stay. Those of
+    every one that can have a named row go too, and a row of another measure takes none."""
     places: Counter[str] = Counter()
     for case, response in RECORDED:
         for index, part in enumerate(response.parts):
@@ -636,6 +657,11 @@ def test_a_recorded_part_states_nothing_of_another_dataset_that_is_withdrawn() -
                         for p, _ in numbers
                     }
                 )
+            headlines = [s.resolved.headline for s in iter_response_specs([part])]
+            for rows, left in ((named_rows(other=True), stated), (_ANY_PLACE, {})):
+                shown = without_others(part, frozenset(), rows=rows)
+                assert _beside(shown) == left, case
+                assert [s.resolved.headline for s in iter_response_specs([shown])] == headlines
     # The recordings hold no derived whole.
     assert places.keys() >= {"source", "component", "measure"}, places
 
@@ -930,6 +956,9 @@ def test_every_number_says_which_dataset_it_was_read_from() -> None:
     assert unnamed == {"Departure.text"}
 
 
+_UNRELATED = frozenset({"spec_" + "f" * 32})
+
+
 def _pick(spec: Spec, pick: Pick) -> Spec:
     """The answer the search door gives when `pick` of `spec` is posted."""
     axis, value = pick
@@ -967,6 +996,40 @@ def test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads
     # A set that cannot be read hides them all.
     (unchecked,) = withhold(_answer_of(part), None).shown.parts
     assert stated_picks(unchecked.spec) == {}
+
+
+@pytest.mark.parametrize("withdrawn", [frozenset(), _UNRELATED], ids=["alone", "with-a-dataset"])
+def test_an_option_loses_its_rows_and_years_where_its_pick_can_have_a_named_row(
+    monkeypatch: pytest.MonkeyPatch, withdrawn: frozenset[str]
+) -> None:
+    """The aid of the United States to Kenya does not serve the row's variable, and a pick of
+    another purpose or provider scope can. The option in force reads the answer itself."""
+    provider._cover(monkeypatch, range(2016, 2024))
+    spec = provider._ask("health aid from the United States to Kenya", time="2015-2020")
+    response = _answer_of(_definite(spec))
+    stated = stated_picks(spec)
+    own = {pick: held for pick, held in stated.items() if _pick(spec, pick).spec_id == spec.spec_id}
+    assert len(own) < len(stated)
+    served = spec.resolved.served_variables or ()
+    usa, gbr, ken = provider._USA, provider._GBR, provider._KEN
+
+    (shown,) = withhold(response, withdrawn, rows=named_rows(usa, ken, served=served)).shown.parts
+    assert isinstance(shown, DefinitePart)
+    assert stated_picks(shown.spec) == own
+    assert shown.spec.resolved.headline == spec.resolved.headline
+    assert shown.warnings == []
+    for rows in (named_rows(gbr, ken, served=served), named_rows(served=served, other=True)):
+        assert withhold(response, withdrawn, rows=rows).shown is response
+
+    # A pick that cannot be compared can have the row, and the part says so.
+    def fail(*_: object) -> bool:
+        raise LookupError("no code index")
+
+    monkeypatch.setattr(withheld_options, "can_have_one", fail)
+    assert withhold(response, frozenset()).shown is response
+    (faulted,) = withhold(response, withdrawn, rows=named_rows(gbr, ken, served=served)).shown.parts
+    assert set(stated_picks(faulted.spec)) <= own.keys()
+    assert [warning.code for warning in faulted.warnings] == ["withdrawal_check_failed"]
 
 
 def _answer_of(part: Part) -> Resolution:
@@ -1238,9 +1301,6 @@ def _failing_at(
     return calls
 
 
-_UNRELATED = frozenset({"spec_" + "f" * 32})
-
-
 def test_an_option_loses_its_years_when_one_id_of_a_switch_cannot_be_worked_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1326,9 +1386,17 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
     )
 
 
-@pytest.mark.parametrize("time", [None, "latest", "2021"], ids=["every-year", "latest", "asked"])
+@pytest.mark.parametrize(
+    ("time", "named_row"),
+    [
+        pytest.param(None, False, id="every-year"),
+        pytest.param("latest", False, id="latest"),
+        pytest.param("2021", False, id="asked"),
+        pytest.param("2021", True, id="named-row"),
+    ],
+)
 def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
-    monkeypatch: pytest.MonkeyPatch, time: str | None
+    monkeypatch: pytest.MonkeyPatch, time: str | None, named_row: bool
 ) -> None:
     """A part that lists each donor says when the official donors' total ends. The total is
     asked for by name, and the dataset served is withdrawn. The year goes from every text."""
@@ -1378,10 +1446,23 @@ def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
         )
         events: list[Event] = [ResponseEvent(response=response), done]
 
-        async def through(events: list[Event] = events) -> list[Event]:
-            return [event async for event in withholding(_replay(events), _Reader({total}))]
+        async def through(held: _Reader, events: list[Event] = events) -> list[Event]:
+            return [event async for event in withholding(_replay(events), held)]
 
-        answer, end = asyncio.run(through())
+        def reader(served: Collection[str]) -> _Reader:
+            if not named_row:
+                return _Reader({total})
+            return _Reader((), rows=named_rows("DACOfficialDonors", whole.ETH, served=served))
+
+        served = part.spec.resolved.served_variables or ()
+        assert served
+        elsewhere = _Reader((), rows=named_rows(whole.FRA, whole.ETH, served=served))
+        answer, end = asyncio.run(through(elsewhere))
+        assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
+        assert end == done
+        assert answer.response.rendered_sentence == response.rendered_sentence
+
+        answer, end = asyncio.run(through(reader(served)))
         assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
         assert isinstance(answer.response, Resolution)
         (shown,) = answer.response.parts
@@ -1436,17 +1517,32 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
             spec_id=spec_id, key=menu.key, options=menu.options, truncated=False
         )
 
-    async def sent(withdrawn: set[str]) -> list[Event]:
+    async def sent(withdrawn: set[str], *rows: WithheldRows) -> list[Event]:
         events: list[Event] = [
             ResponseEvent(response=response),
             event(part.spec.spec_id),
             event(part.spec.spec_id),
             event("spec_" + "0" * 32),
         ]
-        return [e async for e in withholding(_replay(events), _Reader(withdrawn))]
+        return [e async for e in withholding(_replay(events), _Reader(withdrawn, rows=rows))]
 
     asyncio.run(sent(set()))
     assert hashed == []
+    served = part.spec.resolved.served_variables or ()
+    parties = [ref for refs in part.spec.definition.identity.entities.values() for ref in refs]
+    (row,) = named_rows(*parties, served=served)
+    _, *menus = asyncio.run(sent(set(), row))
+    assert hashed == []
+    # The options in force are the answer's own, which does not serve the row's variable.
+    prop = menu.key.property.ref if menu.key.property is not None else ""
+    (slot,) = [s for s in part.spec.definition.identity.slots if s.property == prop]
+    held = {getattr(slot.binding, "ref", None), *getattr(slot.binding, "refs", ())}
+    for shown in menus:
+        assert isinstance(shown, SlotOptionsEvent)
+        stating = {
+            o.value.ref.ref for o in shown.options if o.served_rows is not None and o.value.ref
+        }
+        assert stating <= held
     asyncio.run(sent({"spec_" + "f" * 32}))
     assert len(hashed) == len(set(hashed))
     picked = next(i for i in hashed if i != part.spec.spec_id)
@@ -1494,6 +1590,11 @@ def test_a_place_on_offer_loses_its_years_with_the_dataset_that_binds_it(place: 
     assert option.coverage == CoverageBare(has_data=True)
     other = picks.shown_menu(offered, spec.spec_id, frozenset({"spec_" + "f" * 32}))
     assert (other is offered) == (place is not None)
+    for node, keeps in (("country/UGA", False), ("country/KEN", place is not None)):
+        row = WithheldRows("cv_other", "sv/unlisted", nodes=frozenset({node}))
+        held = picks.shown_menu(offered, spec.spec_id, frozenset(), frozenset({row}))
+        assert (held is offered) == keeps, node
+    assert picks.shown_menu(offered, spec.spec_id, frozenset()) is offered
 
 
 def test_a_field_with_no_ruling_is_not_shown(
