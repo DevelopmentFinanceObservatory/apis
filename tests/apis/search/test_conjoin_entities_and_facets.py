@@ -8,7 +8,6 @@ import asyncio
 import dataclasses
 import functools
 import time
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -52,25 +51,21 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
-from search.engine.enrichment import _reconcile_after_collapse
-from search.engine.entry.multi import _stream_combined_regions
+from search.engine.entry.multi import combined_answer_events
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
-from search.engine.events import FacetOptionsEvent, ResponseEvent
+from search.engine.events import ResponseEvent
 from search.engine.facet_refusals import facet_refusal
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.facet_probe import facet_pins, facet_probe, merge_facet_probes
 from search.engine.region.option_coverage import _facet_options, _maybe_build_facet_options
-from search.engine.region.relaunch import _relaunch_slot_options
 from search.engine.region.result import RegionResult
-from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
@@ -1158,9 +1153,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,
-        stream_option_coverage=False,
         include_option_coverage=True,
-        stream_observations=False,
         include_observations=False,
         include_skills=False,
         skills_index=None,
@@ -1169,7 +1162,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
     )
 
     async def _response():
-        async for event in _stream_combined_regions(
+        async for event in combined_answer_events(
             [r_a, r_b],
             initial_llm_usage=None,
             query="a and b",
@@ -1397,70 +1390,3 @@ def test_collapse_same_shape_merge_outcome_invariant_to_facet_population():
     empty = _merged_what_dcids({}, {})
 
     assert populated == empty == frozenset({"ValA", "ValB"})
-
-
-def test_a_merged_relaunch_judges_options_over_the_merged_probe():
-    """The trailing relaunch of a merged region receives the merged probe, so streamed facet
-    options cover every member's StatVars, as the buffered options do."""
-    seen: list = []
-
-    def _relaunch(spec_id, slot_options, facet_probe=None):
-        seen.append(facet_probe)
-        return None
-
-    r_a = dataclasses.replace(_member("ValA", "sv_a", (), 0), slot_options_relaunch=_relaunch)
-    r_b = _member("ValB", "sv_b", (), 1)
-    effective, _residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
-
-    _reconcile_after_collapse([r_a, r_b], effective)
-
-    assert [probe.sv_dcids for probe in seen] == [("sv_a", "sv_b")]
-    assert dict(seen[0].probe_entities) == {"observationAbout": (_KEN,)}
-
-
-def test_a_merged_relaunch_streams_options_over_every_members_places():
-    """The real relaunch of a where-merge judges its streamed options over the merged probe,
-    not the survivor's own: Kenya carries US dollars and Ethiopia US dollars and yen, so the
-    unit event lists both."""
-    graph = FakeGraph(
-        obs={
-            f"sv_x|{_KEN}": [_unit_facet("unit/USDollar")],
-            "sv_x|country/ETH": [_unit_facet("unit/USDollar"), _unit_facet("unit/Yen")],
-        }
-    )
-    kenya = facet_probe(["sv_x"], {"observationAbout": [_KEN]}, years=None)
-    ethiopia = facet_probe(["sv_x"], {"observationAbout": ["country/ETH"]}, years=None)
-    state = SimpleNamespace(
-        identity_version="spec1",
-        graph=graph,
-        sdmx=None,
-        materialise_graph=None,
-        coverage=SimpleNamespace(index=build_coverage_index([], role_names={})),
-        deadline=None,
-    )
-
-    async def _events():
-        async with scoped_concurrency():
-            return await _relaunch_slot_options(
-                "spec_merged",
-                [],
-                merge_facet_probes([kenya, ethiopia], years=None),
-                state=cast(Any, state),
-                shape_draft=cast(Any, None),
-                bindings=[],
-                entities={},
-                place_dcids=None,
-                entity_options=None,
-                default_facet_probe=kenya,
-                facets_pinned=False,
-                variable_labels=NO_LABELS,
-                open_axes=frozenset(),
-                date_request=None,
-            )
-
-    events, _warnings = asyncio.run(_events())
-    assert [
-        [o.value.ref.ref for o in event.options if o.value.ref is not None]
-        for event in events
-        if isinstance(event, FacetOptionsEvent) and event.axis == "unit"
-    ] == [["unit/USDollar", "unit/Yen"]]

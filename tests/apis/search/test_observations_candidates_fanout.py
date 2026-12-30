@@ -5,14 +5,12 @@ options for each surviving candidate.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import threading
 
 import pytest
 
 import search.engine.region.candidate_collapse as candidate_collapse
 import search.engine.region.candidate_options as candidate_options_module
-import search.engine.region.observations.dispatch as region_dispatch
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -20,7 +18,6 @@ from dfo_data_tools.materialise.reads.graph import (
     GraphReader,
 )
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -181,7 +178,6 @@ def run_candidate_unit(
     unit_text: str | None,
     also_plausible: list[int] | None = None,
     include_option_coverage: bool = False,
-    stream_slot_options: bool = False,
     include_observations: bool = False,
     graph: FakeGraph | None = None,
     materialise_graph: GraphReader | None = None,
@@ -229,7 +225,6 @@ def run_candidate_unit(
             coverage=empty_coverage_snapshot(),
             options=EngineOptions(
                 include_option_coverage=include_option_coverage,
-                stream_slot_options=stream_slot_options,
                 include_observations=include_observations,
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
@@ -366,169 +361,15 @@ def test_candidates_include_option_coverage_populates_facet_options_per_candidat
         assert "unit" in axes
 
 
-def test_candidates_sse_trailing_facet_options_match_buffered_embed():
-    """The SSE task emits the same facet-option axes as the buffered path for
-    each candidate.
-    """
-    buffered = run_candidate_unit(
-        obs=_BOTH_MATCH_USD_OBS,
-        unit_text=None,
+def test_a_lone_survivors_facet_options_include_its_unit():
+    """The collapsed single spec carries unit facet options."""
+    result = run_candidate_unit(
+        obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
+        unit_text="US dollars",
         include_option_coverage=True,
     )
-    assert buffered.status == "candidates"
-    buffered_axes_by_spec = {
-        s.spec_id: {fo.axis for fo in s.resolved.facet_options} for s in buffered.specs
-    }
-    assert all(buffered_axes_by_spec.values())
-
-    async def _run_sse():
-        graph = FakeGraph(
-            nodes=_UNIT_CAND_NODES,
-            detect=_UNIT_CAND_DETECT,
-            resolve={"Kenya": "country/KEN"},
-            obs=_BOTH_MATCH_USD_OBS,
-        )
-        async with scoped_concurrency():
-            result = await resolve_variable(
-                UNIT_CAND_QUERY,
-                identity_version="spec1",
-                entities=["Kenya"],
-                date_request=None,
-                detect_query=UNIT_CAND_QUERY,
-                role_query=UNIT_CAND_QUERY,
-                pac=True,
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=_CandidateUnitBindLLM([1]),
-                base_timing={},
-                unit_text=None,
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                coverage=empty_coverage_snapshot(),
-                options=EngineOptions(stream_slot_options=True),
-            )
-            assert result.slot_options_task is not None
-            events, warns = await result.slot_options_task
-            return result, events, warns
-
-    sse, events, warns = asyncio.run(_run_sse())
-    assert sse.status == "candidates"
-    # SSE never embeds facet_options directly -- the response stays empty,
-    # the trailing task carries it instead.
-    assert all(not s.resolved.facet_options for s in sse.specs)
-    assert not warns
-
-    sse_axes_by_spec: dict[str, set[str]] = {}
-    for ev in events:
-        if ev.kind == "facet_options":
-            sse_axes_by_spec.setdefault(ev.spec_id, set()).add(ev.axis)
-
-    assert set(sse_axes_by_spec) == set(buffered_axes_by_spec)
-    for spec_id, buffered_axes in buffered_axes_by_spec.items():
-        assert sse_axes_by_spec[spec_id] == buffered_axes
-
-
-def test_single_spec_sse_trailing_facet_options_unchanged():
-    """The single-spec SSE task includes unit facet options."""
-
-    async def _run_sse():
-        graph = FakeGraph(
-            nodes=_UNIT_CAND_NODES,
-            detect=_UNIT_CAND_DETECT,
-            resolve={"Kenya": "country/KEN"},
-            obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
-        )
-        materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            LONE_SURVIVOR_MATCHED_UNIT_OBS
-        )
-        materialise_graph._arcs = {
-            "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
-        }
-        async with scoped_concurrency():
-            result = await resolve_variable(
-                UNIT_CAND_QUERY,
-                identity_version="spec1",
-                entities=["Kenya"],
-                date_request=None,
-                detect_query=UNIT_CAND_QUERY,
-                role_query=UNIT_CAND_QUERY,
-                pac=True,
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=_CandidateUnitBindLLM([1]),
-                base_timing={},
-                unit_text="US dollars",
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                coverage=empty_coverage_snapshot(),
-                options=EngineOptions(
-                    stream_slot_options=True,
-                    materialise_graph=materialise_graph,
-                    materialise_sdmx=materialise_sdmx,
-                    rate_cache=RateTableCache(),
-                ),
-            )
-            assert result.slot_options_task is not None
-            events, warns = await result.slot_options_task
-            return result, events, warns
-
-    result, events, warns = asyncio.run(_run_sse())
     assert result.status == "definite"
-    assert not warns
-    facet_axes = {ev.axis for ev in events if ev.kind == "facet_options"}
-    assert "unit" in facet_axes
-
-
-def test_candidates_lone_survivor_collapse_launches_place_options_task():
-    """A lone-candidate collapse launches the place-options task when
-    streaming and a materialisation graph are configured.
-    """
-
-    async def _run():
-        graph = FakeGraph(
-            nodes=_UNIT_CAND_NODES,
-            detect=_UNIT_CAND_DETECT,
-            resolve={"Kenya": "country/KEN"},
-            obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
-        )
-        materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            LONE_SURVIVOR_MATCHED_UNIT_OBS
-        )
-        materialise_graph._arcs = {
-            "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
-        }
-        place_options_pool = PlaceOptionsPool.build(max_workers=2)
-        try:
-            async with scoped_concurrency():
-                result = await resolve_variable(
-                    UNIT_CAND_QUERY,
-                    identity_version="spec1",
-                    entities=["Kenya"],
-                    date_request=None,
-                    detect_query=UNIT_CAND_QUERY,
-                    role_query=UNIT_CAND_QUERY,
-                    pac=True,
-                    graph=graph,
-                    resolver=make_resolver(graph),
-                    llm=_CandidateUnitBindLLM([1]),
-                    base_timing={},
-                    unit_text="US dollars",
-                    sdmx=FakeSdmxClient(observations={}, availability={}),
-                    coverage=empty_coverage_snapshot(),
-                    options=EngineOptions(
-                        stream_slot_options=True,
-                        materialise_graph=materialise_graph,
-                        materialise_sdmx=materialise_sdmx,
-                        rate_cache=RateTableCache(),
-                        place_options_pool=place_options_pool,
-                    ),
-                )
-                assert result.status == "definite"
-                assert result.place_options_task is not None
-                assert result.place_options_relaunch is not None
-                # scoped_concurrency cancels and awaits owned tasks at exit.
-        finally:
-            place_options_pool.shutdown()
-
-    asyncio.run(_run())
+    assert "unit" in {option.axis for option in result.specs[0].resolved.facet_options}
 
 
 def test_a_lone_survivor_that_does_not_show_its_preview_reads_none(monkeypatch):
@@ -541,30 +382,17 @@ def test_a_lone_survivor_that_does_not_show_its_preview_reads_none(monkeypatch):
     assert result.specs[0].resolved.observations is None
 
 
-def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(monkeypatch):
-    """The facet probe blocks on an Event so cancellation lands inside `gather`.
-    This await precedes observation-task creation; the wrapper records any task
-    the survivor's preview launches (`dispatch._launch_observations_task`). If that launch
-    ran first, the task would exist and leak uncancelled. Captured tasks must be cancelled,
-    since fast fakes can finish one before the assertion.
-    """
+def test_candidates_lone_survivor_cancellation_leaves_no_task_running(monkeypatch):
+    """The facet probe blocks on an Event, so cancellation lands while the probe runs. The
+    resolve raises, and neither the probe's task nor a preview read outlives it."""
     entered = threading.Event()
     release = threading.Event()
-    captured_tasks: list[asyncio.Task | None] = []
-
-    real_launch = region_dispatch._launch_observations_task
-
-    def _capturing_launch(*args, **kwargs):
-        task = real_launch(*args, **kwargs)
-        captured_tasks.append(task)
-        return task
 
     def _blocking_maybe_build_facet_options(*args, **kwargs):
         entered.set()
         release.wait(timeout=5)
         return [], None
 
-    monkeypatch.setattr(region_dispatch, "_launch_observations_task", _capturing_launch)
     monkeypatch.setattr(
         candidate_options_module, "_maybe_build_facet_options", _blocking_maybe_build_facet_options
     )
@@ -599,7 +427,8 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),
                 options=EngineOptions(
-                    stream_observations=True,
+                    include_observations=True,
+                    include_option_coverage=True,
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     rate_cache=RateTableCache(),
@@ -619,19 +448,9 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
         with pytest.raises(asyncio.CancelledError):
             await resolve_task
         release.set()
-        # Drain captured tasks after releasing the worker so the assertion
-        # catches running and completed tasks alike.
-        for t in captured_tasks:
-            if t is not None:
-                with contextlib.suppress(BaseException):
-                    await asyncio.wait_for(asyncio.shield(t), timeout=2)
+        assert asyncio.all_tasks() == {asyncio.current_task()}
 
     asyncio.run(_run())
-
-    assert all(t is not None and t.cancelled() for t in captured_tasks), (
-        "an observations task survived the cancellation instead of being cancelled with it: "
-        f"{captured_tasks!r}"
-    )
 
 
 _PURPOSE = "Test_CandidateUnit_HealthPurpose"
@@ -659,8 +478,7 @@ def _constrained_survivor_graph() -> FakeGraph:
     )
 
 
-@pytest.mark.parametrize("stream", [False, True], ids=["buffered", "streamed"])
-def test_a_collapsed_survivor_labels_its_preview_from_its_member_facts(stream: bool):
+def test_a_collapsed_survivor_labels_its_preview_from_its_member_facts():
     """The lone survivor's preview row labels the member by its constraint value's label, read
     from the survivor's own `member_facts` as the single-candidate path does."""
 
@@ -687,19 +505,14 @@ def test_a_collapsed_survivor_labels_its_preview_from_its_member_facts(stream: b
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),
                 options=EngineOptions(
-                    include_observations=not stream,
-                    stream_observations=stream,
+                    include_observations=True,
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     rate_cache=RateTableCache(),
                 ),
             )
             assert result.status == "definite", result.no_data_reason
-            if not stream:
-                return result.specs[0].resolved.observations
-            assert result.observations_task is not None
-            (event,), _warns = await result.observations_task
-            return event.observations
+            return result.specs[0].resolved.observations
 
     observations = asyncio.run(_run())
     assert observations is not None

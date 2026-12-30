@@ -206,7 +206,7 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     measure, and the entry door chooses between the Kenya Census catalogue and the part's
     answer (`region.result.read_as_catalogue`).
     Buffered `frame` and `shape` events wait for the part's final result
-    (`fanout._stream_one_variable`), which records whether the words name a measure it
+    (`fanout._run_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).
     """
     state.pre_election = snapshot = state.fork()

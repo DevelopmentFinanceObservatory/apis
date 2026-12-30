@@ -51,7 +51,6 @@ from search.engine.core import ResolveRecord, _log_resolve, resolve_events
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import (
     DoneEvent,
-    DoneTelemetry,
     Event,
 )
 from search.engine.resolve_trace import TraceOutcome
@@ -95,11 +94,8 @@ def _bound_trace_id() -> Iterator[None]:
 
 def _done(*, timed_out: bool = False, degraded_leg: bool = False) -> DoneEvent:
     return DoneEvent(
-        elapsed_ms=5,
         timed_out=timed_out,
         degraded_leg=degraded_leg,
-        trace_id="abc123",
-        telemetry=DoneTelemetry(),
     )
 
 

@@ -16,8 +16,8 @@ Single-flight derivation is per key. A miss derives on `_POPULATION_FLIGHTS`
 under its deadline, `request_timeout_s` from when it starts, so the request
 that starts it bounds only its wait.
 Callers share the result or exception. Failures are never stored. Every caller
-runs in `asyncio.to_thread`, so a waiting caller occupies a worker thread unless
-`deadline` bounds its wait or `join_inflight=False` raises `PopulationInFlight`.
+runs in `asyncio.to_thread`, so a waiting caller occupies a worker thread until
+`deadline` bounds its wait.
 The derivation always completes and publishes, even after every caller times out.
 
 One memo is built per `search_surface` lifespan because populations use the
@@ -45,7 +45,7 @@ from dfo_data_tools.indexes.code_index.views.members import family_query_digest
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
-from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from search.engine.options.population import OptionsPopulation, options_population
 
 _FOLLOWER_DEADLINE_EXCEEDED_DETAIL = (
@@ -53,8 +53,7 @@ _FOLLOWER_DEADLINE_EXCEEDED_DETAIL = (
 )
 
 _POPULATION_FLIGHT_WORKERS: Final[int] = 8
-"""Threads that run shared population derivations, process-wide: the place-options prefetch
-pool's four plus as many /options requests."""
+"""Threads that run shared population derivations, process-wide."""
 
 _POPULATION_FLIGHTS: Final = ThreadPoolExecutor(
     max_workers=_POPULATION_FLIGHT_WORKERS, thread_name_prefix="options-population"
@@ -78,13 +77,6 @@ def _population_key(identity: BaseIdentity) -> str:
     }
     canonical = rfc8785.dumps(document)
     return hashlib.sha256(canonical).hexdigest()
-
-
-class PopulationInFlight(Exception):
-    """Raised by `get_or_derive(join_inflight=False)` when the key is
-    already claimed by another caller's derivation -- no wait, no slot
-    touched. See `get_or_derive`'s docstring for who raises this and
-    why."""
 
 
 class OptionsPopulationMemo:
@@ -132,7 +124,6 @@ class OptionsPopulationMemo:
         graph: GraphReader,
         *,
         deadline: float | None = None,
-        join_inflight: bool = True,
     ) -> OptionsPopulation:
         """Return the cached population or derive it on a miss, keyed on the identity's
         population key (`_population_key`) and the read identity of `graph`.
@@ -141,26 +132,17 @@ class OptionsPopulationMemo:
         stored. `deadline` bounds this caller's wait, whether it started the
         derivation or joined it. Its expiry raises `TimeoutError` while the
         derivation completes under its deadline. Disabled, `deadline` bounds
-        the graph walk, whose expiry raises `MemberReadDeadline`. With
-        `join_inflight=False`, a cache hit returns normally, a free key can be
-        claimed, and an occupied key raises `PopulationInFlight` without
-        waiting. Place-options prefetch uses this to preserve worker capacity.
+        the graph walk, whose expiry raises `MemberReadDeadline`.
         """
         if not self._enabled:
             return options_population(identity, graph, deadline=deadline)
 
         read = reader_identity(graph)
-        try:
-            return self._cache.get_or_fetch(
-                (read, _population_key(identity)),
-                lambda flight_deadline: options_population(
-                    identity, graph, deadline=flight_deadline
-                ),
-                deadline=deadline,
-                join_inflight=join_inflight,
-            )
-        except AlreadyInFlight as exc:
-            raise PopulationInFlight(*exc.args) from exc
+        return self._cache.get_or_fetch(
+            (read, _population_key(identity)),
+            lambda flight_deadline: options_population(identity, graph, deadline=flight_deadline),
+            deadline=deadline,
+        )
 
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the

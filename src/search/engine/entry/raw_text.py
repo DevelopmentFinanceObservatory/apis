@@ -37,9 +37,7 @@ from search.engine.envelope import (
     make_response,
     now_ms,
 )
-from search.engine.events import Event, RouteEvent, StepEvent
-from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.events import Event, RouteEvent
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import with_entry
 
@@ -76,7 +74,7 @@ async def _empty_query_response(
         include_skills=params.include_skills,
         skills_index=params.skills_index,
     )
-    for ev in _terminal_events(response, start_ms=start_ms, degraded_leg=False):
+    for ev in _terminal_events(response, degraded_leg=False):
         yield ev
 
 
@@ -125,9 +123,7 @@ async def _no_variables_response(
         include_skills=params.include_skills,
         skills_index=params.skills_index,
     )
-    for ev in _terminal_events(
-        response, start_ms=start_ms, degraded_leg=False, llm_usage=extract_usage
-    ):
+    for ev in _terminal_events(response, degraded_leg=False):
         yield ev
 
 
@@ -155,8 +151,6 @@ async def handle(
     start_ms: int,
     params: EntryParams,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
     route_record: RouteRecord | None = None,
     reader_note: ReaderNote | None = None,
@@ -166,7 +160,7 @@ async def handle(
     The parser service reads the query, or the Gemini fallback on the parser's contract when
     it cannot (`parser_read.read_query`), and the parsed door answers the request the
     reading maps to (`parsed.handle`), its route read from the reading's analysis. A route
-    that offers Studio streams its `route` event right after the extract step. A
+    that offers Studio sends its `RouteEvent` right after the read. A
     fallback reading the parsed door refuses answers as a query naming no measure. The
     reader is noted in `reader_note`, for the request's log line, and in `scope`, which
     stores layer 1 only under the reader it was looked up for (`CacheScope.note_reader`).
@@ -196,7 +190,6 @@ async def handle(
         memo.dated = _reads_a_date(read.request)
     if read.request is None:
         durable_memo.note_sample_refused()
-    yield StepEvent(variable_index=None, step="extract", ran=True, ms=read.by.ms)
     route = parsed.studio_route(read.request) if read.request is not None else None
     if route is not None and route.mode == "offer":
         yield RouteEvent.of(route, trace_id=get_trace_id())
@@ -226,8 +219,6 @@ async def handle(
             start_ms=start_ms,
             params=dataclasses.replace(params, read_by=read.by),
             rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
             scope=scope,
             reader=ReaderContext(query=query, reader=read.by.reader),
         )

@@ -16,11 +16,10 @@ mints every StatVar together through `materialise_group`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Coroutine
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 
 import pytest
 
@@ -34,7 +33,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -54,11 +52,9 @@ from dfo_data_tools.materialise.vocabulary.named_members import newer_year_warni
 from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
 )
-from search.engine.events import ObservationsEvent
 from search.engine.region.observations import bulk_role_series as bulk_role_series_module
 from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import (
     ALAND,
@@ -818,13 +814,12 @@ def test_a_series_the_read_did_not_read_keeps_the_index_dating(
     "route",
     [pytest.param("discovered_pair", id="per-pair"), pytest.param("discovered_bulk", id="bulk")],
 )
-def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
+def test_an_answer_states_the_headline_of_the_year_its_read_falls_back_to(
     route: str, search_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The index elects 2024 for the total and the part, which SDMX holds to 2023 and 2022, so
-    the read serves the total's 2023. The buffered answer's headline states 2023, its five
-    series and the three years ending at it, and a streamed answer's trailing observations
-    event carries that same headline for the client to state in place of the response's."""
+    the read serves the total's 2023. The answer's headline states 2023, its five series and
+    the three years ending at it."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     ends = {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)}
     reads = {_TOTAL: (2023,) * 5, _PART: (2022,) * 5}
@@ -843,40 +838,6 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
     stated = spec.resolved.headline
     assert stated is not None and (stated.year, stated.series) == (2023, 5)
     assert stated.recent_years[0].year == 2023
-
-    buffering = World._options
-
-    def streaming(self: World, *, preview: bool) -> EngineOptions:
-        return replace(buffering(self, preview=preview), stream_observations=True)
-
-    running = world_module.run_to_completion
-
-    def scoped[T](main: Coroutine[Any, Any, T]) -> T:
-        # A streamed answer launches its trailing task in a request scope, as
-        # `core.resolve_events` opens one.
-        async def within() -> T:
-            async with scoped_concurrency():
-                return await main
-
-        return running(within())
-
-    monkeypatch.setattr(World, "_options", streaming)
-    monkeypatch.setattr(world_module, "run_to_completion", scoped)
-    with world_module.door_loop():
-        streamed = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
-        region = streamed.result
-        assert region is not None, streamed.error
-        assert region.observations_relaunch is not None
-        relaunch = region.observations_relaunch
-
-        async def trailing() -> tuple[object, ...]:
-            events, _warnings = await relaunch(spec.spec_id)
-            return events
-
-        (event,) = world_module.run_to_completion(trailing())
-
-    assert isinstance(event, ObservationsEvent)
-    assert event.headline == stated
 
 
 def _minted_by_stat_var(

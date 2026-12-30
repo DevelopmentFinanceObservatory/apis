@@ -50,7 +50,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipP
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.envelope import _emit_step, now_ms
+from search.engine.envelope import now_ms
 from search.engine.region.currency_pair import (
     CurrencyReading,
     joined_texts,
@@ -141,12 +141,6 @@ async def _phase_recall(state: ResolveState) -> None:
     )
     state.rcl = rcl
     state.timing["recall"] = now_ms() - t0
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "recall",
-        ms=state.timing["recall"],
-    )
 
 
 async def _read_part_currencies(state: ResolveState) -> RegionResult | None:
@@ -1064,12 +1058,6 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     # No confirmed `StatVar` means there is no shape to bind.
     if not shapes_found:
         state.timing["shape"] = now_ms() - t0
-        await _emit_step(
-            state.emit,
-            state.variable_index,
-            "shape",
-            ms=state.timing["shape"],
-        )
         if signature_refused:
             # No candidate group has a consistent entity-role signature.
             return state.no_data("role_signature_incompatible")
@@ -1090,12 +1078,6 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     state.shapes_found = shapes_found
     if not shapes_found:
         state.timing["shape"] = now_ms() - t0
-        await _emit_step(
-            state.emit,
-            state.variable_index,
-            "shape",
-            ms=state.timing["shape"],
-        )
         return state.no_data(
             "entity_role_not_admitted", role_not_admitted_entities=tuple(never_admitted)
         )

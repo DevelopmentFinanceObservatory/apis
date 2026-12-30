@@ -106,7 +106,6 @@ def _run(
     obs: dict,
     resolve: dict | None = None,
     nodes: dict | None = None,
-    emit=None,
     variable_index: int = 0,
 ) -> RegionResult:
     """Run resolve_variable with an inline FakeGraph over the fixtures above."""
@@ -131,7 +130,6 @@ def _run(
             resolver=make_resolver(graph),
             llm=_FixedBindLLM(),
             base_timing={},
-            emit=emit,
             variable_index=variable_index,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),

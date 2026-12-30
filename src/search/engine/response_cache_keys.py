@@ -19,7 +19,7 @@ import enum
 import hashlib
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal
 
 import rfc8785
 from pydantic import BaseModel, TypeAdapter
@@ -51,7 +51,6 @@ from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, key_members
 from dfo_apis.stores.specs.issued import IdentityVersion
 from search.engine.envelope import iter_response_specs, make_diagnostics, make_query_echo, now_ms
-from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
 from search.engine.region.result import RegionResult
 
 if TYPE_CHECKING:
@@ -96,7 +95,6 @@ def scope_document(
     conversion_catalogue: str | None,
     origin_catalogue: str,
     un_system_enabled: bool,
-    bundle: bool = False,
     studio_routing: bool = False,
     row_identities: bool = False,
     profile: AnswerProfile,
@@ -120,10 +118,7 @@ def scope_document(
     place default, the coverage mode and its bar can change answers without changing the build
     commit. A catalogue
     reload changes the revision or build and not the graph generation. Each stamp is
-    captured once and invalidates both layers when it changes. `bundle` marks a request
-    that streams trailing events: its entry is the event bundle (`to_bundle`), which a
-    buffered request's entry is not. Without trailing events both transports answer the
-    same response and share one entry. `studio_routing` is whether the request routes to
+    captured once and invalidates both layers when it changes. `studio_routing` is whether the request routes to
     Studio (`studio_routing.routes`), so a routed answer is never served to a request that
     did not ask for routing.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
@@ -150,7 +145,6 @@ def scope_document(
         "conversion_catalogue": conversion_catalogue,
         "origin_catalogue": origin_catalogue,
         "un_system_enabled": un_system_enabled,
-        "bundle": bundle,
         "studio_routing": studio_routing,
     }
     if row_identities:
@@ -417,69 +411,6 @@ def refresh_response(
     return restored.model_copy(update={"query_echo": echo, "diagnostics": diagnostics})
 
 
-class _StoredDone(BaseModel):
-    """What a bundle keeps of its `done` event. A hit's `done` is fresh otherwise."""
-
-    warnings: list[Warning]
-    late_departures: list[LateDepartures]
-
-
-class _Bundle(BaseModel):
-    """A stored stream: its `response` event and the trailing events after it, then its `done`."""
-
-    events: list[Event]
-    done: _StoredDone
-
-
-def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple[bytes, int]:
-    """Encode a finished SSE stream from its `response` event to its `done` event.
-
-    The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent. With `row_identities` they keep every
-    source row's `identity` and the other fields `ROW_IDENTITY` names, which that frame omits. A
-    second line holds what the wire leaves out of the response's Specs (`_with_renderer_facts`).
-    """
-    *streamed, done = events
-    assert isinstance(done, DoneEvent)
-    response = streamed[0]
-    assert isinstance(response, ResponseEvent)
-    bundle = _Bundle(
-        events=streamed,
-        done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
-    )
-    context: dict[str, object] = {"surface": "sse"}
-    if row_identities:
-        context |= ROW_IDENTITY_CONTEXT
-    encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
-    encoded = _with_renderer_facts(encoded, response.response)
-    return encoded, len(encoded)
-
-
-class StoredBundle(NamedTuple):
-    """A stored bundle's `response` event, the trailing events after it, and the warnings and
-    late departures of its `done` event."""
-
-    response: ResponseEvent
-    trailing: list[Event]
-    warnings: list[Warning]
-    late_departures: list[LateDepartures]
-
-
-def from_bundle(entry: bytes) -> StoredBundle:
-    """Revalidate a stored bundle: a `response` event, the trailing events, a `done` event."""
-    body, _, facts = entry.partition(b"\n")
-    bundle = _Bundle.model_validate_json(body)
-    response = bundle.events[0]
-    assert isinstance(response, ResponseEvent)
-    _restate_renderer_facts(response.response, facts)
-    return StoredBundle(
-        response=response,
-        trailing=bundle.events[1:],
-        warnings=bundle.done.warnings,
-        late_departures=bundle.done.late_departures,
-    )
-
-
 def _is_unstorable_warning(warning: Warning, *, refused_at_build: frozenset[str]) -> bool:
     """Whether `warning` marks a dependency this answer could not complete.
 
@@ -509,38 +440,6 @@ def _has_unstorable_warning(
 
 def _is_unresolved_placeholder(part: Part) -> bool:
     return isinstance(part, NoDataPart) and part.no_data.reason == "variable_not_resolved"
-
-
-def is_bundle_storable(
-    events: Sequence[Event],
-    *,
-    timed_out: bool,
-    degraded_leg: bool,
-    trailing_incomplete: bool,
-    refused_at_build: frozenset[str],
-    skills_index_incomplete: bool,
-) -> bool:
-    """Return whether a finished SSE stream is complete and safe to cache.
-
-    `is_storable` judges the response. The `done` event adds the trailing probes' verdict:
-    its timeout flag and the warnings of a probe that failed or ran past the deadline.
-    `trailing_incomplete` rejects a stream that dropped a slot-options or observations
-    event, which the events do not show. Place options are not in a bundle.
-    `refused_at_build` and `skills_index_incomplete` follow `is_storable`.
-    """
-    if trailing_incomplete:
-        return False
-    response, done = events[0], events[-1]
-    assert isinstance(response, ResponseEvent) and isinstance(done, DoneEvent)
-    return not _has_unstorable_warning(
-        done.warnings, refused_at_build=refused_at_build
-    ) and is_storable(
-        response.response,
-        timed_out=timed_out or done.timed_out,
-        degraded_leg=degraded_leg,
-        refused_at_build=refused_at_build,
-        skills_index_incomplete=skills_index_incomplete,
-    )
 
 
 def is_storable(

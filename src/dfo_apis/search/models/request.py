@@ -51,9 +51,8 @@ class RawTextInput(StrictModel):
             "when true, the engine may route the question to Studio, the conversational "
             "analyst, once the first parse returns. A question that needs analysis ends as "
             "a declined answer with reason 'requires_analysis' and a `route` of mode "
-            "'auto', and a question that may need it streams a `route` event of mode "
-            "'offer' before `interpretation` and runs on, its final response carrying the "
-            "same `route`. False or absent answers as it would without routing"
+            "'auto', and a question that may need it runs on, its response carrying a "
+            "`route` of mode 'offer'. False or absent answers as it would without routing"
         ),
     )
 
@@ -1682,14 +1681,8 @@ class ResolveOptions(StrictModel):
             "Spec's slot_options for observation coverage (e.g. 'Kenya — 205 obs') and "
             "populates SlotOption.coverage; false/absent (the default) never fires the extra "
             "probes, so this is opt-in latency, not a hidden cost on the hot path. "
-            "Delivery differs by transport, for every input kind: over SSE "
-            "(Accept: text/event-stream), coverage arrives "
-            "via trailing slot_options/entity_options events emitted after the "
-            "response event, and the response event's own Spec.resolved.slot_options / "
-            "entity_options stay coverage=null; on the buffered JSON body, coverage "
-            "is embedded directly in the returned Spec. Spec.resolved.facet_options is "
-            "computed whether or not this is set; over SSE with this set, it arrives "
-            "in trailing facet_options events instead of the response event."
+            "Coverage is embedded directly in the returned Spec. "
+            "Spec.resolved.facet_options is computed whether or not this is set."
         ),
     )
     include_observations: bool | None = Field(
@@ -1700,12 +1693,8 @@ class ResolveOptions(StrictModel):
             "full series when small enough, otherwise a bounded latest-points preview. "
             "This per-spec fetch runs only after the engine commits to a definite "
             "spec, including a promoted candidate; a multi-candidate response keeps "
-            "per-candidate metadata and coverage without fetching observations. Delivery mirrors "
-            "include_option_coverage's transport split: over SSE, observations arrive "
-            "via a trailing observations event emitted after the response event, and "
-            "the response event's own Spec.resolved.observations stays null or omitted; "
-            "on the buffered JSON body, observations are embedded directly in the "
-            "returned Spec."
+            "per-candidate metadata and coverage without fetching observations. "
+            "Observations are embedded directly in the returned Spec."
         ),
     )
     include_skills: bool | None = Field(

@@ -272,8 +272,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_axis_for_text,
 )
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
-from search.engine.envelope import _emit_step, now_ms
-from search.engine.events import Event, EventSink, FrameEvent
+from search.engine.envelope import now_ms
 from search.engine.purpose_words import (
     code_name_words,
     following_words,
@@ -332,7 +331,6 @@ from search.engine.region.qualifier_readings import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.seating import is_expansion, seat_menu
-from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.source_choice import (
     scope_records,
     source_record,
@@ -770,32 +768,13 @@ def _completed_frame(
     )
 
 
-async def _send_frame(state: ResolveState, eligible_shapes: Sequence[ShapeDraft]) -> None:
-    """Send the part's completed frame with the denominators `eligible_shapes` include
-    (`FrameEvent`). A part sends it once: with its seated menu, when a source exclusion
-    removes a reading and what it leaves seats nothing, or with the empty menu of a part
-    that offers none (`_refused_menu`)."""
-    if state.emit is not None:
-        await state.emit(
-            FrameEvent(
-                variable_index=state.variable_index,
-                frame=state.frame,
-                denominators_on_offer=sorted(
-                    {s.meas_denom_dcid for s in eligible_shapes if s.meas_denom_dcid is not None}
-                ),
-            )
-        )
-
-
 @dataclass(frozen=True)
 class _Offer:
     """What the phase reads for the readings it offers, kept apart from the part until the
-    menu seats one of them (`_hold_offer`): the completed frame and the shapes whose
-    denominators it is sent with, the query's codes, ties and matched phrases in the offered
+    menu seats one of them (`_hold_offer`): the completed frame, the query's codes, ties and matched phrases in the offered
     vocabularies, the measure matches, and the default-reading collapse."""
 
     frame: Frame
-    framed_shapes: tuple[ShapeDraft, ...]
     matches: dict[frozenset[str], tuple[QualifierMatch, ...]]
     ties: dict[frozenset[str], tuple[QualifierTie, ...]]
     matched_phrases: frozenset[str]
@@ -894,8 +873,8 @@ def _narrowed(
     )
 
 
-async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
-    """Write `offer` to the part and send its frame."""
+def _hold_offer(state: ResolveState, offer: _Offer) -> None:
+    """Write `offer` to the part."""
     state.frame = offer.frame
     state.query_qualifier_matches = offer.matches
     state.query_qualifier_ties = offer.ties
@@ -905,7 +884,6 @@ async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
     state.unread_price_basis = offer.unread_price_basis
     state.default_reading = offer.default_reading
     state.eligible_shapes = offer.eligible_shapes
-    await _send_frame(state, offer.framed_shapes)
 
 
 def _read_offer(
@@ -924,11 +902,9 @@ def _read_offer(
         vocabularies=(shape_vocabulary(s) for s in eligible_shapes),
     )
     frame = _completed_frame(state, eligible_shapes, query_qualifiers)
-    framed_shapes = tuple(eligible_shapes)
     narrowed = _narrowed(state, eligible_shapes, query_qualifiers)
     offer = _Offer(
         frame=frame,
-        framed_shapes=framed_shapes,
         matches=query_qualifiers.matches,
         ties=query_qualifiers.ties,
         # Dropped-qualifier warnings cover matches, ties and two-reading spans alike.
@@ -997,7 +973,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     unasked-axes rule and the measure-family collapse narrow the admissible shapes, and
     the menu seats them in rank order under ``bind_top_k``, a topic root with every leaf
     or none (`seating.seat_menu`). What the phase reads for the readings it may offer
-    (`_Offer`) is written to the part, and its frame sent, once the menu seats one. A part
+    (`_Offer`) is written to the part once the menu seats one. A part
     with no exclusion that removed a reading, whose admissible readings seat nothing, the
     leaves of roots larger than the menu, offers none and contains none of it: it takes the
     refused-menu path when it refused a reading (`_refuse_without_a_menu`), and otherwise
@@ -1050,25 +1026,22 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     it, and the bind after its election seats the house rule's dataset
     (`_house_dataset_step`).
 
-    Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
-    reads it swallows go to a separate record, as do the second run's and the
-    derivation's. The events reach the part when the run stands and never when the phase
-    runs again. Every record reaches the part (`degraded_reads.carry`): whole where the
+    The reads the first run swallows go to a separate record, as do the second run's and the
+    derivation's. Every record reaches the part (`degraded_reads.carry`): whole where the
     answer stands on its run or on a shape it derived, and as its lost, cut and words reads
     alone where the answer passes over it, so a read any of them lost marks the answer
     degraded and no cache stores it. A second run that seats no menu leaves the part with
-    the first run's refusal and events.
+    the first run's refusal.
     """
     query_text = state.query_text
     # Only a part whose recall leads with a house default dataset's shape can run again
     # (`_house_picks`), and the phase leaves the recalled shapes as they are, so only such
     # a part keeps the state the first run starts from.
     saved = _saved(state) if _house_picks(state) else None
-    held = _HeldEvents(state)
     first = DegradedReads()
     try:
         with recording_degraded_reads(into=first):
-            result = await _prune_and_rank(state, query_text=query_text, held=held)
+            result = await _prune_and_rank(state, query_text=query_text)
         seated = (
             ([], DegradedReads())
             if state.capped_shapes or saved is None
@@ -1078,44 +1051,37 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         # A pass that raises, such as a party reading withdrawn (`with_party_reading`),
         # leaves its swallowed reads to the resolution that answers.
         carry(first)
-        await held.release()
         raise
     added, derived = seated
     if not added or saved is None:
         carry(first)
-        await held.release()
         return result
-    refused, first_events = result, list(held.events)
-    held.drop()
+    refused = result
     first_state = _saved(state)
     usage, found = state.var_usage, state.shapes_found
     _rewind(state, saved)
     state.shapes_found = [*found, *added]
     state.var_usage = usage
-    again = _HeldEvents(state)
     second = DegradedReads()
     try:
         with recording_degraded_reads(into=second):
-            result = await _prune_and_rank(state, query_text=query_text, held=again)
+            result = await _prune_and_rank(state, query_text=query_text)
     except BaseException:
         carry(first, consulted=False)
         carry(derived, consulted=False)
         carry(second)
-        await again.release()
         raise
     if not state.capped_shapes:
         # The derived shapes seated no menu either, so the part answers as the first run
-        # did: its state, refusal, events and swallowed reads, with the usage of both runs
+        # did: its state, refusal and swallowed reads, with the usage of both runs
         # and the lost and cut reads of the second run and the derivation, readings the
         # answer passed over.
-        again.drop()
         usage = state.var_usage
         _rewind(state, first_state)
         state.var_usage = usage
         carry(first)
         carry(derived, consulted=False)
         carry(second, consulted=False)
-        await _send_held(state.emit, first_events)
         return refused if refused is None else replace(refused, llm_usage=usage)
     # The answer stands on the second run, and on the derivation where a shape it derived
     # takes a seat on that run's menu.
@@ -1126,39 +1092,11 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     return result
 
 
-class _HeldEvents:
-    """The events a first run of `_phase_prune_and_rank` sends before it seats a menu,
-    which the part receives once the run stands (`release`) and never when the phase runs
-    again (`drop`). A run that seats a menu releases them as it seats it, so its frame
-    reaches the part before the availability read, as it would with no buffered events."""
-
-    def __init__(self, state: ResolveState) -> None:
-        self.state = state
-        self.emit = state.emit
-        self.events: list[Event] = []
-        if self.emit is not None:
-            state.emit = self._hold
-
-    async def _hold(self, event: Event) -> None:
-        self.events.append(event)
-
-    async def release(self) -> None:
-        """Send the buffered events and send every later one as it comes."""
-        self.state.emit = self.emit
-        events, self.events = self.events, []
-        await _send_held(self.emit, events)
-
-    def drop(self) -> None:
-        """Discard the buffered events and send every later one as it comes."""
-        self.state.emit = self.emit
-        self.events = []
-
-
 _UNSET = object()
 
 _SHARED_FIELDS = frozenset(
     {
-        # The part's clients, sinks and request-wide data, which both runs read alike.
+        # The part's clients and request-wide data, which both runs read alike.
         "identity_version",
         "graph",
         "resolver",
@@ -1166,12 +1104,9 @@ _SHARED_FIELDS = frozenset(
         "llm",
         "binder",
         "sdmx",
-        "emit",
         "materialise_graph",
         "materialise_sdmx",
         "rate_cache",
-        "population_memo",
-        "place_options_pool",
         "role_class_walks",
         "coverage",
         "pre_resolved",
@@ -1236,9 +1171,7 @@ _COPIED_FIELDS = frozenset(
         "party_alias_spans",
         "variable_index",
         "include_option_coverage",
-        "stream_slot_options",
         "include_observations",
-        "stream_observations",
         "unit_text",
         "unit_text_best_effort",
         "door",
@@ -1425,13 +1358,6 @@ def _rewind(state: ResolveState, saved: Mapping[str, object]) -> None:
             setattr(state, name, value)
 
 
-async def _send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
-    """Send the events buffered during a run of the phase (`_phase_prune_and_rank`)."""
-    if emit is not None:
-        for event in held:
-            await emit(event)
-
-
 def _house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
     """Each recalled five-tuple a house default dataset answers
     (`CodeIndex.house_defaults`), in recall order, with its first recalled shape; none when
@@ -1552,11 +1478,9 @@ async def _prune_and_rank(
     state: ResolveState,
     *,
     query_text: str | None,
-    held: _HeldEvents | None,
 ) -> RegionResult | None:
     """One run of `_phase_prune_and_rank` over `ResolveState.shapes_found`, `query_text`
-    the raw query (`ResolveState.query_text`). `held` has the events of a first run,
-    released once it seats a menu."""
+    the raw query (`ResolveState.query_text`)."""
     # A shape below the score floor ranks nothing, so leaving it out removes nothing.
     state.scope = with_idle_exclusions(
         state.scope, [s for s in state.shapes_found if _clears_floor(s)]
@@ -1568,7 +1492,7 @@ async def _prune_and_rank(
     # An exclusion that removes nothing leaves the part as unscoped.
     excluding = state.scope if only_excludes and _excludes_some(state.scope) else None
     if not candidates and state.scope is not None and state.shapes_found:
-        await _record_shape_step(state)
+        _record_shape_step(state)
         return state.no_data(
             "qualifier_not_bound",
             unbound_sources=_out_of_scope_records(state.shapes_found, state.scope),
@@ -1694,7 +1618,7 @@ async def _prune_and_rank(
                     ),
                 ),
             )
-        await _record_shape_step(state)
+        _record_shape_step(state)
         return state.no_data(
             "variable_not_resolved", llm_usage=state.var_usage, no_measure_matched=True
         )
@@ -1768,8 +1692,8 @@ async def _prune_and_rank(
         if refuses:
             # The exclusion removed a reading and what it left seats nothing: no shape, or
             # the leaves of roots larger than the menu. The part refuses on the exclusion.
-            await _hold_offer(state, offer)
-            await _record_shape_step(state)
+            _hold_offer(state, offer)
+            _record_shape_step(state)
             return state.no_data(
                 "qualifier_not_bound",
                 unbound_sources=exclusion_records(state, excluding),
@@ -1782,12 +1706,10 @@ async def _prune_and_rank(
         # some, and as a part its prunes left with no reading does otherwise.
         if state.interpretations.refusal_reason() is not None:
             return await _refuse_without_a_menu(state, refused_on_pinned, pinned_part_read)
-        await _record_shape_step(state)
+        _record_shape_step(state)
         return _declined_terminal(state, llm_usage=state.var_usage)
     state.ranked_shapes = list(ranked_shapes)
-    if held is not None:
-        await held.release()
-    await _hold_offer(state, offer)
+    _hold_offer(state, offer)
     capped_shapes = [_shape_with_taxonomy(s) for s in menu]
     # The availability read: whether each menu shape has data where the part asks. Derive
     # read the named countries. A part naming any other place reads the menu at every
@@ -1802,7 +1724,7 @@ async def _prune_and_rank(
     state.interpretations = replace(
         state.interpretations, refused_on_pinned=tuple(refused_on_pinned)
     )
-    await _record_shape_step(state)
+    _record_shape_step(state)
     return None
 
 
@@ -1942,15 +1864,15 @@ async def _refuse_without_a_menu(
     the other flow axis refuses here on that (`_held_instead_refusal`), whatever else it
     refused."""
     if (refusal := await _held_instead_refusal(state)) is not None:
-        await _record_shape_step(state)
+        _record_shape_step(state)
         return refusal
     if refused:
-        return await _refused_menu(state, refused, pinned_part_read)
-    await _record_shape_step(state)
+        return _refused_menu(state, refused, pinned_part_read)
+    _record_shape_step(state)
     return _refusal_before_bind(state, llm_usage=state.var_usage)
 
 
-async def _refused_menu(
+def _refused_menu(
     state: ResolveState, refused: list[Interpretation], pinned_part_read: _QueryQualifiers
 ) -> None:
     """Set an empty bind menu with `refused`, the seated readings refused only on a pinned
@@ -1959,9 +1881,8 @@ async def _refused_menu(
     readings' included, and no denominator, since no shape is on offer."""
     state.capped_shapes = []
     state.frame = _completed_frame(state, (), pinned_part_read)
-    await _send_frame(state, ())
     state.interpretations = replace(state.interpretations, refused_on_pinned=tuple(refused))
-    await _record_shape_step(state)
+    _record_shape_step(state)
 
 
 async def _held_instead_refusal(
@@ -2244,15 +2165,9 @@ def _excluded_out(
     ]
 
 
-async def _record_shape_step(state: ResolveState) -> None:
-    """Record the shape timing from the start of shape recall and emit the shape step."""
+def _record_shape_step(state: ResolveState) -> None:
+    """Record the shape timing from the start of shape recall."""
     state.timing["shape"] = now_ms() - state.shape_t0
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "shape",
-        ms=state.timing["shape"],
-    )
 
 
 def _dataset_candidates(
@@ -7102,12 +7017,6 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     refused = False
     breach: str | None = None
     try:
-        if state.emit is not None and menu:
-            # Emit the top-ranked candidate while the bind call runs. It may differ from the choice.
-            shape_event = await _build_shape_event(
-                menu[0], variable_index=state.variable_index, graph=state.graph
-            )
-            await state.emit(shape_event)
         try:
             decision, _bind_usage = await bind_task
             state.bind_decision = decision
@@ -7170,8 +7079,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         del bind_task
     bind_ms = now_ms() - t0
     # `bind` books the step's wall time less the bind call's Jev requests, which book apart
-    # as `jev_bind`, so a part's `total` counts each millisecond once. The step event
-    # reports the whole wall time.
+    # as `jev_bind`, so a part's `total` counts each millisecond once.
     if jev_ms is None:
         state.timing.pop("jev_bind", None)
     else:
@@ -7180,12 +7088,6 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     # A call that broke the house-policy contract logs its breach in place of a decision.
     if breach is None:
         _log_bind_decision(state, None if refused else state.bind_decision)
-    await _emit_step(
-        state.emit,
-        state.variable_index,
-        "bind",
-        ms=bind_ms,
-    )
     if breach is not None:
         # A binder that breaks the house-policy contract has an election nobody can
         # vouch for, so the part refuses loudly.

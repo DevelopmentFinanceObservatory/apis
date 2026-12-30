@@ -289,7 +289,6 @@ def resolve_options_target(
     materialise_graph: GraphReader,
     population_memo: OptionsPopulationMemo | None = None,
     deadline: float | None = None,
-    join_inflight: bool = True,
     coverage: CoverageSnapshot | None = None,
 ) -> ResolvedOptionsTarget:
     """Resolve the posted request into the target used by the options surface.
@@ -302,8 +301,6 @@ def resolve_options_target(
         population_memo: optional per-surface population memo. `None` derives
             directly without caching.
         deadline: bounds the population's graph walk and a memo follower's wait.
-        join_inflight: when false, an occupied memo key raises
-            `PopulationInFlight` instead of waiting; unused without a memo.
 
     Raises:
         EngineInputError: `request_invalid` (400) for a pinned-ask shape
@@ -335,11 +332,6 @@ def resolve_options_target(
             (`region.refs.refuse_wrong_kind`). `option_target_invalid` (422)
             when `req.for_.role` names a role the population does not
             accept (`_check_role_target`).
-        options.population_memo.PopulationInFlight: only when
-            `join_inflight=False` and `population_memo` is not `None` --
-            the population key is already owned by another caller's
-            in-flight derivation (see the docstring for
-            `OptionsPopulationMemo.get_or_derive`). Never raised at the default `join_inflight=True`.
     """
     identity = req.identity
     # This door's field for a pinned-ask shape is /identity/shape, not
@@ -395,9 +387,7 @@ def resolve_options_target(
     # within one -- is a hit rather than another enumeration. See that
     # module's docstring for the staleness trade-off this accepts.
     population = (
-        population_memo.get_or_derive(
-            identity, materialise_graph, deadline=deadline, join_inflight=join_inflight
-        )
+        population_memo.get_or_derive(identity, materialise_graph, deadline=deadline)
         if population_memo is not None
         else options_population(identity, materialise_graph, deadline=deadline)
     )

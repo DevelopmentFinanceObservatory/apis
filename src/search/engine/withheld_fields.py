@@ -1,7 +1,6 @@
 """What stays of an answer shown without the figures of its dataset, field by field.
 
-`FIELDS` lists every field of an answer's parts, of the Specs in them and of the events of its
-stream, and says of each whether it stays, is emptied or is rebuilt without the data. A field
+`FIELDS` lists every field of an answer's parts and of the Specs in them, and says of each whether it stays, is emptied or is rebuilt without the data. A field
 stays when it holds what the reader asked, the definition that reading bound, a name, a source,
 a licence or a state, or a count that follows from the definition alone. `without_data` builds
 the shown copy from the table and raises on a field the table does not list, so a field added to
@@ -39,11 +38,8 @@ from dfo_apis.search.models.spec import (
 from dfo_apis.search.models.terms import definition, entity, grammar, identity, statvar
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DepartureCode
-from dfo_apis.search.reading import frame
-from dfo_apis.search.reading.words import extracted_date
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
-from search.engine import events
 
 logger = logging.getLogger(__name__)
 
@@ -298,13 +294,7 @@ def _own_codes(stat_vars: statvar.ResolvedStatVars) -> list[statvar.SourceCode]:
 
 
 def _undated(
-    offered: options.SlotOptions
-    | events.SlotOptionsEvent
-    | events.EntityOptionsEvent
-    | events.FacetOptionsEvent
-    | events.PlaceOptionsEvent
-    | options.EntityOptions
-    | options.FacetOptions,
+    offered: options.SlotOptions | options.EntityOptions | options.FacetOptions,
 ) -> list[options.SlotOption]:
     """The options less every span of years, which the data gives."""
     return [option for option in offered.options if option.value.time_window is None]
@@ -695,74 +685,9 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         datasets=lambda derived: [derived.part.spec_id, derived.whole.spec_id],
     ),
     scope.DerivedSide: _row("spec_id option_id provider populations"),
-    # The stream. The events before the `response` state the question and the reading of it.
-    events.RouteEvent: _row("kind target mode probability trace_id", none="probability"),
-    events.StepEvent: _row("kind variable_index step ran ms", none="variable_index ms"),
-    events.InterpretationEvent: _row(
-        "kind variables entities dates expected_results part_texts", none="expected_results"
-    ),
-    extracted_date.ExtractedDate: _row(
-        "kind start end relative trailing_years", none="trailing_years"
-    ),
-    events.FrameEvent: _row(
-        "kind variable_index frame denominators_on_offer", none="variable_index"
-    ),
-    frame.Frame: _row(
-        "variable places window unit sources operations open_roles price_basis measure"
-        " normalisation unresolved"
-    ),
-    frame.Stated: _row("value stated_by"),
-    frame.FramePlace: _row("name stated_by direction direction_stated reading pin dcids"),
-    frame.FrameMeasure: _row("codes measure_class stat_type dropped slot_defaults"),
-    frame.VocabularyCodes: _row("vocabulary codes"),
-    frame.SlotDefault: _row("property value stated_by"),
-    frame.FrameNormalisation: _row("form denominator"),
-    frame.Unresolved: _row("kind subject readings"),
-    events.ShapeEvent: _row(
-        "kind provisional variable_index shape_id label slot_keys sentence_plan slot_options"
-        " refine_supported",
-        none="variable_index",
-    ),
-    events.SentenceEvent: _row(
-        "kind variable_index spec_id",
-        rebuilt={"sentence_plan": GIVEN, "slots": GIVEN},
-        none="variable_index",
-    ),
-    events.ResponseEvent: _row("kind", rebuilt={"response": GIVEN}),
-    events.SlotOptionsEvent: _row("kind spec_id key truncated", rebuilt=_OFFERED),
-    events.EntityOptionsEvent: _row("kind spec_id entity_ref role truncated", rebuilt=_OFFERED),
-    events.PlaceOptionsEvent: _row(
-        "kind spec_id role scope anchor_ref truncated", rebuilt=_OFFERED
-    ),
-    events.FacetOptionsEvent: _row("kind spec_id axis truncated sources", rebuilt=_OFFERED),
-    events.PartSources: _row("part_index sources", none="part_index"),
-    events.ObservationsEvent: _row(
-        "kind spec_id _degraded",
-        emptied={"headline": None},
-        rebuilt={"observations": GIVEN},
-        own="headline observations",
-    ),
-    events.DoneEvent: _row(
-        "kind elapsed_ms timed_out degraded_leg trace_id telemetry",
-        rebuilt={"warnings": GIVEN, "late_departures": GIVEN},
-        none="elapsed_ms",
-    ),
-    events.DoneTelemetry: _row("llm_usage", none="llm_usage"),
-    events.LateDepartures: _row(
-        "part_index spec_id",
-        rebuilt={"departures": lambda late: kept_departures(late.departures)},
-        none="part_index",
-    ),
-    events.ErrorEvent: _row(
-        "type title status detail code pointer alternatives truncated issues cause constraint_id"
-        " ceiling_kind count cap limit_name retry_mode trace_id capability_version retryable kind",
-        none="status count cap",
-    ),
-    problem.Alternative: _row("ref label"),
-    problem.ProblemIssue: _row("pointer member axis alternatives truncated code detail"),
     problem.Cause: _row("code entities truncated"),
 }
-"""What becomes of each field of each model an answer or its stream can hold. A model whose row
+"""What becomes of each field of each model an answer can hold. A model whose row
 is a function is replaced whole by what it returns."""
 
 

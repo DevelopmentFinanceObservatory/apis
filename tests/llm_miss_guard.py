@@ -40,7 +40,7 @@ def take_missed_keys() -> list[str]:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    # Drop misses left by an earlier test's trailing tasks.
+    # Drop misses left by tasks an earlier test left running.
     take_missed_keys()
 
 
