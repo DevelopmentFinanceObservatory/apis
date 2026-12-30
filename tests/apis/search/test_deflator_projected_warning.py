@@ -89,10 +89,10 @@ def _observations(series: list[ObservationSeries]) -> SpecObservations:
     return SpecObservations(series=series, total_obs=0, truncated=False)
 
 
-def _attach(observations: SpecObservations, *, include_points: bool = True) -> list[Warning]:
+def _attach(observations: SpecObservations) -> list[Warning]:
     spec = Spec.model_validate(minimal_spec())
     warnings: list[Warning] = []
-    _attach_observations(spec, (observations, None), warnings, include_points=include_points)
+    _attach_observations(spec, (observations, None), warnings)
     return warnings
 
 
@@ -165,20 +165,6 @@ def test_five_rows_at_one_entity_and_year_carry_one_example():
     )
     (warn,) = [w for w in _attach(observations) if w.code == DEFLATOR_PROJECTED]
     assert warn.params == {"count": 5, "examples": ["country/KEN@2022"]}
-
-
-def test_include_points_false_never_warns():
-    """A facets-only prefetch emits no projected-row warning."""
-    observations = _observations(
-        [
-            _series(
-                "country/KEN",
-                conversion=_conversion(projected_count=1, projected_examples=["country/KEN@2022"]),
-            )
-        ]
-    )
-    warnings = _attach(observations, include_points=False)
-    assert not any(w.code == DEFLATOR_PROJECTED for w in warnings)
 
 
 # A production currency conversion exercises the attached-warning path.

@@ -23,8 +23,8 @@ answer. A preview that shows such a row is left out as well (`withheld_previews.
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
-part and every later event, and the name stays (`withheld_fields.without_others`). An option
-stays too, without the rows and years of the withdrawn dataset a pick of it reads
+part, and the name stays (`withheld_fields.without_others`). An option stays too, without the
+rows and years of the withdrawn dataset a pick of it reads
 (`withheld_options.Picks`). Those of a dataset that can have a named row go by the same rule.
 
 What an answer says of the question stays: the definition, the names it bound and the count of
@@ -33,18 +33,15 @@ readings.
 A part whose rebuilding fails goes out as one that states its definition alone (`_bare_part`),
 and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
 
-`/api` answers pass through `withholding`, streamed and buffered alike. `/v2` calls `withhold`
-on the resolution it projects. The two options routes, which list the options of a dataset with no
+`/v2` calls `withhold` on the resolution it projects. The two options routes, which list the options of a dataset with no
 answer beside them, call `withhold_options`.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from contextlib import aclosing
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol
 
 from dfo_apis.search.models.outcomes import CandidateSet, NoData
@@ -90,18 +87,6 @@ from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
-from search.engine.events import (
-    DoneEvent,
-    EntityOptionsEvent,
-    Event,
-    FacetOptionsEvent,
-    ObservationsEvent,
-    PlaceOptionsEvent,
-    ResponseEvent,
-    SentenceEvent,
-    SlotOptionsEvent,
-)
-from search.engine.region.sentence_events import response_sentence_events
 from search.engine.withheld_fields import (
     kept_departures,
     log_failure,
@@ -109,7 +94,7 @@ from search.engine.withheld_fields import (
     without_data,
     without_others,
 )
-from search.engine.withheld_options import MENU_EVENTS, Content, OptionAxis, Picks, states_figures
+from search.engine.withheld_options import Content, OptionAxis, Picks, states_figures
 from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one, shows_one
 
 if TYPE_CHECKING:
@@ -506,9 +491,9 @@ def withhold_part(
     rows: Rows = NO_ROWS,
 ) -> Withheld[Part]:
     """`part` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
-    withdrawn, or every dataset when `withdrawn` is None. A part that names none of them passes unchanged, and one that
-    cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets for the
-    events after the answer."""
+    withdrawn, or every dataset when `withdrawn` is None. A part that names none of them passes unchanged,
+    and one that cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets
+    for the next part."""
     if picks is None:
         with Picks() as picks:
             return withhold_part(part, withdrawn, picks, rows=rows)
@@ -774,108 +759,6 @@ def withhold_options(
         return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
 
 
-def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
-    """The sentence events of `response`, and none when they cannot be built."""
-    try:
-        return response_sentence_events(response)
-    except Exception as exc:
-        log_failure(exc, "no_sentence_events")
-        return []
-
-
-def _trailing(
-    event: Event,
-    answer: Withheld[ResolveResponse],
-    withdrawn: frozenset[str] | None,
-    rows: Rows,
-) -> Event | None:
-    """`event`, sent after the `response` event of `answer`, without the figures it withholds,
-    or None when it cannot be rebuilt. The `done` event then goes without its warnings and late
-    departures, since a stream ends with it."""
-    try:
-        return _trailing_event(event, answer, withdrawn, rows)
-    except Exception as exc:
-        if not isinstance(event, DoneEvent):
-            log_failure(exc, "no_event")
-            return None
-        log_failure(exc, "bare_done")
-        return DoneEvent(
-            elapsed_ms=event.elapsed_ms,
-            timed_out=event.timed_out,
-            degraded_leg=event.degraded_leg,
-            trace_id=event.trace_id,
-            telemetry=event.telemetry,
-        )
-
-
-def _trailing_event(
-    event: Event,
-    answer: Withheld[ResolveResponse],
-    withdrawn: frozenset[str] | None,
-    rows: Rows,
-) -> Event:
-    # Every source listed after the answer stands beside the Spec of its event.
-    listed = isinstance(event, FacetOptionsEvent)
-    served = answer.picks.variables_of(event.spec_id) if listed else None
-    event = without_others(event, withdrawn, rows=rows, served=served)
-    if isinstance(event, ObservationsEvent) and shows_one(event.observations, rows):
-        return without_data(event, observations=withheld_observations(_ROW_WITHDRAWN))
-    if withdrawn != frozenset() or rows:
-        if isinstance(event, MENU_EVENTS):
-            event = answer.picks.shown_menu(event, event.spec_id, withdrawn, rows)
-        elif isinstance(event, DoneEvent):
-            event = _with_options_beside(event, answer, withdrawn, rows)
-    if not answer.reasons and not answer.parts:
-        return event
-    if isinstance(event, ObservationsEvent):
-        reason = answer.reasons.get(event.spec_id)
-        return (
-            event
-            if reason is None
-            else without_data(event, observations=withheld_observations(reason))
-        )
-    if isinstance(
-        event, SlotOptionsEvent | EntityOptionsEvent | PlaceOptionsEvent | FacetOptionsEvent
-    ):
-        return without_data(event) if event.spec_id in answer.reasons else event
-    if isinstance(event, DoneEvent):
-        shown = answer.shown
-        clean = _clean_warnings(shown.parts, answer.parts) if isinstance(shown, Resolution) else ()
-        return without_data(
-            event,
-            warnings=_kept_warnings(event.warnings, answer.reasons, clean),
-            late_departures=[
-                without_data(late) if late.part_index in answer.parts else late
-                for late in event.late_departures
-            ],
-        )
-    return event
-
-
-def _with_options_beside(
-    event: DoneEvent,
-    answer: Withheld[ResolveResponse],
-    withdrawn: frozenset[str] | None,
-    rows: Rows,
-) -> DoneEvent:
-    """`event` with no year of a withdrawn total in its late departures, and with the warning of
-    a fault in the options sent since the answer, which could not state it."""
-    late = [
-        held
-        if departures == held.departures
-        else held.model_copy(update={"departures": departures})
-        for held in event.late_departures
-        for departures in (
-            answer.picks.departures(held.departures, [held.spec_id], withdrawn, rows),
-        )
-    ]
-    warnings = event.warnings
-    parts = answer.shown.parts if isinstance(answer.shown, Resolution) else []
-    if answer.picks.faulted() and not any(_options_fault() in part.warnings for part in parts):
-        warnings = [*warnings, _options_fault()]
-    return event.model_copy(update={"late_departures": late, "warnings": warnings})
-
-
 async def off_the_loop[T](
     withhold: Callable[[], T], withdrawn: frozenset[str] | None, rows: Rows
 ) -> T:
@@ -885,50 +768,6 @@ async def off_the_loop[T](
     if withdrawn == frozenset() and not rows:
         return withhold()
     return await asyncio.to_thread(withhold)
-
-
-async def withholding(
-    events: AsyncGenerator[Event], datasets: WithdrawnReader
-) -> AsyncGenerator[Event]:
-    """Pass `events` on without the figures of withdrawn datasets.
-
-    The set is read, when it is due, while the engine runs, and looked up once, at the
-    `response` event. The events after it follow the same decision. A `sentence` event states
-    its part's sentence ahead of the response, so sentence events wait for the next event and
-    are built again from a response that changed."""
-    datasets.begin()
-    held: list[SentenceEvent] = []
-    answer: Withheld[ResolveResponse] | None = None
-    withdrawn: frozenset[str] | None = None
-    rows = NO_ROWS
-    with Picks() as picks:
-        async with aclosing(events) as stream:
-            async for event in stream:
-                if isinstance(event, SentenceEvent):
-                    held.append(event)
-                    continue
-                shown: Event | None = event
-                if isinstance(event, ResponseEvent):
-                    withdrawn, rows = await datasets.current(), datasets.rows()
-                    answer = await off_the_loop(
-                        partial(withhold, event.response, withdrawn, picks, rows=rows),
-                        withdrawn,
-                        rows,
-                    )
-                    if answer.shown is not event.response:
-                        held = _sentences(answer.shown) if held else []
-                        shown = event.model_copy(update={"response": answer.shown})
-                elif answer is not None:
-                    shown = await off_the_loop(
-                        partial(_trailing, event, answer, withdrawn, rows), withdrawn, rows
-                    )
-                for sentence in held:
-                    yield sentence
-                held = []
-                if shown is not None:
-                    yield shown
-    for sentence in held:
-        yield sentence
 
 
 __all__ = [
@@ -945,5 +784,4 @@ __all__ = [
     "withhold",
     "withhold_options",
     "withhold_part",
-    "withholding",
 ]

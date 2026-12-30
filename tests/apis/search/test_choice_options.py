@@ -270,8 +270,6 @@ def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
             "materialise_graph",
             "materialise_sdmx",
             "rate_cache",
-            "population_memo",
-            "place_options_pool",
             "coverage",
         )
     )
@@ -310,9 +308,7 @@ def _done_after_replay(outcome, monkeypatch: pytest.MonkeyPatch) -> DoneEvent:
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=False,
-        stream_option_coverage=False,
         include_option_coverage=False,
-        stream_observations=False,
         include_observations=False,
         include_skills=False,
         skills_index=None,

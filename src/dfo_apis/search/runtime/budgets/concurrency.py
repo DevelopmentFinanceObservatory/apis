@@ -1,9 +1,9 @@
-"""Request-scoped semaphore and ownership for trailing tasks.
+"""Request-scoped concurrency limits.
 
 ``core.resolve_events`` binds one ``RequestScope`` for each request. A
 ``ContextVar`` makes it available below the entry point without threading it
 through every call. Missing scopes raise ``MissingConcurrencyScope``.
-That keeps helpers within the request limit and task ownership. Direct pipeline
+That keeps helpers within the request limit. Direct pipeline
 tests bind ``scoped_concurrency()`` when they reach these helpers.
 """
 
@@ -11,10 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncGenerator, Coroutine
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any
 
 from dfo_apis.search.runtime.config import settings
 
@@ -26,12 +25,10 @@ class MissingConcurrencyScope(RuntimeError):
 
 
 class RequestScope:
-    """One request's shared concurrency limit and unclaimed trailing tasks.
+    """One request's shared concurrency limit.
 
     Variable fan-out and dataset resubmission share one semaphore, so their
-    combined work stays under the configured limit. ``create_owned_task``
-    registers returned tasks. Completion removes them. Scope exit cancels and
-    awaits every unclaimed task. ``claim_withheld_read`` grants the request's one
+    combined work stays under the configured limit. ``claim_withheld_read`` grants the request's one
     ``withheld_by_registry`` re-read. ``thread_permits`` bounds, at the same limit, the
     reads the request's worker threads run at once where they cannot take a permit of the
     semaphore, since the part leg that starts them has one. ``continuation_permits``
@@ -45,7 +42,6 @@ class RequestScope:
         "_withheld_read_claimed",
         "continuation_permits",
         "semaphore",
-        "tasks",
         "thread_permits",
     )
 
@@ -53,7 +49,6 @@ class RequestScope:
         self.semaphore = asyncio.Semaphore(settings().max_variable_concurrency)
         self.thread_permits = threading.BoundedSemaphore(settings().max_variable_concurrency)
         self.continuation_permits = asyncio.BoundedSemaphore(settings().max_variable_concurrency)
-        self.tasks: set[asyncio.Task[Any]] = set()
         self._withheld_read_claimed = False
 
     def claim_withheld_read(self) -> bool:
@@ -69,25 +64,13 @@ _scope: ContextVar[RequestScope | None] = ContextVar("_search_concurrency_scope"
 
 @asynccontextmanager
 async def scoped_concurrency() -> AsyncGenerator[RequestScope]:
-    """Bind a fresh request scope and cancel any unclaimed tasks on exit.
-
-    Call ``cancel()`` before the first await, including during cancellation
-    unwinding. Then gather unfinished tasks with ``return_exceptions=True``.
-    Consumed tasks remove themselves from the registry when they finish.
-    """
+    """Bind a fresh request scope."""
     scope = RequestScope()
     token = _scope.set(scope)
     try:
         yield scope
     finally:
         _scope.reset(token)
-        owned = list(scope.tasks)
-        for task in owned:
-            if not task.done():
-                task.cancel()
-        for task in owned:
-            if not task.done():
-                await asyncio.gather(task, return_exceptions=True)
 
 
 def current_scope() -> RequestScope:
@@ -116,24 +99,3 @@ def continuation_semaphore() -> asyncio.Semaphore:
     if scope is None:
         return asyncio.BoundedSemaphore(settings().max_variable_concurrency)
     return scope.continuation_permits
-
-
-def create_owned_task[T](coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
-    """Schedule and register a coroutine for a helper to return.
-
-    With no bound scope, close the coroutine and raise
-    ``MissingConcurrencyScope`` before scheduling it. This avoids an
-    unawaited-coroutine warning.
-    """
-    scope = _scope.get()
-    if scope is None:
-        coro.close()
-        raise MissingConcurrencyScope(
-            "no request-scoped concurrency bound -- call this from inside "
-            "core.resolve_events, or open one with scoped_concurrency() for "
-            "a direct call below it"
-        )
-    task = asyncio.create_task(coro)
-    scope.tasks.add(task)
-    task.add_done_callback(scope.tasks.discard)
-    return task

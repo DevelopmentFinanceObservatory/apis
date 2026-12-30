@@ -16,9 +16,7 @@ Promote tasks start before parsed fan-out, so both tracks use the deadline in
 parallel. Candidate regions include the posted ordering override so the combiner
 preserves candidate order.
 
-The door emits no interpretation or per-leg progress events. Parsed fan-out
-indices are local to its sub-list, so those events are drained to avoid labels
-that mismatch `inp.entries`.
+The door emits no interpretation event.
 
 `EngineInputError` returns 4xx with pointers mapped to `/input/entries/{i}/...`.
 Static validation of placeholder codes and candidate counts runs before tasks.
@@ -35,14 +33,14 @@ Identity and candidate promotes elect their members as the Datasets mint does. A
 walk whose first page truncates without proof reads the whole filtered set under a
 deadline `resubmit_full_read_timeout_s` (90 s) from request start, and the promote's later
 phases share it. The wait for promotes is bound by that deadline, since the promote's
-reads end at `params.deadline` (45 s) unless its walk ran the full read. The trailing
-stream runs to the latest `RegionResult.reads_deadline` among the parts, so it keeps the
+reads end at `params.deadline` (45 s) unless its walk ran the full read. The combine
+runs to the latest `RegionResult.reads_deadline` among the parts, so it keeps the
 request deadline unless a promote ran the full read. A composite entry's component reads run
 to its region's `reads_deadline` too, so a composite whose walk ran the full read previews
 its components past the request deadline.
 
 An identity entry's part books the time `_served_entry` and `_as_composite` take under the
-`served_entry` and `as_composite` steps of its `timing_by_step`, a buffered composite
+`served_entry` and `as_composite` steps of its `timing_by_step`, a composite
 preview's read under `composite_preview`, and the component-plan resolves that state every
 composite's continuation and excluded runs under `composite_plans`, beside the steps
 `resolve_spec_resubmit` books, so the part's total covers the scope compile and the
@@ -54,11 +52,9 @@ scope on its definite part (`_compiled_scope`, `_served_scope`); one that asks f
 `whole` resolves and includes the whole's scope (`scope.whole.derive_whole`). A composite identity, posted
 or compiled, resolves the identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview, mints its Spec as
-the composite (`ResubmitIdentityPayload.composite`), and launches none of that table's
-option or preview probes (`_as_composite`). The composite's preview reads each of its
-components (`composite_answer`), in a trailing task where the request
-streams observations and inline where it embeds them. Before either, and on a request
-reading no preview, each component's read plan resolves with no row read,
+the composite (`ResubmitIdentityPayload.composite`). The composite's preview reads each of
+its components (`composite_answer`), where the request embeds observations. Before it, and
+on a request reading no preview, each component's read plan resolves with no row read,
 and the part states the continuation and excluded runs those plans serve
 (`composite_answer.settled_composite`). A definite part read as its
 identity states the `bilateral_reading_unavailable` warning a fresh answer of it states
@@ -86,11 +82,6 @@ origin, including the excluded datasets, exclusions, measure kinds and latest wi
 the `asked` the entry echoes (`_part_origin`). The decision mints nothing. A definite part then reads its
 question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
 so it states the departures a question states, against the identity it now answers.
-
-Four task-creation sites register trailing handles with the request scope, whose
-`core.resolve_events` cleanup cancels and awaits unclaimed tasks on exit. Parsed
-fan-out also cleans up produced tasks on infrastructure errors and before raising
-its timeout. Successful handles are consumed by the trailing streamer.
 """
 
 from __future__ import annotations
@@ -147,7 +138,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
-from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, raise_if
@@ -169,7 +160,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
 from search.engine.asked import (
     carried_asked,
@@ -182,7 +172,6 @@ from search.engine.asked import (
 )
 from search.engine.codes import CODE_CATALOG
 from search.engine.conjoin import assemble_region
-from search.engine.enrichment import _launch_trailing_tasks, _stream_slot_options
 from search.engine.entry.dataset_entries import (
     check_candidates_ceiling,
     resolve_candidates_entry,
@@ -190,7 +179,7 @@ from search.engine.entry.dataset_entries import (
     spec_resubmit_input_for_identity,
 )
 from search.engine.entry.describe import DescribeEntry, DescribeInput
-from search.engine.entry.multi import _stream_combined_regions
+from search.engine.entry.multi import combined_answer_events
 from search.engine.entry.params import EntryParams
 from search.engine.entry.placeholder_replay import (
     CHOICE_REASONS,
@@ -201,14 +190,12 @@ from search.engine.entry.placeholder_replay import (
     within_budget,
 )
 from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
-from search.engine.options.population_memo import OptionsPopulationMemo
+from search.engine.events import Event
 from search.engine.region.composite_answer import (
     ComponentReads,
-    CompositeRelaunch,
+    CompositePreview,
     settled_composite,
 )
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
@@ -223,7 +210,6 @@ from search.engine.region.scope_decision import (
     scope_facts,
     stated_scope_warnings,
 )
-from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.sources.wire import keeps_origin, listed_sources
@@ -515,22 +501,12 @@ def _as_composite(
     region: RegionResult, identity: BaseIdentity, *, reads: ComponentReads
 ) -> RegionResult:
     """`region`, whose Spec `resolve_spec_resubmit` minted as composite `identity`
-    (`ResubmitIdentityPayload.composite`), including the closure that reads the composite's
-    preview per component over `reads` (`composite_answer.CompositeRelaunch`), which
-    `_launch_trailing_tasks` launches once every promote has returned, or
-    `composite_answer.settled_composite` reads inline. The slot-options, place-options and
-    preview probes of the table identity it read are dropped, so none launches and no table
-    option event streams under the composite's spec_id. The closure reads the composite's
-    identity alone."""
+    (`ResubmitIdentityPayload.composite`), including the composite's preview still to be read
+    per component over `reads` (`composite_answer.CompositePreview`), which
+    `composite_answer.settled_composite` reads."""
     assert region.spec.definition.identity == identity, "the resubmit minted another Spec"
     return dataclasses.replace(
-        region,
-        slot_options_task=None,
-        slot_options_relaunch=None,
-        place_options_task=None,
-        place_options_relaunch=None,
-        observations_task=None,
-        observations_relaunch=CompositeRelaunch(spec=region.spec, reads=reads),
+        region, pending_preview=CompositePreview(spec=region.spec, reads=reads)
     )
 
 
@@ -876,8 +852,6 @@ async def handle(
     start_ms: int,
     params: EntryParams,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
 ) -> AsyncGenerator[Event]:
     # Validate placeholder codes, choice forms and candidate counts before creating tasks.
     # These static errors precede resolution failures and point to their entry. A choice
@@ -929,14 +903,10 @@ async def handle(
 
     options = EngineOptions(
         include_option_coverage=params.include_option_coverage,
-        stream_slot_options=params.stream_option_coverage,
         include_observations=params.include_observations,
-        stream_observations=params.stream_observations,
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
         deadline=params.deadline,
     )
 
@@ -980,7 +950,7 @@ async def handle(
         read_options = (
             options
             if read is identity
-            else dataclasses.replace(options, include_observations=False, stream_observations=False)
+            else dataclasses.replace(options, include_observations=False)
         )
         # A compiled scope may switch the region's reading, so its groups are restated.
         groups = (
@@ -1099,14 +1069,10 @@ async def handle(
         )
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
-            await cancel_trailing_tasks([answered])
             return refused
         if composite:
-            # Streamed, its closure launches with the other trailing tasks
-            # (`_launch_trailing_tasks`).
             return await settled_composite(
                 answered,
-                stream=params.stream_observations,
                 embed=params.include_observations,
                 plans_semaphore=sem,
                 preview_semaphore=sem,
@@ -1130,8 +1096,6 @@ async def handle(
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     rate_cache=rate_cache,
-                    population_memo=population_memo,
-                    place_options_pool=place_options_pool,
                     deadline=params.deadline,
                     full_read_deadline=full_read_deadline,
                     sem=sem,
@@ -1169,8 +1133,6 @@ async def handle(
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
                 rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
                 pac=params.pac,
                 deadline=params.deadline,
                 coverage=params.coverage,
@@ -1198,14 +1160,10 @@ async def handle(
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     rate_cache=rate_cache,
-                    population_memo=population_memo,
-                    place_options_pool=place_options_pool,
                     pac=params.pac,
                     deadline=params.deadline,
                     include_option_coverage=params.include_option_coverage,
-                    stream_slot_options=params.stream_option_coverage,
                     include_observations=params.include_observations,
-                    stream_observations=params.stream_observations,
                     coverage=params.coverage,
                 )
         except TimeoutError:
@@ -1257,17 +1215,7 @@ async def handle(
         )
         regions.append(with_runnable_operations(region, operations))
 
-    # Resubmit closures create tasks on the event loop. Placeholders have none.
-    regions = [
-        _launch_trailing_tasks(
-            region,
-            launch_slot_options=params.stream_option_coverage,
-            launch_observations=params.stream_observations,
-        )
-        for region in regions
-    ]
-
-    trailing_deadline = max(
+    combine_deadline = max(
         [params.deadline, *(r.reads_deadline for r in regions if r.reads_deadline is not None)]
     )
     degraded_leg = any_degraded(regions)
@@ -1301,49 +1249,14 @@ async def handle(
             [region],
             identity_version=params.identity_version,
             coverage=params.coverage,
-            deadline=trailing_deadline,
+            deadline=combine_deadline,
         )
-        if not params.stream_option_coverage and not params.stream_observations:
-            for ev in response_sentence_events(response):
-                yield ev
-            for ev in _terminal_events(
-                response, start_ms=start_ms, degraded_leg=degraded_leg, llm_usage=total_usage
-            ):
-                yield ev
-            return
-        for event in answer_events(response):
-            yield event
-        slot_options_warnings: list[Warning] = []
-        late_departures: list[LateDepartures] = []
-        async with aclosing(
-            _stream_slot_options(
-                [region],
-                identity_version=params.identity_version,
-                deadline=trailing_deadline,
-                warnings_out=slot_options_warnings,
-                late_departures_out=late_departures,
-                # This door stores no response bundle, so its trailing losses do not need any report.
-                incomplete_out=[],
-                response=response,
-                answered=[region],
-                coverage=params.coverage,
-            )
-        ) as events:
-            async for ev in events:
-                yield ev
-        yield DoneEvent(
-            elapsed_ms=now_ms() - start_ms,
-            timed_out=False,
-            degraded_leg=degraded_leg,
-            trace_id=get_trace_id(),
-            telemetry=DoneTelemetry(llm_usage=total_usage),
-            warnings=slot_options_warnings,
-            late_departures=late_departures,
-        )
+        for ev in _terminal_events(response, degraded_leg=degraded_leg):
+            yield ev
         return
 
     async with aclosing(
-        _stream_combined_regions(
+        combined_answer_events(
             regions,
             initial_llm_usage=None,
             query="",
@@ -1352,10 +1265,9 @@ async def handle(
             timed_out=False,
             graph=graph,
             start_ms=start_ms,
-            params=dataclasses.replace(params, deadline=trailing_deadline),
+            params=dataclasses.replace(params, deadline=combine_deadline),
             preview_reads=component_reads,
         )
     ) as events:
         async for event in events:
             yield event
-    return

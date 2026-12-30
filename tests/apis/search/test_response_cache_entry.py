@@ -30,13 +30,10 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.v2.answer import projection
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from search.engine import response_cache_flow
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.response_cache_keys import (
-    from_bundle,
     from_entry,
     is_storable,
-    to_bundle,
     to_entry,
 )
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
@@ -91,8 +88,7 @@ def test_round_trip_preserves_parts_sentence_and_warnings():
     assert restored.diagnostics.warnings == base.diagnostics.warnings
 
 
-@pytest.mark.parametrize("stored", ["entry", "bundle"])
-def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stored: str) -> None:
+def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning() -> None:
     """An answer without its preview names them from its plan, so a hit warns as the answer it
     stored did, in a process whose `/v2` routes read it."""
     with answering(AnswerProfile(unshown_left_out=True)):
@@ -109,17 +105,13 @@ def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stor
     )
     part = part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": per_series})})
     answer = base.model_copy(update={"parts": [part]})
-    if stored == "entry":
-        restored: Any = from_entry(
-            to_entry(answer, row_identities=True)[0],
-            query=None,
-            extract_skipped=False,
-            start_ms=now_ms(),
-            llm_usage=None,
-        )
-    else:
-        events = response_cache_flow._terminal_events(answer, start_ms=now_ms(), degraded_leg=False)
-        restored = from_bundle(to_bundle(events, row_identities=True)[0]).response.response
+    restored: Any = from_entry(
+        to_entry(answer, row_identities=True)[0],
+        query=None,
+        extract_skipped=False,
+        start_ms=now_ms(),
+        llm_usage=None,
+    )
 
     document = restored.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
     warnings = projection._member_warnings(document["parts"][0]["spec"]["resolved"])
@@ -128,22 +120,18 @@ def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stor
     ]
 
 
-def _restored(answer: Any, stored: str) -> Any:
-    """`answer` encoded as an entry or a bundle and restored."""
-    if stored == "entry":
-        return from_entry(
-            to_entry(answer)[0],
-            query=None,
-            extract_skipped=False,
-            start_ms=now_ms(),
-            llm_usage=None,
-        )
-    events = response_cache_flow._terminal_events(answer, start_ms=now_ms(), degraded_leg=False)
-    return from_bundle(to_bundle(events)[0]).response.response
+def _restored(answer: Any) -> Any:
+    """`answer` encoded as an entry and restored."""
+    return from_entry(
+        to_entry(answer)[0],
+        query=None,
+        extract_skipped=False,
+        start_ms=now_ms(),
+        llm_usage=None,
+    )
 
 
-@pytest.mark.parametrize("stored", ["entry", "bundle"])
-def test_a_stored_answer_keeps_the_variables_every_spec_serves(stored: str) -> None:
+def test_a_stored_answer_keeps_the_variables_every_spec_serves() -> None:
     """Each place an answer holds a Spec restores that Spec's own variables, and a Spec that
     states none stays unknown."""
     base = cast(Any, _base_response())
@@ -201,7 +189,7 @@ def test_a_stored_answer_keeps_the_variables_every_spec_serves(stored: str) -> N
         }
     )
 
-    definite, candidates, flagged, alternate = _restored(answer, stored).parts
+    definite, candidates, flagged, alternate = _restored(answer).parts
     held = {
         "definite": definite.spec,
         "twin": definite.spec.resolved.equivalent_readings[0],

@@ -183,7 +183,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.events import EventSink
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.currency_pair import CurrencyReading
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
@@ -217,7 +216,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.runtime.errors import RateGap
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.alternate_guard import AlternateJudge
 
     # `candidates` imports this module.
@@ -230,7 +228,6 @@ if TYPE_CHECKING:
     from search.engine.region.phase_place_materialise import AlternatePlan
 
     # Shares the same runtime cycle, so this import is type-checking only.
-    from search.engine.region.place_options import PlaceOptionsPool
     from search.engine.region.reading import ReadingDecision
     from search.engine.region.related_read import RelatedRead
 
@@ -321,23 +318,14 @@ class EngineOptions:
 
     # Probe each returned Spec's slot options and embed coverage (one graph call per slot).
     include_option_coverage: bool = False
-    # Probe slot coverage in the background. The caller awaits the task after yielding the response.
-    # Independent of include_option_coverage and leaves returned slot options unchanged.
-    stream_slot_options: bool = False
     # Embed observations for definite Specs, using full small groups or a bounded latest-points preview.
     include_observations: bool = False
-    # Fetch observations in the background, independently of include_observations.
-    stream_observations: bool = False
     # GraphReader passed to each observations-preview call. `None` is forwarded as-is.
     materialise_graph: GraphReader | None = None
     # SdmxClient passed to observations-preview calls alongside `materialise_graph`.
     materialise_sdmx: MaterialiseSdmxClient | None = None
     # Rate table cache passed to observations-preview calls. `None` is forwarded as-is.
     rate_cache: RateTableCache | None = None
-    # Request-scoped memo passed to `build_place_options_events`. `None` skips the lookup.
-    population_memo: OptionsPopulationMemo | None = None
-    # Request-scoped pool passed with `population_memo`. `None` skips place-option tasks.
-    place_options_pool: PlaceOptionsPool | None = None
     # Monotonic deadline for graph and SDMX reads. `None` means unbounded.
     deadline: float | None = None
     # Years a resubmit's preview reads rows in, with members elected under the identity's
@@ -912,13 +900,10 @@ _SHARED_ON_FORK = frozenset(
         "binding_elsewhere",
         "countries_listings",
         "coverage",
-        "emit",
         "graph",
         "llm",
         "materialise_graph",
         "materialise_sdmx",
-        "place_options_pool",
-        "population_memo",
         "pre_election",
         "alternate_settles_entry",
         "rate_cache",
@@ -1110,7 +1095,6 @@ class ResolveState:
     # their words. The phrase a model reads is unchanged.
     party_alias_spans: tuple[tuple[int, int], ...] = ()
     variable_index: int
-    emit: EventSink | None
     # The request's words for the tables the part covers, the provenances and Datasets
     # its text names (`source_scan.SourcesAlone.table_words`), when the request's text names
     # sources and nothing else, so its parts may answer as a catalogue; "" where it covers
@@ -1132,9 +1116,7 @@ class ResolveState:
     # ratio's aggregate class, a promoted label) leaves it as settled.
     settled_measure_unnamed: bool = False
     include_option_coverage: bool
-    stream_slot_options: bool
     include_observations: bool
-    stream_observations: bool
     unit_text: str | None
     # The raw-text door's unit phrase is best effort: data that cannot convert answers
     # unconverted, with the phrase departing (`phase_shared.withdraw_typed_unit`).
@@ -1142,8 +1124,6 @@ class ResolveState:
     materialise_graph: GraphReader | None
     materialise_sdmx: MaterialiseSdmxClient | None
     rate_cache: RateTableCache | None = None
-    population_memo: OptionsPopulationMemo | None = None
-    place_options_pool: PlaceOptionsPool | None = None
     # The mint's member walks this request has run, shared by its passes and alternates.
     # None when no member graph is supplied, and no walk runs.
     role_class_walks: RoleClassWalks | None = None

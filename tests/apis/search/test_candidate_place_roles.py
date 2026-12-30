@@ -797,11 +797,8 @@ def _state(*, names_and_roles: dict[str, list[DoorRole]], places: dict[str, str]
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -2699,23 +2696,21 @@ def test_placeless_subject_alternate_reads_its_default_scope_in_bulk(
 def test_each_candidates_slot_option_probe_binds_its_own_entities(
     monkeypatch, search_settings
 ) -> None:
-    """Streamed slot-option probes bind each candidate's own entities: GNI PPP both places as
+    """Slot-option probes bind each candidate's own entities: GNI PPP both places as
     its subject, and the IDS shape, narrowed to its by-creditor member since the query binds
     both roles, Ghana as recipient and Norway as provider."""
     probes: dict[str, dict[str, list[str]]] = {}
 
-    def _gather(batch, **_: Any):
-        for _spec_id, shape, _bindings, _options, entities, *_ in batch:
-            probes[next(iter(shape.sv_arc_facts))] = entities
-        return asyncio.sleep(0, result=[])
+    def _probe(shape, _bindings, options, *, entities, **_: Any):
+        probes[next(iter(shape.sv_arc_facts))] = entities
+        return options, None
 
-    monkeypatch.setattr(candidate_options, "_gather_slot_options_events", _gather)
-    monkeypatch.setattr(candidate_options, "create_owned_task", asyncio.ensure_future)
+    monkeypatch.setattr(candidate_options, "_maybe_enrich_slot_options", _probe)
     result, _, _ = _scenario_candidates(
         monkeypatch,
         "income-role-bearing-elected-subject-alternate-at-both",
         search_settings,
-        stream_slot_options=True,
+        include_option_coverage=True,
     )
 
     assert result.status == "candidates", result
@@ -3302,7 +3297,7 @@ def _resolve_gni_request(
         finally:
             reset_trace_id(token)
 
-    with mock.patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with mock.patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(_resolve())
 
 
@@ -3459,8 +3454,8 @@ class _Captured(Exception):
 
 
 def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatch) -> None:
-    """Slot-option enrichment, entity options and the slot-option relaunch of a candidate
-    bind the entities of its own place context, not those of the shape in play."""
+    """Slot-option enrichment and entity options of a candidate bind the entities of its own
+    place context, not those of the shape in play."""
     own = {"observationAbout": [_GHA, _NOR]}
     spec = SimpleNamespace(
         spec_id="spec_ppp",
@@ -3475,7 +3470,6 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
         "spec_ppp": SimpleNamespace(
             candidate=SimpleNamespace(shape=object(), place=place, date_request=None),
             probe_inputs=(object(), [], [], [_GHA, _NOR]),
-            streamed_probe_inputs=(object(), [], [], [_GHA, _NOR]),
             role_axis_facts=(object(),),
             sv_dcids=[GNI_PPP],
         )
@@ -3486,7 +3480,6 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
             roles=SimpleNamespace(resolved_entities={"financingRecipient": [_GHA]})
         ),
         include_option_coverage=True,
-        stream_slot_options=True,
         date_request=None,
         materialise_graph=None,
         entity_objects=[],
@@ -3515,9 +3508,4 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
                 cast(Any, state), cast(Any, grounded), cast(Any, spec)
             )
         )
-    relaunch = candidate_options._make_slot_options_relaunch(
-        cast(Any, state), cast(Any, grounded), cast(Any, spec), entity_options_raw=None
-    )
-
-    assert relaunch is not None
-    assert [*seen, relaunch.keywords["entities"]] == [own, own, own]
+    assert seen == [own, own]

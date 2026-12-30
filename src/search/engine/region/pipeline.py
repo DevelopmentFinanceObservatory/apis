@@ -66,7 +66,6 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
-from dfo_apis.search.runtime.budgets.deadline import cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_apis.search.runtime.clients.llm_clients import (
     SupportsLLM,
@@ -125,9 +124,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.envelope import now_ms
-from search.engine.events import Event, EventSink
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
-from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
+from search.engine.region.composite_answer import CompositePreview, settled_composite
 from search.engine.region.coverage_series import (
     elected_measure_values,
     requested_window,
@@ -282,7 +280,6 @@ async def resolve_variable(
     entity_surfaces: dict[str, str] | None = None,
     entity_words: dict[str, str] | None = None,
     variable_index: int = 0,
-    emit: EventSink | None = None,
     unit_text: str | None = None,
     unit_text_best_effort: bool = False,
     source_scope: SourceScope | None = None,
@@ -332,9 +329,7 @@ async def resolve_variable(
     required request snapshot, shared with materialisation, unit decisions, and observation
     dispatch.
 
-    `emit` adds `frame`, `shape` and `step` events concurrently with pipeline work.
-    `variable_index` correlates them. The part's one `sentence` event goes out with the
-    response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
+    `variable_index` is the part's position in the request. `source_scope` is the provenances the part's source mentions allow
     (`dfo_apis.search.scope.sources`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
     (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`), from the start when it names a source and once
@@ -349,7 +344,7 @@ async def resolve_variable(
     `unit_text` includes a parsed-door request and the raw-text door's typed unit phrase. A bound, expressible unit narrows
     observation facets. With `unit_text_best_effort`, a unit the elected data cannot convert
     to is withdrawn and the leg answers unconverted (`phase_shared.withdraw_typed_unit`).
-    `options` configures enrichment, streaming, clients, caches, and the deadline. `None` uses default `EngineOptions()` settings.
+    `options` configures enrichment, clients, caches, and the deadline. `None` uses default `EngineOptions()` settings.
     `door` is the door the part was posted on, which decides who states each field of the
     part's frame (`ResolveState.frame`). A direct caller states them as the parsed door's does.
     `scope_intake` is the part's posted scope entries and total intent, which every
@@ -425,7 +420,6 @@ async def resolve_variable(
     def new_state(
         *,
         pool: Pool,
-        emit: EventSink | None,
         deadline: float | None,
         timing: dict[str, int],
         party_words_off: bool,
@@ -471,11 +465,8 @@ async def resolve_variable(
             entity_surfaces=entity_surfaces or {},
             entity_words=entity_words or {},
             variable_index=variable_index,
-            emit=emit,
             include_option_coverage=_options.include_option_coverage,
-            stream_slot_options=_options.stream_slot_options,
             include_observations=_options.include_observations,
-            stream_observations=_options.stream_observations,
             unit_text=unit_text,
             unit_text_best_effort=unit_text_best_effort,
             scope=scope,
@@ -485,8 +476,6 @@ async def resolve_variable(
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
-            population_memo=_options.population_memo,
-            place_options_pool=_options.place_options_pool,
             role_class_walks=role_class_walks,
             coverage=coverage,
             timing=timing,
@@ -505,7 +494,6 @@ async def resolve_variable(
     async def attempt(
         *,
         party_words_off: bool,
-        sink: EventSink | None,
         carried: DegradedReads | None = None,
         carried_consulted: bool = False,
     ) -> tuple[RegionResult, DegradedReads]:
@@ -514,7 +502,6 @@ async def resolve_variable(
         one with its consulted scopes when `carried_consulted` (`degraded_reads.carry`)."""
         state = new_state(
             pool="ours",
-            emit=sink,
             deadline=_options.deadline,
             timing=dict(base_timing),
             party_words_off=party_words_off,
@@ -552,7 +539,6 @@ async def resolve_variable(
                             deadline=_options.deadline,
                             un_state=lambda bound: new_state(
                                 pool="un_system",
-                                emit=None,
                                 deadline=bound,
                                 timing={},
                                 party_words_off=True,
@@ -571,7 +557,6 @@ async def resolve_variable(
                                 deadline=_options.deadline,
                                 scoped_state=lambda scope, bound: new_state(
                                     pool="ours",
-                                    emit=None,
                                     deadline=bound,
                                     timing={},
                                     party_words_off=party_words_off,
@@ -597,10 +582,7 @@ async def resolve_variable(
                 # part states that its search did not finish. It is stated after the
                 # default-after-others pass, which reads our refusal and may answer the part.
                 if party_words_off and result.status == "no_data" and result.search_unfinished:
-                    refusal = result
                     result = unfinished_search_result(result, later_years=default_pass.unfinished)
-                    if result.source_unanswered:
-                        await cancel_trailing_tasks([refusal])
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
                 # reading stands only when it answers with the party on its axis
@@ -656,8 +638,7 @@ async def resolve_variable(
     # A part stating a word that names a party (`place_roles.stated_party_words`) is read
     # with it first. The answer stands only when every Spec binds the party on the word's
     # axis. Otherwise the part is resolved again without party words, which is the reading
-    # of a request that states none, so nothing of the first reading reaches the reply: its
-    # events are buffered until the result stands. The reply reports the model usage of both
+    # of a request that states none, so nothing of the first reading reaches the reply. The reply reports the model usage of both
     # readings, the first's read from every call it made wherever it ended
     # (`recording_llm_usage`), and includes the first's record: its lost reads always, and the
     # scopes it consulted when its answer was withdrawn for want of data, which those scopes
@@ -666,35 +647,23 @@ async def resolve_variable(
     # elect it, the party reading's and the reading without party words alike: the record
     # of the first is always passed into the second.
     with noting_refusals_once():
-        probe = new_state(
-            pool="ours", emit=None, deadline=_options.deadline, timing={}, party_words_off=False
-        )
+        probe = new_state(pool="ours", deadline=_options.deadline, timing={}, party_words_off=False)
         named = stated_party_words(probe)
         if not named:
-            result, _lost = await attempt(party_words_off=True, sink=emit)
+            result, _lost = await attempt(party_words_off=True)
             return result
-        held: list[Event] = []
-
-        async def hold(event: Event) -> None:
-            held.append(event)
-
         with recording_llm_usage() as spent:
             try:
-                first, carried = await attempt(
-                    party_words_off=False, sink=None if emit is None else hold
-                )
+                first, carried = await attempt(party_words_off=False)
             except PartyReadingWithdrawn as withdrawn:
                 carried, no_data = withdrawn.lost, False
                 default_pass.party_withdrawn = True
             else:
                 if binds_each_party(first, named):
-                    if emit is not None:
-                        for event in held:
-                            await emit(event)
                     return first
                 no_data = first.status == "no_data"
         result, _lost = await attempt(
-            party_words_off=True, sink=emit, carried=carried, carried_consulted=no_data
+            party_words_off=True, carried=carried, carried_consulted=no_data
         )
         usage = functools.reduce(sum_usage, spent.calls, result.llm_usage)
         return dataclasses.replace(result, llm_usage=usage)
@@ -867,7 +836,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     When the binders settle a composite option (the inclusive provider scope, the OECD
     headline per year), the scope's base is the composite. The answer phase mints the
     answer's Spec as it, read within the population its table read binds, with the closure
-    that reads its preview per component (`composite_answer.CompositeRelaunch`) for
+    that reads its preview per component (`composite_answer.CompositePreview`) for
     `_with_composite_preview` to launch on the event loop (`state.MintedComposite`), so the
     scope is stated as decided. A DAC2a answer with no provider axis that reads total ODA
     because the bilateral default could not apply includes the decision's
@@ -904,30 +873,22 @@ def _with_decided_scope(result: RegionResult, decision: ScopeDecision) -> Region
 
 async def _with_composite_preview(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result` with the component plans and preview of the composite it answers, which
-    `_with_scope_choices` leaves unlaunched (`composite_answer.settled_composite`). The plans
+    `_with_scope_choices` leaves unread (`composite_answer.settled_composite`). The plans
     settle first on every path, so the answer states the continuation and excluded runs they
-    serve whether it streams, embeds or reads no preview. The preview then launches as a
-    trailing task where the request streams observations, so the `response` event waits on
-    the plan resolves alone, and reads inline where the request embeds them. Any other result
-    returns unchanged.
+    serve whether or not it embeds a preview. Any other result returns unchanged.
 
-    Inline reads use the part's existing leg permit (`fanout`). Acquiring another permit
+    The preview's reads use the part's existing leg permit (`fanout`). Acquiring another permit
     when every leg permit is occupied would deadlock. Plan resolution uses the separate
     `concurrency.continuation_semaphore`. Callers never wait for it with one of its
     permits already acquired."""
-    relaunch = result.observations_relaunch
-    if not isinstance(relaunch, CompositeRelaunch) or result.observations_task is not None:
+    if not isinstance(result.pending_preview, CompositePreview):
         return result
-    settled = await settled_composite(
+    return await settled_composite(
         result,
-        stream=state.stream_observations,
         embed=state.include_observations,
         plans_semaphore=continuation_semaphore(),
         preview_semaphore=None,
     )
-    if state.stream_observations:
-        return dataclasses.replace(settled, observations_task=relaunch(settled.spec.spec_id))
-    return settled
 
 
 def _stated_warnings(result: RegionResult, decision: ScopeDecision) -> tuple[Warning, ...]:
@@ -1149,8 +1110,7 @@ async def _default_after_others(
     The pass runs when `_default_after_others_plan` gives a plan, so only while `result`
     is `no_data` with `no_observations`. It is a full resolution of the part under the
     plan's scope (`scoped_state`): its recall and phases, read through the catalogue
-    scoped to the scope, with no detection of the door's and no events, the stream's
-    describing our pass. It runs on the time the passes before it left, ending
+    scoped to the scope, with no detection of the door's. It runs on the time the passes before it left, ending
     `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start. Its
     answer stands when it is `definite`, its binder did not rate "none of the shapes" above
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
@@ -1185,8 +1145,7 @@ async def _default_after_others(
     existed, and any other failure, in the plan, the pass or the check of its answer, is a
     defect, logged, that leaves it standing with a cut read noted, so no cache stores it.
     Cancellation propagates. Whichever answer stands includes both passes' step timings and
-    model usage, and the dropped answer's trailing tasks are cancelled
-    (`deadline.cancel_trailing_tasks`)."""
+    model usage."""
     # The pass has not run for this part, so a mark left by a plan or a deadline that stopped
     # another reading of it says nothing of this one.
     started.failed = started.unfinished = False
@@ -1239,8 +1198,6 @@ async def _default_after_others(
             )
             note_lost_read("default-after-others pass", exc, cut=True)
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
-        if second is not None:
-            await cancel_trailing_tasks([second])
         return result
     finally:
         if state.un_leg is not None:
@@ -1248,11 +1205,9 @@ async def _default_after_others(
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
     if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
-        await cancel_trailing_tasks([second])
         chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:
         carry(reads)
-        await cancel_trailing_tasks([result])
         unavailable = tuple(
             warning
             for warning in result.warnings
@@ -1425,8 +1380,7 @@ async def _fill_gap(
     than the alternate. The answer includes both passes' step timings and model usage, and
     states `alternates_unevaluated` when either pass left an alternate unevaluated. An answer
     of either pass stands as the closest measure where both binders doubted their picks, also
-    where ours has no data (`RegionResult.closest_only`). The
-    dropped answer's trailing tasks are cancelled (`deadline.cancel_trailing_tasks`).
+    where ours has no data (`RegionResult.closest_only`).
 
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
@@ -1449,8 +1403,7 @@ async def _fill_gap(
     terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`), and that
     refusal meets ours by the rules above. Any other failure is a defect, logged, and leaves
     `result` standing with a cut read noted, so no cache stores it, and a `no_data` one marked
-    `RegionResult.source_unsearched`. Cancellation propagates. The UN pass does not
-    send any events: the frame, shape and step events on the stream describe our pass.
+    `RegionResult.source_unsearched`. Cancellation propagates.
 
     After a doubted answer of ours, a UN pass whose binder doubts its pick too ends after its
     bind (`_run_phases`, `ends_on_doubt`), since `result` stands whatever it would read. That
@@ -1564,8 +1517,6 @@ async def _fill_gap(
     for step, ms in second.timing_by_step.items():
         timing[step] = timing.get(step, 0) + ms
     other = result if chosen is second else second
-    # The dropped answer's trailing reads serve a Spec the response never names.
-    await cancel_trailing_tasks([other])
     carried = (
         ()
         if chosen.alternates_left_out
@@ -1881,7 +1832,6 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                         _with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
-                        await cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
                     previewed = await _with_composite_preview(answered, state)
                     return _with_pass_facts(_stating_noted_words(previewed, state), state)
@@ -2013,7 +1963,7 @@ async def _end_related_reads(state: ResolveState) -> None:
 # exception, `entity_set_too_large` for an elected shape, below.
 # `source_not_resolved` and `source_ambiguous` come first, then the part's publisher-code refusals.
 # The door compiles each part's source mentions and publisher code. A refusal answers the leg
-# before any phase runs (`fanout._stream_one_variable`). A stored code's part mints
+# before any phase runs (`fanout._run_one_variable`). A stored code's part mints
 # `source_code_not_held` at every phase that would mint `variable_not_resolved`
 # (`ResolveState.no_data`), so it ranks at the variable position there.
 # Entity errors come from `_phase_check_entities`, which runs before shape derivation and

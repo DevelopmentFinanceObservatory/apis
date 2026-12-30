@@ -114,8 +114,8 @@ from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parsed import interpret_parts
 from search.engine.fanout import (
     FanOutDeps,
+    FanOutResult,
     RunPolicy,
-    _FanOutResult,
     run_parts,
 )
 from search.engine.options.population_memo import _population_key
@@ -1294,9 +1294,8 @@ def _run_leg(
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
-    out = _FanOutResult()
 
-    async def drain() -> None:
+    async def drain() -> FanOutResult:
         part = interpreted_part(
             query,
             entities=("Kenya",),
@@ -1304,7 +1303,7 @@ def _run_leg(
             operations=operations,
             open_axes=open_axes,
         )
-        async for _event in run_parts(
+        return await run_parts(
             request or interpreted_request(part),
             deps=FanOutDeps(
                 identity_version="spec1",
@@ -1322,12 +1321,9 @@ def _run_leg(
                 use_semaphore=False,
                 pac=True,
             ),
-            out=out,
-        ):
-            pass
+        )
 
-    asyncio.run(drain())
-    (region,) = out.regions
+    (region,) = asyncio.run(drain()).regions
     return region
 
 
@@ -1726,9 +1722,7 @@ def _open_creditor_promote_state(
         sdmx=cast(Any, None),
         deadline=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         materialise_graph=cast(Any, object()),
         materialise_sdmx=cast(Any, object()),
         coverage=empty_coverage_snapshot(),

@@ -39,7 +39,6 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     canonical_pin_bindings,
     shape_invariants,
-    shape_pins,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity, facets_member, mint_identity
 from dfo_apis.search.models.terms.grammar import (
@@ -910,8 +909,7 @@ def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabulari
     two_publishers,
 ):
     """One derived shape kept by an unnamed part and by a part naming one dataset of its
-    family is two shapes, so a mapping keyed on them holds both vocabularies and both pin
-    sets."""
+    family is two shapes, so a mapping keyed on them holds both vocabularies."""
     derived = _publisher_shape()
     unnamed = _dataset_candidates([derived], None)[0]
     named = _dataset_candidates([derived], part_scope(_WIDE))[0]
@@ -929,7 +927,6 @@ def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabulari
         "how:flow": ["F1"],
         "how:sector": ["A", "B"],
     }
-    assert shape_pins(unnamed) != shape_pins(named)
 
 
 @pytest.mark.parametrize(

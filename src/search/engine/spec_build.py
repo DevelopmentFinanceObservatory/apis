@@ -748,7 +748,6 @@ def build_shape_model(
     member_count: int,
     *,
     members: Sequence[str] | None,
-    suppress_unresolved_population_type_ref: bool = False,
 ) -> Shape:
     """Build a grounded Shape, using the caller's member count. `build_spec` states its
     `member_digest` (`stated_members`) and, beside it, the size of the family it digests
@@ -758,8 +757,6 @@ def build_shape_model(
     with data for at least one member, and ``upstream`` names the one source all of them come
     through (`derive.upstream_source`). ``None`` marks a shape built before materialise,
     whose members are not yet known, and states neither.
-    ``suppress_unresolved_population_type_ref`` omits an unlabelled population type
-    in the pre-bind shape event, where a dcid shown as a label would read as a confirmed name.
 
     A shape for an answer (``members`` given) names one denominator: the role-class
     election resolves a shape spanning a ratio's denominator twins
@@ -785,12 +782,7 @@ def build_shape_model(
             return GraphRef(ref=dcid, label=measure_label)
         return GraphRef(ref=dcid, label=dcid)
 
-    pop_ref = (
-        None
-        if suppress_unresolved_population_type_ref
-        and shape_draft.pop_type_dcid not in five_tuple_refs
-        else _tuple_ref(shape_draft.pop_type_dcid)
-    )
+    pop_ref = _tuple_ref(shape_draft.pop_type_dcid)
     meas_ref = _tuple_ref(shape_draft.meas_prop_dcid)
     stat_ref = _tuple_ref(shape_draft.stat_type_dcid)
     qual_ref = _tuple_ref(shape_draft.meas_qual_dcid)

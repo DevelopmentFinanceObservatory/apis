@@ -6,7 +6,7 @@ import asyncio
 import time
 from collections.abc import Callable, Coroutine, Iterable
 from concurrent.futures import Future
-from typing import Any, Protocol
+from typing import Any
 
 # The least time left before the caller's deadline a model call is sent in
 # (`call_ceiling`). The house move's questions to the decision model took 0.29 s at the
@@ -32,7 +32,7 @@ async def await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) -> 
     If the deadline has passed, close the coroutine and raise `asyncio.TimeoutError`
     before awaiting it. Cancellation propagates to native async work. Cancelling a
     `to_thread` or executor await only detaches it, leaving worker work running.
-    The pipeline transports map this timeout to HTTP 504.
+    The routes map this timeout to HTTP 504.
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -79,13 +79,6 @@ async def await_read[T](read: Callable[[], T], *, deadline: float) -> T:
         task.cancel()
 
 
-async def cancel_and_await(task: asyncio.Task | None) -> None:
-    """Cancel and await a live task. Do nothing for `None` or a finished task."""
-    if task is not None and not task.done():
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-
-
 async def gather_cancelling_siblings[T](coros: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     """Run `coros` as tasks and return their results in order.
 
@@ -104,31 +97,3 @@ async def gather_cancelling_siblings[T](coros: Iterable[Coroutine[Any, Any, T]])
         # A failed task holds its error, whose traceback refers to this frame.
         task = None
         tasks.clear()
-
-
-class _CarriesTrailingTasks(Protocol):
-    """Structural protocol for a region's trailing task handles."""
-
-    @property
-    def slot_options_task(self) -> asyncio.Task | None: ...
-
-    @property
-    def observations_task(self) -> asyncio.Task | None: ...
-
-    @property
-    def place_options_task(self) -> asyncio.Task | None: ...
-
-
-async def cancel_trailing_tasks(regions: Iterable[_CarriesTrailingTasks]) -> None:
-    """Cancel all trailing tasks before awaiting any, so caller cancellation
-    cannot leave later tasks running during unwind.
-    """
-    owned = list(regions)
-    for region in owned:
-        for task in (region.slot_options_task, region.observations_task, region.place_options_task):
-            if task is not None and not task.done():
-                task.cancel()
-    for region in owned:
-        await cancel_and_await(region.slot_options_task)
-        await cancel_and_await(region.observations_task)
-        await cancel_and_await(region.place_options_task)

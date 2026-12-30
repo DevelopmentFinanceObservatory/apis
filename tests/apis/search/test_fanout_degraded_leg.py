@@ -5,9 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import time
-from collections.abc import AsyncIterator
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -20,8 +18,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degr
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
-from search.engine.events import FrameEvent, StepEvent
-from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
+from search.engine.fanout import FanOutDeps, FanOutResult, RunPolicy, run_parts
 from search.engine.region.phase_place_materialise import _carry_readings
 from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import presence_covering
@@ -44,17 +41,9 @@ _READ_ONLY = "Count_Read_Only"
 _BOTH = (_SERVED, _READ_ONLY)
 
 
-async def _drain(agen: AsyncIterator[object]) -> None:
-    async for _ev in agen:
-        pass
-
-
-def _fan_out(
-    out: _FanOutResult, *, deadline_s: float = 3600, holds: bool = False
-) -> AsyncIterator[object]:
+async def _fan_out(*, deadline_s: float = 3600) -> FanOutResult:
     """A two-leg `run_parts` run over "v0" and "v1", degrading a failing leg, with fresh
-    fakes, no semaphore, and a deadline `deadline_s` seconds after the fakes are built.
-    Under `holds` each part has table words, so each leg holds its events."""
+    fakes, no semaphore, and a deadline `deadline_s` seconds after the fakes are built."""
     graph = FakeGraph()
     resolver = make_resolver(graph)
     deps = FanOutDeps(
@@ -68,13 +57,12 @@ def _fan_out(
         coverage=empty_coverage_snapshot(),
     )
     # Set the deadline after building the fakes. Building them can take over a second
-    # on a loaded runner, and a deadline set before them could cut a leg before it
-    # sends anything.
+    # on a loaded runner, and a deadline set before them could cut a leg that would finish.
     policy = RunPolicy(
         deadline=time.monotonic() + deadline_s, degrade_on_error=True, use_semaphore=False
     )
-    parts = [interpreted_part(v, table_words="" if holds else None) for v in ("v0", "v1")]
-    return run_parts(interpreted_request(*parts), deps=deps, policy=policy, out=out)
+    parts = [interpreted_part(v) for v in ("v0", "v1")]
+    return await run_parts(interpreted_request(*parts), deps=deps, policy=policy)
 
 
 def _no_data_region(variable: str) -> RegionResult:
@@ -96,13 +84,8 @@ def test_non_infra_exception_under_degrade_sets_degraded_leg():
             raise ValueError("simulated leg failure")
         return _no_data_region(variable)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
-        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            await _drain(_fan_out(out))
-        return out
-
-    out = asyncio.run(_scenario())
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out())
     assert any_degraded(out.regions) is True
     assert out.regions[0].status == "no_data"
     assert out.regions[0].no_data_reason == "variable_not_resolved"
@@ -115,13 +98,8 @@ def test_clean_multi_variable_run_leaves_degraded_leg_false():
     async def _stub_resolve_variable(variable: str, **_kwargs: object) -> RegionResult:
         return _no_data_region(variable)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
-        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            await _drain(_fan_out(out))
-        return out
-
-    out = asyncio.run(_scenario())
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out())
     assert any_degraded(out.regions) is False
     assert out.timed_out is False
 
@@ -134,13 +112,8 @@ def test_a_leg_whose_region_stands_on_less_than_it_read_sets_degraded_leg():
         region = _no_data_region(variable)
         return dataclasses.replace(region, degraded=kwargs["variable_index"] == 1)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
-        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            await _drain(_fan_out(out))
-        return out
-
-    out = asyncio.run(_scenario())
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out())
     assert any_degraded(out.regions) is True
     assert out.timed_out is False
 
@@ -303,28 +276,19 @@ def test_a_record_given_as_into_cannot_merge_into_the_outer_record() -> None:
         pass
 
 
-def test_infra_error_fails_the_request_and_never_sets_degraded_leg():
-    """An infrastructure error fails the request and leaves `degraded_leg` false."""
+def test_infra_error_fails_the_request():
+    """An infrastructure error fails the request, so no leg answers degraded for it."""
 
     async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
         if kwargs["variable_index"] == 0:
             raise GraphInfraError("simulated graph transport failure")
         return _no_data_region(variable)
 
-    async def _scenario() -> tuple[_FanOutResult, BaseException | None]:
-        out = _FanOutResult()
-        raised: BaseException | None = None
-        try:
-            with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-                await _drain(_fan_out(out))
-        except GraphInfraError as exc:
-            raised = exc
-        return out, raised
-
-    out, raised = asyncio.run(_scenario())
-    assert raised is not None, "expected the injected infra error to surface"
-    assert any_degraded(out.regions) is False
-    assert out.regions == []
+    with (
+        patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable),
+        pytest.raises(GraphInfraError),
+    ):
+        asyncio.run(_fan_out())
 
 
 def test_deadline_backfill_sets_timed_out_and_leaves_degraded_leg_false():
@@ -336,51 +300,32 @@ def test_deadline_backfill_sets_timed_out_and_leaves_degraded_leg_false():
         await asyncio.Event().wait()  # leg 1 never finishes
         raise AssertionError("unreachable")
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
-        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            await _drain(_fan_out(out, deadline_s=0.05))
-        return out
-
-    out = asyncio.run(_scenario())
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out(deadline_s=0.05))
     assert out.timed_out is True
     assert any_degraded(out.regions) is False
 
 
-def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
-    """On a text naming sources alone each leg holds its `frame` event and every event
-    after it (`HeldEvents`). A leg still running at the deadline is cancelled, and what it
-    held lands on `out.withheld` in the order it sent it, as a finished leg's does, so the
-    door can send it."""
-    frame = FrameEvent.model_construct(kind="frame", variable_index=1)
-    step = StepEvent(variable_index=1, step="shape", ran=True, ms=1)
+@pytest.mark.parametrize("ending", ["infra error", "application error", "region"])
+def test_what_a_leg_does_while_it_is_cut_changes_nothing(ending: str):
+    """A leg the deadline cut answers `timed_out`, whatever it raises or returns afterwards."""
 
-    skew = [0.0]
-    held = asyncio.Event()
-
-    async def _stub_resolve_variable(variable: str, **kwargs: Any) -> RegionResult:
+    async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
         if kwargs["variable_index"] == 0:
-            await held.wait()
             return _no_data_region(variable)
-        await kwargs["emit"](frame)
-        await kwargs["emit"](step)
-        # The deadline passes on fan-out's clock once leg 1 holds its events, so a slow
-        # runner cannot cut the leg before it sends them.
-        skew[0] = 7200.0
-        held.set()
-        await asyncio.Event().wait()  # leg 1 never finishes
-        raise AssertionError("unreachable")
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            if ending == "infra error":
+                raise GraphInfraError("raised while cut") from None
+            if ending == "application error":
+                raise ValueError("raised while cut") from None
+        return _no_data_region(variable)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
-        clock = SimpleNamespace(monotonic=lambda: time.monotonic() + skew[0])
-        with (
-            patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable),
-            patch("search.engine.fanout.time", new=clock),
-        ):
-            await _drain(_fan_out(out, holds=True))
-        return out
-
-    out = asyncio.run(_scenario())
+    with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
+        out = asyncio.run(_fan_out(deadline_s=0.2))
     assert out.timed_out is True
-    assert out.withheld == [frame, step]
+    assert [region.no_data_reason for region in out.regions] == [
+        "variable_not_resolved",
+        "timed_out",
+    ]

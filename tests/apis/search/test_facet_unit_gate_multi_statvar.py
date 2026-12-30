@@ -245,7 +245,6 @@ def resolution(
     sdmx_obs: dict | None = None,
     rates: dict[str, dict[int, float]] = _USD_ONLY,
     include_observations: bool = True,
-    stream_observations: bool = False,
     nodes: dict = NODES,
 ):
     """The resolve of the test query over `obs` and `nodes`; `sdmx_obs` overrides the rows the
@@ -295,7 +294,6 @@ def resolution(
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(
             include_observations=include_observations,
-            stream_observations=stream_observations,
             include_option_coverage=include_option_coverage,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,

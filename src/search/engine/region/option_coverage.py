@@ -1,4 +1,4 @@
-"""Build slot, open-role, and facet options for responses or trailing events.
+"""Build slot, open-role, and facet options for responses.
 
 Count slot options from the answer's served observation groups (`count_slot_options`).
 Probe only menus still uncounted, and skip that probe and entity-option label reads if
@@ -8,7 +8,6 @@ Use the materialised result for open-role members and counts. Dispatch previews 
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -117,7 +116,6 @@ from dfo_apis.search.retrieval.units.conversion import (
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime import answer_profile
-from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     READ_DEADLINE_ERRORS,
@@ -126,7 +124,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -165,7 +163,6 @@ from dfo_data_tools.materialise.vocabulary.window import latest_period
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
@@ -176,12 +173,9 @@ from search.engine.region.observations.party_totals import (
     retained_with_facets,
 )
 from search.engine.region.probe_results import (
-    _OptionEvent,
-    _OptionProbeResult,
     lost_probe,
 )
 from search.engine.region.refs import provenance_labels
-from search.engine.region.un_system import un_unavailable_warning
 from search.engine.region.unshown_reads import facet_menu_axes
 from search.engine.spec_build import RoleAxisFactInput
 
@@ -1166,8 +1160,7 @@ def count_slot_options(
     """Count each slot menu `facts` covers and drop the options it would serve nothing for.
 
     Every producer of slot menus passes its menus through here before the Spec is built, and
-    the coverage probe and trailing `slot_options` events start from the result, so an
-    option dropped here reaches none of them. An option's `served_rows` and
+    the coverage probe starts from the result, so an option dropped here never reaches it. An option's `served_rows` and
     `served_rows_exact` are the rows its slot's fact says a pick of it would serve
     (`OptionServedFact.rows`). The current value of a bound slot in `slots` stays whatever
     its count, and an option the fact leaves undecided stays uncounted. A menu no fact covers
@@ -1484,23 +1477,23 @@ def _build_and_enrich_entity_options(
     include_option_coverage: bool,
     role_axis_facts: Sequence[RoleAxisFactInput] = (),
     place_dcids: list[str] | None = None,
-) -> tuple[list[EntityOptions], list[EntityOptions], Warning | None]:
-    """Build open-role options and return raw options, response options, and an optional warning.
+) -> tuple[list[EntityOptions], Warning | None]:
+    """Build open-role options and an optional warning.
 
-    Raw options retain known dcids with dcid labels for streamed probes. Coverage enables real
-    labels in response options. Disabled coverage returns empty response lists, while role facts
-    and counts are available on `ResolvedSpec`. A lost label read returns raw options with its
-    warning (`probe_results.lost_probe`). Empty facts return two empty lists and no warning.
+    Coverage enables real labels. Disabled coverage returns empty option lists, while role facts
+    and counts are available on `ResolvedSpec`. A lost label read returns the options with dcid
+    labels and its warning (`probe_results.lost_probe`). Empty facts return an empty list and no
+    warning.
     The shared call signature includes `role_entities` and `entities`. Confirmed populations
     come from `role_axis_facts`, and their party kinds from the datasets of `sv_dcids`.
     """
     raw = _entity_options_from_facts(role_axis_facts)
     if not raw:
-        return [], [], None
+        return [], None
     if not include_option_coverage:
-        return raw, _entity_options_count_only(role_axis_facts), None
+        return _entity_options_count_only(role_axis_facts), None
     try:
-        return raw, _enrich_entity_options(raw, graph=graph, sv_dcids=sv_dcids), None
+        return _enrich_entity_options(raw, graph=graph, sv_dcids=sv_dcids), None
     except _LOST_PROBE_ERRORS as exc:
         logger.warning(
             "entity_options label probe failed for shape_id=%r; returning unlabelled entity_options",
@@ -1509,7 +1502,6 @@ def _build_and_enrich_entity_options(
         )
         return (
             raw,
-            raw,
             lost_probe(
                 exc,
                 "entity options label probe",
@@ -1517,170 +1509,6 @@ def _build_and_enrich_entity_options(
                 "labels.",
             ).losing("entity"),
         )
-
-
-def _stream_slot_options_events(
-    spec_id: str,
-    shape_draft: ShapeDraft,
-    bindings: list[SlotBindingDraft],
-    slot_options: list[SlotOptions],
-    *,
-    identity_version: IdentityVersion,
-    entities: Mapping[str, list[str]],
-    open_axes: frozenset[RoleAxis],
-    date_request: DateRequest | None,
-    graph: EngineGraphClient,
-    sdmx: EngineSdmxClient,
-    materialise_graph: GraphReader | None,
-    place_dcids: list[str] | None = None,
-    entity_options: list[EntityOptions] | None = None,
-    facet_probe: FacetProbe | None = None,
-    coverage: CoverageIndex,
-    deadline: float | None,
-    facets_pinned: bool,
-    variable_labels: Mapping[str, str],
-) -> _OptionProbeResult:
-    """Probe options and return trailing events and warnings after the response event.
-
-    A lost read (`_LOST_PROBE_ERRORS`) preserves slot/entity options and adds a warning. Facet
-    failures return an empty list with a warning. Other errors propagate. Empty slot entries and facet axes are
-    omitted, while a nonempty slot whose candidates all have `coverage=None` emits an event. Every
-    supplied entity entry emits, including one with unknown membership. Facets follow slot
-    probes to reuse graph caches. Places the UN front door refused during the probes include an
-    `un_system_unavailable` warning, since the answer's warnings are built before this runs.
-    Its variables are named from `variable_labels`, the names of the Spec's members.
-    """
-
-    with recording_un_blocked_places() as un_blocked:
-        enriched, warn = _maybe_enrich_slot_options(
-            shape_draft,
-            bindings,
-            slot_options,
-            identity_version=identity_version,
-            entities=entities,
-            open_axes=open_axes,
-            date_request=date_request,
-            graph=graph,
-            materialise_graph=materialise_graph,
-            place_dcids=place_dcids,
-            include_option_coverage=True,
-            facets_pinned=facets_pinned,
-        )
-        enriched_entities: list[EntityOptions] = []
-        entity_warn: Warning | None = None
-        if entity_options:
-            try:
-                # `variable_labels` is keyed by the Spec's member statistical variables.
-                enriched_entities = _enrich_entity_options(
-                    entity_options, graph=graph, sv_dcids=variable_labels
-                )
-            except _LOST_PROBE_ERRORS as exc:
-                logger.warning(
-                    "entity_options label probe failed for spec_id=%r; returning unlabelled "
-                    "entity_options",
-                    spec_id,
-                    exc_info=True,
-                )
-                enriched_entities = entity_options
-                entity_warn = lost_probe(
-                    exc,
-                    "entity options label probe",
-                    f" for spec {spec_id!r}; entity options returned with dcid-only labels.",
-                ).losing("entity")
-
-        facet_options: list[FacetOptions] = []
-        facet_warn: Warning | None = None
-        if facet_probe is not None:
-            facet_options, facet_warn = _maybe_build_facet_options(
-                facet_probe,
-                graph=graph,
-                coverage=coverage,
-                deadline=deadline,
-            )
-
-    events: list[_OptionEvent] = [
-        SlotOptionsEvent(spec_id=spec_id, key=so.key, options=so.options, truncated=so.truncated)
-        for so in enriched
-        if so.options
-    ]
-    warns = [warn.model_copy(update={"spec_id": spec_id})] if warn is not None else []
-
-    events.extend(
-        EntityOptionsEvent(
-            spec_id=spec_id,
-            entity_ref=eo.entity_ref,
-            role=eo.role,
-            options=eo.options,
-            truncated=eo.truncated,
-        )
-        for eo in enriched_entities
-    )
-    if entity_warn is not None:
-        warns.append(entity_warn.model_copy(update={"spec_id": spec_id}))
-
-    events.extend(
-        FacetOptionsEvent(spec_id=spec_id, axis=fo.axis, options=fo.options, truncated=fo.truncated)
-        for fo in facet_options
-        if fo.options
-    )
-    if facet_warn is not None:
-        warns.append(facet_warn.model_copy(update={"spec_id": spec_id}))
-    refused = un_unavailable_warning(un_blocked, labels=variable_labels)
-    if refused is not None:
-        warns.append(refused.model_copy(update={"spec_id": spec_id}))
-
-    return tuple(events), tuple(warns)
-
-
-def _launch_slot_options_task(
-    spec_id: str,
-    shape_draft: ShapeDraft,
-    bindings: list[SlotBindingDraft],
-    slot_options: list[SlotOptions],
-    *,
-    identity_version: IdentityVersion,
-    entities: Mapping[str, list[str]],
-    open_axes: frozenset[RoleAxis],
-    date_request: DateRequest | None,
-    graph: EngineGraphClient,
-    sdmx: EngineSdmxClient,
-    materialise_graph: GraphReader | None,
-    place_dcids: list[str] | None = None,
-    entity_options: list[EntityOptions] | None = None,
-    facet_probe: FacetProbe | None = None,
-    coverage: CoverageIndex,
-    deadline: float | None,
-    facets_pinned: bool,
-    variable_labels: Mapping[str, str],
-) -> asyncio.Task[_OptionProbeResult]:
-    """Run the probe in a worker thread and return its task without awaiting it.
-
-    `create_owned_task` assigns abandoned-task cleanup to the request scope. `resolve_variable`
-    returns while the probe runs.
-    """
-    return create_owned_task(
-        asyncio.to_thread(
-            _stream_slot_options_events,
-            spec_id,
-            shape_draft,
-            bindings,
-            slot_options,
-            identity_version=identity_version,
-            entities=entities,
-            open_axes=open_axes,
-            date_request=date_request,
-            graph=graph,
-            sdmx=sdmx,
-            materialise_graph=materialise_graph,
-            place_dcids=place_dcids,
-            entity_options=entity_options,
-            facet_probe=facet_probe,
-            coverage=coverage,
-            deadline=deadline,
-            facets_pinned=facets_pinned,
-            variable_labels=variable_labels,
-        )
-    )
 
 
 class _ObservedFacets(NamedTuple):
@@ -1950,80 +1778,3 @@ def _maybe_build_facet_options(
         )
         lost = lost_probe(exc, "facet options build", "; facet_options was not populated.")
         return [], lost.losing("facet")
-
-
-# Probe inputs follow _stream_slot_options_events' positional fields, then its
-# `facets_pinned`, `variable_labels` and `date_request` from the probed Spec. A missing
-# facet probe skips facets. `entity_options` includes the raw list for streamed events.
-_SlotOptionsProbe = tuple[
-    str,
-    ShapeDraft,
-    list[SlotBindingDraft],
-    list[SlotOptions],
-    Mapping[str, list[str]],
-    frozenset[RoleAxis],
-    "list[str] | None",
-    "list[EntityOptions] | None",
-    "FacetProbe | None",
-    bool,
-    Mapping[str, str],
-    "DateRequest | None",
-]
-
-
-async def _gather_slot_options_events(
-    probes: list[_SlotOptionsProbe],
-    *,
-    identity_version: IdentityVersion,
-    graph: EngineGraphClient,
-    sdmx: EngineSdmxClient,
-    materialise_graph: GraphReader | None,
-    coverage: CoverageIndex,
-    deadline: float | None,
-) -> _OptionProbeResult:
-    """Run candidate probes concurrently in worker threads and combine their events and warnings.
-
-    The candidate path returns one `RegionResult` with a single deferred task for all specs.
-    """
-    groups = await asyncio.gather(
-        *[
-            asyncio.to_thread(
-                _stream_slot_options_events,
-                spec_id,
-                shape,
-                bindings,
-                raw_options,
-                identity_version=identity_version,
-                entities=entities,
-                open_axes=open_axes,
-                date_request=date_request,
-                graph=graph,
-                sdmx=sdmx,
-                materialise_graph=materialise_graph,
-                place_dcids=place_dcids,
-                entity_options=entity_options,
-                facet_probe=facet_probe,
-                coverage=coverage,
-                deadline=deadline,
-                facets_pinned=facets_pinned,
-                variable_labels=variable_labels,
-            )
-            for (
-                spec_id,
-                shape,
-                bindings,
-                raw_options,
-                entities,
-                open_axes,
-                place_dcids,
-                entity_options,
-                facet_probe,
-                facets_pinned,
-                variable_labels,
-                date_request,
-            ) in probes
-        ]
-    )
-    events = tuple(ev for group_events, _ in groups for ev in group_events)
-    warns = tuple(w for _, group_warns in groups for w in group_warns)
-    return events, warns

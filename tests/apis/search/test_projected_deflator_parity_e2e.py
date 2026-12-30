@@ -1,8 +1,5 @@
-"""Buffered and streamed answers both report projected exchange rates, as a warning and as
-the `modelled_values` departure.
-
-The EUR rate fixture uses the IMFProjection method, so both paths must emit `deflator_projected`.
-"""
+"""An answer reports projected exchange rates, as a warning and as the `modelled_values`
+departure. The EUR rate fixture uses the IMFProjection method."""
 
 from __future__ import annotations
 
@@ -12,11 +9,9 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.conjoin import assemble_region
-from search.engine.enrichment import late_departures, part_sources
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
@@ -137,7 +132,7 @@ def _graph() -> FakeGraph:
     )
 
 
-def _run_buffered():
+def _answered():
     return asyncio.run(
         resolve_variable(
             "amount",
@@ -164,90 +159,24 @@ def _run_buffered():
     )
 
 
-def _run_streamed():
-    async def _body():
-        async with scoped_concurrency():
-            result = await resolve_variable(
-                "amount",
-                identity_version="spec1",
-                entities=["Kenya"],
-                date_request=None,
-                detect_query=_QUERY,
-                role_query=_QUERY,
-                pac=True,
-                graph=_graph(),
-                resolver=make_resolver(_graph()),
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                llm=_FixedBindLLM(),
-                base_timing={},
-                unit_text="EUR",
-                coverage=empty_coverage_snapshot(),
-                options=EngineOptions(
-                    stream_observations=True,
-                    materialise_graph=_materialise_graph(),
-                    materialise_sdmx=_materialise_sdmx(),
-                    rate_cache=RateTableCache(),
-                ),
-            )
-            assert result.observations_task is not None
-            events, warns = await result.observations_task
-            return result, events, warns
-
-    return asyncio.run(_body())
+def test_an_answer_carries_one_deflator_projected_warning():
+    """A `{EUR, current}` request whose exchange rate at the observation year has no actual
+    row for the target currency, only a projected (IMFProjection) one."""
+    answered = _answered()
+    assert answered.status == "definite", answered
+    matches = [w for w in answered.warnings if w.code == DEFLATOR_PROJECTED]
+    assert len(matches) == 1, answered.warnings
 
 
-def test_streamed_and_buffered_answers_carry_the_same_deflator_projected_warning():
-    """A `{EUR, current}` request-form binding whose exchange rate at the
-    observation year has no actual row for the target currency, only a
-    projected (IMFProjection) one: the buffered path (_attach_observations,
-    over the answer's `PreviewReader.observations` read) and the
-    streamed path (_observations_events, via result.observations_task) must
-    carry the same deflator_projected warning -- both derive it from the
-    same _deflator_projected_warning helper in region/observations/
-    dispatch.py."""
-    buffered = _run_buffered()
-    assert buffered.status == "definite", buffered
-    buffered_matches = [w for w in buffered.warnings if w.code == DEFLATOR_PROJECTED]
-    assert len(buffered_matches) == 1, buffered.warnings
-
-    streamed, events, warns = _run_streamed()
-    assert streamed.status == "definite", streamed
-    assert len(events) == 1
-    streamed_matches = [w for w in warns if w.code == DEFLATOR_PROJECTED]
-    assert len(streamed_matches) == 1, warns
-    assert streamed_matches[0].message == buffered_matches[0].message
-    assert streamed_matches[0].severity == buffered_matches[0].severity
-
-
-def test_a_streamed_answer_states_projected_values_on_done_as_the_buffered_part_does():
-    """Projected rates make some converted points estimates. The buffered part states
-    `modelled_values`. The streamed part ships before its read, so its complete departures
-    arrive in the `done` event's late departures, equal to the buffered part's."""
-    buffered = _run_buffered()
+def test_an_answer_states_projected_values_as_modelled():
+    """Projected rates make some converted points estimates."""
     (part,) = assemble_region(
-        buffered,
+        _answered(),
         extra_warnings=[],
         start_ms=0,
         engine_build="test",
         max_candidates=5,
         include_observations=True,
     ).parts
-    buffered_modelled = [d for d in part.departures if d.code == "modelled_values"]
-    assert [d.text for d in buffered_modelled] == ["Some of these values are modelled estimates."]
-
-    streamed, events, warns = _run_streamed()
-    response = assemble_region(
-        streamed,
-        extra_warnings=[],
-        start_ms=0,
-        engine_build="test",
-        max_candidates=5,
-    )
-    (streamed_part,) = response.parts
-    assert [d.code for d in streamed_part.departures if d.code == "modelled_values"] == []
-    (source,) = part_sources(response, answered=[streamed], streaming=[streamed])
-    late = late_departures(source, events=events, warnings=warns)
-
-    assert late is not None
-    assert (late.part_index, late.spec_id) == (0, streamed.spec.spec_id)
-    assert late.departures == part.departures
+    modelled = [d for d in part.departures if d.code == "modelled_values"]
+    assert [d.text for d in modelled] == ["Some of these values are modelled estimates."]

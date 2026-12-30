@@ -54,9 +54,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.entry.dataset_entries import resolve_parsed_entries
 from search.engine.entry.parsed import interpret_parts
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.phase_place_materialise import unit_alternatives
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import RegionResult, with_entity_words
 
 logger = logging.getLogger(__name__)
@@ -152,8 +150,6 @@ async def replayed_regions(
     materialise_graph: GraphReader | None,
     materialise_sdmx: MaterialiseSdmxClient | None,
     rate_cache: RateTableCache | None,
-    population_memo: OptionsPopulationMemo | None,
-    place_options_pool: PlaceOptionsPool | None,
     pac: bool,
     deadline: float,
     coverage: CoverageSnapshot,
@@ -185,14 +181,10 @@ async def replayed_regions(
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
                 rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
                 pac=pac,
                 deadline=deadline,
                 include_option_coverage=False,
-                stream_slot_options=False,
                 include_observations=False,
-                stream_observations=False,
                 coverage=coverage,
             )
         except Exception as exc:

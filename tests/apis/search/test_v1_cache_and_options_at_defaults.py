@@ -16,11 +16,9 @@ import pytest
 from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from search.engine import response_cache_flow
 from search.engine.deps import SearchDepsCell
-from search.engine.envelope import now_ms
 from search.engine.region import phase_answer
-from search.engine.response_cache_keys import to_bundle, to_entry
+from search.engine.response_cache_keys import to_entry
 from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
 from tests.apis.search.test_minted_sources import (
     _coverage,  # noqa: F401  # fixture
@@ -62,8 +60,7 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
 
     assert encoded.split(b"\n")[0] == response.model_dump_json().encode("utf-8")
     assert size == len(encoded)
-    events = response_cache_flow._terminal_events(response, start_ms=now_ms(), degraded_leg=False)
-    assert to_bundle(events)[1] < to_bundle(events, row_identities=True)[1]
+    assert size < to_entry(response, row_identities=True)[1]
     cache = _new_cache()
     _oda_to_kenya(cache)
     stored = {entry.value for entry in cache._store.values()}
@@ -115,7 +112,7 @@ def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
 
 
 def test_an_entry_stored_without_row_identities_never_serves_a_process_that_mounts_v2():
-    """The scope both layers and the durable memo key on names the stored identities, and only
+    """The scope both layers key on names the stored identities, and only
     where the entry keeps them, so a process without `/v2` keys as it would without the member."""
     alone, shared = make_scope(_new_cache()), make_scope(_cache_shared_with_v2())
     assert alone._scope is not None

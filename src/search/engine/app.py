@@ -1,8 +1,8 @@
 """Build Search's `Surface` or a standalone FastAPI app. The lifespan publishes `SearchDeps`.
 Requests before startup receive `service_unavailable` (503).
 
-Resolve supports opt-in SSE. Other requests receive buffered JSON. Options requests resolve
-identity and role checks before cache lookup.
+Resolve answers in one JSON body. Options requests resolve identity and role checks before
+cache lookup.
 
 The surface returns RFC 9457 refusals. Infrastructure details stay server-side. Code-less
 routing failures use generic details to prevent ID probing. Query length is checked before LLM
@@ -11,9 +11,8 @@ or graph calls, and unsupported doors return 501.
 Resolve has one budget per request (`request_budget`): a soft deadline `request_timeout_s` from
 its start, where the fan-out answers with what it has, and a hard cap `finalise_grace_s` later
 (at least `resubmit_full_read_timeout_s` for a dataset_resubmit, whose member walk may run past
-the soft deadline). The hard cap ends buffered JSON with a 504 and SSE with a terminal `error`,
-and bounds every graph and SDMX read the request makes. SSE ends with a partial `done` after a
-soft timeout or a terminal `error` for pipeline failures.
+the soft deadline). The hard cap ends the request with a 504 and bounds every graph and
+SDMX read it makes.
 Options shares one deadline across two worker-thread hops. Cancellation
 detaches a running thread, which keeps its executor slot until it finishes.
 Upstream timeouts bound stalled calls.
@@ -68,7 +67,6 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
@@ -128,7 +126,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
-from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.heap import collection_paused
 from dfo_data_tools.platform.runtime.request_deadline import until_deadline
@@ -160,7 +157,6 @@ from search.engine.options.options_response_cache import (
     OptionsResponseCache,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.sources.mint import warm_target_rows
 from search.engine.withheld_figures import WithdrawnReader
@@ -174,8 +170,7 @@ class _SearchCapacity(Exception):
 
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
     """Return a Search `ProblemSpec`, naming the line it logs, or defer to platform
-    classification. It logs nothing: the platform logs the line on the JSON route and
-    `_logged_classification` on the stream. Platform classification handles routing 404/405
+    classification. It logs nothing: the platform logs the line. Platform classification handles routing 404/405
     errors.
     """
     if isinstance(exc, _SearchCapacity):
@@ -290,7 +285,6 @@ async def _open_search_deps(
     response_cache: ResponseCache | None,
     options_response_cache: OptionsResponseCache | None,
     population_memo: OptionsPopulationMemo | None,
-    place_options_pool: PlaceOptionsPool | None,
     generation: GenerationProvider | None,
     catalogue: CatalogueService,
     release: ReleaseService,
@@ -427,14 +421,6 @@ async def _open_search_deps(
         response_cache = _build_response_cache(
             registrations, generation, reduced_layers=reduced_layers
         )
-        if memo_enabled():
-            from dfo_apis.stores.database.answer_memo import AnswerMemo
-            from search.engine.memo_keys import engine_digest
-
-            await asyncio.to_thread(engine_digest)
-            store = AnswerMemo()
-            owned.push_async_callback(store.aclose)
-            response_cache.durable = Memo(store)
     else:
         response_cache.reduced_layers = reduced_layers
 
@@ -475,15 +461,6 @@ async def _open_search_deps(
             stats=population_memo.stats,
             clear=population_memo.clear,
         )
-
-    if place_options_pool is None:
-        place_options_pool = PlaceOptionsPool.build(
-            max_workers=settings().place_options_workers,
-            options_cache=options_response_cache,
-        )
-        # Running jobs can outlive `shutdown()`. Release the pool before their clients.
-        owned.callback(_logged, "PlaceOptionsPool shut down", place_options_pool.shutdown)
-        logger.info("PlaceOptionsPool built (max_workers=%d)", settings().place_options_workers)
 
     # A missing or unreadable catalogue leaves the service empty, so startup never waits on it.
     search_catalogue = await asyncio.to_thread(search_catalogue_service)
@@ -593,7 +570,6 @@ async def _open_search_deps(
         response_cache=response_cache,
         options_response_cache=options_response_cache,
         population_memo=population_memo,
-        place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
         withdrawn_datasets=withdrawn_datasets,
@@ -896,7 +872,6 @@ def search_surface(
     response_cache: ResponseCache | None = None,
     options_response_cache: OptionsResponseCache | None = None,
     population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
     deps_cell: SearchDepsCell | None = None,
@@ -935,7 +910,7 @@ def search_surface(
 
     @contextmanager
     def api_request_scope() -> Generator[None]:
-        # The platform runs the whole request in this block, a streamed answer to its last byte.
+        # The platform runs the whole request in this block, a response body to its last byte.
         with admitting("spec1"), request_scope():
             yield
 
@@ -962,7 +937,6 @@ def search_surface(
                     response_cache=response_cache,
                     options_response_cache=options_response_cache,
                     population_memo=population_memo,
-                    place_options_pool=place_options_pool,
                     generation=generation,
                     catalogue=catalogue,
                     release=release,
