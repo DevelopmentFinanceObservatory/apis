@@ -391,8 +391,30 @@ def test_a_stored_label_stays_when_the_graph_renames_the_unit() -> None:
     assert (composed["rows"], composed["chart"], composed["card"]) == (["Persons"],) * 3
 
 
+@pytest.mark.parametrize(
+    ("case", "before", "after"),
+    [
+        (_Case((("SV_A", "Unheard"),), NativePrices()), None, "Tonnes"),
+        (
+            _Case((("SV_A", _over("USDollar", "Unheard")),), _money(_PPP), calculated=True),
+            "Current PPP international dollars per Unheard",
+            "Current PPP international dollars per Tonne",
+        ),
+    ],
+    ids=["native", "quotient"],
+)
+def test_a_unit_that_the_graph_names_after_the_build_gets_its_name(case, before, after) -> None:
+    for graph, label in ((_GRAPH, before), ({**_GRAPH, "Unheard": "Tonnes"}, after)):
+        stored = _printed(case, stores=True, graph=graph)
+
+        assert stored == _printed(case, stores=False, graph=graph) | {"files": stored["files"]}
+        assert (stored["rows"], stored["chart"]) == ([label], [label])
+        assert stored["files"] == [before]
+
+
 def test_a_reader_composes_no_label_that_the_build_stored(monkeypatch) -> None:
     case = _CASES["restated-side"]
+    case = case._replace(cells=case.cells[:2])
     stream, version, _, _ = _version(case, stores=True)
     monkeypatch.setattr(
         version_units_module, "unit_words", lambda *_, **__: pytest.fail("composed")
@@ -406,7 +428,7 @@ def test_a_reader_composes_no_label_that_the_build_stored(monkeypatch) -> None:
         deadline=None,
     )
 
-    assert [row["unit_label"] for row in rows] == _PRINTED["restated-side"][0]
+    assert [row["unit_label"] for row in rows] == _PRINTED["restated-side"][0][:2]
 
 
 @pytest.mark.parametrize(

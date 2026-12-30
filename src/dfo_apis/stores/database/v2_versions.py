@@ -1790,7 +1790,8 @@ def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
         f"facts = (facts - '{{preview,series,sentence}}'::text[]) "
         f"#- '{{{BUILD},names}}' #- '{{{BUILD},units}}', "
         "description = NULL WHERE id = ANY(%s) "
-        "AND (facts ?| '{preview,series,sentence}'::text[] OR description IS NOT NULL)",
+        "AND (facts ?| '{preview,series,sentence}'::text[] "
+        f"OR facts -> '{BUILD}' ? 'units' OR description IS NOT NULL)",
         (list(version_ids),),
     )
 

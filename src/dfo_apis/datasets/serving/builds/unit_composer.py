@@ -1,6 +1,6 @@
 """Composes the label of a `unit` cell. The build of a version does so once for each unit of its rows
-and stores what it made (`version_units.built_units`), and every reader prints that
-(`version_units.version_units`)."""
+and stores what it made (`version_units.built_units`), and every reader prints that. Units that a
+version does not store go through it as they are read (`version_units.VersionUnits.words`)."""
 
 from __future__ import annotations
 

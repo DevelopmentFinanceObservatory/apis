@@ -6522,7 +6522,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert set(view["labels"].values()) == expected
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
-        assert {each["label"] for each in facts["build"]["units"]} == {"Percent", "Ratio"}
+        # The graph has no name for `Percent` here, so its word is not settled.
+        assert {each["label"] for each in facts["build"]["units"]} == {"Ratio"}
         # The two sides of the quotient are in one unit, whose prices only its data state.
         assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "Ratio"}
         assert {each["unit"] for each in created.json()["series"]} == {"Percent", "Ratio"}

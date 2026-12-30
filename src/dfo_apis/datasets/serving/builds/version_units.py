@@ -1,5 +1,6 @@
 """The label of each unit of a version's rows, which its build composes and stores and every reader
-prints."""
+prints. The words of a unit that the build could not settle, one whose node had no name yet or a
+quotient that names a variable of a calculation, are composed as it is read (`VersionUnits.words`)."""
 
 from __future__ import annotations
 
@@ -51,6 +52,9 @@ class VersionUnits:
         return UnitWords(found.label, sides=found.sides, ratio=ratio)
 
 
+_A_LATER_NAME = "\0"
+"""Stands for the name that the graph may give a node after the build."""
+
 FROM_CELLS = VersionUnits()
 """The words that the cells alone tell, for rows of which nothing else is known."""
 
@@ -63,16 +67,23 @@ def built_units(
     quotient_prices: PriceBasis | None = None,
 ) -> VersionUnits:
     """The words that a build stores for the units `cells` of its rows, each with its `stat_var`.
-    `fields` has the names of their nodes, and the rest is as `VersionUnits` has it."""
+    `fields` has the names of their nodes, and the rest is as `VersionUnits` has it. A unit whose
+    words would be others if a node that has no name yet had one is left out, so that they change
+    once the graph names it."""
     composed = VersionUnits(basis_of=basis_of, quotient_prices=quotient_prices)
 
     def name_of(ref: str) -> str | None:
         name = fields.get(ref, {}).get("label")
         return None if name == ref else name
 
+    def once_named(ref: str) -> str | None:
+        return name_of(ref) if fields.get(ref, {}).get("label") else _A_LATER_NAME
+
     stored: dict[tuple[str, str | None], UnitFacts] = {}
     for stat_var, cell in cells:
         words = composed.words(stat_var, cell, name_of)
+        if words != composed.words(stat_var, cell, once_named):
+            continue
         variable, unit = bare_dcid(stat_var), served_unit_text(cell)
         stored[variable, unit] = UnitFacts(
             stat_var=variable,
