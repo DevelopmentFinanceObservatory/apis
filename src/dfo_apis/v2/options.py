@@ -86,11 +86,10 @@ service_unavailable`, as it does when a read its options depend on fails (`Engin
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -140,7 +139,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
 from dfo_apis.v2.work import blocking
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import until_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.deps import SearchDeps, SearchDepsCell
 from search.engine.role_options import role_options
@@ -214,8 +213,9 @@ def options_router(
         role = axis
         _check_currency(role, currency)
         token = None if page_token is None else _page_token(page_token, role, currency)
+        deadline = time.monotonic() + settings().request_timeout_s
         try:
-            async with bound_search_deps(search) as deps, _within_deadline():
+            async with bound_search_deps(search) as deps, until_deadline(deadline):
                 # A facet option states no figure.
                 datasets = None if role in FACET_ROLES else deps.withdrawn_datasets
                 if datasets is not None:
@@ -286,16 +286,6 @@ def options_router(
         return response
 
     return router
-
-
-@contextlib.asynccontextmanager
-async def _within_deadline() -> AsyncGenerator[None]:
-    """End the work inside at the request deadline (`settings().request_timeout_s`) with
-    `TimeoutError`, every graph and SDMX read it makes bounded by the same deadline."""
-    deadline = time.monotonic() + settings().request_timeout_s
-    with request_deadline(deadline):
-        async with asyncio.timeout(deadline - time.monotonic()):
-            yield
 
 
 def _no_clear() -> dict[str, Any]:
