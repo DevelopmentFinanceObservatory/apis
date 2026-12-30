@@ -353,6 +353,8 @@ class LegacyFrames:
         except FrameUnavailable as exc:
             if exc.reason in TRANSIENT_FRAME_REASONS:
                 raise StoreOutage("The saved frame is temporarily unavailable.") from None
+            if exc.reason == "revoked":
+                raise ProblemError("version_withdrawn") from None
             raise ProblemError(
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None

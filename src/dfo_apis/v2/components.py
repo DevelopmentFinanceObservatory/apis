@@ -117,6 +117,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
+from dfo_data_tools.assembler.core.ports import RevisionRecord
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 SAMPLE_PATH = "/internal/components/sample"
@@ -679,28 +680,16 @@ def saved_drawing(
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         selected, record = saved_card_record(tx, component_id, revision)
     if selected is None:
-        frame = record.stored_intent.get("frame_ref")
-        if frame is not None:
-            if (
-                not isinstance(frame, Mapping)
-                or not isinstance(frame.get("spec_id"), str)
-                or not isinstance(frame.get("content_version"), str)
-            ):
-                raise missing()
-            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-                refusal = saved_frames.drawing_refusal(
-                    tx, (frame["spec_id"], frame["content_version"])
-                )
-                if refusal == "quarantined":
-                    raise missing()
-                if refusal is not None:
-                    raise withdrawn(component_id)
+        _refuse_saved_frame(runtime, record, component_id)
         projection = original_card_projection(record)
         if projection is None:
             raise missing()
         return projection, [component_id]
     projection = legacy_card_projection(runtime.store, selected, record)
     if projection is None:
+        if selected.drawn_version is None:
+            # A takedown of an input closes a card on a v1 calculation without its component.
+            _refuse_saved_frame(runtime, record, selected.id)
         raise missing()
     if selected.drawn_version is not None:
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -708,6 +697,27 @@ def saved_drawing(
         projection = stating_ranks(projection, holds_positions(version))
     tags = [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
     return projection, tags
+
+
+def _refuse_saved_frame(
+    runtime: DatasetsRuntime, record: RevisionRecord, component_id: str
+) -> None:
+    """Refuse the card when its saved frame, or a version it was computed from, may not be shown."""
+    frame = record.stored_intent.get("frame_ref")
+    if frame is None:
+        return
+    if (
+        not isinstance(frame, Mapping)
+        or not isinstance(frame.get("spec_id"), str)
+        or not isinstance(frame.get("content_version"), str)
+    ):
+        raise missing()
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        refusal = saved_frames.drawing_refusal(tx, (frame["spec_id"], frame["content_version"]))
+    if refusal == "quarantined":
+        raise missing()
+    if refusal is not None:
+        raise withdrawn(component_id)
 
 
 async def run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
