@@ -75,20 +75,33 @@ def current_thread_is_owned_by(executor: Executor) -> bool:
 class _RunsOrRefuses(ThreadPoolExecutor):
     """Thread pool whose `submit` raises only for work that will not run.
 
-    `ThreadPoolExecutor.submit` queues the work before it starts a thread for it, so when the
-    process can start none, it raises and leaves the work to any worker the pool has.
+    `ThreadPoolExecutor.submit` queues the work before it starts a thread for it, so when no
+    thread can start, it raises and leaves the work to any worker the pool has. Here the work
+    is cancelled before the error leaves, unless a worker already has it.
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._start = threading.local()
+
+    @override
+    def submit(self, fn, /, *args: Any, **kwargs: Any):  # type: ignore[override]
+        self._start.error = None
+        future = super().submit(fn, *args, **kwargs)
+        error, self._start.error = self._start.error, None
+        try:
+            if error is not None and future.cancel():
+                raise error
+            return future
+        finally:
+            del error  # Its traceback refers to this frame.
 
     @override
     def _adjust_thread_count(self) -> None:
         try:
             super()._adjust_thread_count()
-        except RuntimeError:
-            if self._threads:
-                return  # A worker takes the work when it is free.
-            # `submit` has the pool's lock and there is no worker, so this is its own work.
-            self._work_queue.get_nowait()
-            raise
+        except Exception as exc:
+            self._start.error = exc
 
 
 class SaturationTrackingExecutor(_RunsOrRefuses):

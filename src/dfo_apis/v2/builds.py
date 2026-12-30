@@ -621,15 +621,20 @@ def _job_for(
                 priority="background" if guest else None,
             )
             transferred, slot = slot, None
-            if isinstance(transferred, Seat):
-                transferred.executor.submit_seated(
-                    transferred,
-                    lambda: _inline_build(runtime, run),
-                    refuse=lambda: class_full(WorkClass.build),
-                    on_done=run.finish,
-                )
-            else:
-                _start_inline(runtime, run)
+            try:
+                if isinstance(transferred, Seat):
+                    transferred.executor.submit_seated(
+                        transferred,
+                        lambda: _inline_build(runtime, run),
+                        refuse=lambda: class_full(WorkClass.build),
+                        on_done=run.finish,
+                    )
+                else:
+                    _start_inline(runtime, run)
+            except Exception:
+                # The row says `running`, and no thread here runs it.
+                _hand_off(runtime, job, priority=run.priority)
+                raise
             return job, run
         return _dispatched(runtime, job, written=inserted), None
     finally:
