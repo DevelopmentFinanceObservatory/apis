@@ -317,9 +317,7 @@ def excluded_component(ref: str, index: CodeIndex, excluded: frozenset[str]) -> 
 def composite_exclusions(excluded: frozenset[str], index: CodeIndex) -> list[str]:
     """The provenances of `excluded` that are members of a component table of a composite
     `index` serves, sorted. These are all that `excluded_component` reads of a part's
-    exclusions, so a dataset_resubmit entry echoing them
-    (`ResubmitIdentityEntry.excluded_sources`) withholds what the part's search
-    withheld."""
+    exclusions."""
     components = {
         member
         for ref in DECLARED_COMPOSITES

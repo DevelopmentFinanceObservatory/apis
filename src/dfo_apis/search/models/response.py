@@ -23,12 +23,8 @@ from dfo_apis.search.models.parts.envelope import Diagnostics, QueryEcho, Timing
 from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
     OPERATIONS_DESCRIPTION,
-    DatasetResubmitInput,
     Operation,
     ParsedPart,
-    PartOrigin,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
     is_false,
     is_none,
 )
@@ -88,12 +84,12 @@ _WIRE_IDENTITY: TypeAdapter[BaseIdentity] = TypeAdapter(WireIdentity)
 
 class PartSource(StrictModel):
     """One source of a part's answer: a dataset the code index declares to publish the
-    quantity the part's first answer showed, or another publisher of the answer's own
+    quantity the part's answer shows, or another publisher of the answer's own
     StatVars. One entry of DefinitePart.sources or NoDataPart.sources."""
 
     key: str = Field(
         description=(
-            "the source's ref, unique within the list: 'default' for the default row, the "
+            "the source's ref, unique within the list: the "
             "declared dataset's ref for an equivalent row, such as "
             "dataset/InternationalAidTransparencyInitiative, and the provenance ref for a "
             "same_series row"
@@ -104,27 +100,21 @@ class PartSource(StrictModel):
     )
     kind: SourceKind = Field(
         description=(
-            "'default' for the way back to the origin's identity exactly, listed first and "
-            "only on a definite or no_data part carrying an origin whose answer is not the "
-            "origin's identity, "
-            "where no other row posts that identity; its label is 'Default source' for an "
-            "origin pinning no provenance, its declared dataset's name for one pinning one, and "
-            "'Original sources' for one pinning a set; 'equivalent' for a dataset the code index "
-            "declares to publish the quantity of the part's first answer (its origin), whose "
+            "'equivalent' for a dataset the code index "
+            "declares to publish the quantity of the part's answer, whose "
             "StatVars can differ; 'same_series' for another publisher of the answer's own "
             "StatVars, from the Spec's facet_options entry with axis 'provenance'"
         )
     )
     current: bool = Field(
         description=(
-            "true on the row the part's answer reads: the origin's own dataset on a part "
-            "that is its own origin, else the row whose request answers the part's Spec. "
-            "At most one row is current"
+            "true on the row the part's answer reads: its own dataset, else its own "
+            "publisher. At most one row is current"
         )
     )
     status: SourceStatus = Field(
         description=(
-            "'offered' when the row carries a request, or is current; 'greyed' when the "
+            "'offered' when the source can answer the question; 'greyed' when the "
             "source cannot answer the question, with the reason in `reason`"
         )
     )
@@ -132,10 +122,10 @@ class PartSource(StrictModel):
         default=None,
         exclude_if=is_none,
         description=(
-            "why a greyed row offers no request: source_excluded (the origin's "
+            "why a row is greyed: source_excluded (the answer's "
             "asked.excluded_datasets hold the dataset), role_not_published (no figure on a "
             "side the "
-            "origin binds a place or party on, or on a side its question asked to break "
+            "answer binds a place or party on, or on a side its question asked to break "
             "down by member, as 'by recipient' asks), no_counterpart (a bound code reads as a "
             "concept the dataset declares absent), not_declared (a bound code reads as no "
             "concept declared for the dataset), measure_not_published (the question named a "
@@ -159,8 +149,8 @@ class PartSource(StrictModel):
     measure_differs: bool = Field(
         default=False,
         description=(
-            "true when the row's measure is not the origin's: the dataset publishes no "
-            "figure on a measure the origin's measure election chose, and its own election "
+            "true when the row's measure is not the answer's: the dataset publishes no "
+            "figure on a measure the answer's measure election chose, and its own election "
             "chose another, such as gross disbursements beside net ODA. False on a "
             "same_series row"
         ),
@@ -189,40 +179,20 @@ class PartSource(StrictModel):
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "machine codes for how the row's figures differ from the origin's beyond the "
+            "machine codes for how the row's figures differ from the answer's beyond the "
             "measure: the codes the code index declares for the dataset on the quantity, "
             "such as overlapping_reporters, and concept_narrower, concept_broader or "
             "concept_overlapping where a translated code, or the dataset's whole table, "
-            "covers less, more or other than the origin's. Left out when empty"
-        ),
-    )
-    request: DatasetResubmitInput | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the complete input of /api/search/resolve that answers the response with this "
-            "part from this source: one dataset_resubmit entry per response part, in part "
-            "order. This part posts as an identity entry carrying `origin`, so the part it "
-            "rebuilds offers the same rows; the origin's own row posts the origin's identity, "
-            "groups and assumptions. Every other part posts the entry that keeps its answer: "
-            "a definite part its identity, entity groups, operations, assumptions and origin, "
-            "or its own pre-merge identity where it shares this part's spec_id; a candidates "
-            "part its candidate set; a no_data or unsupported part a placeholder carrying "
-            "its restatement, a no_data one its origin too and, where the engine can rebuild "
-            "its refusal with no model call, its form. The default "
-            "row posts the origin's identity exactly, carrying the origin. Post it unchanged. "
-            "Left out on "
-            "the current row, on a greyed row, and on every row when a part sharing this "
-            "part's spec_id has no entry of its own"
+            "covers less, more or other than the answer's. Left out when empty"
         ),
     )
     identity: SkipJsonSchema[WireIdentity | None] = Field(
         default=None,
         exclude=True,
         description=(
-            "the identity this part posts from this source, the one `request` posts for it, "
-            "set on every offered row, including a row of a part with no words, which posts "
-            "no request. Only the engine sets it, and a dump carries it only under the "
+            "the identity this source answers the part with, "
+            "set on every offered row. "
+            "Only the engine sets it, and a dump carries it only under the "
             "`ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )
@@ -272,10 +242,7 @@ class _PartBase(StrictModel):
         default=None,
         description=(
             "the variable text this part answers, in the order asked. This part's "
-            "position in Resolution.parts is its variable_index. Every dataset_resubmit entry kind (identity, "
-            "candidates, placeholder, and parsed through its nested ParsedPart) "
-            "requires its own posted variable_text, so this field is always the "
-            "posted text echoed back onto the rebuilt part, never null. Null only "
+            "position in Resolution.parts is its variable_index. Null only "
             "when the whole posted query was empty or whitespace-only (raw_text "
             "door), which refuses variable_not_resolved before extraction runs and "
             "so has no text to name."
@@ -286,8 +253,7 @@ class _PartBase(StrictModel):
         exclude_if=is_false,
         description=(
             "true when this part was asked beside the others to be compared with them. "
-            "A client resubmitting an identity, candidate set, or placeholder posts this "
-            "flag on that entry to preserve the comparison. Two parts marked separate that "
+            "Two parts marked separate that "
             "resolve to one reading carry the same spec_id and stay two parts. False, the "
             "default, is omitted"
         ),
@@ -351,12 +317,7 @@ class _PartBase(StrictModel):
             "time grammar recognises (e.g. '2015 to 2020'), not the user's original "
             "words, since the engine's date extraction keeps only the structured "
             "window and discards the phrasing. Null whenever this part has no faithful "
-            "echo to give. On a "
-            "dataset_resubmit entry's identity/candidates kinds, which post an "
-            "identity rather than a phrase -- a placeholder entry carries the restated "
-            "part's own, which its part states again, and a "
-            "dataset_resubmit parsed entry, genuinely re-resolved from its own posted "
-            "ParsedPart, carries a real one like any parsed-door part. Also null when "
+            "echo to give, as on a described dataset, which has no phrase. Also null when "
             "this leg's entity was bound to a directional role axis "
             "(origin/destination) and no door-supplied role named that axis, since "
             "an echo without the axis would resubmit the request with that entity "
@@ -370,8 +331,8 @@ class _PartBase(StrictModel):
         description=(
             "the binding of each entity of `restatement`, one per restatement.entities "
             "row, in row order, so a client can tell which node a text such as 'G7' "
-            "bound. A response field kept off `restatement`, which posts back "
-            "unchanged. The binding is the one the answer reads: for a candidates part, "
+            "bound. Kept off `restatement`, which states "
+            "the question's words alone. The binding is the one the answer reads: for a candidates part, "
             "the elected reading's; for a part folded into an earlier part's spec, its "
             "own. [] when `restatement` is null or names no entity"
         ),
@@ -415,65 +376,11 @@ class _PartBase(StrictModel):
             "that named no place, read across every place with data. Every door fills "
             "assumptions. A definite part reads them from its Spec, a candidates part "
             "carries the items every list in CandidatesPart.reading_assumptions holds "
-            "alike, text included, and no_data and unsupported parts carry []. A "
-            "dataset_resubmit identity entry posts every slot bound, so its part states "
-            "the items of the entry's assumptions echo that still hold (see "
-            "ResubmitIdentityEntry.assumptions), and a candidates entry reads each "
-            "reading with its candidate's echo (see ResubmitCandidate.assumptions). The "
+            "alike, text included, and no_data and unsupported parts carry []. The "
             "sentence that carries this part closes with them as one "
             "segment='assumption' clause "
             "('Assumed: official development assistance; every provider.'), after its "
             "departures. [] when the answer fills nothing"
-        ),
-    )
-
-    origin: PartOrigin | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the first answer this part was switched from, echoed from the "
-            "dataset_resubmit identity entry that rebuilt it (ResubmitIdentityEntry.origin), "
-            "so the next switch, the way back included, starts from that first answer. "
-            "Left out on a part that is its own origin: every part a question answers "
-            "directly, and every part rebuilt from an entry that posts none. A part that "
-            "is its own origin reads its origin from its own Spec.definition.identity, "
-            "Spec.resolved.entity_groups, assumptions and asked"
-        ),
-    )
-    entry: ResubmitEntry | None = Field(
-        default=None,
-        description=(
-            "the dataset_resubmit entry that reproduces this part's answer, built from the "
-            "part's own answer before any same-shape merge: an identity entry for a "
-            "definite part, carrying the identity it answers (a latest window where its "
-            "question asked for the latest year), entity groups, operations, assumptions, "
-            "asked, excluded_sources and the origin it carries, none where it is its own; a "
-            "candidates entry of its shown readings with their reading_assumptions and "
-            "asked, and its excluded_sources; for a no_data part a dataset_resubmit "
-            "identity entry answered, that entry again with the part's origin, so the part "
-            "stays editable and a click on another part reads it again; "
-            "else a placeholder of its reason or code, its restatement "
-            "and its warnings, a no_data one carrying its origin and excluded_sources. A "
-            "no_data placeholder also carries the part's form where the door rebuilds the "
-            "refusal with no model call: a refusal decided by reads, which the door resolves "
-            "again from the form, and a unit_not_resolved or role_not_resolved choice, which "
-            "posts bound_roles, or direction_readings and untold_groups, beside it, so a "
-            "choice or a source followed on another part leaves this part's choice open. A "
-            "placeholder without a form comes back as its stub, and so does one whose "
-            "rebuild no longer holds; a stub part and a rebuilt choice part state "
-            "entity_refs []. Posting every part's entry unchanged, in part order, "
-            "reproduces the response's parts, a stub part's outcome payload aside: the same "
-            "status, spec_id, asked, origin and sources. The entry posts the identity a part's scope entries or whole compiled "
-            "to, with no scope_entries or whole, so the replayed part states no "
-            "scope_choices of its own unless its asked record holds stated_scope, whose "
-            "entries it judges again and states beside the scope it attaches. A client editing a part edits this entry, replacing "
-            "identity (and entity_groups, scope_entries or whole where the edit sets them), "
-            "and posts every other part's entry verbatim; the door decides whether the "
-            "edited part keeps its origin. Every row request in `sources` posts the other "
-            "parts' entries as given here. Every part the engine builds carries the key; "
-            "null for a part with no variable_text, an empty query's, and for one whose "
-            "entry breaks a bound of the door other than its text (more than 67 "
-            "assumptions, or more candidates than the door takes)"
         ),
     )
 
@@ -527,28 +434,19 @@ class DefinitePart(_AnsweredPart):
             "value the identity holds, named by the request or elected, and whether the "
             "request named its years, asked for the latest year or named no date. Outside "
             "the identity and its spec_id, so two parts with one spec_id can differ here. "
-            "Every definite part the engine builds carries it. A part rebuilt from a "
-            "dataset_resubmit identity entry that keeps its origin reads a value as named "
-            "where the origin named the same value on the same axis, and the window as the "
-            "origin's. One that is its own origin reads from the asked its entry echoes, "
-            "else its origin's: the excluded datasets, each value the identity still holds "
-            "with the echo's kind and any other as named, and the window the posted "
-            "identity asks for, latest for a latest window. With no echo, "
-            "every value reads as named, since the entry posts each"
+            "Every definite part the engine builds carries it. On a described dataset "
+            "every value reads as named, since its identity binds each"
         ),
     )
     sources: list[PartSource] = Field(
         default_factory=list,
         exclude_if=_is_empty,
         description=(
-            "the sources of this answer, minted from the part's first answer (`origin`, or "
-            "the part itself when it carries none) with no model call: one equivalent row "
+            "the sources of this answer, minted from it with no model call: one equivalent row "
             "per dataset the code index declares to publish its quantity, in the datasets' "
-            "serving order, the origin's own included, then one same_series row per other "
-            "publisher of the answer's StatVars that no equivalent row names: those the "
-            "origin's Spec listed in its provenance facet_options (`origin.publishers`), "
-            "then any other the Spec's own lists. The same list follows every switch, with "
-            "`current` moved. Empty where the origin pins a StatVar or measures no declared "
+            "serving order, its own included, then one same_series row per other "
+            "publisher of the answer's StatVars that no equivalent row names. Empty where the "
+            "answer pins a StatVar or measures no declared "
             "quantity and its Spec lists no other publisher. Left out when empty"
         ),
     )
@@ -559,9 +457,7 @@ class DefinitePart(_AnsweredPart):
         description=(
             "the provenances this part's sources exclude that a declared composite reads "
             "as a component table, sorted. A scope option binding such a composite is "
-            "unavailable with source_excluded. A client posting this part's identity, or "
-            "a scope switch over it, as a dataset_resubmit identity entry echoes them as "
-            "the entry's excluded_sources, so the switch offers what this part offered. "
+            "unavailable with source_excluded. "
             "Left out when empty"
         ),
     )
@@ -584,23 +480,8 @@ class CandidatesPart(_AnsweredPart):
             "part's own assumptions are the items every list here holds alike, text "
             "included, so an open role one reading reads, or an item two readings word "
             "differently ('every provider' against 'every creditor'), is stated here "
-            "alone. A client that picks a reading posts its ready entry "
-            "(reading_entries[spec_id]), which echoes reading_assumptions[spec_id] as its "
-            "assumptions, so the picked answer states what that reading assumed. [] for a "
+            "alone. [] for a "
             "reading that assumes nothing"
-        ),
-    )
-    reading_entries: dict[str, ResubmitIdentityEntry] = Field(
-        default_factory=dict,
-        exclude_if=_is_empty,
-        description=(
-            "the ready dataset_resubmit identity entry that picks each shown reading, keyed "
-            "by its Spec's spec_id: its identity and groups, its reading_assumptions, the "
-            "part's operations and excluded_sources, and what the question asked of it "
-            "(asked: the excluded datasets and each measure value's kind), so the picked "
-            "answer keeps the question's exclusions and elected measures. A client picking a "
-            "reading posts its entry here in place of this part's entry, and every other "
-            "part's entry verbatim. Left out where the part has no entry"
         ),
     )
 
@@ -615,9 +496,17 @@ class NoDataPart(_PartBase):
         exclude_if=_is_empty,
         description=(
             "on a no_observations refusal whose elected series is in no_data.flagged_match, "
-            "and on a part a switch rebuilt (`origin`), the equivalent rows "
-            "DefinitePart.sources lists for the same origin, minted from the flagged "
-            "series or the origin. Left out when empty"
+            "the equivalent rows DefinitePart.sources lists, minted from the flagged "
+            "series. Left out when empty"
+        ),
+    )
+    form: SkipJsonSchema[ParsedPart | None] = Field(
+        default=None,
+        exclude_if=is_none,
+        description=(
+            "the part's resolution inputs, on a refusal decided before the binder and on a "
+            "unit or direction choice, whose names an answer states where `restatement` is "
+            "null. Only the engine sets it"
         ),
     )
 

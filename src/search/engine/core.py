@@ -32,7 +32,6 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveInput,
@@ -92,7 +91,6 @@ from dfo_data_tools.platform.telemetry.trace import (
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
-from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
@@ -125,7 +123,6 @@ from search.engine.resolve_trace import (
     queue_resolve_trace,
 )
 from search.engine.response_cache_flow import CacheScope, mixer_verified
-from search.engine.sources.wire import with_entry
 
 logger = logging.getLogger(__name__)
 
@@ -330,8 +327,8 @@ def _log_resolve(
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
     The request counts and the process fields cover every pipeline run the answer took
-    (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for a restored search's edits
-    and for each reading of an ambiguous name. Every other field read from the engine is the
+    (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for each reading of an
+    ambiguous name. Every other field read from the engine is the
     first run's: the cache and memo fields, the timing, `outcome`, the part lists,
     `llm_usage` and `degraded_leg`.
 
@@ -382,8 +379,8 @@ def _log_resolve(
 
     `error_code` says how a request that did not run to its end ended (`resolve_line`): the
     problem code the route served, or `cancelled`. `timeout` covers the hard cap and any
-    `TimeoutError` that fails the request, such as a soft deadline the query's read or a
-    `dataset_resubmit` parsed entry crossed. `timed_out` is true for a `timeout`, else the
+    `TimeoutError` that fails the request, such as a soft deadline the query's read
+    crossed. `timed_out` is true for a `timeout`, else the
     `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
     before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
     whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
@@ -570,9 +567,9 @@ class RequestBudget:
 def request_budget(*, kind: str) -> RequestBudget:
     """The budget of a resolve request of input ``kind`` that starts now.
 
-    A ``dataset_resubmit`` whose member walk runs its full read reads until
-    ``resubmit_full_read_timeout_s`` from the start (``dataset_resubmit.full_read_deadline_for``), so
-    its grace runs from then.
+    A described dataset (``dataset_resubmit``) whose member walk runs its full read reads
+    until ``resubmit_full_read_timeout_s`` from the start
+    (``dataset_resubmit.full_read_deadline_for``), so its grace runs from then.
     """
     start_ms = now_ms()
     settings = config.settings()
@@ -696,7 +693,6 @@ async def resolve_events(
             with (
                 scheduling_index_reads(shared_loop=shared_memo_loop),
                 held_family_memo(),
-                noting_left_out_once(),
                 place_scope.waiting_once(),
                 keeping_request_facets(),
                 recording_fallbacks() as fallbacks,
@@ -777,9 +773,7 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
 def _routing_text(inp: ResolveInput | DescribeInput) -> str:
     """The text a request is routed to its binder on, which is what resolution reads: a
     raw-text request's query, a described dataset's id, else the canonical JSON of a parsed
-    or resubmitted request's input less `raw_query`, which is for echo only. A resubmitted
-    request's identities are validated first (`dataset_resubmit.validate_posted_identities`),
-    since the JSON writes each version 2 identity as its public definition."""
+    request's input less `raw_query`, which is for echo only."""
     if isinstance(inp, RawTextInput):
         return inp.query
     if isinstance(inp, DescribeInput):
@@ -866,8 +860,8 @@ async def _resolve_pipeline_events(
 
     SDMX, materialise clients, and the rate cache reach entry handlers and
     variable fan-out. Resolvers and admissions handle named entities.
-    Resubmitted identities use posted dcids and bypass recall. A ``DescribeRequest``'s
-    stored dataset runs through the resubmit door (``entry.describe``).
+    A ``DescribeRequest``'s stored dataset reads its definition's dcids and bypasses recall
+    (``entry.dataset_resubmit``).
 
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
     resolved. The raw-text and parsed branches use it. Its outcome is request-local, while
@@ -920,8 +914,6 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
-    if isinstance(inp, DatasetResubmitInput):
-        dataset_resubmit.validate_posted_identities(inp)
     injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
@@ -947,13 +939,10 @@ async def _resolve_pipeline_events(
         studio_routing=studio_routing,
     )
 
-    if isinstance(inp, DatasetResubmitInput | DescribeInput):
-        resubmitted = dataset_resubmit.handle(
+    if isinstance(inp, DescribeInput):
+        described = dataset_resubmit.handle(
             inp,
             graph=graph,
-            resolver=resolver,
-            admission=admission,
-            llm=llm,
             sdmx=sdmx,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -963,14 +952,14 @@ async def _resolve_pipeline_events(
         )
         day_token = request_day.set(day)
         try:
-            async with aclosing(resubmitted):
-                async for ev in resubmitted:
+            async with aclosing(described):
+                async for ev in described:
                     yield _with_index_drift_warning(ev, warn=warn_index_drift)
         finally:
             request_day.reset(day_token)
         return
 
-    # A describe request answers through the resubmit door above, so this is a resolve one.
+    # A describe request is answered above, so this is a resolve one.
     assert isinstance(request, ResolveRequest)
     # The cache key includes the resolved candidate cap and PAC setting.
     scope = CacheScope(
@@ -1197,15 +1186,12 @@ def _quick_no_data(
         if w is not None
     ]
     diag = make_diagnostics(engine_build, skills_warnings, {}, total_ms)
-    part = with_entry(
-        build_no_data_part(
-            reason,
-            variable_text=query.strip() or None,
-            warnings=[],
-            include_skills=include_skills,
-            skills_index=skills_index,
-        ),
-        None,
+    part = build_no_data_part(
+        reason,
+        variable_text=query.strip() or None,
+        warnings=[],
+        include_skills=include_skills,
+        skills_index=skills_index,
     )
     return make_response(
         echo, diag, [part], include_skills=include_skills, skills_index=skills_index

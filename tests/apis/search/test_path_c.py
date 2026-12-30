@@ -5,9 +5,6 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -39,6 +36,7 @@ from tests.apis.search.support._base_identity import (
 )
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve, walk_options, with_member_arcs
@@ -51,18 +49,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-def _identity_request(payload: ResubmitIdentityPayload) -> DatasetResubmitInput:
-    """Wrap one identity entry in a dataset-resubmit request."""
-    return DatasetResubmitInput(
-        entries=[
-            ResubmitIdentityEntry(
-                variable_text="Health ODA grants to Ethiopia",
-                identity=payload.identity,
-            )
-        ]
-    )
 
 
 # Standard dev-finance slots (Health ODA Grants to Ethiopia)
@@ -426,8 +412,8 @@ class TestStandardPromote:
         assert region.status in ("definite", "no_data")
 
     def test_end_to_end_via_offline_resolve(self):
-        """A resubmitted identity promotes through the full resolve path."""
-        request = ResolveRequest(input=_identity_request(self._make_inp()))
+        """A described identity promotes through the full resolve path."""
+        request = describe_request(self._make_inp().identity)
         result = offline_resolve(request, sdmx=FakeSdmxClient())
         assert result.status == "definite"
         echo = result.query_echo

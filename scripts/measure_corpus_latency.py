@@ -36,17 +36,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveOptions, ResolveRequest
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
+from search.eval.v2_requests import described_identity
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.response import ResolveResponse
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
-    ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
+    ResolveCallable = Callable[[ResolveRequest | DescribeRequest], Awaitable[ResolveResponse]]
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_OUT = _REPO_ROOT / "baselines" / "eval-latency.json"
@@ -124,13 +127,26 @@ def _run_record(seconds: float, *, status: str, warning_codes: list[str], timed_
     }
 
 
+def _engine_request(request: dict) -> ResolveRequest | DescribeRequest:
+    """The engine's request for a case's `request` (`runner.build_request`): a describe of the
+    dataset a dataset_resubmit case states, else a `ResolveRequest`."""
+    identity = described_identity(request)
+    if identity is None:
+        return ResolveRequest.model_validate(request)
+    entry = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
+    return DescribeRequest(
+        input=DescribeInput(entry=entry),
+        response_options=ResolveOptions.model_validate(request["response_options"]),
+    )
+
+
 async def probe_case(case: Case, *, runs: int, resolve: ResolveCallable) -> dict:
     """Run the eval-built request sequentially.
 
     A raised call records ``error``, empty warnings, and ``timed_out=False``. Later runs continue.
     `resolve` is injected for live calls and tests.
     """
-    request = ResolveRequest.model_validate(build_request(case))
+    request = _engine_request(build_request(case))
     records = []
     for _ in range(runs):
         start = time.monotonic()

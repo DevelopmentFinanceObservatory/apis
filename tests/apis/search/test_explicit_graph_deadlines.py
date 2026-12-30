@@ -8,16 +8,15 @@ import weakref
 import httpx
 import pytest
 
-from dfo_apis.search.models.parts.asked import AskedSet
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, interactive_graph_reads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
+from search.engine.region.resubmit_request import resubmit_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _subjects_post
 
 
-@pytest.mark.parametrize("kind", ["group", "set", "observation", "capped"])
+@pytest.mark.parametrize("kind", ["group", "observation", "capped"])
 def test_slow_interactive_read_keeps_explicit_deadline(kind, monkeypatch):
     monkeypatch.setenv("DFO_GRAPH_BOUND_READS", "true")
     posts = []
@@ -46,13 +45,6 @@ def test_slow_interactive_read_keeps_explicit_deadline(kind, monkeypatch):
         with request_deadline(time.monotonic() + 9):
             if kind == "group":
                 assert resubmit_named_groups(payload, graph=client, deadline=deadline)
-            elif kind == "set":
-                asked = AskedSet(
-                    role="observationAbout",
-                    group=payload.entity_groups["observationAbout"],
-                    members=["a"],
-                )
-                assert confirmed_named_sets([asked], graph=client, deadline=deadline)[0] is not None
             else:
                 client.observation_facets_batch(
                     ["Count_Person"],

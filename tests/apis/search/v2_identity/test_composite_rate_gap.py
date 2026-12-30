@@ -14,11 +14,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.response import DefinitePart, NoDataPart
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -35,6 +30,7 @@ from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search import test_composite_mint
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
@@ -192,10 +188,7 @@ def answered(
         stored = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
         request = DescribeRequest(input=DescribeInput(entry=stored))
     else:
-        posted = ResubmitIdentityEntry(
-            variable_text="official development assistance", identity=identity
-        )
-        request = ResolveRequest(input=DatasetResubmitInput(entries=[posted]))
+        request = describe_request(identity)
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
             request,

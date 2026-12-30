@@ -123,9 +123,9 @@ class CompileFacts:
 class PartFacts:
     """What the part asks beside its identity, which a rule reads on both doors alike: its
     operations, the groups its roles stand for by role key (`ResolvedSpec.entity_groups`,
-    or those a dataset_resubmit posts), the datasets its identity is served from, empty
+    or those a merge's preview posts), the datasets its identity is served from, empty
     when unknown, and the member provenances its source mentions exclude
-    (`SourceScope.excluded`, or those a dataset_resubmit entry echoes), which withhold a
+    (`SourceScope.excluded`), which withhold a
     composite reading one (`composite.excluded_component`). A stored definition states no
     group, so its facts set `regions_by_members`: a role holding exactly a region's members
     reads that region (`region.region_total`)."""

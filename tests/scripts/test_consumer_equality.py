@@ -6,6 +6,7 @@ import csv
 import importlib
 import inspect
 import io
+import json
 import pkgutil
 import typing
 from pathlib import Path
@@ -238,12 +239,35 @@ def _closed_values(annotation: object) -> set[str] | None:
 _READER_MEMBERS = {"Unresolved.ask": "NoData.category"}
 """Members of a consumer's own reading model, and the wire member their v1 path reads."""
 
+_ENTRY_SCHEMAS = (
+    "ResubmitIdentityEntry",
+    "ResubmitCandidatesEntry",
+    "ResubmitParsedEntry",
+    "ResubmitPlaceholderEntry",
+)
+
+
+def _recorded_values() -> dict[str, set[str]]:
+    """The values of the members a recorded v1 answer states otherwise than the engine's
+    models, read from the recorded v1 document (`contract/openapi.json`): `Part.entry`, which
+    they leave out, through `entry_kind`, and `PartSource.kind`, which adds `default`."""
+    document = json.loads((Path(__file__).parents[2] / "contract/openapi.json").read_text())
+    schemas = document["components"]["schemas"]
+    return {
+        "Part.entry": {schemas[n]["properties"]["entry_kind"]["const"] for n in _ENTRY_SCHEMAS},
+        "PartSource.kind": set(schemas["PartSource"]["properties"]["kind"]["enum"]),
+    }
+
 
 def test_every_map_keys_the_values_of_its_v1_member() -> None:
     classes = _model_classes()
     rows = [r for r in REGISTER if r["comparator"] == "map"]
     assert rows
+    recorded = _recorded_values()
     for row in rows:
+        if row["member"] in recorded:
+            assert set(parse_map(row["map"])) == recorded[row["member"]], row["member"]
+            continue
         model, field = _READER_MEMBERS.get(row["member"], row["member"]).split(".")
         owners = _arms(_UNIONS[model]) if model in _UNIONS else [classes[model]]
         annotations = [
@@ -251,8 +275,7 @@ def test_every_map_keys_the_values_of_its_v1_member() -> None:
             for o in owners
             if field in o.model_fields  # type: ignore[attr-defined]
         ]
-        # A member that is a union of models is mapped through the field its path ends in,
-        # such as `Part.entry` through `entry_kind`.
+        # A member that is a union of models is mapped through the field its path ends in.
         leaf = row["v1_paths"].split()[0].rsplit(".", 1)[-1]
         nested = [arm for a in annotations for arm in _arms(a) if arm is not type(None)]
         if leaf != field and all(hasattr(arm, "model_fields") for arm in nested):

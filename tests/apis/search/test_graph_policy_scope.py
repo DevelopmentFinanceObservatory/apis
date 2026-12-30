@@ -8,7 +8,6 @@ from typing import cast
 import httpx
 import pytest
 
-from dfo_apis.search.models.parts.asked import AskedSet
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -17,7 +16,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, interactive_graph_reads
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
+from search.engine.region.resubmit_request import resubmit_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
 
 
@@ -135,18 +134,14 @@ def test_unavailable_primary_leaves_a_live_hedge_in_play() -> None:
         policy.close()
 
 
-def test_transport_cut_on_required_members_warns_on_both_resubmit_doors() -> None:
+def test_transport_cut_on_required_members_is_recorded_as_a_lost_read() -> None:
     failure = GraphDeadlineFailure("graph budget expired")
     failure.read_budget_exhausted = True
     graph = cast(EngineGraphClient, _GroupGraph(("a",), fail="members", error=failure))
     payload = _group_payload()
-    recorded = AskedSet(
-        role="observationAbout", group=payload.entity_groups["observationAbout"], members=["a"]
-    )
     with recording_degraded_reads() as lost:
         assert resubmit_named_groups(payload, graph=graph, deadline=None) == ()
-        assert confirmed_named_sets([recorded], graph=graph, deadline=None) == [None]
-    assert lost.reads == ["named group members", "named set members"]
+    assert lost.reads == ["named group members"]
     assert lost.degraded and not lost.storable
 
 
@@ -218,34 +213,3 @@ def test_losing_attempt_stops_on_next_chunk(monkeypatch, capped) -> None:
     finally:
         release.set()
         graph.close()
-
-
-@pytest.mark.parametrize("parts", [1, 2])
-def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
-    from dfo_apis.search.models.parts.asked import AskedQuestion, PartAsked
-    from dfo_apis.search.models.request import ResubmitIdentityEntry
-    from search.engine.region import resubmit_request
-    from tests.apis.search import test_dataset_resubmit_health as health
-
-    recorded = AskedSet(
-        role="observationAbout",
-        group=_group_payload().entity_groups["observationAbout"],
-        members=["a"],
-    )
-
-    def entry(**kwargs):
-        asked = PartAsked(window="all", question=AskedQuestion(named_sets=[recorded]))
-        return ResubmitIdentityEntry(
-            **kwargs, asked=asked if kwargs["variable_text"] == "GDP 0" else None
-        )
-
-    def cut(*args, **kwargs):
-        failure = GraphDeadlineFailure("graph budget expired")
-        failure.read_budget_exhausted = True
-        raise failure
-
-    monkeypatch.setattr(health, "ResubmitIdentityEntry", entry)
-    monkeypatch.setattr(resubmit_request, "_graph_members", cut)
-    regions = [health.stub_region(None) for _ in range(parts)]
-    _, done = health._run(regions, deadline=monotonic() + 30)
-    assert [event.degraded_leg for event in done] == [True]

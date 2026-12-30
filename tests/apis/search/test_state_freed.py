@@ -15,12 +15,6 @@ from dfo_apis.search.binding.binders.base import Binder, BindRequest
 from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-)
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevResponse
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -32,8 +26,9 @@ from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support import _harness
 from tests.apis.search.support._binders import FakeAsk
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_entry
+from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_identity
 
 type _States = list[weakref.ref[ResolveState | _PromoteState]]
 
@@ -122,8 +117,7 @@ def test_a_search_frees_its_states(
 
 
 def test_a_resubmit_frees_its_state(states: _States) -> None:
-    entry = gdp_entry(_INDIA, "GDP")
-    response = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+    response = offline_resolve(describe_request(gdp_identity(_INDIA)))
     assert response.status == "definite"
     assert states
     assert _left(states) == []
@@ -161,38 +155,24 @@ def test_a_refused_resubmit_frees_its_state(
     facets: dict[str, IdentityBindingValue] | None,
     code: str,
 ) -> None:
-    entry = gdp_entry(place, "GDP")
-    identity = entry.identity.model_copy(update={"facets": facets})
-    refused = entry.model_copy(update={"identity": identity})
+    identity = gdp_identity(place).model_copy(update={"facets": facets})
     monkeypatch.setattr(_harness, "resolve_async", _error_text)
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[refused]))
-    assert offline_resolve(request) == code
+    assert offline_resolve(describe_request(identity)) == code
     assert states
     assert _left(states) == []
 
 
-@pytest.mark.parametrize("candidates", [False, True], ids=["identity", "candidates"])
 def test_a_refusal_naming_no_field_frees_its_state(
-    states: _States, monkeypatch: pytest.MonkeyPatch, candidates: bool
+    states: _States, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It leaves each entry as it was raised, since it has no pointer to rewrite."""
+    """It leaves the refusal as it was raised, since it has no pointer to rewrite."""
 
     def _phase_refused(state: _PromoteState) -> NoReturn:
         raise EngineInputError("the members share no shape", code="request_invalid")
 
     monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
     monkeypatch.setattr(_harness, "resolve_async", _error_text)
-    entry = gdp_entry(_INDIA, "GDP")
-    if candidates:
-        others = [gdp_entry(place, "GDP").identity for place in (_INDIA, "country/KEN")]
-        entry = ResubmitCandidatesEntry(
-            variable_text="GDP",
-            ordering="intent_rank",
-            truncated=False,
-            candidates=[ResubmitCandidate(identity=identity) for identity in others],
-        )
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
-    assert offline_resolve(request) == "request_invalid"
+    assert offline_resolve(describe_request(gdp_identity(_INDIA))) == "request_invalid"
     assert states
     assert _left(states) == []
 

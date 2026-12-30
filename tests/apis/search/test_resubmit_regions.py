@@ -6,10 +6,8 @@ import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.response import (
@@ -32,6 +30,7 @@ from search.engine.response_cache_keys import is_region_storable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -39,7 +38,7 @@ from tests.apis.search.support._harness import (
     member_walk_reader,
     offline_resolve,
 )
-from tests.apis.search.test_dataset_resubmit import gender_entry, gender_fold_graph
+from tests.apis.search.test_dataset_resubmit import gender_fold_graph, gender_identity
 from tests.apis.search.test_membership_authority import (
     PLACES,
     UNSETTLED_WALKS,
@@ -192,8 +191,8 @@ def _without_timing(response: ResolveResponse) -> dict:
 
 @pytest.mark.parametrize("grouped_first", [True, False], ids=["group_then_none", "none_then_group"])
 def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(grouped_first):
-    """The same identity posted with a graph-confirmed group and with none: the grouped post serves the group on `resolved.entity_groups`
-    and the other serves none."""
+    """The same identity posted with a graph-confirmed group and with none: the grouped one serves the group on
+    `resolved.entity_groups` and the other serves none."""
     spec_id, identity = _triangle_identity(TRIANGLE)
     graph = FakeGraph(nodes=nodes(TRIANGLE), obs=_TRIANGLE_OBS)
     posted = {"observationAbout": EntityGroup(ref=NODE, label="posted")}
@@ -201,34 +200,24 @@ def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(gr
 
     served = []
     for entity_groups in order:
-        entry = ResubmitIdentityEntry(
-            variable_text="population", identity=identity, entity_groups=entity_groups
-        )
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        region = resolve_spec_resubmit(
+            identity_version="spec1",
+            inp=_payload(identity, entity_groups),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
+            coverage=empty_coverage_snapshot(),
+            options=EngineOptions(materialise_graph=member_walk_reader(graph)),
         )
-        (part,) = response.parts
-        assert part.spec.spec_id == spec_id
-        served.append(part.spec.resolved.entity_groups)
+        (spec,) = region.specs
+        assert spec.spec_id == spec_id
+        served.append(spec.resolved.entity_groups)
 
     assert served == ([CONFIRMED, None] if grouped_first else [None, CONFIRMED])
 
 
 def _fertility_request(options: ResolveOptions) -> ResolveRequest:
     payload = _payload()
-    return ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="fertility",
-                    identity=payload.identity,
-                )
-            ]
-        ),
-        response_options=options,
-    )
+    return describe_request(payload.identity, options)
 
 
 class _WalkAndReadGraph:
@@ -291,18 +280,14 @@ class _NoCallBinder(GeminiBinder):
     """A binder that fails the test when called."""
 
     async def bind(self, request, *, llm):
-        raise AssertionError("an identity entry bound through the binder")
+        raise AssertionError("a describe bound through the binder")
 
 
-def test_an_identity_entry_makes_no_binder_call(monkeypatch):
-    """An identity entry resolved under a binder that fails on any call still answers."""
+def test_a_describe_makes_no_binder_call(monkeypatch):
+    """A describe resolved under a binder that fails on any call still answers."""
     monkeypatch.setattr(core, "configured_binder", lambda query: _NoCallBinder())
     graph = gender_fold_graph()
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[gender_entry("Female", "Count_Person_Female", window=None)]
-        )
-    )
+    request = describe_request(gender_identity("Female", window=None))
 
     response = offline_resolve(
         request,

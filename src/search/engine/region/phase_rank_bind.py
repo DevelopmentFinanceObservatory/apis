@@ -3894,10 +3894,7 @@ def dataset_noted_words(
 def question_noted_words(state: ResolveState) -> tuple[str, ...]:
     """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
     states (`place_roles.part_states`), once, in the code index's dataset order. The answer
-    states the note each dataset it is served from declares on them (`asked.noted_warnings`),
-    and its `asked.question` records them, so a rebuilt part states the notes of the
-    datasets it then reads: a switch from a dataset noting none of the words to one noting
-    "aid" states that dataset's note."""
+    states the note each dataset it is served from declares on them (`asked.noted_warnings`)."""
     return tuple(
         dict.fromkeys(
             noted.word

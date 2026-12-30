@@ -39,7 +39,6 @@ from search.engine.envelope import (
 )
 from search.engine.events import Event, RouteEvent
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sources.wire import with_entry
 
 
 async def _empty_query_response(
@@ -57,15 +56,12 @@ async def _empty_query_response(
         if w is not None
     ]
     diag = make_diagnostics(build_commit(), skills_warnings, {}, now_ms() - start_ms)
-    part = with_entry(
-        build_no_data_part(
-            "variable_not_resolved",
-            variable_text=None,
-            warnings=[],
-            include_skills=params.include_skills,
-            skills_index=params.skills_index,
-        ),
-        None,
+    part = build_no_data_part(
+        "variable_not_resolved",
+        variable_text=None,
+        warnings=[],
+        include_skills=params.include_skills,
+        skills_index=params.skills_index,
     )
     response = make_response(
         echo,
@@ -106,15 +102,12 @@ async def _no_variables_response(
         now_ms() - start_ms,
         llm_usage=extract_usage,
     )
-    part = with_entry(
-        build_no_data_part(
-            "variable_not_resolved",
-            variable_text=query.strip(),
-            warnings=[],
-            include_skills=params.include_skills,
-            skills_index=params.skills_index,
-        ),
-        None,
+    part = build_no_data_part(
+        "variable_not_resolved",
+        variable_text=query.strip(),
+        warnings=[],
+        include_skills=params.include_skills,
+        skills_index=params.skills_index,
     )
     response = make_response(
         echo,

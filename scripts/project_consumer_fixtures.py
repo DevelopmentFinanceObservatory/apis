@@ -217,6 +217,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
 import hashlib
 import json
 import os
@@ -591,22 +592,33 @@ def _first_line(text: str, limit: int = 300) -> str:
     return (text.strip().splitlines() or [""])[0][:limit]
 
 
-def _restore_source_identities(response: ResolveResponse) -> None:
-    """Restore the engine's source identities from the rows' recorded v1 requests."""
-    from dfo_apis.search.models.request import ResubmitIdentityEntry
-    from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
+_RESUBMIT_MEMBERS = ("entry", "origin", "reading_entries")
+"""The members of a recorded v1 part that only a client posted back, which the engine's parts
+lack."""
 
-    if not isinstance(response, Resolution):
-        return
-    for index, part in enumerate(response.parts):
-        if not isinstance(part, (DefinitePart, NoDataPart)):
-            continue
-        for source in part.sources:
-            request = source.request
-            if source.identity is None and request is not None and index < len(request.entries):
-                entry = request.entries[index]
-                if isinstance(entry, ResubmitIdentityEntry):
-                    source.identity = entry.identity
+
+def engine_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """The recorded v1 answer `envelope` as the engine answers it. A part's `entry`, `origin`
+    and `reading_entries` go, a refused part's form moves off its entry to `form`, what its
+    question asked keeps the members the engine records (`PartAsked`), and each source row
+    states the identity its recorded request posts for the part."""
+    from dfo_apis.search.models.parts.asked import PartAsked
+
+    answer = copy.deepcopy(dict(envelope))
+    for index, part in enumerate(answer.get("parts") or []):
+        if part.get("status") == "no_data" and (form := (part.get("entry") or {}).get("form")):
+            part["form"] = form
+        for member in _RESUBMIT_MEMBERS:
+            part.pop(member, None)
+        if asked := part.get("asked"):
+            sides = (asked.get("question") or {}).get("whole_sides") or []
+            part["asked"] = {k: v for k, v in asked.items() if k in PartAsked.model_fields}
+            part["asked"].setdefault("whole_sides", sides)
+        for source in part.get("sources") or []:
+            entries = (source.pop("request", None) or {}).get("entries") or []
+            if index < len(entries) and (identity := entries[index].get("identity")):
+                source.setdefault("identity", identity)
+    return answer
 
 
 def restore_base_years(response: ResolveResponse) -> None:
@@ -636,8 +648,7 @@ def _expand_recorded(response: ResolveResponse, reasks: Sequence[Mapping[str, An
         key = _replay().reask_key(reask["input"])
         if key in replies:
             raise ValueError("a re-ask was recorded twice")
-        reply = RESOLVE_RESPONSE_ADAPTER.validate_python(reask["v1"])
-        _restore_source_identities(reply)
+        reply = RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(reask["v1"]))
         restore_base_years(reply)
         replies[key] = reply
 
@@ -671,7 +682,7 @@ def project_envelope(
 
     context = context_type(release=release, as_of=as_of)
     try:
-        response = adapter.validate_python(envelope)
+        response = adapter.validate_python(engine_answer(envelope))
     except ValidationError as exc:
         first = exc.errors()[0]
         location = "/".join(map(str, first["loc"]))
@@ -686,7 +697,6 @@ def project_envelope(
         # The fixtures carry each edit as the projection builds it, unchecked by route 5, with
         # the identities `/v2` issues.
         with admitting(2), edit_checks.unchecked():
-            _restore_source_identities(response)
             restore_base_years(response)
             expanded = _expand_recorded(response, reasks) if reasks is not None else response
             answer = project(expanded, context=context)

@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from dfo_apis.search.models.request import ResubmitIdentityEntry
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.stores.specs.issued import admitting
-from search.eval.v2_requests import unchanged_base
+from search.eval.v2_requests import described_identity
 
 
 def require_disposable(*, host: str, database: str, instance: str | None) -> None:
@@ -26,12 +26,12 @@ def seed(requests: Mapping[str, dict[str, Any]], *, registry: Any, reader: Any) 
     for case_id, request in requests.items():
         if request["input"]["kind"] != "dataset_resubmit":
             continue
-        dataset_id = unchanged_base(request)
-        if dataset_id is None:
-            raise RuntimeError(f"{case_id}: resubmit needs an unsupported edit")
         with admitting("spec1"):
-            entry = ResubmitIdentityEntry.model_validate(request["input"]["entries"][0])
-        identity = entry.identity.model_dump(mode="json", exclude_none=True)
+            described = described_identity(request)
+        if described is None:
+            raise RuntimeError(f"{case_id}: resubmit needs an unsupported edit")
+        dataset_id = identity_spec_id(described)
+        identity = described.model_dump(mode="json", exclude_none=True)
         registry.register_definition(
             identity_definition=identity, schema_version=1, supplied_spec_id=dataset_id
         )

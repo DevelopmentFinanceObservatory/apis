@@ -235,7 +235,7 @@ recorded read and its counter before evaluation starts.
 
 The paired launcher injects a task client that rejects enqueues and lookups.
 This also prevents the Datasets startup sweep. Both sides use temporary
-databases. The driver seeds the unchanged resubmits before starting either
+databases. The driver seeds the datasets the cases describe before starting either
 server. The deployed nightly performs read-only membership checks for those
 in its selected tier before syncing or making any model requests. An absent
 or empty record stops the run and identifies the case.

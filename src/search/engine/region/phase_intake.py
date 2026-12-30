@@ -259,8 +259,7 @@ async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
     other resolved name is a set of its node alone. The node of a group or region includes the
     graph's label for it, read in one batch, and a group with no node the registry's label
     (`dfo_data_tools.indexes.entity_resolution.types.Group.label`, the registry's `Membership.label`), the label a
-    resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
-    `resubmit_named_groups`). A set takes the reading the door states for the name: the
+    resubmit confirms it under (`resubmit_named_groups`). A set takes the reading the door states for the name: the
     members reading where it asks for them (`ResolveState.member_entities`), the default
     where it states the name is read whole (`ResolveState.whole_entities`). A name the door
     states neither way takes the members reading where the resolver read it as its members

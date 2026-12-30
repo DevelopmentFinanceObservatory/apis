@@ -262,7 +262,7 @@ class LiveGraphClient:
     ) -> LiveGraphClient:
         """Build from Search settings, or from the supplied `SearchSettings` instance. A shared
         observation-property read gets the longest hard cap of a request that makes one, a
-        `dataset_resubmit`'s: `resubmit_full_read_timeout_s` plus `finalise_grace_s`."""
+        described dataset's: `resubmit_full_read_timeout_s` plus `finalise_grace_s`."""
         s = settings if settings is not None else search_settings()
         return cls(
             base=s.graph_base,

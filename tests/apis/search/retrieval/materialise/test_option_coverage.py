@@ -12,11 +12,9 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
@@ -45,6 +43,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from search.engine.region.option_coverage import _observed_facets
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -641,16 +640,8 @@ def test_resubmit_include_option_coverage_populates_coverage():
     assert base.status == "definite"
     spec = base.spec
 
-    resubmit_req = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="a resubmitted identity",
-                    identity=spec.definition.identity,
-                )
-            ]
-        ),
-        response_options=ResolveOptions(include_option_coverage=True),
+    resubmit_req = describe_request(
+        spec.definition.identity, ResolveOptions(include_option_coverage=True)
     )
     r = offline_resolve(
         resubmit_req,

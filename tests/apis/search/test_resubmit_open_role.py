@@ -1,10 +1,8 @@
 """A flow side a question leaves open: a donor-less DAC1 answer binds the DAC countries'
-total, and a dataset_resubmit whose identity drops a flow role reads that side as a fresh
-search does.
+total, and a dataset whose identity drops a flow role reads that side as a fresh search does.
 
-The harness builds the whole of a part this way: it copies the part's served identity, drops
-the donor (origin) or the recipient (destination) and the scope entries on that role's axis,
-and posts it beside the part. The answer stays one dataset with the part's scope. On the CRS,
+A whole here is a part's served identity less the donor (origin) or the recipient
+(destination) and the scope entries on that role's axis, described. The answer stays one dataset with the part's scope. On the CRS,
 which publishes no total of either side, it reads every party there with the group totals
 left out: every donor for a donor whole, and the regional and unallocated rows beside the
 countries for a recipient whole. On DAC1 it binds the containing total its declaration names
@@ -27,14 +25,10 @@ import pytest
 
 from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -43,6 +37,7 @@ from dfo_apis.search.models.response import (
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+    PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -59,9 +54,12 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
+from search.engine import core as search_core
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import phase_rank_bind, scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -154,7 +152,7 @@ def _graph(variable: str, members: tuple[str, ...] = _MEMBERS) -> FakeGraph:
 
 
 def _answer(
-    request: ResolveRequest, variable: str, members: tuple[str, ...] = _MEMBERS
+    request: ResolveRequest | DescribeRequest, variable: str, members: tuple[str, ...] = _MEMBERS
 ) -> DefinitePart:
     response = offline_resolve(
         request,
@@ -187,24 +185,13 @@ def test_the_bind_of_a_posted_part_reads_the_word_for_the_side_it_opens(monkeypa
     assert set(read) == {"health aid by donor"}
 
 
-def _resubmit(
-    identity: BaseIdentity, entries: list[Entry], variable: str, groups: dict | None = None
-) -> Spec:
-    return _answer(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=variable,
-                        identity=identity,
-                        entity_groups=groups,
-                        scope_entries=entries,
-                    )
-                ]
-            )
-        ),
-        variable,
-    ).spec
+def _edited(identity: BaseIdentity, entries: list[Entry], variable: str) -> Spec:
+    """The Spec a describe answers for `identity` edited with `entries`, a donor side with no
+    donor bound to its containing total."""
+    coverage = search_core.get_coverage_service().snapshot()
+    edited = edited_scope(with_containing_total(identity, coverage=coverage.index), entries)
+    assert isinstance(edited, PartScope), edited
+    return _answer(describe_request(edited.compiled.identity), variable).spec
 
 
 def _entries(spec: Spec) -> list[Entry]:
@@ -213,14 +200,14 @@ def _entries(spec: Spec) -> list[Entry]:
 
 
 def _without(spec: Spec, role: RoleAxis, variable: str) -> Spec:
-    """The Spec a resubmit of `spec`'s identity answers with `role` dropped from its entities
+    """The Spec `spec`'s identity answers with `role` dropped from its entities
     and the scope entries on `role`'s axis (`region` for the recipient) dropped from its own."""
     identity = spec.definition.identity
     entities = {key: refs for key, refs in identity.entities.items() if key != role}
     entries = [
         entry for entry in _entries(spec) if not (role == "destination" and entry.axis == "region")
     ]
-    return _resubmit(identity.model_copy(update={"entities": entities}), entries, variable)
+    return _edited(identity.model_copy(update={"entities": entities}), entries, variable)
 
 
 def _choices(spec: Spec) -> list[tuple[str, str]]:
@@ -290,7 +277,7 @@ def test_aid_in_2019_from_no_donor_or_dac_countries_reads_dac_countries_total(
 ):
     """A donor-less DAC1 question binds DAC countries' total on the donor side, which a
     series there holds, and so keeps the measure basis and provider choices a donor's total
-    carries, as a question naming the DAC countries does. A no-op resubmit of either answer
+    carries, as a question naming the DAC countries does. A describe of either answer
     answers the same Spec with the same groups, the named one under its own label."""
     variable = "aid"
     entities = None if donors is None else [ParsedEntity(text=donors, role_text="from")]
@@ -309,52 +296,15 @@ def test_aid_in_2019_from_no_donor_or_dac_countries_reads_dac_countries_total(
         ("measure_basis", "measure_basis:grant_equivalent"),
         ("provider", "provider:contributions"),
     ]
-    again = _resubmit(
-        fresh.definition.identity, _entries(fresh), variable, fresh.resolved.entity_groups
-    )
+    again = _answer(describe_request(fresh.definition.identity), variable).spec
     assert again.spec_id == fresh.spec_id
     assert again.resolved.entity_groups == fresh.resolved.entity_groups
 
 
-def test_a_donor_less_candidate_reads_dac_countries_total_as_an_identity_entry_does():
-    """A candidates entry posting a donor-less DAC1 identity binds DAC countries' total on
-    the donor side, as an identity entry and a fresh search do, so it answers their Spec."""
-    variable = "aid"
-    fresh = _answer(
-        ResolveRequest(
-            input=ParsedInput(parts=[ParsedPart(variable_text=variable, time_text="2019")])
-        ),
-        variable,
-    ).spec
-    identity = fresh.definition.identity
-    open_side = identity.model_copy(
-        update={"entities": {k: v for k, v in identity.entities.items() if k != "origin"}}
-    )
-
-    part = _answer(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitCandidatesEntry(
-                        variable_text=variable,
-                        ordering="intent_rank",
-                        truncated=False,
-                        candidates=[ResubmitCandidate(identity=open_side)] * 2,
-                    )
-                ]
-            )
-        ),
-        variable,
-    )
-
-    assert part.spec.definition.identity.entities["origin"] == [_DAC_COUNTRIES]
-    assert part.spec.spec_id == _resubmit(open_side, [], variable).spec_id == fresh.spec_id
-
-
-def test_a_stated_basis_a_donor_less_answer_serves_is_applied_as_on_resubmit():
+def test_a_stated_basis_a_donor_less_answer_serves_is_applied():
     """ "net aid in 2019" over DAC1's gross and net members serves net to DAC countries'
     total with no binder settling an axis, so the stated "net" is the entry the basis
-    choice applies and is reported dropped nowhere. A no-op resubmit states the same."""
+    choice applies and is reported dropped nowhere. A describe states the same basis."""
     variable = "net aid"
     fresh = _answer(
         ResolveRequest(
@@ -371,11 +321,9 @@ def test_a_stated_basis_a_donor_less_answer_serves_is_applied_as_on_resubmit():
 
     assert basis._basis_choice(fresh) == ("measure_basis:net", "explicit", "net")
     assert scope.dropped_entries == []
-    again = _resubmit(
-        fresh.definition.identity, _entries(fresh), variable, fresh.resolved.entity_groups
-    )
+    again = _answer(describe_request(fresh.definition.identity), variable).spec
     assert again.spec_id == fresh.spec_id
-    assert basis._basis_choice(again) == basis._basis_choice(fresh)
+    assert basis._basis_choice(again)[0] == "measure_basis:net"
 
 
 def test_a_dac1_donor_whole_is_dac_countries_total_on_the_parts_aid_type():
@@ -387,7 +335,7 @@ def test_a_dac1_donor_whole_is_dac_countries_total_on_the_parts_aid_type():
     scope = part.resolved.scope_choices
     assert scope is not None
     (provider,) = (c for c in scope.choices if c.axis == "provider")
-    bilateral = _resubmit(
+    bilateral = _edited(
         part.definition.identity,
         [
             Entry(

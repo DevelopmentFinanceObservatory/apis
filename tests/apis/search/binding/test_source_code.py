@@ -58,14 +58,12 @@ from dfo_apis.search.families.values.walked_members import (
     shape_ratio_twins,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ParsedQuantity,
     RawTextInput,
     ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -110,6 +108,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import phase_place_materialise, phase_rank_bind, pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
@@ -118,6 +117,7 @@ from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -382,7 +382,7 @@ def _coverage():
 
 
 def _respond(
-    part: ParsedPart | RawTextInput | DatasetResubmitInput,
+    part: ParsedPart | RawTextInput | DescribeRequest,
     monkeypatch: pytest.MonkeyPatch,
     llm: _BindLLM | None = None,
     *,
@@ -394,10 +394,10 @@ def _respond(
     nodes: Mapping[str, dict] | None = None,
 ):
     """The response to `part` through the parsed door, to a query through the raw-text
-    door, or to a posted identity through the resubmit door, over a graph recalling
+    door, or to a describe request, over a graph recalling
     `recalled` and coverage holding the observations of every StatVar but `unobserved` under
     the provenance `read`, IDS as the graph holds them, bound by `binder`, the configured
-    one by default. The resubmit door walks the mint's members over the graph, and so does
+    one by default. A describe walks the mint's members over the graph, and so does
     any door when `walked` is set, as the deployed app does. The graph holds `nodes` beside
     its own."""
     rows = [row for row in _COVERAGE_ROWS if row[0] not in unobserved]
@@ -409,10 +409,10 @@ def _respond(
     graph = _graph(recalled, unobserved, nodes)
     return asyncio.run(
         resolve_async(
-            ResolveRequest(
-                input=part
-                if isinstance(part, RawTextInput | DatasetResubmitInput)
-                else ParsedInput(parts=[part])
+            part
+            if isinstance(part, DescribeRequest)
+            else ResolveRequest(
+                input=part if isinstance(part, RawTextInput) else ParsedInput(parts=[part])
             ),
             identity_version="spec1",
             graph=graph,
@@ -420,7 +420,7 @@ def _respond(
             llm=llm or _BindLLM(),
             sdmx=FakeSdmxClient(observations={}),
             materialise_graph=member_walk_reader(graph)
-            if walked or isinstance(part, DatasetResubmitInput)
+            if walked or isinstance(part, DescribeRequest)
             else None,
             binder=binder,
         )
@@ -428,7 +428,7 @@ def _respond(
 
 
 def _answer(
-    part: ParsedPart | RawTextInput | DatasetResubmitInput,
+    part: ParsedPart | RawTextInput | DescribeRequest,
     monkeypatch: pytest.MonkeyPatch,
     llm: _BindLLM | None = None,
     *,
@@ -1572,61 +1572,6 @@ class _NoModel:
         raise self._refuse()
 
 
-@pytest.mark.parametrize("door", ["parsed", "raw_text"])
-def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypatch, bind_catalogue):
-    """A source_code_ambiguous part's entry, posted verbatim, resolves its form again with
-    no model call and rebuilds the part exactly, its options and entry included, whether
-    the part was asked on the parsed door, both holders named, or on the raw-text door,
-    the code alone."""
-    rows = [
-        ProvenanceRow(
-            id=ref,
-            data_commons=DFO,
-            source=SourceRef(ref=f"dc/s/{label}", label=label),
-            name=label,
-            url="https://example.org",
-        )
-        for ref, label in ((_IDS, "IDS"), (_CRS, "CRS"))
-    ]
-    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-
-    def two_holders():
-        return _TwoHolderIndex(get_index())
-
-    # Each door reads the index for the code it compiles.
-    monkeypatch.setattr(parsed_entry, "get_index", two_holders)
-    if door == "parsed":
-        answer = _answer(
-            ParsedPart(
-                variable_text="debt service",
-                entities=[ParsedEntity(text="Kenya")],
-                source_code=_DEGG,
-                sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
-            ),
-            monkeypatch,
-        )
-    else:
-        answer = _answer(
-            RawTextInput(query=f"{_DEGG} for Kenya"),
-            monkeypatch,
-            _ExtractLLM(_DEGG, "Kenya", code=_DEGG),
-        )
-    assert answer.no_data.reason == "source_code_ambiguous"
-    assert answer.no_data.options
-    assert answer.entry is not None and answer.entry.form is not None
-
-    model = _NoModel()
-    rebuilt = _answer(
-        DatasetResubmitInput(entries=[answer.entry]),
-        monkeypatch,
-        cast("_BindLLM", model),
-        binder=cast("Binder", model),
-    )
-
-    assert model.calls == 0
-    assert rebuilt.model_dump(exclude={"timing_ms"}) == answer.model_dump(exclude={"timing_ms"})
-
-
 @pytest.mark.parametrize(
     ("open_roles", "elected", "denominator"),
     [
@@ -1644,7 +1589,7 @@ def test_a_ratio_code_elects_its_aggregate_unless_the_creditor_is_open(
     (`binders.code_pinned`): Jev answers no question and a bind model that would ask is
     never reached. No open role elects the share of the aggregate stock and the open
     creditor the share by creditor, and the identity names the elected share's own
-    denominator, so a resubmit of it answers the same spec and members."""
+    denominator, so a describe of it answers the same spec and members."""
     ask = FakeAsk()
     llm = _BindLLM(ask="Variable does not match any candidate shape.")
     part = ParsedPart(
@@ -1667,9 +1612,7 @@ def test_a_ratio_code_elects_its_aggregate_unless_the_creditor_is_open(
     identity = answer.spec.definition.identity
     assert identity.shape.measurement_denominator.ref == denominator
     resubmitted = _answer(
-        DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text=_USDL, identity=identity)]
-        ),
+        describe_request(identity),
         monkeypatch,
     )
     assert resubmitted.status == "definite", resubmitted

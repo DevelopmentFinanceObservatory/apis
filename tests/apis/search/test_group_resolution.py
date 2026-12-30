@@ -12,9 +12,6 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
-)
 from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
@@ -451,9 +448,6 @@ class TestGroupRoleBearingExpansion:
         # The question's words are kept under the total's label, which names the group's
         # total whether the answer binds it or the members.
         assert result.entity_words.get(total_label) == name
-        assert result.entity_readings[total_label] == AskedReading(
-            reading="total", ref=group, total=party, group_id=group
-        )
         codes = [fact.code for fact in spec_departure_facts(spec, operations=())]
         assert ("group_read_as_members" in codes) is members
         # The group's text states what it bound: the total, or the members it reads as led

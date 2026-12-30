@@ -8,13 +8,11 @@ import asyncio
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
 from search.engine.core import resolve_events
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -23,6 +21,7 @@ from tests.apis.search.support._base_identity import (
     subject_entity,
 )
 from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -53,19 +52,6 @@ _FERTILITY_SHAPE: dict = {
 }
 _FERTILITY_SV = "FertilityRate_Person_Female"
 _GENDER_SLOT = _value_slot("how", "gender", "gender", "Female", "Female")
-
-
-def _identity_entry(payload: ResubmitIdentityPayload) -> DatasetResubmitInput:
-    """Wrap one resubmit identity payload into the dataset_resubmit request that
-    carries it -- the single-identity shape the door answers with one part."""
-    return DatasetResubmitInput(
-        entries=[
-            ResubmitIdentityEntry(
-                variable_text="a resubmitted identity",
-                identity=payload.identity,
-            )
-        ]
-    )
 
 
 def _fertility_resubmit_payload() -> ResubmitIdentityPayload:
@@ -128,15 +114,14 @@ def test_a_resubmit_counts_its_options_inline():
 
 
 def test_no_data_resubmit_yields_no_data():
-    req = ResolveRequest(
-        input=_identity_entry(_no_data_resubmit_payload()),
-        response_options=ResolveOptions(include_option_coverage=True),
+    req = describe_request(
+        _no_data_resubmit_payload().identity, ResolveOptions(include_option_coverage=True)
     )
     r = offline_resolve(req)
     assert r.status == "no_data"
 
 
-async def _collect_kinds(request: ResolveRequest) -> list[str]:
+async def _collect_kinds(request: DescribeRequest) -> list[str]:
     return [
         ev.kind
         async for ev in resolve_events(
@@ -154,9 +139,8 @@ def test_no_data_resubmit_yields_response_and_done_only():
     """With option coverage enabled, a no_data run yields its response and its health alone."""
     kinds = asyncio.run(
         _collect_kinds(
-            ResolveRequest(
-                input=_identity_entry(_no_data_resubmit_payload()),
-                response_options=ResolveOptions(include_option_coverage=True),
+            describe_request(
+                _no_data_resubmit_payload().identity, ResolveOptions(include_option_coverage=True)
             ),
         )
     )

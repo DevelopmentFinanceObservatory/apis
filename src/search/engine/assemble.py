@@ -17,11 +17,7 @@ from dfo_apis.search.models.outcomes import (
     UnitAlternative,
 )
 from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-    PartAsked,
-)
-from dfo_apis.search.models.parts.assumption import (
-    Assumption,
+    AskedSide,
 )
 from dfo_apis.search.models.parts.departure import (
     UNIT_REF,
@@ -35,7 +31,6 @@ from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ELEC
 from dfo_apis.search.models.request import (
     Operation,
     ParsedPart,
-    PartOrigin,
 )
 from dfo_apis.search.models.response import (
     CandidatesPart,
@@ -57,9 +52,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
     NoDataReason,
-    Ordering,
 )
-from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
 from dfo_apis.search.render.heading import (
     HeadingPlan,
@@ -102,7 +95,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.asked import QuestionInputs, part_asked
+from search.engine.asked import part_asked
 from search.engine.closest_match import (
     shows_measure_asked,
     spec_closest_match_fact,
@@ -271,21 +264,6 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     return spec.model_copy(update={"resolved": spec.resolved.model_copy(update=update)})
 
 
-def unapplied_qualifier_warnings(
-    qualifier_warnings: Sequence[Warning],
-    phrases: Sequence[str],
-    *,
-    admitted: frozenset[str],
-) -> list[Warning]:
-    """Return warnings for paired phrases absent from `admitted` after stripping and
-    case-folding the phrases, as in `admitted_qualifier_phrases`."""
-    return [
-        warning
-        for warning, phrase in zip(qualifier_warnings, phrases, strict=True)
-        if normalize(phrase) not in admitted
-    ]
-
-
 def part_departure_facts(
     spec: Spec | None,
     *,
@@ -293,14 +271,12 @@ def part_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
-    named_sides: Collection[RoleAxis] | None = None,
 ) -> tuple[DepartureFact, ...]:
     """A part's departure facts in `DEPARTURE_ORDER`, without repeats. They are `raised`,
     the facts whose warnings appear on the part or its envelope, and those read off the `spec`
     it answers with and the `operations` it includes (`departures.spec_departure_facts`,
     which asks a group in `entity_words`, words a whole side's way back to its members as
-    `members_in_words` says, and reads the sides the request named off `named_sides` where
-    given). A part answering with no Spec reads only its
+    `members_in_words` says). A part answering with no Spec reads only its
     operations. The `entity_unavailable` facts of one role merge into one
     (`departures.merged_entity_facts`), the Spec's first, so its entities lead in the
     answer's entity order, and the years a side's total and its members miss merge into
@@ -314,7 +290,6 @@ def part_departure_facts(
                         operations=operations,
                         entity_words=entity_words,
                         members_in_words=members_in_words,
-                        named_sides=named_sides,
                     ),
                     *raised,
                 ]
@@ -451,7 +426,6 @@ def _definite_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None,
     members_in_words: bool,
-    named_sides: Collection[RoleAxis] | None,
     closest_only: ClosestOnly | None,
 ) -> tuple[DepartureFact, ...]:
     """A definite part's departure facts (`part_departure_facts`), with the byline's price
@@ -465,7 +439,6 @@ def _definite_departure_facts(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
-            named_sides=named_sides,
         )
     ]
     return _with_closest_match(
@@ -508,7 +481,6 @@ def build_definite_part(
     skills_index: SkillsIndex | None = None,
     departure_facts: Sequence[DepartureFact] = (),
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
-    assumption_echo: Sequence[Assumption] | None = None,
     name_corrections: Sequence[NameCorrection] = (),
     asked_axes: frozenset[RoleAxis] = frozenset(),
     own_spec: Spec | None = None,
@@ -516,15 +488,8 @@ def build_definite_part(
     scope_choices: PartScope | None = None,
     named_measure: Collection[tuple[str, str]] = (),
     posted_identity: bool = False,
-    origin: PartOrigin | None = None,
     excluded_sources: frozenset[str] = frozenset(),
-    carried_asked: PartAsked | None = None,
-    asked_exclusions: Sequence[AskedExclusion] = (),
-    idle_exclusions: Sequence[str] = (),
-    question: QuestionInputs | None = None,
-    noted_warnings: Collection[Warning] = (),
-    stated_warnings: Sequence[Warning] = (),
-    named_sides: Collection[RoleAxis] | None = None,
+    whole_sides: Sequence[AskedSide] = (),
     search_unfinished: bool = False,
     closest_only: ClosestOnly | None = None,
 ) -> DefinitePart:
@@ -535,9 +500,6 @@ def build_definite_part(
     requested and indexed. ``departure_facts`` are the raised facts whose warnings appear on the part or envelope. ``definite_departures`` adds those the spec, the operations
     and the reading's match include. ``entity_words`` are the request's words for each
     entity name (`RegionResult.entity_words`), in which a group read as members is asked.
-    ``assumption_echo`` is the list a dataset resubmit entry echoed
-    (`RegionResult.assumption_echo`), of which the part states those that still apply
-    (`render.assumptions.assumptions_for`), None when it echoed none.
     ``name_corrections`` are the entity names the request's door read in place of its
     typed words (`RegionResult.name_corrections`), of which the part states those ``spec``
     binds. ``asked_axes`` are the flow axes the request's words asked every member of
@@ -547,25 +509,14 @@ def build_definite_part(
     ``members_in_words`` is whether the part's door asks for a flow side's members in the
     question's words (`RegionResult.members_in_words`). ``scope_choices`` is how the part
     was counted (`RegionResult.scope_choices`), attached to ``spec`` when given.
-    ``named_measure``, ``posted_identity`` and ``origin`` record the requested measure and
-    window (`asked.part_asked`): the measure values its words or basis
-    entry named (`RegionResult.named_measure`), whether a dataset_resubmit identity entry
-    posted the identity, and the first answer that entry switched the part from, which the
-    part passes back.
+    ``named_measure`` and ``posted_identity`` record the requested measure and window
+    (`asked.part_asked`): the measure values its words or basis entry named
+    (`RegionResult.named_measure`), and whether the part describes an identity.
     ``excluded_sources`` are the member provenances the part excludes
     (`RegionResult.excluded_sources`). The part echoes those that belong to a composite's
     component tables (`composite.composite_exclusions`), and its `asked` records the
-    datasets they belong to. ``carried_asked`` is what the part keeps of its entry's echoed
-    `asked` where it is its origin (`RegionResult.carried_asked`), and
-    ``asked_exclusions`` and ``idle_exclusions`` the exclusions its question asked
-    (`RegionResult.asked_exclusions`, `RegionResult.idle_exclusions`), and
-    ``stated_warnings`` the response's warnings whose phrase it leaves unapplied, which its
-    `asked` records (`asked.reading_warnings`). ``question`` is what the question gave the
-    part's departures and notes (`asked.QuestionInputs`), which its `asked.question` records,
-    None on a part no question answered, and ``noted_warnings`` the notes it states
-    (`RegionResult.noted_warnings`), which its `asked` records as the question's words
-    alone. ``named_sides`` are the flow sides a rebuilt part's question named
-    (`RegionResult.named_sides`), None on a question door. ``search_unfinished`` sets the
+    datasets they belong to and ``whole_sides``, the sides the question left unnamed
+    (`asked.unnamed_whole_sides`). ``search_unfinished`` sets the
     part's field of that name (`RegionResult.search_unfinished`). ``closest_only`` marks an
     answer no binder was sure of (`RegionResult.closest_only`).
     """
@@ -586,20 +537,12 @@ def build_definite_part(
         restatement=restatement,
         entity_refs=list(entity_refs),
         operations=list(operations),
-        origin=origin,
         asked=part_asked(
             spec,
             named=named_measure,
             posted=posted_identity,
-            origin=origin,
             excluded=excluded_sources,
-            carried=carried_asked,
-            organisations=asked_exclusions,
-            idle=idle_exclusions,
-            warnings=warnings,
-            stated=stated_warnings,
-            question=question,
-            noted_stated=noted_warnings,
+            whole_sides=whole_sides,
         ),
         departures=definite_departures(
             spec,
@@ -608,12 +551,10 @@ def build_definite_part(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
-            named_sides=named_sides,
             closest_only=closest_only,
         ),
         assumptions=assumptions_for(
             spec,
-            echo=assumption_echo,
             corrections=name_corrections,
             asked_axes=asked_axes,
             operations=operations,
@@ -632,7 +573,6 @@ def definite_departures(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
-    named_sides: Collection[RoleAxis] | None = None,
     closest_only: ClosestOnly | None = None,
 ) -> list[Departure]:
     """The `departures` of a definite part answering with `spec`: the facts
@@ -648,7 +588,6 @@ def definite_departures(
             operations=operations,
             entity_words=entity_words,
             members_in_words=members_in_words,
-            named_sides=named_sides,
             closest_only=closest_only,
         ),
         family=heading.heading.family,
@@ -693,6 +632,7 @@ def build_no_data_part(
     denominator: NoDataDenominator | None = None,
     held: str | None = None,
     restatement: ParsedPart | None = None,
+    form: ParsedPart | None = None,
     entity_refs: Sequence[EntityRefs] = (),
     operations: Sequence[Operation] = (),
     include_skills: bool = False,
@@ -725,7 +665,8 @@ def build_no_data_part(
     ``ambiguous_candidates`` feeds the wording. ``ambiguous_entities`` includes structured
     graph candidates, and ``ambiguous_roles`` names the flow axis of each ambiguous wording
     the sentence marks as a slot, parallel to ``entity_terms``. ``options`` are the ready
-    requests of a refusal that asks for a choice (`conjoin._options`).
+    requests of a refusal that asks for a choice (`conjoin._options`), and ``form`` the part's
+    form where an answer states names from it (`conjoin._open_form`).
     ``source_unanswered`` is whether a ``timed_out`` part rests on a data source that did
     not answer. ``search_unfinished`` and ``source_unsearched`` set the ``NoData`` fields of
     those names. ``source_terms`` are the source wordings a ``source_not_resolved`` or
@@ -757,7 +698,7 @@ def build_no_data_part(
     fact, and the selected reading's `direction_discarded` warning, where the alternate it
     shows has a provider or a recipient.
     ``departure_facts`` are the raised facts whose warnings appear on the part or envelope,
-    stated without the request's words when ``request_words`` is false (a resubmit).
+    stated without the request's words when ``request_words`` is false.
     An alternate adds its reading's `closest_match` fact (`_with_closest_match`) and its
     facts in ``reading_facts``, by `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
     text claims it shows anything. Where it does not show an alternate it states the flagged match's
@@ -925,6 +866,7 @@ def build_no_data_part(
         rendered_sentence=rendered,
         sentence_plan=plan,
         restatement=restatement,
+        form=form,
         entity_refs=list(entity_refs),
         operations=list(operations),
         departures=departures,
@@ -988,7 +930,6 @@ def build_candidates_part(
     max_candidates: int | None = None,
     include_observations: bool = False,
     budget_truncated: bool = False,
-    ordering: Ordering = "intent_rank",
     restatement: ParsedPart | None = None,
     entity_refs: Sequence[EntityRefs] = (),
     operations: Sequence[Operation] = (),
@@ -999,14 +940,11 @@ def build_candidates_part(
     request_words: bool = True,
     name_corrections: Sequence[NameCorrection] = (),
     asked_axes: frozenset[RoleAxis] = frozenset(),
-    assumption_echoes: Mapping[str, Sequence[Assumption]] = MappingProxyType({}),
     search_unfinished: bool = False,
     closest_only: bool = False,
 ) -> CandidatesPart:
     """Build a candidates part from competing specs, in the order given: the elected
-    reading first and its rivals in menu order (`region.status_rule`), or the order a
-    resubmit posted. ``ordering`` is the wire label, `intent_rank` unless a resubmit posted
-    another.
+    reading first and its rivals in menu order (`region.status_rule`).
 
     The cap defaults to the input length. ``budget_truncated`` records upstream omissions
     and combines with the local cap for ``CandidateSet.truncated``. The summary omits a
@@ -1026,7 +964,7 @@ def build_candidates_part(
     `elected_shape_no_data`, or whose readings no binder was sure of (``closest_only``,
     `RegionResult.closest_only`), states one `closest_match` departure
     (`_with_readings_substituted`).
-    ``request_words`` is false on a door that has no words of the request (a resubmit).
+    ``request_words`` is false on a door that has no words of the request.
     ``name_corrections`` are the entity names the request's door read in place of its
     typed words (`RegionResult.name_corrections`). Each reading states those it binds.
     ``asked_axes`` are the flow axes the request's words asked every member of
@@ -1034,9 +972,7 @@ def build_candidates_part(
     open role. `CandidatesPart.reading_assumptions` has each shown reading's list, as
     a definite part answering it would include (`assumptions_for`), and the part's
     assumptions are the items common to all those lists (`common_assumptions`).
-    ``assumption_echoes`` has the list a dataset resubmit candidates entry echoed for a
-    reading, under its spec_id (`RegionResult.reading_assumption_echoes`), with which that
-    reading's list is read. ``search_unfinished`` sets the part's field of that name
+    ``search_unfinished`` sets the part's field of that name
     (`RegionResult.search_unfinished`).
     """
     cap = max_candidates if max_candidates is not None else len(specs)
@@ -1080,7 +1016,6 @@ def build_candidates_part(
     reading_lists = [
         assumptions_for(
             spec,
-            echo=assumption_echoes.get(spec.spec_id),
             corrections=name_corrections,
             asked_axes=asked_axes,
             operations=operations,
@@ -1113,7 +1048,7 @@ def build_candidates_part(
         warnings=part_warnings,
         timing_ms=timing_ms,
         candidates=CandidateSet(
-            ordering=ordering,
+            ordering="intent_rank",
             max_candidates=cap,
             specs=clamped,
             truncated=truncated,

@@ -93,8 +93,6 @@ _PASSED_ON = {
     ("search/engine/region/promote_materialise.py", "outcome.code"),
     # `UnitRequestUnsupported.code`, a `Literal` checked below.
     ("search/engine/region/phase_place_materialise.py", "unit_outcome.code"),
-    # A version 1 resubmit placeholder's posted code, which route 4 never sends.
-    ("search/engine/entry/dataset_resubmit.py", "entry.code"),
 }
 """The code arguments that pass on a code some other site states, by file and expression."""
 

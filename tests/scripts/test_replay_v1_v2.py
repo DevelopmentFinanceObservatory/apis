@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.consumer_equality import CAPS, load_register
+from scripts.project_consumer_fixtures import engine_answer
 from scripts.replay_v1_v2 import (
     APPROVED,
     CHECKS,
@@ -794,11 +795,13 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict, list[d
             reasks.append({"input": asked, "error": "LookupError"})
             raise LookupError("no recorded answer to this re-ask")
         reasks.append({"input": asked, "v1": recorded[key]})
-        return adapter.validate_python(recorded[key])
+        return adapter.validate_python(engine_answer(recorded[key]))
 
     v1 = asked["response"]["json"]
     expanded = asyncio.run(
-        expand_candidates(adapter.validate_python(v1), run=run, deadline=time.monotonic() + 5)
+        expand_candidates(
+            adapter.validate_python(engine_answer(v1)), run=run, deadline=time.monotonic() + 5
+        )
     )
     context = projection_context(
         release="ab" * 32, as_of=date(2026, 12, 5), question=v1["query_echo"]["raw_query"]

@@ -2264,15 +2264,11 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
             bind_unit_text, state.unit_text, policy=policy, bound_roles=bound_roles
         )
         if unit_outcome.code == "unit_not_resolved":
-            refused = state.no_data(
+            return state.no_data(
                 "unit_not_resolved",
                 llm_usage=state.var_usage,
                 unit_alternatives=unit_alternatives(unit_outcome),
             )
-            # A stored code's part refuses `source_code_not_held` instead, which reads no unit.
-            if refused.no_data_reason != "unit_not_resolved":
-                return refused
-            return dataclasses.replace(refused, unit_bound_roles=bound_roles)
         if unit_outcome.code == "unit_request_unsupported":
             return _unsupported(
                 state,

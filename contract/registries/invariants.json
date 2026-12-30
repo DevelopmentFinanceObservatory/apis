@@ -95,8 +95,7 @@
     "statement": "Derive members from the identity. Reject caller-supplied member lists.",
     "tests": [
       "tests/apis/v2/test_definition_route_live.py::test_an_invalid_body_answers_request_invalid_and_stores_nothing",
-      "tests/apis/v2/test_record_operations_live.py::test_members_read_search_rows_without_promotion",
-      "tests/apis/search/models/test_dataset_resubmit.py::TestResubmitCandidatesEntry::test_a_candidate_refuses_posted_members"
+      "tests/apis/v2/test_record_operations_live.py::test_members_read_search_rows_without_promotion"
     ]
   },
   {

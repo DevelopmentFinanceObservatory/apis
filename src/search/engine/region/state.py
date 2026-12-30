@@ -1131,7 +1131,7 @@ class ResolveState:
     # Required so consumers cannot take inconsistent coverage-service reads.
     coverage: CoverageSnapshot
     # The door the leg was posted on, which decides who states each frame field
-    # (`frame.door_frame`). The dataset_resubmit door's parsed entries resolve as parsed.
+    # (`frame.door_frame`).
     door: EntryPath = "parsed"
     # The recall pool the pass elects over: our candidates, or the UN System Data Commons'
     # on the pass that runs when ours ends no_data (`pipeline._fill_gap`).

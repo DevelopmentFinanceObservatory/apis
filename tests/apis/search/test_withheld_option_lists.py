@@ -235,7 +235,7 @@ def _from_the_uk(spec: Spec) -> str:
     """The dataset the search door answers with when the United Kingdom is posted as provider."""
     identity = spec.definition.identity
     entities = {**identity.entities, "origin": [provider._GBR]}
-    return provider._resubmit(identity.model_copy(update={"entities": entities}), None).spec_id
+    return provider._described_edit(identity.model_copy(update={"entities": entities})).spec_id
 
 
 _LISTS = {

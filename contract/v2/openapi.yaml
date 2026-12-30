@@ -70,7 +70,7 @@ x-common-problem-codes:
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
 x-warning-codes:
   description: Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
-  saved_edit_stale: { severity: warn, params: [part_index], x-part_index: "Zero-based index in the saved question. An edit that no longer matches warns on its part, or on the answer if that part disappeared." }
+  saved_edit_stale: { severity: warn, params: [part_index], x-part_index: "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on that part, which answers the question as written, or on the answer if it has no such part." }
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
   not_kept: { severity: info, optional-params: [version, expires_at] }
@@ -1685,8 +1685,8 @@ paths:
     post:
       operationId: restoreSearch
       tags: [internal]
-      summary: Reopen a search with its saved edits
-      description: Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. Matching edits apply together. Each skipped edit carries a saved_edit_stale warning. A malformed link answers 400 request_invalid.
+      summary: Open a saved search link that has edits
+      description: Requires the refresh grant and counts one answer against the end caller. Answers the question as POST /v2/search/resolve does and drops every saved edit. Each dropped edit gives one saved_edit_stale warning. A malformed link answers 400 request_invalid.
       x-internal: true
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
@@ -1722,11 +1722,8 @@ paths:
                       variableText: { type: [string, "null"] }
                       entry:
                         type: object
-                        description: A parsed part or an edited identity as the link stored it. Search validates the complete entry before reading the question.
-                        required: [entry_kind]
+                        description: What the link stored for the part. Any object is accepted and none of it is read.
                         additionalProperties: true
-                        properties:
-                          entry_kind: { enum: [parsed, identity] }
       x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type]
       responses:
         "200":

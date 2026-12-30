@@ -9,18 +9,13 @@ import types
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ParsedEntity,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitParsedEntry,
-)
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, await_read
 from search.engine import core as core_mod
 from search.engine import envelope as envelope_mod
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -69,17 +64,7 @@ def test_request_deadline_is_start_plus_the_configured_timeout(monkeypatch, sear
 
     monkeypatch.setattr(dataset_resubmit_mod, "handle", _door_stub)
 
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")]
-                    )
-                )
-            ]
-        )
-    )
+    request = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
 
     async def _drive() -> None:
         graph = FakeGraph()
