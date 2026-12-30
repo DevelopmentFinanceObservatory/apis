@@ -3,8 +3,10 @@
 
 import pytest
 
+from dfo_apis.presentation.doors.components import DRAW_EXEMPLARS
 from dfo_apis.presentation.shares import operations as shares
-from dfo_data_tools.assembler.core.errors import ReleaseMismatch
+from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
 from tests.apis.v2.test_components_routes import _REFRESH, Store, _client
 
@@ -45,9 +47,25 @@ def test_withdrawn_data_in_a_new_share_names_the_cards(monkeypatch: pytest.Monke
     status, body = _answer(monkeypatch, shares.ShareDataWithdrawn({0: "w1"}, elsewhere=False))
 
     assert (status, body["code"]) == (410, "version_withdrawn")
+    [issue] = body["params"]["share_issues"]
+    assert issue["member"] == "w1"
 
 
 def test_a_card_of_another_release_answers_a_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     status, body = _answer(monkeypatch, ReleaseMismatch(catalog_version="1", detail="another"))
 
     assert (status, body["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [each for each in DRAW_EXEMPLARS if isinstance(each, AssemblerRefusal)],
+    ids=lambda each: type(each).__name__,
+)
+def test_a_stored_chart_this_release_cannot_draw_names_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, refusal: AssemblerRefusal
+) -> None:
+    status, body = _answer(monkeypatch, StoredIntentRefused(refusal))
+
+    assert (status, body["code"]) == (400, "request_invalid")
+    assert body.get("cause"), body

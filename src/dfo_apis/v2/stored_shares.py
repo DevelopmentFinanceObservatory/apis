@@ -54,6 +54,11 @@ class Download(Pin):
     bundle: bool = False
 
 
+_REDRAW_REFUSALS = frozenset({"binding_invalid", "constraint_violation", "resource_exhausted"})
+"""Refusals of a stored chart that this release can no longer draw. No share operation of the
+contract lists them, so the answer is `request_invalid` with the code as its cause."""
+
+
 @contextmanager
 def _operation(request: Request, runtime: DatasetsRuntime):
     try:
@@ -81,6 +86,8 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             code = "forbidden"
         elif code == "frame_expired":
             code = "version_expired"
+        elif code in _REDRAW_REFUSALS:
+            code = "request_invalid"
         elif code not in code_rules():
             if failure.retryable:
                 code = "service_unavailable"
