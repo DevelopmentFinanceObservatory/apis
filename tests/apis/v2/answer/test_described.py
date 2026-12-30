@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -19,8 +20,10 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, until_deadline
 from search.engine.app import search_documents
+from search.engine.core import RequestBudget
 from search.engine.deps import search_deps
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_place_scope_default import (
@@ -101,7 +104,8 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
         ("kept", 1, ["part", "part", "part"]),
         ("cut", 1, ["part", "part", "part"]),
         ("refused", 1, ["NotDescribed", "NotDescribed", "NotDescribed"]),
-        ("first_out_of_time", 1, ["TimeoutError", "part", "part"]),
+        ("first_gone", 1, ["CancelledError", "part", "part"]),
+        ("out_of_time", 3, ["part", "part", "part"]),
         ("skip_cache", 3, ["part", "part", "part"]),
     ],
 )
@@ -117,17 +121,21 @@ def test_asks_at_once_share_one_describe(
             reads_until = bounded_deadline(None)
             assert reads_until is not None
             if ending != "skip_cache":  # a shared run reads under its own deadline
-                assert reads_until > time.monotonic() + 20
+                assert reads_until > time.monotonic() + 40
             await finish.wait()
             if ending == "refused":
                 raise EngineInputError("refused")
             return SimpleNamespace(parts=[object()])
 
         deps = _describing(monkeypatch, describe, cut=ending == "cut")
+        if ending == "out_of_time":  # no run has reading time left for another ask
+            now = time.monotonic()
+            budget = RequestBudget(start_ms=0, soft=now, hard=now + 90, day=date(2026, 1, 1))
+            monkeypatch.setattr(described, "request_budget", lambda *, kind: budget)
         parts = _Parts()
 
-        async def ask(timeout: float = 10) -> described.DescribedPart:
-            async with until_deadline(time.monotonic() + timeout):
+        async def ask() -> described.DescribedPart:
+            async with until_deadline(time.monotonic() + 30):
                 return await described.described_part(
                     "ds1",
                     coverage=False,
@@ -137,19 +145,32 @@ def test_asks_at_once_share_one_describe(
                     parts=parts,
                 )
 
-        async with asyncio.timeout(10):
-            asks = [asyncio.create_task(ask(1 if ending == "first_out_of_time" else 10))]
+        held: list[Any] = []
+        errors: list[Any] = []
+        asyncio.get_running_loop().set_exception_handler(lambda _, error: errors.append(error))
+        async with asyncio.timeout(30):
+            with holding_threads(held.append):
+                asks = [asyncio.create_task(ask())]
             while not runs:
                 await asyncio.sleep(0.001)
-            asks += [asyncio.create_task(ask()), asyncio.create_task(ask())]
+            with holding_threads(held.append):
+                asks += [asyncio.create_task(ask()), asyncio.create_task(ask())]
             # An ask that has looked in the cache runs or waits by the next turn of the loop.
             while max(runs, parts.calls.count("lookup")) < len(asks):
                 await asyncio.sleep(0.001)
-            if ending == "first_out_of_time":
+            if ending == "first_gone":
+                asks[0].cancel()
                 await asyncio.wait([asks[0]])
+                assert not held[0].done()  # the first ask's permit outlasts it
             finish.set()
             answers = await asyncio.gather(*asks, return_exceptions=True)
         assert not parts._running
+        assert not errors  # an ended run left the entry of the one that replaced it
+        assert len(held) == (0 if ending == "skip_cache" else describes)
+        assert parts.calls.count("keep") == (
+            0 if ending in {"refused", "skip_cache"} else describes
+        )
+        assert len(parts._entries) == (1 if ending in {"kept", "first_gone", "out_of_time"} else 0)
         return runs, answers
 
     runs, answers = asyncio.run(ask_at_once())

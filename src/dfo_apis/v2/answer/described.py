@@ -22,10 +22,11 @@ picker. Any other dataset's slot menus take reads of the graph that last seconds
 without coverage leaves them out, and the first constraint slot opened after it costs a second
 describe.
 
-Requests that ask for the same entry at once share one describe, which belongs to none of them
-(`DescribedParts.run_or_join`). It runs under its own budget, and each request waits for it until
-its own deadline. Every request waiting gets what it ends with: the part, also a cut one the cache
-does not keep, or the error.
+Requests that ask for the same entry at once share one describe, a task apart from all of them
+(`DescribedParts.run_or_join`). It runs under the budget of the request that starts it, and each
+request waits for it until its own deadline. Every request waiting gets what it ends with: the
+part, also a cut one the cache does not keep, or the error. A run past its soft deadline takes no
+more requests, so the next one starts a run with its whole budget ahead.
 
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
@@ -42,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import threading
+import time
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -73,10 +75,8 @@ from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
-from dfo_data_tools.platform.runtime.request_deadline import (
-    bounded_deadline,
-    until_deadline,
-)
+from dfo_data_tools.platform.runtime.executor import hold_thread
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, until_deadline
 from search.engine.core import RequestBudget, request_budget
 from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
@@ -157,7 +157,7 @@ class DescribedParts:
             maxsize=maxsize, ttu=ttu_from_stamp_key
         )
         self._lock = threading.Lock()
-        self._running: dict[_Key, asyncio.Task[DescribedPart]] = {}
+        self._running: dict[_Key, tuple[asyncio.Task[DescribedPart], float]] = {}
 
     def lookup(
         self,
@@ -204,22 +204,30 @@ class DescribedParts:
             self._entries[key] = described
 
     async def run_or_join(
-        self, key: _Key, run: Callable[[], Coroutine[Any, Any, DescribedPart]]
+        self,
+        key: _Key,
+        run: Callable[[], Coroutine[Any, Any, DescribedPart]],
+        *,
+        joinable_until: float,
     ) -> DescribedPart:
-        """What the describe of `key` ends with, `run` started now or the one already running on
-        this event loop. The run is a task of its own, so a request that is cancelled or reaches
-        its deadline leaves only its wait. The task starts in a copy of the starting request's
-        context, and `run` binds its own deadline in place of that request's."""
-        task = self._running.get(key)
-        if task is None:
+        """What the describe of `key` ends with: the one running on this event loop, or `run`
+        started now, which later requests join until `joinable_until`, a `time.monotonic`
+        instant. The run is a task of its own, so a request that is cancelled or reaches its
+        deadline leaves only its wait, and `run` binds its own deadline. A route 4 answer that
+        starts it keeps its permit until it ends (`executor.hold_thread`)."""
+        task, until = self._running.get(key, (None, 0.0))
+        if task is None or time.monotonic() >= until:
             task = asyncio.create_task(run())
-            self._running[key] = task
+            self._running[key] = (task, joinable_until)
+            hold_thread(task)
             task.add_done_callback(functools.partial(self._ended, key))
         return await asyncio.shield(task)
 
     def _ended(self, key: _Key, task: asyncio.Task[DescribedPart]) -> None:
-        """Forget the run of `key`, and read its error, which no request may be waiting for."""
-        del self._running[key]
+        """Forget the run of `key` unless a later one replaced it, and read its error, which no
+        request may be waiting for."""
+        if self._running.get(key, (None, 0.0))[0] is task:
+            del self._running[key]
         if not task.cancelled():
             task.exception()
 
@@ -255,10 +263,10 @@ async def described_part(
     links included. `answer` asks for the observations and skills a route 4 answer shows.
     `menus` false says the caller lists no option menu, so any kept part serves it.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
-    writes `parts`, shares no run, and is under `budget`, the caller's request budget, or a
-    new one when omitted. A shared describe has its own budget. The stored definition's
-    connection borrow ends by `budget`'s hard deadline, or by the bound request deadline when
-    that comes first.
+    writes `parts` and shares no run. A describe runs under `budget`, the caller's request
+    budget, or a new one when omitted, or under that of the request whose run it joins. The
+    stored definition's connection borrow ends by `budget`'s hard deadline, or by the bound
+    request deadline when that comes first.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -267,6 +275,7 @@ async def described_part(
             of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
         NotDescribed: the definition cannot be described: a derived definition, or one the
             engine refuses outright.
+        TimeoutError: the shared describe reached its hard deadline.
         MintedQueryMismatch: the engine read another member query than the stored
             definition's, an internal error naming the dataset.
     """
@@ -316,15 +325,16 @@ async def described_part(
             parts.keep(stamp, stored, described, release=release)
         return described
 
-    async def shared_run() -> DescribedPart:
-        budget = request_budget(kind="dataset_resubmit")
-        async with until_deadline(budget.hard):
-            return await run(budget)
-
     if skip_cache:
         return await run(budget)
+    shared = budget or request_budget(kind="dataset_resubmit")
+
+    async def shared_run() -> DescribedPart:
+        async with until_deadline(shared.hard):
+            return await run(shared)
+
     key = (stamp, release, stored.spec_id, stored.identity_digest, coverage, answer)
-    return await parts.run_or_join(key, shared_run)
+    return await parts.run_or_join(key, shared_run, joinable_until=shared.soft)
 
 
 @dataclass(frozen=True, slots=True)
