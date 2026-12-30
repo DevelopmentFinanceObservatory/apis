@@ -76,8 +76,13 @@ def test_a_page_reads_only_the_row_groups_holding_its_rows(
     assert read == ([groups] if groups else [])
 
 
-def test_a_deeply_nested_page_token_is_request_invalid() -> None:
-    token = base64.urlsafe_b64encode(b"[" * 5_000 + b"]" * 5_000).decode().rstrip("=")
+@pytest.mark.parametrize(
+    "decoded",
+    [b"[" * 5_000 + b"]" * 5_000, rb'{"v": "cv_\ud800"}', rb'{"v": "cv_\u0000"}'],
+    ids=["deeply-nested", "lone-surrogate", "zero-character"],
+)
+def test_an_unreadable_page_token_is_request_invalid(decoded: bytes) -> None:
+    token = base64.urlsafe_b64encode(decoded).decode().rstrip("=")
 
     with pytest.raises(ProblemError) as raised:
         decode_page_token(token)

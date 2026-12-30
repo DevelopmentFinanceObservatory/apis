@@ -77,15 +77,48 @@ def test_a_request_inside_every_check_passes(
         pytest.param(_json(), _nested(DEPTH + 1), 400, "request_invalid", id="over-depth-cap"),
         pytest.param(_json(), "{", 400, "request_invalid", id="not-json"),
         pytest.param(_json(), "", 400, "request_invalid", id="empty"),
+        pytest.param(_json(), b'{"a": "\xed\xa0\x80"}', 400, "request_invalid", id="not-utf-8"),
+        # The sign holds the byte of a quotation mark in UTF-16, which hides the depth.
+        pytest.param(
+            _json(),
+            f'["\u2200", {_nested(DEPTH + 1)}]'.encode("utf-16-le"),
+            400,
+            "request_invalid",
+            id="utf-16",
+        ),
     ],
 )
 def test_a_request_outside_a_check_is_refused(
-    client: TestClient, headers: dict[str, str], content: str, status: int, code: str
+    client: TestClient, headers: dict[str, str], content: str | bytes, status: int, code: str
 ) -> None:
     response = client.post("/v2/echo", headers=headers, content=content)
     assert response.status_code == status
     assert response.json()["code"] == code
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("content", "pointer"),
+    [
+        pytest.param(r'{"a": ["ok", {"b/c": "x\ud800"}]}', "/a/1/b~1c", id="escaped"),
+        pytest.param(r'{"a": {"\udfff": 1}}', "/a", id="member-name"),
+        pytest.param(r'{"a": "\ude00\ud83d"}', "/a", id="pair-reversed"),
+        pytest.param(r'{"a": ["ok", {"b/c": "x\u0000"}]}', "/a/1/b~1c", id="zero-character"),
+        pytest.param(r'{"a": {"\u0000": 1}}', "/a", id="zero-character-in-a-member-name"),
+    ],
+)
+def test_text_the_store_cannot_hold_is_refused_where_it_stands(
+    client: TestClient, content: str | bytes, pointer: str
+) -> None:
+    response = client.post("/v2/echo", headers=_json(), content=content)
+    assert response.status_code == 400
+    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", pointer)
+
+
+def test_an_emoji_pair_and_an_escaped_backslash_are_read_as_written(client: TestClient) -> None:
+    content = r'{"a": "\ud83d\ude00", "b": "\\ud800", "c": "\\u0000"}'
+    response = client.post("/v2/echo", headers=_json(), content=content)
+    assert response.json() == {"body": {"a": "\U0001f600", "b": "\\ud800", "c": "\\u0000"}}
 
 
 def test_a_body_of_another_media_type_names_the_one_the_route_takes(client: TestClient) -> None:

@@ -60,7 +60,9 @@ def test_lowest_set_bit_index64_matches_manual_computation(value: int) -> None:
     assert int(result[0]) == expected
 
 
-def test_popcount64_is_vectorized_over_an_array() -> None:
-    values = np.array([0, 1, 3, 7, 2**63], dtype=np.uint64)
+def test_popcount64_counts_an_array_in_a_type_that_holds_a_sum_of_words() -> None:
+    values = np.array([0, 1, 3, 7, 2**64 - 1], dtype=np.uint64)
     result = popcount64(values)
-    assert result.tolist() == [0, 1, 2, 3, 1]
+    for _ in range(4):
+        result += popcount64(values)
+    assert result.tolist() == [0, 5, 10, 15, 320]

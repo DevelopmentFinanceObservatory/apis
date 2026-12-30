@@ -30,6 +30,7 @@ from dfo_apis.v2.problems import (
     problem_response,
     record_rate_headers,
 )
+from dfo_data_tools.platform.web.json_body import CheckedBodyRoute
 from tests.apis.v2.support import contract
 
 # `_app()` builds its routes for these tests alone; the service serves none of these paths.
@@ -108,7 +109,7 @@ _COUNT = {"X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "4", "X-RateLimit-
 def _app() -> FastAPI:
     app = FastAPI()
     install_problem_handlers(app)
-    router = APIRouter()
+    router = APIRouter(route_class=CheckedBodyRoute)
 
     @router.get("/v2/things")
     def read() -> Response:
