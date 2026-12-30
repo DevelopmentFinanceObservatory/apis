@@ -95,7 +95,6 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
@@ -124,8 +123,7 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache_flow import CacheScope, PartMemoScope, mixer_verified
-from search.engine.response_cache_memo import PartMemo
+from search.engine.response_cache_flow import CacheScope, mixer_verified
 from search.engine.sources.wire import with_entry
 from search.engine.withheld_figures import WithdrawnReader, withholding
 
@@ -154,8 +152,7 @@ class ResolveRecord:
     `cache` is the response cache outcome: `inactive`, `miss`, `hit layer1` or `hit layer2`.
     `not_stored` is why the response cache did not store a miss's answer
     (`CacheScope.not_stored`), None when it did or had none to store.
-    `memo_hits` and `memo_misses` count a `dataset_resubmit` request's part memo lookups, and
-    stay None on every other request and when the memo is off. `response` and `done` are what
+    `response` and `done` are what
     the pipeline produced, None when it ended before them. `error_code` is how a request that
     did not run to its end ended (`resolve_line`), None for one that did. `delivered` says
     the SSE route's last frame has left, so nothing after it can end the request.
@@ -175,8 +172,6 @@ class ResolveRecord:
 
     cache: str = "inactive"
     not_stored: str | None = None
-    memo_hits: int | None = None
-    memo_misses: int | None = None
     response: ResolveResponse | None = None
     done: DoneEvent | None = None
     error_code: str | None = None
@@ -306,7 +301,7 @@ def _log_resolve(
     The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
     posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
     `buffered`), the response cache outcome and why a miss was not stored
-    (`CacheScope.not_stored`), the part memo's hits and misses, the envelope's
+    (`CacheScope.not_stored`), the envelope's
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
@@ -405,8 +400,6 @@ def _log_resolve(
                 "transport": transport,
                 "cache": record.cache,
                 "not_stored": record.not_stored,
-                "memo_hits": record.memo_hits,
-                "memo_misses": record.memo_misses,
                 "pre_ms": record.pre_ms,
                 "refresh_ms": record.refresh_ms,
                 "total_ms": timing.total if timing is not None else None,
@@ -560,7 +553,6 @@ async def resolve_events(
     shared_skills_index: SkillsIndexSource | None = None,
     shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
-    part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
@@ -594,8 +586,7 @@ async def resolve_events(
     ``response_cache=None`` disables caching. Raw-text and parsed requests use its
     per-request ``CacheScope``, built after ``max_candidates`` and PAC are resolved. It
     stores the event bundle of a request that streams trailing events and the response
-    of any other. ``part_memo=None`` disables the part memo a ``dataset_resubmit``
-    request's identity entries read through ``PartMemoScope``. ``generation`` supplies
+    of any other. ``generation`` supplies
     each scope's one graph stamp. The default stamp has key ``unknown`` and a short
     lifetime.
 
@@ -682,7 +673,6 @@ async def resolve_events(
                     place_options_pool=place_options_pool,
                     shared_skills_index=shared_skills_index,
                     response_cache=response_cache,
-                    part_memo=part_memo,
                     generation=generation,
                     coverage_snapshot=coverage,
                     warn_index_drift=checks.warn_index_drift,
@@ -821,7 +811,6 @@ async def _resolve_pipeline_events(
     place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
     response_cache: ResponseCache | None,
-    part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     coverage_snapshot: CoverageSnapshot,
     warn_index_drift: bool,
@@ -837,15 +826,14 @@ async def _resolve_pipeline_events(
     stored dataset runs through the resubmit door (``entry.describe``).
 
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
-    resolved. The raw-text and parsed branches use it, and the resubmit branch, a describe
-    request's included, reads the part memo through a ``PartMemoScope``. Their outcomes are
-    request-local, while ``stats()`` reports cumulative cache counters. Every scope reads one
-    generation stamp at construction. Both key on the UTC day.
+    resolved. The raw-text and parsed branches use it. Its outcome is request-local, while
+    ``stats()`` reports cumulative cache counters. It reads one generation stamp at
+    construction and keys on the UTC day.
 
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
 
     ``deadline``, the request's soft deadline, governs every pipeline stage and thread hop.
-    ``day`` is the request's UTC day (``RequestBudget.day``), which both scopes key on.
+    ``day`` is the request's UTC day (``RequestBudget.day``), which the scope keys on.
     ``coverage_snapshot`` is the request's one coverage snapshot, shared by the cache key and every
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
@@ -855,7 +843,7 @@ async def _resolve_pipeline_events(
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost
     or cut (`degraded_reads`), which every record not detached passes its notes to. A cut
-    read in it keeps the response, its bundle and its parts out of every cache.
+    read in it keeps the response and its bundle out of every cache.
     """
     inp = request.input
 
@@ -923,15 +911,6 @@ async def _resolve_pipeline_events(
     )
 
     if isinstance(inp, DatasetResubmitInput | DescribeInput):
-        memo = PartMemoScope(
-            part_memo,
-            identity_version=identity_version,
-            request_reads=request_reads,
-            build_commit=build_commit(),
-            today=today,
-            coverage=coverage_snapshot,
-            generation=generation,
-        )
         resubmitted = dataset_resubmit.handle(
             inp,
             graph=graph,
@@ -946,7 +925,6 @@ async def _resolve_pipeline_events(
             rate_cache=rate_cache,
             population_memo=population_memo,
             place_options_pool=place_options_pool,
-            memo=memo,
         )
         day_token = request_day.set(day)
         try:
@@ -955,8 +933,6 @@ async def _resolve_pipeline_events(
                     yield _with_index_drift_warning(ev, warn=warn_index_drift)
         finally:
             request_day.reset(day_token)
-            if memo.active:
-                record.memo_hits, record.memo_misses = memo.hits, memo.misses
         return
 
     # A describe request answers through the resubmit door above, so this is a resolve one.
@@ -1125,12 +1101,10 @@ async def resolve_async(
     shared_skills_index: SkillsIndexSource | None = None,
     shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
-    part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
-    definition_rows: DefinitionWriter | None = None,
     withdrawn_datasets: WithdrawnReader | None = None,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
@@ -1141,8 +1115,6 @@ async def resolve_async(
     injection and lifetimes match ``resolve_events``. The buffered path emits
     no trailing SSE events, so ``place_options_pool`` launches no tasks.
     ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
-    ``definition_rows`` stores the definition rows of the ids each event names before the
-    event is read (``definition_rows.definitions_first``), so before the response returns.
     ``withdrawn_datasets`` leaves the figures of withdrawn datasets out of the response
     (``withheld_figures.withholding``). A caller that shows the response without it withholds
     them itself (``withheld_figures.withhold``).
@@ -1172,14 +1144,11 @@ async def resolve_async(
         shared_skills_index=shared_skills_index,
         shared_memo_loop=shared_memo_loop,
         response_cache=response_cache,
-        part_memo=part_memo,
         generation=generation,
         binder=binder,
         budget=budget,
         record=record,
     )
-    if definition_rows is not None:
-        events = definitions_first(events, definition_rows)
     if withdrawn_datasets is not None:
         events = withholding(events, withdrawn_datasets)
     offer: RouteEvent | None = None

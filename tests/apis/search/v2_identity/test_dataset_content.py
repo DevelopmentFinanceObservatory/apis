@@ -21,7 +21,7 @@ from dfo_apis.search.families.dataset_content import (
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database.v2_versions import KnownDataset
 from dfo_apis.stores.specs import runtime
@@ -110,7 +110,7 @@ def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
         ]
     identities += [_in_unit(identities[0]), _in_unit(identities[-1])]
     with admitting(2):
-        return {unrecorded_spec_id(each): each for each in identities}
+        return {identity_spec_id(each): each for each in identities}
 
 
 def _stored(identity: BaseIdentity, sources: Collection[str] = ()) -> frozenset[str]:
@@ -178,7 +178,7 @@ def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
     if issued == 2:
         identity = _issued_on_v2(spec)[way]
         with admitting(2):
-            own = unrecorded_spec_id(identity)
+            own = identity_spec_id(identity)
         definition = spec.definition.model_copy(update={"spec_id": own, "identity": identity})
         spec = spec.model_copy(update={"spec_id": own, "definition": definition})
         part = part.model_copy(update={"spec": spec})
@@ -277,7 +277,7 @@ def test_a_content_has_the_same_names_whatever_unit_its_definition_states(
     for plain in (part.spec.definition.identity, *_issued_on_v2(part.spec).values()):
         stated = _in_unit(plain, unit)
         with admitting(2):
-            assert unrecorded_spec_id(stated) != unrecorded_spec_id(plain)
+            assert identity_spec_id(stated) != identity_spec_id(plain)
         assert _stored(stated) == _stored(plain) == content_names(stated)
         document = _document(stated)
         method = {"measurementMethod": {"state": "value", "ref": "OECDMethod"}}

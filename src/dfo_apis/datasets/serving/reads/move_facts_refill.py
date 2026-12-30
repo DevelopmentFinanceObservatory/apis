@@ -14,11 +14,8 @@ queues the refill once the link is recorded (`queue_move_facts_refill`) when the
 links the file and no row of its key is stored. A read of an analysis root that lists a bare
 frame-layout Parquet file with no row under the serving key (`refill_due`), a render that left
 it unread, a failed queue, a file read under another code index or release coverage or a
-re-judged version, queues the refill too, and so does every Datasets door that answers a
-manifest listing such a file: the mint, the snapshot read, the dataset GET and the operations
-poll (`deliver_manifest`, whose `offer_served_refills` hands `queue_served_refills` to the
-surface's task create pool, beside the request). A reader that reads the facts from those doors
-alone gains them once the refill stores them. The serve states no facts for the file until the
+re-judged version, queues the refill too (`offer_served_refills`, which hands `queue_served_refills` to the
+surface's task create pool, beside the request). The serve states no facts for the file until the
 refill stores them. No request reads the facts: the door joins only the queue's task create, for
 at most `REFILL_OFFER_JOIN_SECONDS`. A stamp that moves also has a sweep, which reads the facts of
 the files callers read in the last week before a reader lists them
@@ -130,7 +127,6 @@ from dfo_apis.datasets.render.reshape import (
     FrameMode,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
-from dfo_apis.datasets.runtime.delivery import record_manifest
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch, dispatch_if_due
 from dfo_apis.datasets.serving.operations.head_check import (
     HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
@@ -178,7 +174,6 @@ from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.execution.deps import Deps
-    from dfo_apis.datasets.models.manifest import Manifest
     from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
     from dfo_apis.stores.dataset_records.snapshot import (
         SnapshotReader,
@@ -464,8 +459,7 @@ class ServedRefillQueue:
 
 
 class OfferedOutsideJoin(RuntimeError):
-    """A manifest was delivered (`deliver_manifest`), or a refill queue offered
-    (`offer_served_refills`), with no door's `joining_creates` block open, so a queue it
+    """A refill queue was offered (`offer_served_refills`) with no door's `joining_creates` block open, so a queue it
     offers could stall once the response leaves."""
 
 
@@ -475,53 +469,6 @@ def _offer_key(
     """The key a request claims (`OfferedCreates.claim`) when it queues the refill of a file,
     so it queues it once whichever read queues it first."""
     return ("move_facts_refill", subject_id, content_version, artifact_digest, stamp)
-
-
-def deliver_manifest(manifest: Manifest, *, deps: Deps) -> None:
-    """Deliver `manifest`, which a Datasets door answers: record it on the call's delivery line
-    (`delivery.record_manifest`) and offer the refill queue of each listed file with no read of
-    its move facts under the serving key (`offer_served_refills`). Every door that answers a
-    manifest delivers it here: the mint, the snapshot read, the dataset GET and the operations
-    poll. A file whose facts stamp moved, after an index-changing deploy or a coverage import,
-    is then queued by whichever door lists it first, and the door answers with no facts for it
-    at its usual latency. No door reads facts in the request.
-
-    The door joins the offer before its response leaves, so this runs inside its
-    `joining_creates` block, on the event loop or in an executor job under its context. A
-    refill offer that raises is logged and the manifest is still delivered.
-
-    Raises:
-        OfferedOutsideJoin: No `joining_creates` block is open, so an offered queue could
-            stall once the response leaves. The door that called this forgot its join.
-    """
-    if offered_creates() is None:
-        raise OfferedOutsideJoin("deliver_manifest ran outside a door's joining_creates block")
-    record_manifest(manifest)
-    try:
-        queue = ServedRefillQueue.of(deps)
-        offer_served_refills(
-            queue,
-            task_creates=deps.task_creates,
-            subject_id=manifest.definition.spec_id,
-            content_version=manifest.content_version,
-            artifacts=manifest.artifacts,
-        )
-        offer_listed_reads(
-            queue,
-            task_creates=deps.task_creates,
-            subject_id=manifest.definition.spec_id,
-            content_version=manifest.content_version,
-            artifacts=manifest.artifacts,
-        )
-    except OfferedOutsideJoin:
-        raise
-    except Exception:
-        logger.warning(
-            "Datasets move facts refill of %r %r not offered",
-            manifest.definition.spec_id,
-            manifest.content_version,
-            exc_info=True,
-        )
 
 
 class RefillOffer(StrEnum):
@@ -547,9 +494,8 @@ def offer_served_refills(
 ) -> None:
     """Hand the refill queue of `artifacts`, files of `{subject_id, content_version}` a door
     lists, to `task_creates` when one of them `refill_due` names, so the links read, the
-    operation row and the task create run beside the request (`queue_served_refills`). Every door that lists a version's files offers it: each door that
-    answers a manifest, through `deliver_manifest`, and an analysis root's read
-    (`analysis_roots.LiveRootSource`). A reader that gates its analysis on the facts a listing
+    operation row and the task create run beside the request (`queue_served_refills`). An analysis root's read
+    offers it for the version's files (`analysis_roots.LiveRootSource`). A reader that gates its analysis on the facts a listing
     states then gains them once the refill stores them, whichever door it reads.
 
     It runs inside a door's `joining_creates`, which records the offer, so the door's
@@ -677,9 +623,8 @@ def offer_listed_reads(
 ) -> None:
     """Hand the write of a listing's read of each bare frame-layout Parquet file of
     `artifacts`, files of `{subject_id, content_version}` (`mark_listed_read`), to
-    `task_creates` as one pool job no door joins, since the request needs none of it. Every
-    door that lists a version's files offers it beside `offer_served_refills`: each door that
-    answers a manifest, through `deliver_manifest`, and an analysis root's read
+    `task_creates` as one pool job no door joins, since the request needs none of it. An
+    analysis root's read offers it beside `offer_served_refills`
     (`analysis_roots.LiveRootSource`). A file's read is offered at most once per
     `READ_MARK_INTERVAL` a process (`reads_to_mark`), so a door that lists a hot file offers
     nothing in most requests. A job that outlives the response may wait for the process's
@@ -1267,7 +1212,6 @@ __all__ = [
     "RefillOutcome",
     "RefillTarget",
     "ServedRefillQueue",
-    "deliver_manifest",
     "ensure_refill",
     "offer_listed_reads",
     "offer_served_refills",

@@ -533,13 +533,12 @@ class RegionResult:
     # graph and materialise clients.
     place_options_relaunch: Callable[[Spec], asyncio.Task[list[PlaceOptionsEvent]]] | None = None
     # What a resubmitted definite part's three relaunch closures read, apart from the
-    # request's clients (`promote_relaunch.bind_relaunches`). The response cache's memo
-    # stores the region without closures and binds them again for the request it serves.
+    # request's clients (`promote_relaunch.bind_relaunches`).
     # None off the resubmit's definite path.
     promote_relaunch: PromoteRelaunch | None = None
     # What the definite answer's observation preview reads, apart from the request's
-    # clients (`dispatch.PreviewRead`): the buffered read, the streamed task and the part
-    # memo's rebound relaunch all read it. Set on a fresh or resubmitted definite answer, a
+    # clients (`dispatch.PreviewRead`): the buffered read and the streamed task
+    # both read it. Set on a fresh or resubmitted definite answer, a
     # lone candidate survivor and a same-shape merge whose read plan the merge rebuilds,
     # which reads that plan (`same_shape._with_merged_preview`). None elsewhere.
     preview_read: PreviewRead | None = None
@@ -641,8 +640,7 @@ class RegionResult:
     # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
     # finish on a part without data (`unfinished_search_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
-    # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
-    # memo stores no such region.
+    # (`DoneEvent.degraded_leg`), so neither cache layer stores the response.
     degraded: bool = False
     # The `time.monotonic()` instant this region's reads, its trailing streams included, run
     # to: the request deadline, or the later full-read bound when a resubmit's member walk
@@ -851,21 +849,6 @@ def any_degraded(regions: Iterable[RegionResult]) -> bool:
     """Whether any of `regions` stands on less than a later request may read, the
     `DoneEvent.degraded_leg` of every door."""
     return any(region.degraded for region in regions)
-
-
-def without_relaunches(region: RegionResult) -> RegionResult:
-    """`region` with no relaunch closure and no task, as the memo stores it."""
-    assert (
-        region.slot_options_task is None
-        and region.place_options_task is None
-        and region.observations_task is None
-    ), "a resubmit region is stored before its trailing tasks launch"
-    return dataclasses.replace(
-        region,
-        slot_options_relaunch=None,
-        place_options_relaunch=None,
-        observations_relaunch=None,
-    )
 
 
 def read_as_catalogue(regions: Iterable[RegionResult]) -> bool:

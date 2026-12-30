@@ -34,9 +34,8 @@ out its budget was healthy but slow. It is noted as cut (`DegradedReads.cut`), w
 `degraded` and so everything the user sees unchanged: no warning, no degraded leg, no
 incomplete trailing event. The answer stands on less than a later request may read, so
 no cache stores it. `core.resolve_events` binds one record for the whole request, which every
-record not detached passes its notes to, and the response cache and part memo store nothing
-of a request whose record has a cut read (`response_cache_flow.CacheScope`,
-`PartMemoScope`). A cut read follows a lost read's rule: a detached record keeps it, and
+record not detached passes its notes to, and the response cache stores nothing
+of a request whose record has a cut read (`response_cache_flow.CacheScope`). A cut read follows a lost read's rule: a detached record keeps it, and
 `carry` always hands it on.
 
 A model call that reads the request's words, the house move's questions over the query

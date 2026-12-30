@@ -19,7 +19,7 @@ from dfo_apis.search.families.dataset_content import (
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SideBinding, SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.stores.database.v2_versions import KnownDataset
@@ -165,7 +165,7 @@ def _known(*identities: BaseIdentity) -> KnownDataset:
         stored = json.dumps(document).encode()
         if version == "2":
             stored = runtime.registry_bytes(document)
-        definitions[unrecorded_spec_id(identity)] = (version, stored)
+        definitions[identity_spec_id(identity)] = (version, stored)
     return KnownDataset(
         id=next(iter(definitions)),
         ids=frozenset(definitions),
@@ -233,7 +233,7 @@ def test_every_recorded_option_loses_its_figures_with_the_dataset_a_pick_of_it_r
     by_identity: dict[tuple[str, tuple[str, ...]], frozenset[str]] = {}
 
     def once(identity: BaseIdentity, *, sources: tuple[str, ...]) -> frozenset[str]:
-        key = (unrecorded_spec_id(identity), sources)
+        key = (identity_spec_id(identity), sources)
         if key not in by_identity:
             by_identity[key] = lookup_names(identity, sources=sources)
         return by_identity[key]
@@ -342,7 +342,7 @@ def test_an_unrelated_option_is_not_named_after_a_takedown_behind_api(
     document = edits.public_of(_document(picked))
     assert document is not None
     second = _engine_form(document)
-    own = unrecorded_spec_id(second)
+    own = identity_spec_id(second)
     imported = KnownDataset(
         id=own, ids=frozenset({own}), names=kept if shares_a_name else frozenset({"content_a"})
     )

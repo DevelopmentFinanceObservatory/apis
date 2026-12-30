@@ -17,7 +17,6 @@ from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.dataset_ref import OfferedRef
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import IdentityString, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
@@ -987,25 +986,24 @@ class ResubmitIdentityPayload(StrictModel):
     of names a caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`) to that
     population. The resolver reads such a role as open within the population's members
     (`region.resubmit.resolve_spec_resubmit`). Only the engine sets it, from a composite's
-    table or component identity, so it stays out of every dump; the part memo keys it by
-    the dataset whose population it is (`response_cache_keys.part_memo_key`).
+    table or component identity, so it stays out of every dump.
 
     `composite` is the composite identity whose table identity `identity` is
     (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), when the part answers as that composite. The
     resolver mints its Spec as the composite (`spec_build.build_spec` with a
     `scope.composite.CompositeMint`). Only the engine sets it, so it stays out of every
-    dump, and the part memo keys it (`response_cache_keys.part_memo_key`).
+    dump.
 
     `minted_as` is the identity the Spec is minted as when it is not `identity` itself: a
     posted identity version 2 definition, whose member query (`legacy_read_identity`) is
     `identity`, or a described stored definition (`entry.dataset_resubmit.DescribeEntry`).
     The resolver mints its Spec under it and its spec_id, and refuses an answer whose member
     query differs from it (`promote_ground.minted_answer`). Only the engine sets it, so it
-    stays out of every dump, and the part memo keys it.
+    stays out of every dump.
 
     `stored` marks a described dataset (`entry.dataset_resubmit.DescribeEntry`), whose id
     names every year of its window (`promote_ground.keeps_every_year`), a composite included.
-    Only the engine sets it, so it stays out of every dump, and the part memo keys it.
+    Only the engine sets it, so it stays out of every dump.
     """
 
     identity: WireIdentity = Field(
@@ -1125,7 +1123,7 @@ class PartOrigin(StrictModel):
             "them lists again as its same_series sources. [] when it listed none"
         ),
     )
-    offers: list[Annotated[OfferedRef, Field(max_length=64)]] = Field(
+    offers: list[Annotated[str, Field(max_length=64)]] = Field(
         default_factory=list,
         max_length=MAX_ORIGIN_OFFERS,
         description=(
@@ -1740,7 +1738,7 @@ class ResolveOptions(StrictModel):
         default=False,
         description=(
             "when true (the default is false), the request neither reads nor writes the "
-            "answer caches: the response cache, its dataset_resubmit part memo and the "
+            "answer caches: the response cache and the "
             "LLM memo, so it reads, recalls and binds as a first-time query does. The "
             "graph, SDMX, rate-table and options client caches still serve it. Any "
             "vouched user: "

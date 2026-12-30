@@ -6,8 +6,7 @@ The lifespan opens when a share store is injected or the surface builds its stor
 `revision_store` injected), so a surface composed over test doubles without one reaches for no
 live database.
 
-Construction resolves the pinned catalogue to compute `capability_version` from packaged data,
-and loads the origin catalogue, whose snapshot each request binds. With `GRAPH_RELEASE_URI` set,
+Construction resolves the pinned catalogue from packaged data and loads the origin catalogue, whose snapshot each request binds. With `GRAPH_RELEASE_URI` set,
 each request also binds the release service's served release, and an unreadable release fails
 construction. Live stores and credentials load in the lifespan.
 """
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
     from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
-from dfo_apis.presentation.version import compute_presentation_capability_version
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 from dfo_apis.presentation.wire.refusals import request_validation_spec, with_retry_mode
 from dfo_apis.stores.database.store import DatasetStore
@@ -46,6 +44,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.codes import merge_catalogues
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -95,12 +94,7 @@ def presentation_surface(
     release = effective_release_registry.pinned()
     catalogue = get_catalogue_service()
     release_service = get_release_service()
-    capability_version = compute_presentation_capability_version(release=release)
-    logger.info(
-        "Presentation surface resolved catalog_version=%s capability_version=%s",
-        release.catalog_version,
-        capability_version,
-    )
+    logger.info("Presentation surface resolved catalog_version=%s", release.catalog_version)
 
     lifespan = None
     if share_store is not None or revision_store is None:
@@ -131,7 +125,7 @@ def presentation_surface(
         description="The stores and executor of the share operations `/v2` serves.",
         prefix="/api/presentation",
         router=APIRouter(),
-        capability_version=capability_version,
+        capability_version=PLATFORM_CAPABILITY_VERSION,
         codes=merge_catalogues(PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE),
         classify=request_validation_spec,
         exception_types=(RequestValidationError,),

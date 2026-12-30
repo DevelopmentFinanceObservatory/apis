@@ -5,7 +5,7 @@ A file's move facts are keyed by the facts stamp (`move_facts.facts_stamp`): the
 content hash, the release's coverage key and the facts' format. A release that moves the
 stamp, at a deploy that changes the index or an import that changes the coverage, leaves every
 stored file with no row under it, and a door that lists such a file answers with no facts and
-offers its refill (`move_facts_refill.deliver_manifest`). The sweep reads those facts ahead of
+offers its refill (`move_facts_refill.offer_served_refills`). The sweep reads those facts ahead of
 the readers, for the files a reader listed in the last `SWEEP_WINDOW`, so a reader of a
 recently read file finds them stored. A file the sweep has not reached, or one last read
 before the window, keeps the lazy refill.

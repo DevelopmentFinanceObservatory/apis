@@ -13,8 +13,6 @@ from dfo_apis.datasets.wire.records.versions import (
     HeadVersion,
     ListedVersion,
     ReadRendering,
-    RenderingName,
-    VersionsPageKey,
     carries_party_kind,
     holds_party_role,
 )
@@ -117,60 +115,6 @@ def _listed_holds_party_role(
     if role_columns is not None:
         return holds_party_role(role_columns)
     return False if party_free_link else None
-
-
-def _unrevoked(record: str, in_subjects: str) -> str:
-    """The predicate that the version record aliased `record` is revoked under none of the
-    subjects `in_subjects` binds, neither its content version nor its base version."""
-    return (
-        "NOT EXISTS (SELECT 1 FROM datasets.version_revocation r "
-        f"WHERE r.subject_id IN ({in_subjects}) "
-        f"AND (r.content_version = {record}.content_version "
-        f"OR r.content_version = {record}.base_content_version))"
-    )
-
-
-def _servable_page_query(
-    subjects: Sequence[str], *, after: VersionsPageKey | None, limit: int
-) -> tuple[str, tuple[object, ...]]:
-    """The statement and parameters reading the page of `subjects`' unrevoked versions after
-    `after`, newest first, with `content_version` ordering versions recorded at one instant.
-    Each row identifies the subject whose record it reads.
-
-    One subject reads its rows through `version_record_recency` (migration 0037): the primary
-    key makes `content_version` unique within a subject, so no choice is needed, and the row
-    comparison bounds the index scan at the cursor and ends it at `limit`. Several subjects
-    choose one record per `content_version` first, the one recorded under the earliest of
-    `subjects`, as `doors.snapshot.read_under_served_id` reads the first subject in served
-    order that records the version. Revocation is then checked against the chosen record, and
-    the version lists at its `recorded_at`."""
-    in_subjects = placeholders(len(subjects))
-    keyset_params = () if after is None else (after.recorded_at, after.content_version)
-    if len(subjects) == 1:
-        keyset = "" if after is None else "AND (vr.recorded_at, vr.content_version) < (%s, %s) "
-        return (
-            "SELECT vr.subject_id, vr.content_version, vr.base_content_version, vr.recorded_at "
-            "FROM datasets.version_record vr "
-            f"WHERE vr.subject_id = %s AND {_unrevoked('vr', in_subjects)} "
-            f"{keyset}"
-            "ORDER BY vr.recorded_at DESC, vr.content_version DESC LIMIT %s",
-            (*subjects, *subjects, *keyset_params, limit),
-        )
-    served_rank = " ".join(f"WHEN %s THEN {rank}" for rank in range(len(subjects)))
-    keyset = "" if after is None else "AND (chosen.recorded_at, chosen.content_version) < (%s, %s) "
-    return (
-        "SELECT chosen.subject_id, chosen.content_version, chosen.base_content_version, "
-        "chosen.recorded_at FROM ("
-        "SELECT vr.subject_id, vr.content_version, vr.base_content_version, vr.recorded_at, "
-        "ROW_NUMBER() OVER (PARTITION BY vr.content_version "
-        f"ORDER BY CASE vr.subject_id {served_rank} END) AS served_rank "
-        "FROM datasets.version_record vr "
-        f"WHERE vr.subject_id IN ({in_subjects})) chosen "
-        f"WHERE chosen.served_rank = 1 AND {_unrevoked('chosen', in_subjects)} "
-        f"{keyset}"
-        "ORDER BY chosen.recorded_at DESC, chosen.content_version DESC LIMIT %s",
-        (*subjects, *subjects, *subjects, *keyset_params, limit),
-    )
 
 
 class LiveVersionLister:
@@ -543,39 +487,6 @@ class LiveVersionLister:
             ),
         )
 
-    def read_rendering_name(self, spec_id: str, frame_version: str) -> RenderingName | None:
-        """See `VersionLister.read_rendering_name`."""
-        failure: str | None = None
-        sqlstate: str | None = None
-        row: Mapping[str, object] | None = None
-        try:
-            with self._store.transaction() as tx:
-                row = tx.fetch_one(
-                    "SELECT spec_id, frame_version, content_version, rendering, "
-                    "artifact_digest, enrichment_stamp, created_at "
-                    "FROM datasets.rendering_name WHERE spec_id = %s AND frame_version = %s",
-                    (spec_id, frame_version),
-                )
-        except Exception as exc:
-            failure = (
-                f"reading the rendering name of spec_id {spec_id!r} frame_version "
-                f"{frame_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        if row is None:
-            return None
-        return RenderingName(
-            spec_id=str(row["spec_id"]),
-            frame_version=str(row["frame_version"]),
-            content_version=str(row["content_version"]),
-            rendering=cast("Mapping[str, object]", row["rendering"]),
-            artifact_digest=cast("str | None", row["artifact_digest"]),
-            enrichment_stamp=cast("str | None", row["enrichment_stamp"]),
-            created_at=cast(datetime, row["created_at"]),
-        )
-
     def _root_read_statement[T](
         self,
         action: str,
@@ -601,51 +512,6 @@ class LiveVersionLister:
             )
             sqlstate = extract_sqlstate(exc)
         raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
-    def list_servable_versions(
-        self, subject_ids: Sequence[str], *, after: VersionsPageKey | None, limit: int
-    ) -> list[ListedVersion]:
-        """The page of `subject_ids`' versions after `after`, as `VersionLister` states, read in
-        one transaction. It reads the page's rows, then the renderings linked under, and the
-        output profiles stored by, the record each row reads.
-
-        A version recorded under several of the ids lists once, from the record under the
-        earliest of them, as the snapshot door reads it (`_servable_page_query`), at that
-        record's `recorded_at`. The revocation filter reads `datasets.version_revocation` in
-        the statement that reads the rows, so a revocation that statement sees removes the
-        version from the page."""
-        subjects = list(dict.fromkeys(subject_ids))
-        failure: str | None = None
-        sqlstate: str | None = None
-        rows: list[Mapping[str, object]] = []
-        linked: list[Mapping[str, object]] = []
-        profiles: list[Mapping[str, object]] = []
-        try:
-            with self._store.transaction() as tx:
-                rows = tx.fetch_all(*_servable_page_query(subjects, after=after, limit=limit))
-                chosen = [(row["subject_id"], row["content_version"]) for row in rows]
-                if chosen:
-                    in_chosen = ", ".join(["(%s, %s)"] * len(chosen))
-                    chosen_params = tuple(value for pair in chosen for value in pair)
-                    linked = tx.fetch_all(
-                        _LINKED_RENDERINGS_SQL.format(
-                            where=f"(va.subject_id, va.content_version) IN ({in_chosen})"
-                        ),
-                        chosen_params,
-                    )
-                    profiles = tx.fetch_all(
-                        f"SELECT content_version, {ROLE_COLUMNS_SQL} "
-                        "FROM datasets.version_record "
-                        f"WHERE (subject_id, content_version) IN ({in_chosen}) "
-                        "AND output_profile IS NOT NULL",
-                        chosen_params,
-                    )
-        except Exception as exc:
-            failure = f"listing versions subject_ids {subjects!r} failed: {safe_diagnostics(exc)}"
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return _listed_versions(rows, linked, _stored_role_columns(profiles))
 
 
 def _stored_role_columns(rows: Sequence[Mapping[str, object]]) -> dict[str, Sequence[str]]:

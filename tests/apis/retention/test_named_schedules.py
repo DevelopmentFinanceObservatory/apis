@@ -1,5 +1,5 @@
 """The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. The schedules of a slot switch and a share replace are in
+dataset-side operations. The schedules of a slot switch are in
 `test_slot_schedules`.
 
 The schedules from `s1` to `s7` cover a pin migration that stages its files in the working

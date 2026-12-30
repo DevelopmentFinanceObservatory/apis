@@ -28,7 +28,7 @@ to the prior revision to back out. No database migration is needed.
    observation and resolve. Omit a key until it has enough baseline data.
    A definitive error ends the hedge. An optional cut skips cache storage.
    A transport cut that drops a group or set during resubmission marks
-   the answer degraded and prevents memo storage. The shorter optional
+   the answer degraded. The shorter optional
    metadata timeout keeps its existing quiet, uncached behaviour.
    A required read can still refuse the request. Check the 503 rate
    alongside degraded answers and hedge volume before moving traffic.
@@ -43,12 +43,7 @@ to the prior revision to back out. No database migration is needed.
    pair on activation and warns on later drift. Missing or mismatched
    documents can cause cold startup. Check for schema-building failures and flag a
    young-instance share above 1%.
-4. Verify website and SDK compatibility before `SEARCH_STREAM_ACCEPTED`
-   (`search_stream_accepted`). On validated SSE requests the first frame
-   includes kind, trace id and the bound release id if available. A refresh
-   failure after acceptance ends the stream with an error. Buffered replies
-   keep the same body.
-5. [Record and replay the eval](eval-bank.md). Read nightly results with
+4. [Record and replay the eval](eval-bank.md). Read nightly results with
    `python -m scripts.nightly_trend ROOT` against private scheduled records.
    Never store raw traffic or an eval bank in Git. For the parallel registry
    check, run `python -m scripts.identity_pilot SNAPSHOT.json` in a private

@@ -637,65 +637,6 @@ def render_stored_rendering(
     )
 
 
-def render_frame_read(
-    read: Callable[[], StoredFrame | None],
-    *,
-    subject_id: str,
-    content_version: str,
-    options: MintOptions,
-    deps: DefinitionDeps,
-    trace_id: str | None,
-    coverage_snapshot: CoverageSnapshot,
-    plan: StoredRenderPlan,
-    charge: Price,
-    revoked_under: Sequence[str] = (),
-    recorded_cut: PartyTotalsCut | None = None,
-) -> Manifest | None:
-    """`head_rendering` of `options` from a stored frame the caller reads with `read`, as the
-    files door reads a renewed object (`doors.files`): load the version narrowed to the
-    rendering (`load_stored`, under `revoked_under`), which answers when it lists the
-    rendering, and otherwise render it from the frame `read` returns under one ledger
-    reservation of `charge` and record it after the reservation (`_render_read_frame`, with
-    `recorded_cut`), sharing one render with every caller asking the version for it
-    (`_rendered_once`). `plan` is the `plan_stored_render` decision the caller made from this
-    version. It returns `None` when `read` does not return any frame, the plan's frame does not serve
-    the rendering, or the render falls back (`_render_frame`)."""
-    manifest = _narrowed_stored(
-        subject_id=subject_id,
-        content_version=content_version,
-        deps=deps,
-        options=options,
-        revoked_under=revoked_under,
-    )
-    if _lists_rendering(manifest):
-        return manifest
-    if plan.frame_mode is None:
-        return None
-    resolved = resolve_enrichment(options, coverage=manifest.coverage)
-    return _rendered_once(
-        functools.partial(
-            _render_read_frame,
-            read,
-            charge=charge,
-            subject_id=subject_id,
-            content_version=content_version,
-            options=resolved,
-            deps=deps,
-            trace_id=trace_id,
-            coverage_index=coverage_snapshot.index,
-            plan=plan,
-            recorded_cut=recorded_cut,
-        ),
-        manifest=manifest,
-        subject_id=subject_id,
-        content_version=content_version,
-        options=options,
-        resolved=resolved,
-        deps=deps,
-        revoked_under=revoked_under,
-    )
-
-
 class _MemorySink(io.BytesIO):
     """An `ArtifactSink` that keeps its bytes (`_HeldInMemory`)."""
 
@@ -1001,7 +942,7 @@ def _rendered_once(
 ) -> Manifest | None:
     """`render(manifest=...)` of the rendering `options` names, `resolved` with its default
     enrichment resolved, from the stored version `manifest`, which does not list it, shared
-    with every caller rendering it in this process (`head_rendering`, `render_frame_read`).
+    with every caller rendering it in this process (`head_rendering`).
     A caller that waited on another's render reads the version narrowed to the rendering
     again, under `revoked_under`, and answers from it when it lists the rendering. A caller
     with a ledger reservation renders without waiting."""

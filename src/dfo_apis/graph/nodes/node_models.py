@@ -1,4 +1,4 @@
-"""Request and response models for `GET /api/graph/node/{dcid}` and `POST /api/graph/nodes`.
+"""Request and response models for a graph node.
 
 Every node is one envelope: `ref`, `label`, `kind`, `types`, `description`, `links`, `gaps`
 and `built_from`, plus one detail block named for its kind (`dfo_apis.graph.wire.kinds`). `other` has no
@@ -8,9 +8,6 @@ is `null` and its member path is named in `gaps`. A verified empty list is `[]`.
 The `stat_var` block has the variable's `definition` (`dfo_apis.graph.nodes.card_definition`) and its
 `availability` (`dfo_apis.graph.nodes.availability`). A source-family block includes `data_commons`, the
 origin the request's origin catalogue admits for it.
-
-`POST /api/graph/nodes` answers up to `NODES_MAX_DCIDS` dcids in one read, index-aligned,
-each as the GET route's body, or `{ref, status: "not_held"}` where the GET route answers 404.
 """
 
 from __future__ import annotations
@@ -18,20 +15,15 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
+from pydantic import ConfigDict, Field, computed_field
 
 from dfo_apis.graph.nodes.availability import Availability
 from dfo_apis.graph.nodes.card_definition import VariableDefinition
 from dfo_apis.graph.nodes.origin_models import GraphDataCommonsRef
-from dfo_apis.graph.wire import routing
 from dfo_apis.graph.wire.refs import NodeRef
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
 from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
-
-NODES_MAX_DCIDS = 50
-"""The most dcids one `POST /api/graph/nodes` request names. Above it the request refuses
-`request_invalid` (400)."""
 
 LinkRelation = Literal[
     "codes", "children", "members", "countries", "datasets", "variables", "facets"
@@ -430,22 +422,6 @@ class NotHeldEntry(ResponseModel):
 
 
 NodesEntry = NodeResponse | NotHeldEntry
-
-Dcid = Annotated[
-    str,
-    StringConstraints(pattern=rf"^{routing.DCID_PATTERN}$", max_length=routing.DCID_MAX_LENGTH),
-]
-"""A node dcid as a request body names it, in the node route's `{dcid}` path syntax and with
-its 512-character ceiling."""
-
-
-class NodesRequest(BaseModel):
-    """`dcids`: 1 to `NODES_MAX_DCIDS` node dcids read as one batch, in one DCP-read
-    executor job. Each dcid matches the GET route's `{dcid}` path syntax and its 512-character
-    ceiling."""
-
-    model_config = ConfigDict(extra="forbid", title="GraphNodesRequest")
-    dcids: list[Dcid] = Field(min_length=1, max_length=NODES_MAX_DCIDS)
 
 
 class NodesResponse(ResponseModel):

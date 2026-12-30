@@ -145,7 +145,7 @@ def linked_under(manifest: Manifest, subject_id: str) -> Manifest:
     """`manifest` with every artefact's download link naming `subject_id`, the id the request
     named. A click on the link then checks the revocations the request honoured: a request
     naming the served id honours revocations under it, and a request naming a posted id
-    honours those under the posted and the served id (`doors.snapshot.read_under_served_id`).
+    honours those under the posted and the served id.
     """
     return manifest.model_copy(
         update={

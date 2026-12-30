@@ -3,7 +3,7 @@
 It reads the stored version and its servable artefacts in one `read_servable_version`
 transaction and lists each artefact under its stable download link, signing nothing. The path
 id resolves to the served ids the registry binds to it, and a version recorded under the posted
-id itself answers too (`read_under_served_id`). A request naming the served id honours
+id itself answers too. A request naming the served id honours
 revocations under it, and a request naming a posted id honours revocations under the posted id
 and every served id bound to it. A quarantined path id, or a quarantined served id bound to
 it, refuses `identity_quarantined`. The links
@@ -12,10 +12,9 @@ name the path id, so a click honours the revocations the request did (`render.li
 stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
 its digest when the files state different ones and the manifest's shared `move_facts` is
 absent. A listed file with no read of its facts stored under the serving key, as after the code
-index or the release coverage moved the facts stamp, states none and has its refill queue
-offered when the door delivers the manifest (`move_facts_refill.deliver_manifest`), which the
-door joins before it answers, for at most `REFILL_OFFER_JOIN_SECONDS`. A reader that reads facts
-here alone gains them once the worker's refill stores them. Working artefacts expire 30 days
+index or the release coverage moved the facts stamp, states none until an analysis root's
+read of the file offers its refill (`move_facts_refill.offer_served_refills`) and the worker
+stores them. Working artefacts expire 30 days
 after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
 returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
 A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
@@ -75,14 +74,11 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.records.artifact_delivery import LISTABLE_MEDIA_TYPES
-from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
-    ArtifactNotFound,
     ServableVersion,
-    SnapshotNotFound,
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
@@ -126,43 +122,6 @@ def _stored_snapshot_manifest(
             else None
         ),
     )
-
-
-def read_under_served_id[T](
-    *,
-    id: str,
-    spec_reader: SpecReader,
-    read: Callable[[str, tuple[str, ...]], T],
-) -> T:
-    """`read(subject_id, subject_ids)` under the first of `subject_ids`, the
-    `served_subject_ids(id)`, whose record of the version answers, so a version-addressed door
-    answers under the posted id what it answers under the served one. `read` raises
-    `SnapshotNotFound` for a subject that does not record the version and `ArtifactNotFound`
-    for one whose record does not link the asked digest; either moves on to the next subject,
-    and the last subject's refusal propagates, except that a version some subject records
-    refuses `ArtifactNotFound` where the last raises `SnapshotNotFound`.
-
-    A request naming the served id honours revocations under it, and a request naming a posted
-    id honours revocations under the posted id and every served id bound to it: `read` checks
-    revocation under all of `subject_ids` (`revoked_under`) in the transaction that reads it,
-    so moving on never passes a revocation. Raises `SpecNotFound` for an unregistered `id` and
-    `IdentityQuarantined` when `id` or a served id bound to it is quarantined."""
-    *earlier, last = served_subject_ids(id, spec_reader=spec_reader)
-    subject_ids = (*earlier, last)
-    unlinked: ArtifactNotFound | None = None
-    for subject_id in earlier:
-        try:
-            return read(subject_id, subject_ids)
-        except SnapshotNotFound:
-            pass
-        except ArtifactNotFound as exc:
-            unlinked = unlinked or exc
-    try:
-        return read(last, subject_ids)
-    except SnapshotNotFound:
-        if unlinked is None:
-            raise
-        raise unlinked from None
 
 
 def read_stored_version(

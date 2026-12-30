@@ -25,11 +25,10 @@ from dfo_apis.datasets.admission.allowance import (
 from dfo_apis.datasets.admission.retention_admission import (
     CopyClaimUnsettled,
     PinBudgetExhausted,
-    PreparingCopy,
     copy_to_pinned,
 )
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactWriteError
+from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.platform.wire.caller import Caller
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
@@ -204,23 +203,6 @@ def test_a_paid_claim_begins_a_copy_of_its_own_digest_only(claims):
     assert claims.read_claim(_EXPORT) == landed
 
 
-def test_a_retry_that_renders_another_digest_spends_for_itself(claims):
-    """The first object stays paid for, and the second holds units of its own."""
-    bucket = _Bucket()
-    bucket._objects[("sha256:b", Tier.working.value)] = b"bytes"
-    copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON)
-    claims.settle_copy(copying, landed=True, expires_at=_LEASE)
-    budget = Spend(BUDGET_KEY, AllowanceKind.pin_budget)
-    limit_free = LiveAllowanceLedger(store=claims._store, limits={AllowanceKind.pin_budget: 5})
-    paid = limit_free.claim(_EXPORT, now=_LEASE, expires_at=_LATER)
-
-    _preparing(limit_free, paid, bucket).copy("sha256:b")
-
-    assert limit_free.read_claim(_EXPORT).digest == "sha256:b"
-    assert limit_free.read_claim(_EXPORT).spends == (budget,)
-    assert _counts(claims) == {(BUDGET_KEY, "pin_budget"): 2, (_ALICE.key, "pin"): 1}
-
-
 def test_reopening_a_paid_claim_leaves_its_units_spent(claims):
     copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON)
     landed = claims.settle_copy(copying, landed=True, expires_at=_LEASE)
@@ -385,19 +367,6 @@ def test_spends_and_refunds_lock_rows_in_one_order_whatever_order_they_are_named
         store.close()
 
 
-def _preparing(
-    ledger: LiveAllowanceLedger, claim: CopyClaim, artifacts: FakeArtifactStore
-) -> PreparingCopy:
-    return PreparingCopy(
-        claim,
-        allowances=ledger,
-        artifacts=artifacts,
-        caller=None,
-        clock=lambda: _NOON,
-        lease=_LEASE - _NOON,
-    )
-
-
 class _Bucket(FakeArtifactStore):
     """A bucket whose copy raises `copy_raises`, after landing when `lands`, and whose pinned read
     fails when `read_fails`."""
@@ -423,135 +392,53 @@ class _Bucket(FakeArtifactStore):
 
 _DIGEST = "sha256:a"
 _ALL_UNITS = {(unit.key, unit.kind): 1 for unit in _UNITS}
+
+
 _WRITE_FAILED = ArtifactWriteError(object_name=_DIGEST, digest=_DIGEST)
 
 
+def _pin(ledger: LiveAllowanceLedger, bucket: FakeArtifactStore, *, clock=lambda: _NOON) -> None:
+    copy_to_pinned(
+        bucket,
+        _DIGEST,
+        source=("working", _DIGEST),
+        allowances=ledger,
+        caller=None,
+        clock=clock,
+    )
+
+
+def _pin_claims(ledger: LiveAllowanceLedger) -> list[str]:
+    """The state of every claim a pin left."""
+    return [claim.state for claim in ledger.expired_claims(_NOON + timedelta(days=1))]
+
+
+_PIN_UNIT = {(BUDGET_KEY, "pin_budget"): 1}
+
+
 @pytest.mark.parametrize(
-    ("bucket", "state", "units"),
-    [
-        pytest.param(_Bucket(lands=True), ClaimState.landed, _ALL_UNITS, id="present-keeps"),
-        pytest.param(_Bucket(), ClaimState.open, {}, id="absent-refunds"),
-    ],
-)
-def test_a_copy_an_earlier_attempt_began_settles_by_the_pinned_object(claims, bucket, state, units):
-    copying = claims.begin_copy(_held(claims), _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON)
-    if bucket.lands:
-        bucket._objects[(_DIGEST, Tier.pinned.value)] = b"bytes"
-
-    _preparing(claims, copying, bucket).settle_earlier()
-
-    assert claims.read_claim(_EXPORT).state == state
-    assert _counts(claims) == units
-
-
-@pytest.mark.parametrize(
-    ("bucket", "state", "units"),
+    ("bucket", "left", "units"),
     [
         pytest.param(
-            _Bucket(lands=True, copy_raises=_WRITE_FAILED),
-            ClaimState.landed,
-            _ALL_UNITS,
-            id="landed-then-raised",
+            _Bucket(lands=True, copy_raises=_WRITE_FAILED), [], _PIN_UNIT, id="landed-then-raised"
         ),
-        pytest.param(_Bucket(copy_raises=_WRITE_FAILED), ClaimState.open, {}, id="never-landed"),
+        pytest.param(_Bucket(copy_raises=_WRITE_FAILED), [], {}, id="never-landed"),
         pytest.param(
             _Bucket(copy_raises=_WRITE_FAILED, read_fails=True),
-            ClaimState.copying,
-            _ALL_UNITS,
+            [ClaimState.copying],
+            _PIN_UNIT,
             id="unknown",
         ),
     ],
 )
-def test_a_copy_that_raises_settles_by_the_pinned_object(claims, bucket, state, units):
+def test_a_copy_that_raises_settles_by_the_pinned_object(claims, bucket, left, units):
     bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
 
     with pytest.raises(ArtifactWriteError):
-        _preparing(claims, _held(claims), bucket).copy(_DIGEST)
+        _pin(claims, bucket)
 
-    assert claims.read_claim(_EXPORT).state == state
+    assert _pin_claims(claims) == left
     assert _counts(claims) == units
-
-
-def test_a_deduplicated_copy_refunds_but_a_paid_retrys_keeps_its_units(claims):
-    """A retry finds the object its own units landed, which reads the same as another pin's."""
-    bucket = _Bucket()
-    bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-    bucket._objects[(_DIGEST, Tier.pinned.value)] = b"bytes"
-    held = _held(claims)
-    landed = claims.settle_copy(
-        claims.begin_copy(held, _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON),
-        landed=True,
-        expires_at=_LEASE,
-    )
-    paid = claims.claim(_EXPORT, now=_LEASE, expires_at=_LATER)
-    assert paid.generation != landed.generation
-
-    _preparing(claims, paid, bucket).copy(_DIGEST)
-    assert _counts(claims) == _ALL_UNITS
-
-    other = claims.claim("exp_b", now=_NOON, expires_at=_LEASE)
-    held = claims.hold_claim(other, _UNITS[:1], clock=lambda: _NOON)
-    _preparing(claims, held, bucket).copy(_DIGEST)
-    assert claims.read_claim("exp_b").state == ClaimState.open
-    assert _counts(claims) == _ALL_UNITS
-
-
-def test_a_paid_claim_whose_working_bytes_have_gone_stays_paid(claims):
-    bucket = _Bucket()
-    bucket._objects[(_DIGEST, Tier.pinned.value)] = b"bytes"
-    held = _held(claims)
-    claims.settle_copy(
-        claims.begin_copy(held, _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON),
-        landed=True,
-        expires_at=_LEASE,
-    )
-    paid = claims.claim(_EXPORT, now=_LEASE, expires_at=_LATER)
-
-    with pytest.raises(ArtifactNotFoundError):
-        _preparing(claims, paid, bucket).copy(_DIGEST)
-
-    assert claims.read_claim(_EXPORT).state == ClaimState.landed
-    assert _counts(claims) == _ALL_UNITS
-
-
-def test_a_copy_nobody_can_judge_refuses_before_the_render(claims):
-    held = _held(claims)
-    copying = claims.begin_copy(held, _DIGEST, clock=lambda: _NOON, lease=_LEASE - _NOON)
-
-    with pytest.raises(CopyClaimUnsettled) as refused:
-        _preparing(claims, copying, _Bucket(read_fails=True)).settle_earlier()
-
-    assert refused.value.headers == {"Retry-After": "30"}
-    assert claims.read_claim(_EXPORT) == copying
-
-
-def test_a_copy_settling_past_the_first_prepare_lease_leaves_a_live_claim(claims):
-    """The owner keeps the claim through the writes that follow its copy."""
-    late = _LATER + timedelta(minutes=5)
-    now = [_NOON]
-
-    class _Slow(_Bucket):
-        def copy(self, digest, **tiers):
-            now[0] = late
-            return super().copy(digest, **tiers)
-
-    bucket = _Slow()
-    bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-    preparing = PreparingCopy(
-        _held(claims),
-        allowances=claims,
-        artifacts=bucket,
-        caller=None,
-        clock=lambda: now[0],
-        lease=_LEASE - _NOON,
-    )
-
-    preparing.copy(_DIGEST)
-
-    settled = claims.read_claim(_EXPORT)
-    assert settled.state == ClaimState.landed
-    assert settled.expires_at == late + (_LEASE - _NOON)
-    assert claims.expired_claims(late) == []
 
 
 @pytest.mark.parametrize(
@@ -562,37 +449,30 @@ def test_a_copy_settling_past_the_first_prepare_lease_leaves_a_live_claim(claims
 def test_a_copy_begins_only_with_its_whole_landing_time_left_on_its_lease(
     claims, monkeypatch: pytest.MonkeyPatch, begin_takes: timedelta, copies: bool
 ):
-    """The `begin_copy` transaction's own time sits outside the copy's budget, so a slow one
-    refunds and copies nothing."""
+    """The `begin_pin_copy` transaction's own time sits outside the copy's budget, so a slow
+    one refunds and copies nothing."""
     now = [_NOON]
-    begin_copy = claims.begin_copy
+    begin_copy = claims.begin_pin_copy
 
     def slow_begin(*args, **kwargs):
         began = begin_copy(*args, **kwargs)
         now[0] += begin_takes
         return began
 
-    monkeypatch.setattr(claims, "begin_copy", slow_begin)
+    monkeypatch.setattr(claims, "begin_pin_copy", slow_begin)
     bucket = _Bucket()
     bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-    preparing = PreparingCopy(
-        _held(claims),
-        allowances=claims,
-        artifacts=bucket,
-        caller=None,
-        clock=lambda: now[0],
-        lease=_LEASE - _NOON,
-    )
 
     if copies:
-        preparing.copy(_DIGEST)
+        _pin(claims, bucket, clock=lambda: now[0])
     else:
-        with pytest.raises(CopyClaimUnsettled):
-            preparing.copy(_DIGEST)
+        with pytest.raises(CopyClaimUnsettled) as refused:
+            _pin(claims, bucket, clock=lambda: now[0])
+        assert refused.value.headers == {"Retry-After": "30"}
 
     assert bucket.exists(_DIGEST, tier=Tier.pinned) is copies
-    assert claims.read_claim(_EXPORT).state == (ClaimState.landed if copies else ClaimState.open)
-    assert _counts(claims) == (_ALL_UNITS if copies else {})
+    assert _pin_claims(claims) == []
+    assert _counts(claims) == (_PIN_UNIT if copies else {})
 
 
 def test_the_expired_claims_list_every_held_claim_before_any_copying_one(claims):
@@ -732,42 +612,6 @@ def test_a_broken_connection_is_named_on_the_failure_it_raises():
         ledger.refund(_ALICE, AllowanceKind.pin, _NOON)
 
     assert failed.value.connection_broken
-
-
-def test_a_copy_reads_its_source_before_it_begins(claims):
-    """A missing source refuses before the claim moves to `copying`."""
-    held = _held(claims)
-
-    with pytest.raises(ArtifactNotFoundError):
-        _preparing(claims, held, _Bucket()).copy(_DIGEST)
-
-    assert claims.read_claim(_EXPORT) == held
-
-
-def test_a_prepare_that_ends_settles_its_claim_by_how_it_ended(claims):
-    bucket = _Bucket()
-    bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-
-    with pytest.raises(ValueError), _preparing(claims, _held(claims), bucket):
-        raise ValueError
-    assert (claims.read_claim(_EXPORT), _counts(claims)) == (None, {})
-
-    with _preparing(claims, _held(claims), bucket) as preparing:
-        preparing.copy(_DIGEST)
-    assert (claims.read_claim(_EXPORT), _counts(claims)) == (None, _ALL_UNITS)
-
-
-def test_a_prepare_that_fails_past_its_copy_leaves_the_claim_to_its_retry(claims):
-    bucket = _Bucket()
-    bucket._objects[(_DIGEST, Tier.working.value)] = b"bytes"
-
-    with pytest.raises(ValueError), _preparing(claims, _held(claims), bucket) as preparing:
-        preparing.copy(_DIGEST)
-        raise ValueError
-
-    assert claims.read_claim(_EXPORT).state == ClaimState.landed
-    assert claims.read_claim(_EXPORT).expires_at == _NOON
-    assert _counts(claims) == _ALL_UNITS
 
 
 def test_spends_together_take_every_unit_or_none():

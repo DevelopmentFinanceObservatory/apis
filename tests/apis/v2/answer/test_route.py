@@ -181,7 +181,6 @@ def _cell(
         resolver=None,  # type: ignore[arg-type]
         llm=llm,  # type: ignore[arg-type]
         sdmx=EMPTY_SDMX,
-        documents=None,  # type: ignore[arg-type]
         materialise_graph=member_walk_reader(graph),
         generation=FakeGeneration(token="gen-a"),
         skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]

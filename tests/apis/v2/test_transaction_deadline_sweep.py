@@ -8,8 +8,8 @@ deadline: route 4 (`/v2/answer`), route 7 (options) and the component reads, rou
 The dataset, definition, derive, build, job and account routes bind none, so their
 `bounded_deadline(None)` is `None` and the borrow waits the pool's configured timeout.
 
-The stores those routes share with v1 (`_SHARED_STORES`) read no ambient deadline outside
-`_AMBIENT_READERS`: a caller names it, or the `/v2` mount reads them through
+The stores those routes share with v1 (`_SHARED_STORES`) read no ambient deadline: a
+caller names it, or the `/v2` mount reads them through
 `component_render.RequestBoundStore`."""
 
 from __future__ import annotations
@@ -38,12 +38,6 @@ _AMBIENT = frozenset({"bounded_deadline", "request_deadline", "until_deadline"})
 _UNBOUNDED = {
     # The lease heartbeat runs on its own thread for as long as the batch runs.
     ("presentation/components/write.py", "renew"),
-}
-_AMBIENT_READERS = {
-    # Search's definition-row writer runs only while `DFO_V2_DEFINITION_ROWS` is on, and its
-    # worker thread reads the deadline the answer route binds.
-    ("stores/database/definition_rows.py", "_write"),
-    ("stores/database/definition_rows.py", "_confirm"),
 }
 
 
@@ -91,28 +85,17 @@ def _calls_without_deadline(path: Path) -> list[str]:
 
 
 def _ambient_reads(path: Path) -> list[str]:
-    """Each read of an ambient deadline in `path` outside `_AMBIENT_READERS`."""
+    """Each read of an ambient deadline in `path`."""
     tree = ast.parse(path.read_text(), filename=str(path))
-    relative = path.relative_to(_ROOT).as_posix()
-    reads: list[str] = []
-
-    def visit(node: ast.AST, function: str | None) -> None:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            function = node.name
-        if (
-            isinstance(node, ast.Call)
-            and (
-                (isinstance(node.func, ast.Name) and node.func.id in _AMBIENT)
-                or (isinstance(node.func, ast.Attribute) and node.func.attr in _AMBIENT)
-            )
-            and (relative, function) not in _AMBIENT_READERS
-        ):
-            reads.append(_site(path, node))
-        for child in ast.iter_child_nodes(node):
-            visit(child, function)
-
-    visit(tree, None)
-    return reads
+    return [
+        _site(path, node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id in _AMBIENT)
+            or (isinstance(node.func, ast.Attribute) and node.func.attr in _AMBIENT)
+        )
+    ]
 
 
 def test_every_v2_transaction_names_its_deadline():
@@ -163,13 +146,8 @@ def test_the_sweep_finds_a_transaction_without_a_deadline(
             1,
         ),
         ("stores/specs/probe.py", "with store.transaction(deadline=cut) as tx:\n    pass\n", 0),
-        (
-            "stores/database/definition_rows.py",
-            "def _write():\n    return bounded_deadline(None)\n",
-            0,
-        ),
     ],
-    ids=["bounded", "bound", "bound-until", "named", "allowed-reader"],
+    ids=["bounded", "bound", "bound-until", "named"],
 )
 def test_the_sweep_finds_an_ambient_read(tmp_path: Path, monkeypatch, relative, source, found):
     module = tmp_path / "src" / "dfo_apis" / relative

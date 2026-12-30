@@ -1,9 +1,6 @@
 """Re-resolve dataset parts through the shared region combiner.
 
-Identity entries call `resolve_spec_resubmit` in worker threads, or take the region the
-response cache's part memo stored for the same payload under the same engine options and
-stamps (`PartMemoScope`). A hit binds its relaunch closures over this request's clients
-(`promote_relaunch.bind_relaunches`). Candidate entries
+Identity entries call `resolve_spec_resubmit` in worker threads. Candidate entries
 promote each candidate under the same request semaphore. A placeholder that includes the
 form of a refusal the reads decided resolves it again beside the parsed fan-out, in a
 separate fan-out under a model that refuses every call, to the request deadline; one
@@ -59,9 +56,9 @@ or compiled, resolves the identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview, mints its Spec as
 the composite (`ResubmitIdentityPayload.composite`), and launches none of that table's
 option or preview probes (`_as_composite`). The composite's preview reads each of its
-components through the part memo (`composite_answer`), in a trailing task where the request
+components (`composite_answer`), in a trailing task where the request
 streams observations and inline where it embeds them. Before either, and on a request
-reading no preview, each component's read plan resolves through the memo with no row read,
+reading no preview, each component's read plan resolves with no row read,
 and the part states the continuation and excluded runs those plans serve
 (`composite_answer.settled_composite`). A definite part read as its
 identity states the `bilateral_reading_unavailable` warning a fresh answer of it states
@@ -86,8 +83,7 @@ An identity entry's part keeps the entry's origin while the identity it answers 
 that origin's offers, the spec_ids the origin includes (`PartOrigin.offers`,
 `sources.wire.keeps_origin`), as after a source click. Any other edit resets the part's
 origin, including the excluded datasets, exclusions, measure kinds and latest window of
-the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
-after the part memo lookup, outside the memo's key. A definite part then reads its
+the `asked` the entry echoes (`_part_origin`). The decision mints nothing. A definite part then reads its
 question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
 so it states the departures a question states, against the identity it now answers.
 
@@ -170,7 +166,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -214,7 +209,6 @@ from search.engine.region.composite_answer import (
     settled_composite,
 )
 from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.promote_relaunch import bind_relaunches
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
@@ -232,7 +226,6 @@ from search.engine.region.scope_decision import (
 from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
-from search.engine.response_cache_flow import PartMemoScope
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
 
@@ -265,14 +258,11 @@ class _Served:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Promoted:
     """An identity entry's promote: the entry as served (`_served_entry`), the table
-    identity it read, the part memo key it stores under, the region, which the part memo
-    cached when `stored`, the ms `_served_entry` took."""
+    identity it read, the region and the ms `_served_entry` took."""
 
     served: _Served
     read: BaseIdentity
-    key: str | None
     region: RegionResult
-    stored: bool
     served_entry_ms: int
 
 
@@ -531,7 +521,7 @@ def _as_composite(
     `composite_answer.settled_composite` reads inline. The slot-options, place-options and
     preview probes of the table identity it read are dropped, so none launches and no table
     option event streams under the composite's spec_id. The closure reads the composite's
-    identity alone, so a region cached by the part memo answers with one too."""
+    identity alone."""
     assert region.spec.definition.identity == identity, "the resubmit minted another Spec"
     return dataclasses.replace(
         region,
@@ -903,7 +893,6 @@ async def handle(
     rate_cache: RateTableCache | None = None,
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
-    memo: PartMemoScope | None = None,
 ) -> AsyncGenerator[Event]:
     # Validate placeholder codes, choice forms and candidate counts before creating tasks.
     # These static errors precede resolution failures and point to their entry. A choice
@@ -977,14 +966,12 @@ async def handle(
         rate_cache=rate_cache,
         deadline=params.deadline,
         catalogue=current_catalogue(),
-        memo=memo,
     )
 
     def _promote(index: int, entry: ResubmitIdentityEntry | DescribeEntry) -> _Promoted:
         """`entry` promoted in one worker thread. The steps are a posted identity read as a fresh search
         would serve it and its scope compiled (`_served_entry`), both of which read coverage
-        and scan families, or a described dataset as stored (`_described_entry`). Then it takes the part
-        memo's region for its payload or runs a fresh `resolve_spec_resubmit`."""
+        and scan families, or a described dataset as stored (`_described_entry`), then `resolve_spec_resubmit`."""
         started = now_ms()
         served = (
             _described_entry(
@@ -1019,7 +1006,7 @@ async def handle(
             if scope is None or posted.entity_groups is None
             else region_groups(posted.entity_groups, read, index=get_index())
         )
-        # A composite is minted as itself, so the part memo keys it apart from its table. A
+        # A composite is minted as itself. A
         # described dataset is minted as its stored definition.
         payload = (
             spec_resubmit_input_for_identity(posted)
@@ -1033,18 +1020,6 @@ async def handle(
                 stored=posted is None,
             )
         )
-        # The memo keys the payload alone, so the origin is decided outside it.
-        key = memo.key(payload, read_options) if memo is not None and memo.active else None
-        stored = memo.lookup(key) if memo is not None and key is not None else None
-        if stored is not None:
-            return _Promoted(
-                served=served,
-                read=read,
-                key=None,
-                region=stored,
-                stored=True,
-                served_entry_ms=served_entry_ms,
-            )
         try:
             region = resolve_spec_resubmit(
                 identity_version=params.identity_version,
@@ -1062,9 +1037,7 @@ async def handle(
         return _Promoted(
             served=served,
             read=read,
-            key=key,
             region=region,
-            stored=False,
             served_entry_ms=served_entry_ms,
         )
 
@@ -1077,21 +1050,14 @@ async def handle(
         )
         async with sem:
             promoted = await asyncio.to_thread(_promote, index, entry)
-        if promoted.stored:
-            region = _memo_hit(promoted.region)
-        else:
-            region = promoted.region
-            # Stored before any trailing task launches, without its closures.
-            if memo is not None and promoted.key is not None:
-                memo.store(promoted.key, region)
+        region = promoted.region
         served = promoted.served
         scope, origin, carried = served.scope, served.origin, served.carried
         # The entry as posted, none for a described dataset.
         posted = entry if isinstance(entry, ResubmitIdentityEntry) else None
         steps = {"served_entry": promoted.served_entry_ms}
         if promoted.read is served.identity and region.status == "definite":
-            # It reads coverage and scans families, so it runs off the event loop. The memo
-            # stores the region without it, since the posted scope entries decide it.
+            # It reads coverage and scans families, so it runs off the event loop.
             region = await asyncio.to_thread(
                 _with_withheld_reading,
                 region,
@@ -1128,11 +1094,9 @@ async def handle(
             excluded_sources=_excluded_sources(posted),
             posted_identity=True,
         )
-        # After the memo lookup, since the memo keys the payload, which has no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
         if answered.scope_choices is not None and _stated_rows(answered.scope_choices):
-            # After the memo lookup, since the memo keys the payload, which has no stated
-            # entry. It reads coverage, so it runs off the event loop.
+            # It reads coverage, so it runs off the event loop.
             assert posted is not None, "a described dataset states no scope entry"
             answered = await asyncio.to_thread(
                 _with_stated_warnings,
@@ -1164,32 +1128,6 @@ async def handle(
                 preview_semaphore=sem,
             )
         return answered
-
-    def _memo_hit(stored: RegionResult) -> RegionResult:
-        """Return `stored` with this request's relaunch closures, built over its conversion
-        memo as `resolve_spec_resubmit` builds them, and the lookup as its only timing step.
-        A hit runs no member walk, so its trailing reads run to this request's deadline."""
-        started = now_ms()
-        hit_options = (
-            dataclasses.replace(
-                options, materialise_graph=request_conversion_reader(materialise_graph)
-            )
-            if materialise_graph is not None
-            else options
-        )
-        region = bind_relaunches(
-            stored,
-            identity_version=params.identity_version,
-            graph=graph,
-            sdmx=sdmx,
-            coverage=params.coverage,
-            options=hit_options,
-        )
-        return dataclasses.replace(
-            region,
-            timing_by_step={"response_cache_part_memo": now_ms() - started},
-            reads_deadline=params.deadline,
-        )
 
     # Start identity and candidate promotes before parsed fan-out. Placeholders
     # build regions inline and do not create promote tasks.

@@ -5,8 +5,7 @@ the event loop calls once the region returns (`enrichment._launch_trailing_tasks
 fixes the facts those closures read. The clients, deadline, pools and memos they read belong to
 the request. `PromoteRelaunch` has the options probes' facts and the region's
 `preview_read` the preview's (`dispatch.PreviewRead`), and `bind_relaunches` builds the
-closures over one request's clients, so a part the response cache's memo stores has no
-closure and a hit binds the closures of the request it serves (`response_cache_memo`).
+closures over one request's clients.
 """
 
 from __future__ import annotations

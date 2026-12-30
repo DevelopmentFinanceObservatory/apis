@@ -143,7 +143,6 @@ when an image without the read makes the same one in another module (`admission.
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
         "datasets/analysis/published.py": {"record_version"},
-        "datasets/runtime/delivery.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},

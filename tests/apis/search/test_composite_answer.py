@@ -1,6 +1,6 @@
 """A composite answer previews its observations from one read of each component, composed
-under the composite's spec_id: streamed after the `response` event, embedded when buffered,
-and read again for a table identity the part memo held."""
+under the composite's spec_id: streamed after the `response` event, or embedded when
+buffered."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.engine import response_cache_flow, same_shape
+from search.engine import same_shape
 from search.engine.entry import dataset_resubmit
 from search.engine.events import (
     DoneEvent,
@@ -111,7 +111,6 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_basis import _graph, _PickingLLM
@@ -290,10 +289,8 @@ def composite_clients() -> dict[str, Any]:
     }
 
 
-def stream_events(request: ResolveRequest, *, part_memo: PartMemo | None = None) -> list[Event]:
-    return offline_events(
-        request, stream_slot_options=True, part_memo=part_memo, **composite_clients()
-    )
+def stream_events(request: ResolveRequest) -> list[Event]:
+    return offline_events(request, stream_slot_options=True, **composite_clients())
 
 
 def answered(events: Sequence[Event]) -> Spec:
@@ -402,29 +399,6 @@ def test_a_composite_resubmit_reads_its_table_identity_with_no_preview(monkeypat
     stream_events(_resubmit(first))
 
     assert [(o.include_observations, o.stream_observations) for o in seen] == [(False, False)]
-
-
-def test_a_memo_hit_on_the_table_identity_still_previews_and_its_components_hit_too(
-    monkeypatch,
-):
-    """A repeated composite resubmit takes its table identity and both components from the
-    part memo, with the imputed component's plan, and still streams the composed preview,
-    which the hit's closure reads."""
-    first, components = streamed_composite(monkeypatch)
-    # The fixture graph holds none of the table identity's members, and the memo refuses a
-    # region warning `members_absent_from_graph`.
-    monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
-    memo = PartMemo()
-    stream_events(_resubmit(first), part_memo=memo)
-    components.calls.clear()
-
-    events = stream_events(_resubmit(first), part_memo=memo)
-
-    event = observed(events)
-    assert event.spec_id == answered(events).spec_id
-    assert dates(event.observations) == BOTH
-    assert components.calls == []
-    assert memo.stats()["hits"] == 4
 
 
 def test_a_composite_preview_keeps_each_component_s_estimates_for_the_late_departures(
@@ -896,15 +870,15 @@ def test_a_component_read_failing_on_a_code_fault_fails_the_request(monkeypatch,
 
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
 @pytest.mark.parametrize(
-    ("fault", "degraded", "memo_entries"),
+    ("fault", "degraded"),
     [
-        pytest.param("lost", True, 1, id="lost"),
-        pytest.param("refused", False, 1, id="refused"),
-        pytest.param("no_data", False, 2, id="no_data"),
+        pytest.param("lost", True, id="lost"),
+        pytest.param("refused", False, id="refused"),
+        pytest.param("no_data", False, id="no_data"),
     ],
 )
 def test_a_continuation_resolve_that_states_nothing_still_answers_the_part(
-    monkeypatch, caplog, door, fault, degraded, memo_entries
+    monkeypatch, caplog, door, fault, degraded
 ):
     """Asked with no preview, the imputed component's resolve is lost to a graph failure,
     refused, or answers no definite Spec. The part still answers the composite and states no
@@ -920,17 +894,11 @@ def test_a_continuation_resolve_that_states_nothing_still_answers_the_part(
     else:
         components.statuses["imputed"] = "no_data"
     components.continued.add("imputed")
-    # The fixture graph holds none of the table identity's members, and the memo refuses a
-    # region warning `members_absent_from_graph`.
-    monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
     cache = ResponseCache()
-    memo = PartMemo()
     request = _request(door, first).model_copy(update={"response_options": ResolveOptions()})
 
     with caplog.at_level(logging.INFO, logger=composite_answer.__name__):
-        events = offline_events(
-            request, response_cache=cache, part_memo=memo, **composite_clients()
-        )
+        events = offline_events(request, response_cache=cache, **composite_clients())
 
     assert answered(events).spec_id == first.spec_id
     assert "modelled_values" not in {d.code for d in _part(events).departures}
@@ -943,12 +911,6 @@ def test_a_continuation_resolve_that_states_nothing_still_answers_the_part(
     assert stated_none == ([] if fault == "lost" else ["imputed"])
     if door == "fresh":
         assert (cache.stats().entries > 0) is not degraded
-    else:
-        # A resubmit's part memo holds the table identity's part, stored before its
-        # components resolve, so a repeat resolves them again, and the imputed component's
-        # answer only where it answered: a no-data answer is stored, a lost or refused
-        # resolve leaves nothing.
-        assert memo.stats()["entries"] == memo_entries
 
 
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])

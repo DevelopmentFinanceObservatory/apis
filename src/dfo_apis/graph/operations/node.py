@@ -5,8 +5,7 @@ then the classification of every node found (`dfo_data_tools.indexes.entity_reso
 the membership policy), then one batched name read for the label targets the kinds show, skipped
 when none has a target. `GRAPH_NODE_TIMEOUT_SECONDS` bounds the client wait and the deadline
 both reads share. Every worker busy refuses the read at once. The GET route checks
-`DCID_MAX_LENGTH` before reading and returns 400 for longer ids. The batch request model applies
-the same ceiling and caps the list at `NODES_MAX_DCIDS`. The allowlist excludes multi-kilobyte
+`DCID_MAX_LENGTH` before reading and returns 400 for longer ids. The allowlist excludes multi-kilobyte
 `geoJson` arcs.
 
 The single read is a batch of one: a missing node answers 404 `node_not_held`, and in a batch

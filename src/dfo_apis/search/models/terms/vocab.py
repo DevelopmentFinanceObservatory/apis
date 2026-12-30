@@ -20,7 +20,6 @@ def require_schema_version_int(value: object) -> object:
 # After GA, changes to these v1 contract values require a major version bump.
 # Before GA, approved breaking migrations may update v1 (conformance C3/C124).
 # ---------------------------------------------------------------------------
-AnswerKind = Literal["resolution", "catalogue", "declined"]
 StatusLiteral = Literal["definite", "candidates", "no_data", "unsupported"]
 DeclinedReason = Literal["out_of_scope", "requires_analysis"]
 OperationVerb = Literal["rank", "aggregate", "growth", "share_of", "explain", "forecast", "report"]
@@ -32,7 +31,6 @@ Axis = Literal["what", "how", "where", "when", "source"]
 # which no request slot includes.
 SentenceAxis = Literal[Axis, "unit", "method"]
 SentenceSegment = Literal["coverage", "heading", "byline", "departure", "assumption"]
-CoverageKind = Literal["exact", "breadth", "bare"]
 
 # BindingProvenance records why a slot has its value, independently of its
 # BindingKind. "binder" is the default LLM election. "text_recognized" is a
@@ -351,20 +349,6 @@ rather than a naming-convention check (e.g. a "_not_resolved" suffix), since
 not every reason in this category shares that suffix: source_ambiguous, the three
 source_code_* reasons, entity_ambiguous, entity_set_too_large and entity_role_not_admitted
 do not."""
-_FLAG_BEARING_NO_DATA_REASONS: frozenset[NoDataReason] = frozenset(
-    {"no_observations", "no_matching_slice", "qualifier_not_bound"}
-)
-"""The NoDataReason values that carry a graph-confirmed variable identity,
-whether the resolve path that minted them reached a Materialised result or
-returned a bare NoDataDraft carrying one of these reasons directly (the
-role-bearing resolve path's own no_observations relaxation, for one).
-qualifier_not_bound reaches this set a third way: the guard that mints it
-runs only after materialise has already confirmed the elected shape's
-members. NoData.elected_count's own derivation
-(search.engine.region.state._elected_stat_vars) keys off this same set, so
-elected_count is set for these reasons and no others, and is None on one that
-flags the reading nearest to the question with none elected. Every other reason stops short of a graph-confirmed identity, so elected_count stays
-None there."""
 Confidence = Literal["high", "medium", "low"]
 Ordering = Literal["broadest_first", "intent_rank"]
 CandidateBasis = Literal["structural", "nominated", "twin", "direction", "breakdown"]

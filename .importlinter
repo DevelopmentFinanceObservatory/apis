@@ -364,7 +364,6 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
     dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
     dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
@@ -505,7 +504,7 @@ containers = dfo_apis.presentation
 exhaustive = True
 layers =
     app
-    components | shares | version
+    components | shares
     reads
     frames | wire | config
     store
@@ -710,7 +709,7 @@ layers =
     coverage | resolved_facts | scope | spec_id | trace
 
 [importlinter:contract:search-models-terms-layers]
-name = Search models.terms: definition, entity on top, base, dataset_ref, role_kinds, vocab at the bottom
+name = Search models.terms: definition, entity on top, base, role_kinds, vocab at the bottom
 type = layers
 containers = dfo_apis.search.models.terms
 exhaustive = True
@@ -718,7 +717,7 @@ layers =
     definition | entity
     identity | scope_window | statvar
     grammar
-    base | dataset_ref | role_kinds | vocab
+    base | role_kinds | vocab
 
 [importlinter:contract:search-reading-layers]
 name = Search reading: frame on top, interpretation, words at the bottom

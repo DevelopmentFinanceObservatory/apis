@@ -60,19 +60,6 @@ class ArtifactExpired(Refusal):
         )
 
 
-class ObservationsUnavailable(Refusal):
-    """The version is derived (a groupby collapse or a party-totals cut), has no servable
-    stored frame where its preview reads rows, has a converted observation group without its per-group
-    conversion record, or does not say whether its default place scope was plural. It maps to `observations_unavailable`, 404."""
-
-    code = "observations_unavailable"
-
-    def __init__(self, *, id: str, content_version: str, reason: str) -> None:
-        self.id = id
-        self.content_version = content_version
-        super().__init__(f"{id!r} at content_version {content_version!r} {reason}")
-
-
 class SnapshotSigningFailed(Exception):
     """A signed URL for a stored artefact failed.
 

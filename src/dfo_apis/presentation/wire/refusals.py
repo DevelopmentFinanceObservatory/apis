@@ -35,7 +35,6 @@ __all__ = [
     "retry_after_headers",
     "retry_mode",
     "retry_mode_codes",
-    "retry_mode_table",
     "with_retry_mode",
 ]
 
@@ -94,21 +93,6 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
 def retry_mode_codes() -> frozenset[str]:
     """Every code `retry_mode` states a mode for."""
     return frozenset(STATED_MODES) | frozenset(CODE_RETRY_MODE)
-
-
-def retry_mode_table() -> dict[str, RetryMode]:
-    """`retry_mode`'s answer for every code it names, retryable or not, on a request and on a
-    replayed stored intent, keyed `request|code|retryable` or `stored_intent|code|retryable`,
-    the rule's only inputs. The capability version hashes it, so a change to the rule moves
-    `capability_version`."""
-    return {
-        f"{'stored_intent' if stored_intent else 'request'}|{code}|{retryable}": retry_mode(
-            ProblemSpec(400, code, retryable), stored_intent=stored_intent
-        )
-        for stored_intent in (False, True)
-        for code in sorted(retry_mode_codes())
-        for retryable in (False, True)
-    }
 
 
 def with_retry_mode(spec: ProblemSpec) -> ProblemSpec:

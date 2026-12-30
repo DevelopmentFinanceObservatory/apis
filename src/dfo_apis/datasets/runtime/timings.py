@@ -15,10 +15,9 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Generator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 
-from dfo_apis.datasets.runtime.delivery import Delivery, delivering, log_delivery
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.timings import (
     PhaseTimings,
@@ -36,41 +35,27 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 class DoorCall:
     """Timing state for one endpoint call to `door`.
 
-    `server_timing` is set on exit, once total time is known. `delivery` is what a door opened
-    with `delivers=True` served, `None` on any other door.
+    `server_timing` is set on exit, once total time is known.
     """
 
     door: str
     timings: PhaseTimings
     server_timing: str = ""
-    delivery: Delivery | None = None
-
-    def delivered[R](self, response: R) -> R:
-        """Log the call's `datasets.delivery` line, when it delivers, and return `response`.
-        A door passes the response it built, so a call that fails building one logs no line."""
-        if self.delivery is not None:
-            log_delivery(self.door, self.delivery)
-        return response
 
 
 @contextmanager
-def door_call(door: str, *, logger: logging.Logger, delivers: bool = False) -> Generator[DoorCall]:
+def door_call(door: str, *, logger: logging.Logger) -> Generator[DoorCall]:
     """Time a door call and log its outcome and phases.
 
     Read `call.timings` inside the block. Read `call.server_timing` after it
-    exits, when this context manager has measured the total time. With
-    `delivers`, the block runs with a `Delivery` bound (`dfo_apis.datasets.runtime.delivery`),
-    and the door logs its line with `call.delivered` once its response is built.
+    exits, when this context manager has measured the total time.
     """
     trace_id = get_trace_id()
     call = DoorCall(door=door, timings=PhaseTimings())
     start = time.perf_counter()
     outcome = "ok"
     try:
-        with ExitStack() as stack:
-            if delivers:
-                call.delivery = stack.enter_context(delivering())
-            yield call
+        yield call
     except BaseException as exc:
         outcome = type(exc).__name__
         raise

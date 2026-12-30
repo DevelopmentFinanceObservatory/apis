@@ -12,7 +12,6 @@ from dfo_apis.stores.database.component_live import ComponentWriteSettings, sche
 from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
-from search.engine.definition_rows import definition_rows_enabled
 
 
 @pytest.mark.parametrize(
@@ -23,9 +22,6 @@ from search.engine.definition_rows import definition_rows_enabled
         pytest.param("DFO_SEARCH_CACHE_LAYERS", reduced_cache_layers, "reduced", id="cache-layers"),
         pytest.param(
             "DFO_V2_IDENTITY", lambda: IdentitySettings().v2_identity, "true", id="identity"
-        ),
-        pytest.param(
-            "DFO_V2_DEFINITION_ROWS", definition_rows_enabled, "true", id="definition-rows"
         ),
         pytest.param("DFO_V2_ANSWER_SHARES", answer_shares_enabled, "true", id="answer-shares"),
         pytest.param("DFO_V2_COMPONENT_WRITES", scheduling_enabled, "true", id="component-writes"),

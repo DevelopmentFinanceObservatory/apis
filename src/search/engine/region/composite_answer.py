@@ -9,8 +9,7 @@ its members as the mint does and scopes its reads to the provenance it binds, in
 that run together. Each component read embeds its preview
 (`include_observations`), elects under the component's window and reads rows in the
 years the component serves (`scope.composite.component_preview`), and reads no slot or place
-options, and on a dataset_resubmit it goes through the part memo under its key and
-those years. A component previewing no year of the composite
+options. A component previewing no year of the composite
 (`ServedComponent.preview_years`) is not read. It reads through the request's catalogue narrowed to
 its pin alone (`ComponentReads.catalogue`), as the mint reads a component
 (`dfo_apis.datasets.serving.reads.serve`), whatever source scope the part's reads ran under. The previews are
@@ -159,7 +158,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
-    from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)
 
@@ -191,9 +189,9 @@ stated once over the composed preview (`dispatch._deflator_projected_warning`)."
 class ComponentReads:
     """The request's clients, coverage snapshot, catalogue and deadline that every resubmit
     preview runs on (`_resubmit_preview`), a composite's component read and a merged
-    answer's read alike, and the dataset_resubmit's part memo (None on a fresh search). Each
+    answer's read alike. Each
     door builds them once for its request and passes them to `conjoin.combine_regions` for a
-    merge's read. No memoised result contains them.
+    merge's read.
 
     `catalogue` is the request's catalogue before any part narrows it to its source scope
     (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`). The composite's served years (`composite_served`) and
@@ -209,7 +207,6 @@ class ComponentReads:
     rate_cache: RateTableCache | None
     deadline: float | None
     catalogue: Catalogue
-    memo: PartMemoScope | None = None
 
     @property
     def options(self) -> EngineOptions:
@@ -639,12 +636,12 @@ async def _resubmit(
     years: frozenset[int] | None,
     observations: bool,
 ) -> RegionResult | _LostRead:
-    """The definite answer a resubmit of `identity` posting `groups` resolves, built, keyed
+    """The definite answer a resubmit of `identity` posting `groups` resolves, built
     and read with `resolve_spec_resubmit` in a worker thread (`_resolve_component`) through
     `reads.catalogue` under `reads.options`, embedding its preview where `observations` is set and reading no row
     otherwise, using a permit from `semaphore` when one is given. Its Spec states the
     continuation its read plan serves in `years` (`EngineOptions.preview_years`) where set.
-    A part memo hit reads nothing, and a miss stores the answer. Each role `populations`
+    Each role `populations`
     lists, the roles a component binds to a population (`ComponentIdentity.populations`),
     reads as open within it (`ResubmitIdentityPayload.populations`).
 
@@ -676,7 +673,7 @@ async def _resubmit(
                     )
                 ),
             ):
-                region, stored, key = await asyncio.to_thread(
+                region = await asyncio.to_thread(
                     _resolve_component,
                     identity,
                     groups,
@@ -699,8 +696,6 @@ async def _resubmit(
             if timed_out:
                 return _LostRead(timed_out=True, cause="read crossed its deadline", warned=True)
             return _LostRead(timed_out=False, cause="read failed", warned=True)
-    if reads.memo is not None and key is not None and not stored:
-        reads.memo.store(key, region)
     if not is_region_storable(region, refused_at_build=reads.catalogue.un_blocked_places):
         note_degraded_read(f"resubmit preview: {about}")
     if region.status != "definite":
@@ -724,11 +719,9 @@ def _resolve_component(
     populations: Mapping[str, RolePopulation] | None,
     reads: ComponentReads,
     options: EngineOptions,
-) -> tuple[RegionResult, bool, str | None]:
-    """The resubmit of `identity` posting `groups` (`_resubmit`): the active part memo's
-    region for it, else a fresh resolve, whether the memo contains it, and its memo key, None
-    without an active memo. It runs in a worker thread, so building and hashing the payload
-    keeps off the event loop."""
+) -> RegionResult:
+    """The resubmit of `identity` posting `groups`. It runs in a worker thread, so building the
+    payload keeps off the event loop."""
     identity = legacy_read_identity(identity)
     payload = ResubmitIdentityPayload(
         identity=identity,
@@ -737,12 +730,7 @@ def _resolve_component(
         else region_groups(groups, identity, index=get_index()),
         populations=dict(populations or {}),
     )
-    memo = reads.memo if reads.memo is not None and reads.memo.active else None
-    key = memo.key(payload, options) if memo is not None else None
-    stored = memo.lookup(key) if memo is not None and key is not None else None
-    if stored is not None:
-        return stored, True, key
-    region = resolve_spec_resubmit(
+    return resolve_spec_resubmit(
         identity_version=reads.identity_version,
         inp=payload,
         graph=reads.graph,
@@ -750,7 +738,6 @@ def _resolve_component(
         coverage=reads.coverage,
         options=options,
     )
-    return region, False, key
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -761,8 +748,7 @@ class CompositeRelaunch:
     under that spec_id and the component reads' warnings, with `deflator_projected` for the
     composed preview, each keyed to it.
 
-    It reads `spec`'s identity and entity groups alone, so an answer stored in the part memo
-    builds it as a fresh resolve does. `served` has the components the answer was minted
+    It reads `spec`'s identity and entity groups alone. `served` has the components the answer was minted
     over (`composite_served`), so the preview filters by the years the answer states. With
     `served` None the preview reads `spec`'s components itself."""
 

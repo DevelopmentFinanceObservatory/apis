@@ -628,14 +628,6 @@ def _scan_references(
     return pairs
 
 
-def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
-    """The distinct frame pairs the live references `run_list_frame_references` lists name:
-    each card's latest revision drawing a frame and each live share slot's served and recorded
-    frames, read in one Presentation snapshot, in the order first read."""
-    with open(os.devnull, "w", encoding="utf-8") as discard:
-        return list(_scan_references(presentation, scratch=discard, page_size=page_size))
-
-
 def reference_citers(
     presentation: DatasetStore, datasets: DatasetStore, *, page_size: int = 500
 ) -> list[CitingReference]:

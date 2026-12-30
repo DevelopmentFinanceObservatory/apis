@@ -79,7 +79,7 @@ from dfo_data_tools.release.serving.service import (
     get_release_service,
 )
 from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
-from search.engine.app import search_documents, search_surface
+from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
@@ -1224,16 +1224,12 @@ class TestViewReuse:
         self, root: str, local_dir: Path
     ):
         """A release with the served `code_index_blocks` part and a later read time serves the
-        served code index, and a capability document read under each release names that
-        release's read time, as does the code index stamp a mint's trace stores. The search
-        capability document is held per index and read time, so each read names its own
-        release's."""
+        served code index, and the code index stamp a mint's trace stores under each release
+        names that release's read time."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
         served = service.snapshot()
-        with bound_release(served):
-            documents = search_documents()
         tables, blobs = view_release_parts()
         build_test_release(
             root,
@@ -1252,9 +1248,7 @@ class TestViewReuse:
         ]:
             assert release.exported_at == exported_at
             with bound_release(release):
-                document = json.loads(documents.capabilities(get_index()).identity)
                 trace_stamp = code_index_stamp_entry(get_index())
-            assert document["code_index"]["exported_at"] == exported_at
             assert trace_stamp["exported_at"] == exported_at
 
     def test_a_coverage_view_taken_over_cuts_by_the_bound_release_s_datasets(

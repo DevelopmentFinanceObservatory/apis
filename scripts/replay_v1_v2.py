@@ -1,7 +1,7 @@
 """Replay the recorded bank through v1 and v2 and check every difference against the approved list.
 
 Each eligible corpus case posts to both HTTP entry points of one app, over the same recorded
-reads and with neither leg's response cache or part memo: its v1 body to Search's v1 route,
+reads and with neither leg's response cache: its v1 body to Search's v1 route,
 `POST /api/search/resolve`, with `include_observations` set, so the departures and warnings
 that need the observation read are inside the answer, and `include_option_coverage` set, so its
 option menus are counted as route 7 counts them, and the route 4 body that asks the
@@ -1974,14 +1974,13 @@ class CaseBank(Bank):
 
 
 def _uncached_cell() -> Any:
-    """A `SearchDepsCell` that keeps the deps it is set without the response cache and part
-    memo, so route 4 runs the engine on every case as the v1 leg does."""
+    """A `SearchDepsCell` that keeps the deps it is set without the response cache, so route 4 runs the engine on every case as the v1 leg does."""
     from search.engine.deps import SearchDepsCell
 
     class UncachedCell(SearchDepsCell):
         @override
         def set(self, deps: Any, *, request_scope: Any) -> None:
-            uncached = replace(deps, response_cache=None, part_memo=None)
+            uncached = replace(deps, response_cache=None)
             super().set(uncached, request_scope=request_scope)
 
     return UncachedCell()
@@ -2034,7 +2033,7 @@ async def replay(
 
     Each case posts its v1 body to v1's route and its route 4 body (`route_4_body`) to
     `/v2/search/resolve` on the same app, over the same recorded reads, with neither leg's
-    response cache or part memo. Route 4 writes its definition rows to a `Definitions`
+    response cache. Route 4 writes its definition rows to a `Definitions`
     double and reserves from a `Ledger` double through its own `RequestSpend`. A `base`
     body reads its definition from a store holding the resubmit's identity. A pair keeps
     v2's status (`v2_status`), its answer (`v2`) or problem code and action (`v2_problem`,
@@ -2058,7 +2057,7 @@ async def replay(
             deps_cell=cell,
             mount=lambda app: mount_v2(app, native_app(cell)),
         ) as (app, client, deps):
-            SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None, part_memo=None))
+            SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None))
             for case_id, request in requests.items():
                 body = dict(request)
                 if observations:

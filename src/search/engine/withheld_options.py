@@ -39,7 +39,7 @@ from dfo_apis.search.models.spec.scope import (
     SlotBinding,
 )
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindow,
@@ -365,7 +365,7 @@ def _part_of(scope: PartScope, derived: DerivedWhole) -> BaseIdentity:
                 "party_totals": whole.party_totals if opened else None,
             }
         )
-        if unrecorded_spec_id(part) == derived.part.spec_id:
+        if identity_spec_id(part) == derived.part.spec_id:
             return part
     raise PartUnknown
 

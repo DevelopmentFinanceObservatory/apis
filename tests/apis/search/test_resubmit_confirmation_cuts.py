@@ -1,4 +1,4 @@
-"""A transport cut that drops a posted group must reach the caller and the part memo."""
+"""A transport cut that drops a posted group must reach the caller."""
 
 import logging
 from typing import cast
@@ -17,7 +17,6 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from search.engine.events import DoneEvent
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.support._harness import offline_events
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
 from tests.apis.search.test_resubmit_entity_groups import (
@@ -107,14 +106,9 @@ def test_confirmation_cut_reaches_done(monkeypatch, read, posted, parts, stream)
         return original(dcids, **kwargs)
 
     monkeypatch.setattr(graph, method, cut)
-    memo = PartMemo()
     events = offline_events(
         ResolveRequest(input=DatasetResubmitInput(entries=entries)),
         graph=graph,
-        part_memo=memo,
         stream_slot_options=stream,
     )
     assert [event.degraded_leg for event in events if isinstance(event, DoneEvent)] == [True]
-    assert memo.stats()["misses"] == parts
-    # Another group can finish and enter the memo before its sibling is cut.
-    assert memo.stats()["entries"] <= (parts - 1 if posted == "group" else 0)

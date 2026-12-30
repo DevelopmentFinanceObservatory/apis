@@ -43,8 +43,7 @@ Every holder keeps seven rules:
    ledger code (`ledger.ByteLedger`).
 7. Sending a rendered response body keeps its bytes reserved without counting a holder
    (`ledger.Reservation.hand_over`). A send uses only the body and stream bytes
-   and performs no store, record or graph reads. Each message can wait at most
-   `derived_send_stall_seconds`. A release swap cuts the send off at once (`doors.derived`).
+   and performs no store, record or graph reads.
 
 Rule 3 has these exceptions, and no others:
 

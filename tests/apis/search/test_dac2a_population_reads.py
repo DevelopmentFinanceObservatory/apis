@@ -1,7 +1,6 @@
 """Search reads a role a DAC2a composite binds to its bilateral population as the open role
 the caller posted, within the population's members: at the resubmit door's role-scope
-discovery and whole totals, in each component's preview, in the part memo key, and at the
-options door. A posted identity binding the composite to an agency or the total spanning
+discovery and whole totals, in each component's preview, and at the options door. A posted identity binding the composite to an agency or the total spanning
 both sides refuses, naming the dataset whose total ODA reads it. Search's SDMX reads key a
 population filter (`dfo_data_tools.datacommons.sdmx.query.Among`) by its members.
 
@@ -39,17 +38,14 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
-from dfo_apis.search.runtime.answer_profile import AnswerProfile
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.code_index.model.composites import (
     PopulationUnavailable,
     UnclassifiedDestinations,
-    destination_population,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.entry import dataset_entries
@@ -58,7 +54,6 @@ from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
 from search.engine.region import composite_answer
 from search.engine.region.observations.bulk_pair_reads import _bound_key
-from search.engine.response_cache_keys import part_memo_key
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
@@ -170,35 +165,6 @@ def test_a_composite_posted_with_a_destination_off_its_side_refuses(
     assert error.cause is not None
     assert (error.cause.code, error.cause.entities) == ("multilateral_destination", [destination])
     assert [alternative.ref for alternative in error.alternatives or ()] == [DAC2A]
-
-
-def test_a_population_read_and_a_named_list_of_its_members_key_apart() -> None:
-    population = destination_population(get_index(), DAC2A)
-    identity = BaseIdentity.model_validate(
-        base_identity(DAC2A).model_dump(exclude_none=True)
-        | {"entities": {"origin": ["country/FRA"], "destination": list(population.members)}}
-        | {"open_roles": []}
-    )
-
-    def key(payload: ResubmitIdentityPayload) -> str:
-        return part_memo_key(
-            payload=payload,
-            engine_flags={},
-            build_commit="b",
-            graph_generation="g",
-            coverage_stamp="c",
-            conversion_catalogue=None,
-            origin_catalogue="o",
-            un_system_enabled=False,
-            today="2026-11-15",
-            profile=AnswerProfile(),
-            identity_version="spec1",
-        )
-
-    named = ResubmitIdentityPayload(identity=identity)
-    within = ResubmitIdentityPayload(identity=identity, populations={"destination": population})
-
-    assert key(within) != key(named)
 
 
 @pytest.mark.parametrize("provenance", _COMPOSITES)

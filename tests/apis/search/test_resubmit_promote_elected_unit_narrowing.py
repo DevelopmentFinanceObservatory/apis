@@ -56,9 +56,8 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import promote_ground
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.promote_relaunch import bind_relaunches
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult, without_relaunches
+from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
@@ -487,26 +486,6 @@ def test_a_resubmit_previews_the_same_streamed_and_buffered():
     assert embedded is not None
     assert [axis.property for axis in embedded.series[0].axes] == [_PROP]
     assert event.observations == embedded
-
-
-def test_a_part_memo_hit_previews_as_the_miss_does():
-    """A region the part memo stores holds its `PreviewRead` and no closure, and a hit
-    rebinds it over the request it serves (`bind_relaunches`), so its streamed preview
-    equals the miss's."""
-    request = conversion_resubmit(stream_observations=True, currency="GBP", rates=_GBP_RATES)
-    miss = request.resolve()
-    stored = without_relaunches(miss)
-    assert stored.observations_relaunch is None
-    assert stored.preview_read == miss.preview_read is not None
-    hit = bind_relaunches(
-        stored,
-        identity_version="spec1",
-        graph=request.graph,
-        sdmx=request.sdmx,
-        coverage=request.coverage,
-        options=request.options,
-    )
-    assert _run_relaunch(hit) == _run_relaunch(miss)
 
 
 def test_facet_refusal_receives_the_served_members_elected_units():

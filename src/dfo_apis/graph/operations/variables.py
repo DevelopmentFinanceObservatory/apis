@@ -58,8 +58,7 @@ on a request, checks for a new build at most once every 300 s
 The build also groups the rows by origin group, dataset and source. A filtered list starts
 from the smallest group a filter names, and the `SELECTIONS_KEPT` lists specified most
 recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
-gzip-encoded on a worker thread, so the event loop only sends it. A page includes
-`VARIABLES_PAGE_DEFAULT` items unless `limit` asks for up to `VARIABLES_PAGE_MAX`, in dcid
+gzip-encoded on a worker thread, so the event loop only sends it. A page lists its items in dcid
 order. `listing` names the listing each page read. It is the table digest of its build
 (`Variables.digest`), the sha256 hex the table route's `ETag` names, which covers the rows and
 the table's `sources_held`, `datasets_held`, `origins_served` and `built_from`. Two instances
@@ -77,7 +76,7 @@ being part of the build key. `complete` is true when the page ends a whole list,
 the list's length, `null` where the list is partial.
 
 The door refuses 400 `request_invalid` at `/origin` for an origin outside the three groups, at
-`/limit` for a limit that is no whole number from 1 to `VARIABLES_PAGE_MAX` (it accepts what a
+`/limit` for a limit that is no whole number in range (it accepts what a
 declared `int` query parameter accepts, `page_limit`), at `/cursor` for a cursor that does not
 decode or was issued under other filters or another listing, and at `/dataset` for a member
 provenance of a Dataset or a source-index entry that is no Dataset ref, naming the Dataset
@@ -124,8 +123,6 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from pydantic import ConfigDict, Field
-
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
 from dfo_apis.graph.operations.members import (
     ListRequestInvalid,
@@ -142,69 +139,18 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,
     VariableRow,
-    provenance_ref,
     variable_rows,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
-from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
-from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 logger = logging.getLogger(__name__)
 
-VARIABLES_PAGE_MAX = 5000
-VARIABLES_PAGE_DEFAULT = 1000
 
 _TABLE_CACHE = "public, max-age=60"
-_ORIGIN_NOT_SERVED = "origin_not_served"
 _LABELS_NOT_HELD = "labels_not_held"
 SELECTIONS_KEPT = 64
 _BUILDS_KEPT = 2
-
-
-class VariableItem(ResponseModel):
-    """One StatVar Search serves."""
-
-    model_config = ConfigDict(title="GraphVariableItem")
-
-    ref: str = Field(description="the StatVar's dcid")
-    label: str | None = Field(
-        description="the StatVar's name; null where its owner holds none or no table holds it"
-    )
-    origins: list[OriginGroup] = Field(description="the origin groups serving the StatVar")
-    datasets: list[str] = Field(
-        description="the Dataset refs holding the StatVar, each a value `dataset` takes"
-    )
-    sources: list[str] = Field(
-        description="the sources listing any of the StatVar's datasets, each a value `source` takes"
-    )
-
-
-class VariablesPage(ResponseModel):
-    """One page of `GET /api/graph/variables`."""
-
-    model_config = ConfigDict(title="GraphVariablesPage")
-
-    items: list[VariableItem]
-    next_cursor: str | None = Field(
-        description="the cursor for the next page; null when this page ends the list"
-    )
-    complete: bool = Field(description="whether the walk reached the end of a whole list")
-    total: int | None = Field(description="the list's length; null where the list is partial")
-    gaps: list[str] = Field(description="the code of each way the list or its labels fall short")
-    built_from: dict[VariablesBuiltFrom, str] = Field(
-        description="the build of each table the list read"
-    )
-    origins_served: list[OriginGroup] = Field(
-        description="the origin groups the deployment serves, as the Parquet table names them"
-    )
-    listing: str = Field(
-        description=(
-            "the sha256 hex digest of the table this page's rows come from, the digest the "
-            "Parquet table's `ETag` names for the same build. The cursor is bound to it, so a "
-            "walk reads one listing"
-        )
-    )
 
 
 class VariablesNotServed(Exception):
@@ -425,7 +371,7 @@ def build(bound: _Bound) -> Variables:
         built_from=bound.built_from,
         gaps=gaps,
         origins_served=origins_served,
-        # The refs `_check_filters` accepts, from the sets in `Variables`.
+        # The refs the filters accept, from the sets in `Variables`.
         sources_held=sources,
         datasets_held=refs,
     )
@@ -687,34 +633,6 @@ def _origin(value: str | None) -> OriginGroup | None:
     raise ListRequestInvalid("/origin", f"origin must be one of {', '.join(ORIGIN_GROUPS)}")
 
 
-def _check_filters(
-    bound: _Bound, variables: Variables, source: str | None, dataset: str | None
-) -> None:
-    """Refuse a `source` the source index does not list with 404. Refuse a `dataset` that is no
-    Dataset ref with 400 naming the ref listing its variables, for a source-index entry with
-    some members of a declared dataset and not all, and for a member provenance of a ref. Refuse
-    anything else with 404."""
-    if source is not None and source not in variables.sources:
-        raise FilterNotHeld("/source", source)
-    if dataset is None or dataset in variables.refs:
-        return
-    if (declared := variables.split_entries.get(dataset)) is not None:
-        raise ListRequestInvalid(
-            "/dataset",
-            f"{dataset!r} holds some members of {declared!r} and not all; its variables are "
-            "listed under it",
-        )
-    row = bound.catalogue.provenance(dataset)
-    if (
-        row is not None
-        and (ref := provenance_ref(row, bound.index, variables.split_entries)) != dataset
-    ):
-        raise ListRequestInvalid(
-            "/dataset", f"{dataset!r} is a member of {ref!r}; its variables are listed under it"
-        )
-    raise FilterNotHeld("/dataset", dataset)
-
-
 def _position(token: str | None, binding: cursor.Binding) -> cursor.Position | None:
     """The position the cursor `token` names under `binding`. Refuses at `/cursor` a cursor that
     does not decode or was issued under other filters or another listing."""
@@ -742,49 +660,6 @@ def variable_page(
         last = page[-1].ref
         next_cursor = cursor.encode(binding, cursor.Position(key=last, dcid=last))
     return page, next_cursor
-
-
-def _page_json(
-    variables: Variables,
-    filters: _Filters,
-    *,
-    binding: cursor.Binding,
-    after: cursor.Position | None,
-    limit: int,
-    built_from: dict[VariablesBuiltFrom, str],
-    accept_encoding: str,
-) -> EncodedJSON:
-    """The page body of `VariablesPage`'s shape as plain JSON, encoded and gzip-encoded for
-    `accept_encoding`. Runs on a worker thread, since it may scan every row and the body of
-    5,000 items is about 2 MB."""
-    origin = filters[0]
-    if origin is None or origin in variables.origins_served:
-        selection = variables.select(filters)
-    else:
-        # The build's gaps first, then the filter's, as a filtered selection includes them.
-        gaps = tuple(dict.fromkeys((*variables.gaps, _ORIGIN_NOT_SERVED)))
-        selection = _Selection(rows=(), gaps=gaps, whole=False)
-    rows, next_cursor = variable_page(selection.rows, binding, after, limit)
-    payload = {
-        "items": [
-            {
-                "ref": row.ref,
-                "label": row.label,
-                "origins": list(row.origins),
-                "datasets": list(row.datasets),
-                "sources": list(row.sources),
-            }
-            for row in rows
-        ],
-        "next_cursor": next_cursor,
-        "complete": next_cursor is None and selection.whole,
-        "total": len(selection.rows) if selection.whole else None,
-        "gaps": list(selection.gaps),
-        "built_from": built_from,
-        "origins_served": list(variables.origins_served),
-        "listing": variables.digest,
-    }
-    return encode_json(payload, accept_encoding=accept_encoding)
 
 
 def variables_failure(
