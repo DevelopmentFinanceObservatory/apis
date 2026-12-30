@@ -1820,6 +1820,23 @@ def last_refused_job(
     )
 
 
+def failed_lately(
+    tx: Transaction, *, dataset: str, mode: str, build_rule: str, within: timedelta
+) -> bool:
+    """Whether the last build of the key failed, less than `within` ago."""
+    row = tx.fetch_one(
+        "SELECT state = 'failed' AND updated_at >= now() - make_interval(secs => %s) AS lately "
+        "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s "
+        "ORDER BY created_at DESC LIMIT 1",
+        (
+            within.total_seconds(),
+            dataset,
+            job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
+        ),
+    )
+    return row is not None and bool(row["lately"])
+
+
 def _lock_backlog(tx: Transaction) -> None:
     """Takes v1's backlog lock to the end of the transaction. A second take in one transaction
     returns at once."""
