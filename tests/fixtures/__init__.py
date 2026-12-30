@@ -155,8 +155,8 @@ current year (2026) in recording and replay."""
 
 class PinnedDatetime(datetime):
     """`datetime` whose `now` is noon UTC on `PINNED_DATE`. Patched over
-    `dfo_apis.search.runtime.durable_memo.datetime`, it pins the day a search read outside a
-    request reads (`durable_memo.today`)."""
+    `dfo_apis.search.runtime.request_clock.datetime`, it pins the day a search read outside a
+    request reads (`request_clock.today`)."""
 
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> PinnedDatetime:
@@ -165,7 +165,7 @@ class PinnedDatetime(datetime):
 
 def datetime_on(day: date) -> type[datetime]:
     """`datetime` whose `now` is noon UTC on `day`, to patch over
-    `dfo_apis.search.runtime.durable_memo.datetime`."""
+    `dfo_apis.search.runtime.request_clock.datetime`."""
 
     class On(datetime):
         @classmethod

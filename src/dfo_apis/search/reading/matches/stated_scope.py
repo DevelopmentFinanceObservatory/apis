@@ -58,7 +58,7 @@ from dfo_apis.search.reading.words.function_words import NEGATION_CUE
 from dfo_apis.search.reading.words.negation import occurrence_negated
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.reading.words.time_bind import fold_accents, scan_named_years
-from dfo_apis.search.runtime import durable_memo
+from dfo_apis.search.runtime import request_clock
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id, provider_option_id
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
@@ -199,7 +199,7 @@ def read_stated_scope(text: str, *, current_year: int | None = None) -> StatedSc
     states (see the module docstring). `current_year` resolves "last year" and its kin and
     is the UTC year when omitted."""
     if current_year is None:
-        current_year = durable_memo.today().year
+        current_year = request_clock.today().year
     stated: dict[ScopeAxis, list[_Stated] | None] = {
         "measure_basis": _basis_stated(text),
         "provider": _provider_stated(text),

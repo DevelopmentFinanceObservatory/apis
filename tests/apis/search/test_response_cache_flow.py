@@ -136,7 +136,6 @@ def make_scope(
         coverage=coverage,
         trailing=trailing,
         skills_index_incomplete=False,
-        mixer_verified=True,
     )
 
 
