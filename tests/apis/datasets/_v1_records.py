@@ -137,7 +137,7 @@ def record_build(
             requests=requests,
             deps=dataclasses.replace(serve_deps(deps), head_store=deps.head_store),
             trigger=trigger,
-            read_at=deps.version_writer.refuse_blocked(stored.spec_id),
+            start=deps.version_writer.refuse_blocked(stored.spec_id),
             trace_id=trace_id,
             expected_head=deps.head_store.read_head(stored.spec_id),
             coverage_stamp=snapshot.stamp,
