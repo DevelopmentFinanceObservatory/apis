@@ -182,8 +182,8 @@ class NoDataOption(StrictModel):
     )
     data_query: ParsedInput = Field(
         description=(
-            "a one-part parsed input settling this choice only. Post it unchanged as the "
-            "input of /api/search/resolve; its one part is a dataset_resubmit parsed "
+            "a one-part parsed input settling this choice only, a complete "
+            "`ResolveRequest.input`. Its one part is a dataset_resubmit parsed "
             "entry's part. A second ambiguous wording refuses again. Whether data exists "
             "for it is not checked"
         )

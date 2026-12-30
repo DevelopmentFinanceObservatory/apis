@@ -1359,8 +1359,7 @@ class ResubmitCandidatesEntry(StrictModel):
             "the competing candidates to re-materialise, in posted order, always -- "
             "the rebuilt CandidateSet.specs preserves this exact order. Refused "
             "request_invalid, at the engine rather than here, when the posted "
-            "count exceeds this deployment's own ceiling -- readable in advance as "
-            "caps.max_candidates from GET /api/search/capabilities"
+            "count exceeds this deployment's own ceiling (SEARCH_MAX_CANDIDATES)"
         ),
     )
     excluded_sources: list[str] = Field(

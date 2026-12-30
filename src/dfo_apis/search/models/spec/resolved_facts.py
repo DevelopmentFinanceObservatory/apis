@@ -96,8 +96,7 @@ class ResolvedFacet(StrictModel):
     documentation: str | None = Field(
         default=None,
         description=(
-            "provenance axis only, alongside ref: the Graph API route of the provenance's "
-            "document, GET /api/graph/documentation/{dcid}"
+            "provenance axis only, alongside ref: the link of the provenance's documentation"
         ),
     )
     account: FlowAccount | None = Field(

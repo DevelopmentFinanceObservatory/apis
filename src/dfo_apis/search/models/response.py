@@ -200,7 +200,7 @@ class PartSource(StrictModel):
         default=None,
         exclude_if=is_none,
         description=(
-            "the complete input of /api/search/resolve that answers the response with this "
+            "the complete `ResolveRequest.input` that answers the response with this "
             "part from this source: one dataset_resubmit entry per response part, in part "
             "order. This part posts as an identity entry carrying `origin`, so the part it "
             "rebuilds offers the same rows; the origin's own row posts the origin's identity, "
@@ -791,8 +791,8 @@ class Scope(StrictModel):
         description=(
             "the data sources the question named, in query order, each the origin "
             "catalogue's publishing Source, Dataset or provenance its words name: "
-            "'Kenya Census' in 'Kenya Census data'. GET /api/graph/documentation/{ref} "
-            "serves a Dataset's or provenance's document. Absent when the question "
+            "'Kenya Census' in 'Kenya Census data'. GET /v2/graph/node/detail?id={ref} "
+            "serves a Dataset's or provenance's documentation. Absent when the question "
             "named none"
         ),
     )
