@@ -821,8 +821,10 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
             and v2_components.can_replace_withdrawn_slot(mapped["cause"])
             and (
                 prior_revision < legacy.revision
-                or prior_revision == legacy.revision
-                and not v2_components.page_has_revision(tx, legacy.old_id, legacy.revision)
+                or (
+                    prior_revision == legacy.revision
+                    and not v2_components.page_has_revision(tx, legacy.old_id, legacy.revision)
+                )
             )
         )
         if (

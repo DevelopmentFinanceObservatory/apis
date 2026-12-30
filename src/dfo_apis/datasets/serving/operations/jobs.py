@@ -1830,11 +1830,11 @@ def failed_lately(
     within: timedelta,
     longest: timedelta,
 ) -> bool:
-    """Whether the last build of the key that no caller asked for failed, less than `within` ago.
+    """Whether the last build of the key whose job names no caller failed, less than `within` ago.
     Each earlier such failure in a row doubles the time, up to `longest`, and any build that did
-    not fail starts the count again. A caller's failed builds are not counted, since callers can
-    ask many times in one outage, nor is a job that a queue cap stopped, which says nothing about
-    the build."""
+    not fail starts the count again. A failed build that names a caller is not counted, since
+    callers can ask many times in one outage, nor is a job that a queue cap stopped, which says
+    nothing about the build."""
     row = tx.fetch_one(
         """
         WITH build AS (

@@ -1879,6 +1879,46 @@ def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_withdrawn_slot_is_replaced_only_until_its_page_is_stored(
+    presentation, store, copies, monkeypatch
+):
+    """The slot had moved to a version that a takedown withdrew, so its replacement draws the
+    version that the slot was made on."""
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live", owner=None)
+    with _stopping_at_the_page(monkeypatch):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+
+    def withdraw_slot():
+        slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+        assert slot
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=slot,
+            cause=f"takedown:{_OTHER}",
+            by="operator",
+        )
+        return slot
+
+    stopped = withdraw_slot()
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    replacement = withdraw_slot()
+    assert replacement != stopped
+    assert writer_fixtures._component(presentation, replacement)["drawn_on"] == _DERIVED
+
+    # The page shows the replacement, so a later run on the same revision leaves it closed.
+    assert mapping.reconcile_owners(presentation, {"liveOneA": "account"}) == 1
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT comp_id FROM presentation.v2_component_map WHERE old_id = 'liveOneA:1'"
+        ) == {"comp_id": replacement}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_a_pending_slot_write_of_a_stopped_run_is_not_stored_for_a_later_drawing(
     presentation, store, copies, monkeypatch
 ):

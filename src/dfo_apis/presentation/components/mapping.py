@@ -573,6 +573,8 @@ class _Source:
     off_page: bool = False
     """Whether it is a slot whose component no page shows, left by a move that stopped before it
     stored the page. V1 can have refreshed since, so it is compared and stored again."""
+    replaces: str | None = None
+    """The withdrawn component of a slot that gets a new one."""
 
     @property
     def mapped_revision(self) -> int:
@@ -939,7 +941,7 @@ class _Mapper:
             and (revision > source.mapped_revision or not self.page_has(old_slot, revision))
             and (frame is None or self.available({self.followed(frame).version_id}))
         ):
-            return _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
+            return replace(source, current=None, replaces=source.mapped_id)
         if (
             source.current is not None
             and source.current["authority"] == "v1"
@@ -1562,6 +1564,8 @@ class _Mapper:
                     source.deleted_at.isoformat() if source.deleted_at else None,
                     # A run that stopped can leave a pending write that draws an earlier version.
                     drawn,
+                    # A replacement can draw the version that the withdrawn component was made on.
+                    *([source.replaces] if source.replaces else []),
                 ],
                 separators=(",", ":"),
             ),
