@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -32,8 +35,14 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, attempt_names, write_version_files
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
+from dfo_apis.stores.artifacts.named import (
+    GcsNamedObjects,
+    ObjectMissing,
+    ObjectNameTaken,
+    ObjectSink,
+)
 from dfo_apis.stores.database.version_id import base_version_id
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -43,7 +52,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
-from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.materialise.vocabulary.window import RecordedRead, RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
@@ -99,6 +108,170 @@ class TestVersionId:
     def test_a_malformed_input_is_refused(self, dataset, digest):
         with pytest.raises(ValueError):
             base_version_id(dataset_id=dataset, rows_sha256=digest)
+
+
+class _HookedSends:
+    """`GcsNamedObjects` that calls `on_send` with a file's name as its sink closes, before the
+    object is stored."""
+
+    def __init__(self, client: FakeGCSClient, on_send: Callable[[str], object]) -> None:
+        self._inner = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+        self._on_send = on_send
+
+    @property
+    def bucket(self) -> str:
+        return self._inner.bucket
+
+    @contextmanager
+    def create(
+        self, object_name: str, *, grant: WriteGrant, content_type: str
+    ) -> Generator[ObjectSink]:
+        with self._inner.create(object_name, grant=grant, content_type=content_type) as sink:
+            yield sink
+            self._on_send(object_name.rsplit("/", 1)[1])
+
+
+_ATTEMPT_NAMES = attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=1)
+_TAKEN = ObjectNameTaken(bucket="working", object_name="codes.json")
+
+
+def _write_attempt(objects, chunks=None, progress=None):
+    return write_version_files(
+        chunks or frame_chunks_of(_COLUMNS, [_ROWS]),
+        version_id="cv_" + "a" * 32,
+        job_id="job_1",
+        attempt=1,
+        objects=objects,
+        grant=grant_for(objects, *_ATTEMPT_NAMES),
+        enrichment=CsvEnrichment(fields={}, code_index=get_index()),
+        progress=progress,
+    )
+
+
+class TestSends:
+    def test_the_four_files_are_sent_at_the_same_time(self):
+        client = FakeGCSClient()
+        # Each send waits for the other three, so sends in turn break the barrier.
+        all_sending = threading.Barrier(4, timeout=5)
+
+        files = _write_attempt(_HookedSends(client, lambda _name: all_sending.wait()))
+
+        assert set(client.bucket("working").objects) == {f.object_name for f in files.values()}
+
+    def test_a_file_is_sent_while_a_later_one_is_encoded(self):
+        client = FakeGCSClient()
+        sending = threading.Event()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def last_waits_for_a_send():
+            nonlocal encoded
+            encoded += 1
+            if encoded == 4:
+                assert sending.wait(1)
+            return chunks()
+
+        _write_attempt(_HookedSends(client, lambda _name: sending.set()), last_waits_for_a_send)
+
+    @pytest.mark.parametrize(
+        ("codes_error", "raised"),
+        [
+            pytest.param(RuntimeError("codes.json"), "data.parquet", id="first-in-file-order"),
+            pytest.param(_TAKEN, "codes.json", id="a-taken-name-first"),
+        ],
+    )
+    def test_every_failed_send_is_logged_and_one_raised_once_every_send_ended(
+        self, caplog, codes_error, raised
+    ):
+        client = FakeGCSClient()
+        codes_failed, data_failed = threading.Event(), threading.Event()
+
+        def on_send(name: str) -> None:
+            if name == "codes.json":
+                codes_failed.set()
+                raise codes_error
+            if name == "data.parquet":
+                assert codes_failed.wait(5)
+                data_failed.set()
+                raise RuntimeError(name)
+            if name == "data.csv":
+                assert data_failed.wait(5)
+
+        with pytest.raises(RuntimeError, match=re.escape(raised)):
+            _write_attempt(_HookedSends(client, on_send))
+
+        stored = {name.rsplit("/", 1)[1] for name in client.bucket("working").objects}
+        assert stored == {"canonical.parquet", "data.csv"}
+        assert [name in caplog.text for name in _ATTEMPT_NAMES] == [False, True, False, True]
+
+    @pytest.mark.parametrize(
+        ("send_error", "raised"),
+        [
+            pytest.param(None, ValueError, id="sent"),
+            pytest.param(RuntimeError("503"), ValueError, id="failed"),
+            pytest.param(_TAKEN, ObjectNameTaken, id="taken"),
+        ],
+    )
+    def test_a_failure_to_encode_waits_for_the_send_that_started(self, caplog, send_error, raised):
+        client = FakeGCSClient()
+        encoding_failed = threading.Event()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def second_fails():
+            nonlocal encoded
+            encoded += 1
+            if encoded == 2:
+                encoding_failed.set()
+                raise ValueError("a row the writer refuses")
+            return chunks()
+
+        def on_send(_name: str) -> None:
+            assert encoding_failed.wait(5)
+            time.sleep(0.05)  # a write that does not wait raises before the object is stored
+            if send_error is not None:
+                raise send_error
+
+        with pytest.raises(raised):
+            _write_attempt(_HookedSends(client, on_send), second_fails)
+
+        canonical, named, *_ = _ATTEMPT_NAMES
+        assert set(client.bucket("working").objects) == ({canonical} if not send_error else set())
+        assert (canonical in caplog.text, named in caplog.text) == (send_error is not None, True)
+
+    @pytest.mark.parametrize(
+        ("cancelled_in_file", "send_error", "raised"),
+        [
+            pytest.param(2, None, MaterialisationCancelled, id="second-file"),
+            pytest.param(4, None, MaterialisationCancelled, id="last-file"),
+            pytest.param(2, _TAKEN, ObjectNameTaken, id="taken"),
+        ],
+    )
+    def test_a_cancelled_progress_sends_no_file_after_the_ones_encoded(
+        self, cancelled_in_file, send_error, raised
+    ):
+        client = FakeGCSClient()
+        progress = RowProgress()
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS])
+        encoded = 0
+
+        def cancelling():
+            nonlocal encoded
+            encoded += 1
+            if encoded == cancelled_in_file:
+                progress.cancel()
+            return chunks()
+
+        def on_send(_name: str) -> None:
+            if send_error is not None:
+                raise send_error
+
+        with pytest.raises(raised):
+            _write_attempt(_HookedSends(client, on_send), cancelling, progress)
+
+        assert encoded == cancelled_in_file
+        stored = {*_ATTEMPT_NAMES[: cancelled_in_file - 1]} if send_error is None else set()
+        assert set(client.bucket("working").objects) == stored
 
 
 class TestFiles:

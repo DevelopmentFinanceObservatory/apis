@@ -10,6 +10,7 @@ import logging
 import zipfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from urllib.parse import quote
 
 import frictionless
 import pytest
@@ -282,7 +283,9 @@ def test_a_crs_bundle_validates_and_names_every_code_column_and_link(tmp_path):
         "version": f"https://site.example/api/datasets/{_CRS_SPEC_ID}/{_CRS_VERSION}",
         "latest": f"https://site.example/api/datasets/{_CRS_SPEC_ID}",
         "site": f"https://site.example/data?spec={_CRS_SPEC_ID}&v={_CRS_VERSION}",
-        "documentation": {_CRS: f"https://site.example/api/graph/documentation/{_CRS}"},
+        "documentation": {
+            _CRS: f"https://site.example/v2/graph/node/detail?id={quote(_CRS, safe='')}"
+        },
     }
     assert descriptor["licenses"] == [
         {

@@ -105,8 +105,8 @@ def _mounted_app(monkeypatch, *, admission: str):
     reads: list[str] = []
     fail_file = set()
 
-    def read_rows(tier, name):
-        assert name == "parquet"
+    def read_rows(tier, name, size):
+        assert (name, size) == ("parquet", len(fixture))
         reads.append(name)
         return nullcontext(BytesIO(fixture))
 

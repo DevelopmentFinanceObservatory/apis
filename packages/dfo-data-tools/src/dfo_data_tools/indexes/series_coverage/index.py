@@ -69,7 +69,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
     series_holding,
     window_words,
     year_bounds,
-    year_counts_from_masks,
+    year_counts_by_group,
     year_only_words,
     years_of,
 )
@@ -608,18 +608,21 @@ class CoverageIndex:
     def series_counts(
         self,
         *,
-        variable: str,
+        variables: Sequence[str],
         bound: BoundRoles = _NO_BINDING,
         first_year: int | None = None,
         last_year: int | None = None,
-    ) -> dict[str, int]:
-        """How many observation groups for `variable` each facet has under `bound` with data inside `[first_year, last_year]`: one observation group per provider-recipient pair. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`dfo_data_tools.materialise.facets.facets.rank_candidates`)."""
+    ) -> dict[str, dict[str, int]]:
+        """How many observation groups each facet of each of `variables` has under `bound` with data inside `[first_year, last_year]`, read in one pass: one observation group per provider-recipient pair, and `{}` for a variable with none. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`dfo_data_tools.materialise.facets.facets.rank_candidates`)."""
         rows = self._filtered(
-            variables=[variable], bound=bound, first_year=first_year, last_year=last_year
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
-        counts: dict[str, int] = {}
-        for facet_id in key_values(rows[FACET_COLUMN]):
-            counts[facet_id] = counts.get(facet_id, 0) + 1
+        counts: dict[str, dict[str, int]] = {variable: {} for variable in variables}
+        for variable, facet_id in zip(
+            key_values(rows[VARIABLE_COLUMN]), key_values(rows[FACET_COLUMN]), strict=True
+        ):
+            by_facet = counts[variable]
+            by_facet[facet_id] = by_facet.get(facet_id, 0) + 1
         return counts
 
     def union_series_count(
@@ -690,28 +693,39 @@ class CoverageIndex:
         """`rows` grouped by variable, then `role_columns`, then facet, each group's masks
         summed into one `FacetCoverage`, keyed by its variable and role dcids, with the
         earliest of its rows' last years as the end of its first observation group to end."""
-        # A tuple preserves each aggregate function's `Literal` type for
-        # pyarrow-stubs.
-        grouped = rows.group_by([VARIABLE_COLUMN, *role_columns, FACET_COLUMN]).aggregate(
+        keys = [VARIABLE_COLUMN, *role_columns, FACET_COLUMN]
+        masks = self._horizon.mask_columns
+        # The rows of a group share few mask patterns, so their years are counted once for
+        # each pattern and weighted by its rows.
+        patterns = rows.group_by([*keys, *masks]).aggregate(
+            (([], "count_all"), (LAST_YEAR_COLUMN, "min"))
+        )
+        # One thread keeps each group's lists in one order.
+        grouped = patterns.group_by(keys, use_threads=False).aggregate(
             (
-                *((name, "list") for name in self._horizon.mask_columns),
-                (LAST_YEAR_COLUMN, "min"),
+                *((name, "list") for name in masks),
+                ("count_all", "list"),
+                (f"{LAST_YEAR_COLUMN}_min", "min"),
             )
         )
         # Arrow stubs mark `to_pylist()` values nullable. Writers populate
         # every non-nullable `YearHorizon.schema` field, as these casts record.
         key_columns = [key_values(grouped[column]) for column in (VARIABLE_COLUMN, *role_columns)]
         facets_col = key_values(grouped[FACET_COLUMN])
-        words_by_column = [
-            cast("list[list[int]]", grouped[f"{name}_list"].to_pylist())
-            for name in self._horizon.mask_columns
-        ]
-        series_ends = int_values(grouped[f"{LAST_YEAR_COLUMN}_min"])
+        *words, pattern_rows = (
+            cast("pa.ListArray", grouped[f"{name}_list"].combine_chunks())
+            for name in (*masks, "count_all")
+        )
+        lengths = pattern_rows.value_lengths().to_numpy()
+        counts = year_counts_by_group(
+            [listed.flatten().to_numpy() for listed in words],
+            rows=pattern_rows.flatten().to_numpy(),
+            starts=np.cumsum(lengths) - lengths,
+            horizon=self._horizon,
+        )
+        series_ends = int_values(grouped[f"{LAST_YEAR_COLUMN}_min_min"])
         result: list[tuple[tuple[str, ...], FacetCoverage]] = []
-        for row, facet_id in enumerate(facets_col):
-            year_counts = year_counts_from_masks(
-                [words[row] for words in words_by_column], horizon=self._horizon
-            )
+        for row, (facet_id, year_counts) in enumerate(zip(facets_col, counts, strict=True)):
             result.append(
                 (
                     tuple(column[row] for column in key_columns),

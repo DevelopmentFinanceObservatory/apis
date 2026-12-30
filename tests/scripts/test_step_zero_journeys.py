@@ -411,3 +411,26 @@ def test_compare_refuses_a_workload_it_cannot_time(change):
     journeys._check_compare(workload, ("v2",), 2)
     with pytest.raises(ValueError):
         journeys._check_compare(workload | change, ("v2",), 2)
+
+
+def test_a_run_that_names_no_api_measures_v2(monkeypatch, tmp_path, capsys):
+    workload = tmp_path / "workload.json"
+    workload.write_text(json.dumps({"questions": ["q"], "datasets": []}))
+    workload.chmod(0o600)
+    legs = []
+
+    async def compare(*_args, **options):
+        legs.append(options["legs"])
+        return {}
+
+    monkeypatch.setattr(journeys, "compare", compare)
+    monkeypatch.setattr(journeys, "passed", lambda _report: True)
+    monkeypatch.setattr(journeys, "apis_auth", lambda: None)
+    monkeypatch.setattr(journeys.logging, "disable", lambda _level: None)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["", "--origin=http://127.0.0.1:8000", "--scenario=idle", f"--workload={workload}"],
+    )
+
+    assert asyncio.run(journeys.main()) == 0
+    assert legs == [("v2",)]

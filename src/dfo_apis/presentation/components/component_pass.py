@@ -437,7 +437,9 @@ def _native_rows(
                     saved_on=saved_on(
                         state,
                         datasets=deps.datasets,
-                        open_file=lambda tier, name: deps.reads[tier].open_reader(name),
+                        open_file=lambda tier, name, size: deps.reads[tier].open_reader(
+                            name, size=size
+                        ),
                         code_index=lambda: deps.definition.code_index if deps.definition else None,
                     ),
                 ).rows

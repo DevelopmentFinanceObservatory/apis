@@ -374,6 +374,9 @@ _SWAP_DEFERRED = (
     f"'swap_deferred_since', COALESCE(resume_state->'swap_deferred_since', to_jsonb({_NOW})))"
 )
 
+# The key of `resume_state` with what a refused build had read (`Job.refused`).
+_REFUSED = "refused"
+
 # Stands for `_CLOCK`'s parameter in a statement's parameter list.
 _STATEMENT_CLOCK = object()
 
@@ -444,7 +447,8 @@ class Job:
     (`record_inputs`). `options` is the JSON object the insert stored: for a build started for
     an anonymous caller, `guest_options`, and empty for any other. A later joiner of any tier
     leaves it as it is. `swap_deferrals` counts the deferrals for a release swap alone, and
-    `swap_deferred_since` is when the first of them was (`defer_job`). `read_at` is the store's clock at the statement that returned the
+    `swap_deferred_since` is when the first of them was (`defer_job`). `refused` is what a build had
+    read when it was refused (`builds.refused_reads.RefusedRead`). `read_at` is the store's clock at the statement that returned the
     row."""
 
     id: str
@@ -477,6 +481,7 @@ class Job:
     options: Mapping[str, object] = field(default_factory=dict, kw_only=True)
     swap_deferrals: int = field(default=0, kw_only=True)
     swap_deferred_since: datetime | None = field(default=None, kw_only=True)
+    refused: Mapping[str, object] | None = field(default=None, kw_only=True)
     read_at: datetime = field(kw_only=True, compare=False)
 
     @property
@@ -544,6 +549,7 @@ def _job_from_row(row: Mapping[str, object]) -> Job:
         options=cast("Mapping[str, object] | None", row["options"]) or {},
         swap_deferrals=waits.get("swap_deferrals", 0),
         swap_deferred_since=None if since is None else datetime.fromisoformat(since),
+        refused=waits.get(_REFUSED),
     )
 
 
@@ -640,19 +646,23 @@ def fail_job(
     job_id: str,
     attempt: int,
     problem: Mapping[str, object],
+    refused: Mapping[str, object] | None = None,
     at: datetime | None = None,
 ) -> Job | None:
     """Fails a running job of this attempt with the problem body the synchronous call would
-    answer, inside the caller's transaction. Returns `None` when the attempt is stale or the
-    job left `running`. `at` replaces the database clock in tests."""
+    answer, inside the caller's transaction. `refused` is what the build had read, kept on the row
+    (`Job.refused`). Returns `None` when the attempt is stale or the job left `running`. `at`
+    replaces the database clock in tests."""
+    keep = ", resume_state = COALESCE(resume_state, '{}'::jsonb) || %s::jsonb" if refused else ""
     ended = _update(
         tx,
-        set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
+        set_sql=f"state = 'failed', problem = %s, refusal_code = %s, retryable = %s{keep}",
         where_sql="id = %s AND state = 'running' AND attempt_count = %s",
         params=(
             dict(problem),
             problem["code"],
             problem.get("action") == "retry",
+            *(({_REFUSED: dict(refused)},) if refused else ()),
             _STATEMENT_CLOCK,
             job_id,
             attempt,
@@ -1790,6 +1800,41 @@ def _joined_job(
         (_STATEMENT_CLOCK, *key),
         clock,
     )
+
+
+def last_refused_job(
+    tx: Transaction, *, dataset: str, mode: str, build_rule: str, within: timedelta
+) -> Job | None:
+    """The last build of the key that failed less than `within` ago and kept what it had read
+    (`Job.refused`)."""
+    fingerprint = job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule)
+    return _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
+        f"AND resume_state->'{_REFUSED}' IS NOT NULL "
+        f"AND updated_at >= {now_minus(within.total_seconds())} "
+        "ORDER BY updated_at DESC LIMIT 1",
+        (_STATEMENT_CLOCK, dataset, fingerprint),
+        None,
+    )
+
+
+def failed_lately(
+    tx: Transaction, *, dataset: str, mode: str, build_rule: str, within: timedelta
+) -> bool:
+    """Whether the last build of the key failed, less than `within` ago."""
+    row = tx.fetch_one(
+        "SELECT state = 'failed' AND updated_at >= now() - make_interval(secs => %s) AS lately "
+        "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s "
+        "ORDER BY created_at DESC LIMIT 1",
+        (
+            within.total_seconds(),
+            dataset,
+            job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
+        ),
+    )
+    return row is not None and bool(row["lately"])
 
 
 def _lock_backlog(tx: Transaction) -> None:

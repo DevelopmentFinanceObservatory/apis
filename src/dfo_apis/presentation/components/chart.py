@@ -12,7 +12,6 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from io import BytesIO
-from itertools import zip_longest
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import pyarrow.parquet as pq
@@ -37,7 +36,12 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
-from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
+from dfo_apis.presentation.components.saved_on import (
+    OriginalUnread,
+    SavedOn,
+    original_values,
+    with_values,
+)
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,
     ROW_ENVELOPE_BYTES,
@@ -50,7 +54,6 @@ from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRe
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
 from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,
-    dimension_columns,
     frame_continuation,
     hashable_cell,
 )
@@ -133,7 +136,7 @@ class ChartDrawing:
 @dataclass(slots=True)
 class _DecodedFrame:
     """What one page read keeps: the last frame drawn, and of each version its cards were made
-    on the values v1's rules compare (`_distinct_values`), or why its file cannot be read."""
+    on the values v1's rules compare (`original_values`), or why its file cannot be read."""
 
     version: Version | None = None
     frame: ResolvedFrame | None = None
@@ -378,7 +381,8 @@ def _original_frame(
     try:
         return _read_original(saved_on, drawn=drawn, enrichment=enrichment)
     except OriginalUnread:
-        if saved_on.settled:
+        # V1 draws the values that are left too, once its frame of a calculation is gone.
+        if saved_on.settled or saved_on.frame.spec_id.startswith("ops_"):
             return None
         raise
 
@@ -386,6 +390,8 @@ def _original_frame(
 def _read_original(
     saved_on: SavedOn, *, drawn: ResolvedFrame, enrichment: EnrichmentLookup | None
 ) -> ResolvedFrame:
+    if saved_on.values is not None:
+        return with_values(drawn, saved_on.values)
     version = saved_on.version()
     if version.version_id == drawn.frame_ref.content_version:
         return drawn
@@ -393,14 +399,13 @@ def _read_original(
     originals = cache.originals if cache is not None else {}
     if (found := originals.get(version.version_id)) is None:
         try:
-            found = _distinct_values(
-                _read_frame(
-                    BytesIO(saved_on.file_bytes(version)),
-                    version=version,
-                    datasets=saved_on.datasets,
-                    enrichment=enrichment,
-                )
+            read = _read_frame(
+                BytesIO(saved_on.file_bytes(version)),
+                version=version,
+                datasets=saved_on.datasets,
+                enrichment=enrichment,
             )
+            found = with_values(read, original_values(read))
         except OriginalUnread as exc:
             found = exc.why
         except MemoryError:
@@ -411,28 +416,6 @@ def _read_original(
     if isinstance(found, str):
         raise OriginalUnread(saved_on.frame, found)
     return found
-
-
-def _distinct_values(frame: ResolvedFrame) -> ResolvedFrame:
-    """`frame` with each dimension's distinct values, in row order, in place of its rows, and the
-    labels of those values. `StoredSelect` reads no more of the frame a card was made on."""
-    columns = cast("Sequence[str]", frame.frame["columns"])
-    rows = cast("Sequence[Sequence[object]]", frame.frame["rows"])
-    dimensions = dimension_columns(columns=columns)
-    held = [
-        dict.fromkeys(hashable_cell(row[at]) for row in rows if row[at] is not None)
-        for at in map(columns.index, dimensions)
-    ]
-    return replace(
-        frame,
-        frame={"columns": list(dimensions), "rows": list(zip_longest(*held))},
-        labels={
-            value: frame.labels[value]
-            for values in held
-            for value in values
-            if isinstance(value, str) and value in frame.labels
-        },
-    )
 
 
 def _read_frame(

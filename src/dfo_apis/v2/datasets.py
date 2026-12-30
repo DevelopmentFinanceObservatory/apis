@@ -105,7 +105,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -148,7 +148,6 @@ from dfo_apis.v2.builds import (
     serving_release,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.frame_timing import frame_timing
@@ -193,7 +192,7 @@ from dfo_apis.v2.versions import (
     version_unknown,
     wire_time,
 )
-from dfo_apis.v2.work import blocking, page_handler
+from dfo_apis.v2.work import blocking, page_handler, wait_slot
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -384,15 +383,6 @@ def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None
         return v2_versions.get_version(tx, version_id)
 
 
-def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextManager[bool]:
-    """The caller's open wait, in the wait class or the legacy waits, yielding whether one was
-    free."""
-    admission = current_classes()
-    if admission is None:
-        return runtime.waits.holding(caller.key)
-    return admission.waiting(caller.key, caller.tier)
-
-
 def _record_delivery_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
     """Use the already-resolved version's recorded counts and statistical variables."""
     event.content_version = version.version_id
@@ -485,7 +475,7 @@ def datasets_router(
             # The build of a request with no free wait goes to the worker.
             nonlocal held
             if not background and deadline is not None and time.monotonic() < deadline:
-                held = waiting.enter_context(_open_wait(runtime, caller))
+                held = waiting.enter_context(wait_slot(runtime.waits, caller))
             return deadline if held else None
 
         try:
@@ -523,11 +513,13 @@ def datasets_router(
                     # When admission and the dispatch end past the deadline, the route does
                     # not wait, and the job answers without `Preference-Applied`.
                     if time.monotonic() < deadline:
-                        job = await wait_for_job(runtime, job, deadline=deadline)
+                        run = outcome.inline
+                        ended = None if run is None else run.ended_event()
+                        job = await wait_for_job(runtime, job, deadline=deadline, ended=ended)
                         headers["Preference-Applied"] = f"wait={wait}"
                 elif not background and deadline is None:
                     # `wait=0` holds an open wait only to say it applied it.
-                    with _open_wait(runtime, caller) as admitted_wait:
+                    with wait_slot(runtime.waits, caller) as admitted_wait:
                         if admitted_wait:
                             headers["Preference-Applied"] = "wait=0"
             finally:
@@ -1009,6 +1001,7 @@ def _frame_view(
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
+    size = version.files["parquet"].bytes
     pages = (
         runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
     )
@@ -1020,7 +1013,7 @@ def _frame_view(
                     detail="Every frame reader is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.request_scope(), runtime.files.open(tier, name) as stream:
+            with runtime.request_scope(), runtime.files.open(tier, name, size=size) as stream:
                 return frame_view(
                     stream,
                     version=version,
@@ -1110,6 +1103,7 @@ def _json_rows(
     read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)
     tier, object_name = file_location(version, "data")
+    size = version.files["data"].bytes
     try:
         pages = (
             runtime.page_reads.holding()
@@ -1123,7 +1117,10 @@ def _json_rows(
                     detail="Every row-page read on this instance is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.request_scope(), runtime.files.open(tier, object_name) as source:
+            with (
+                runtime.request_scope(),
+                runtime.files.open(tier, object_name, size=size) as source,
+            ):
                 table, total = page_table(source, offset=offset, page_size=page_size)
                 rows = table.to_pylist()
     except ObjectMissing:

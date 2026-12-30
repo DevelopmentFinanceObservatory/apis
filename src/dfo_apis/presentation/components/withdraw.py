@@ -23,7 +23,8 @@ def release_withdrawal(
     datasets: DatasetStore,
     component_id: str,
 ) -> bool:
-    """Deliver an unacknowledged release and mark it delivered.
+    """Deliver an unacknowledged release and mark it delivered, after those of the slots of a
+    mapped share and of the items withdrawn with a page.
 
     A release that the request's deadline cuts stays unacknowledged for
     `recover_component_writes` to deliver.
@@ -45,26 +46,32 @@ def release_withdrawal(
                   )
                 ORDER BY 1
             ) AS shares, ARRAY(
-                SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent
+                SELECT slot.comp_id FROM presentation.v2_component_map parent
                 JOIN presentation.v2_component_map slot
                   ON slot.kind = 'slot' AND slot.authority = 'v1'
                   AND starts_with(slot.old_id, parent.old_id || ':')
                 JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id
                 WHERE parent.comp_id = w.component_id AND parent.kind = 'share'
-                  AND child.released_at IS NULL ORDER BY slot.comp_id
-            ) AS slots
+                  AND child.released_at IS NULL
+                UNION
+                SELECT shown.item_id FROM presentation.v2_page_item shown
+                JOIN presentation.component_withdrawal child ON child.component_id = shown.item_id
+                WHERE shown.page_id = w.component_id
+                  AND child.cause = %s AND child.released_at IS NULL
+                ORDER BY 1
+            ) AS members
             FROM presentation.component_withdrawal w
             WHERE w.component_id = %s AND w.released_at IS NULL
             """,
-            (component_id,),
+            (v2_components.PAGE_CAUSE, component_id),
         )
     if pending is None:
         return False
 
     for share_id in cast(list[str], pending["shares"]):
         release_share_slots(datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS)
-    for slot in cast(list[str], pending["slots"]):
-        release_withdrawal(presentation=presentation, datasets=datasets, component_id=slot)
+    for member in cast(list[str], pending["members"]):
+        release_withdrawal(presentation=presentation, datasets=datasets, component_id=member)
     component_retention.release_withdrawn(
         datasets,
         component_id=component_id,

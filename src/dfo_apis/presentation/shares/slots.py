@@ -521,11 +521,13 @@ def serve_slot(
     shown: ShownRevision,
     format: SlotFormat,
     bundle: bool,
+    linked: bool,
     deps: SharesDeps,
     named: NamedFrame | None = None,
 ) -> SlotData:
     """Serve slot `slot` of `share`, which shows `shown`, in `format`, as the export's bundle when `bundle` is set,
-    and record the frame served. `bundle` must be false for `json`. With `named`, which
+    and record the frame served. `bundle` must be false for `json`. `linked` is whether the
+    bundle links the card's `/v2` address. With `named`, which
     `named_frame` gave for the slot's card, serve the rows on its frame at its freshness and
     record nothing.
 
@@ -544,7 +546,9 @@ def serve_slot(
 
     def draw(on: FrameRef) -> ComponentExportFile:
         deps.check_frame(on)
-        return _export(card, frame=on, shown=shown, format=format, bundle=bundle, deps=deps)
+        return _export(
+            card, frame=on, shown=shown, format=format, bundle=bundle, linked=linked, deps=deps
+        )
 
     served = (
         serve_on_slot_frame(share=share, slot=slot, card=card, record=record, deps=deps, draw=draw)
@@ -778,6 +782,7 @@ def _export(
     shown: ShownRevision,
     format: SlotFormat,
     bundle: bool,
+    linked: bool,
     deps: SharesDeps,
 ) -> ComponentExportFile:
     """The card's export on `frame`, which is a target unless the card revision is stored on
@@ -794,6 +799,7 @@ def _export(
         target_frame=target,
         release_registry=deps.release_registry if target is not None else None,
         untitled=target is not None and shown.untitled_on(target),
+        linked=linked,
     )
 
 

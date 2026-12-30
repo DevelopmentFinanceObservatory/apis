@@ -45,6 +45,7 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import phase_rank_bind
+from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.v2.answer.conftest import RELEASE
@@ -113,10 +114,12 @@ def offline_app(
     *,
     cell: SearchDepsCell | None = None,
     response_cache: ResponseCache | None = None,
+    withdrawn: WithdrawnReader | None = None,
 ) -> Iterator[FastAPI]:
     """The `/v2` app over the offline fixtures, on the pinned day, with every route group but
     Graph and components, which no contract example reaches. Its Search dependencies are set in
-    `cell`, for a Search app that shares them, and keep answers in the caches given."""
+    `cell`, for a Search app that shares them, and keep answers in the caches given. `withdrawn`
+    has the withdrawn datasets and source rows its answers are compared with."""
     with ExitStack() as stack:
         stack.enter_context(_session())
         graph = FakeGraph()
@@ -133,6 +136,7 @@ def offline_app(
                 rate_cache=RateTableCache(),
                 skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
                 response_cache=response_cache,
+                withdrawn_datasets=withdrawn,
             ),
             request_scope=nullcontext,
         )

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from typing import Any, cast
 
 import pytest
 
@@ -25,7 +26,9 @@ from search.engine.artifact_checks import (
     index_drift_warning,
     pair_stale_warning,
 )
+from search.engine.envelope import now_ms
 from search.engine.events import ResponseEvent
+from search.engine.response_cache_keys import from_entry, to_entry
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     make_request,
@@ -205,6 +208,26 @@ def test_drift_on_a_served_variable_warns_naming_it_and_its_aspects(caplog):
     assert "catalogue-build" in warning.message
     (record,) = [r for r in caplog.records if r.name == "search.engine.artifact_checks"]
     assert record.getMessage().startswith("catalogue_index_drift ")
+
+
+def test_drift_is_checked_on_every_table_of_a_composite_when_it_is_computed():
+    """The members of a composite's Spec are of one table, and its served variables of all. An
+    answer restored from the cache is not checked again."""
+    response = cast(Any, offline_resolve(make_request("population of Kenya")))
+    spec = response.parts[0].spec
+    spec.resolved = spec.resolved.stating_served_variables(
+        frozenset({"Count_Person", "sv/SecondTable"})
+    )
+    catalogue = _catalogue({"sv/SecondTable": _without("observationProperties")})
+    index = _index(dataclasses.replace(_ROW, dcid="sv/SecondTable"))
+    warning = index_drift_warning(response, catalogue=catalogue, index=index, warn=True)
+    assert warning is not None
+    assert "sv/SecondTable (roles)" in warning.message
+
+    restored = from_entry(
+        to_entry(response)[0], query=None, extract_skipped=False, start_ms=now_ms(), llm_usage=None
+    )
+    assert index_drift_warning(restored, catalogue=catalogue, index=index, warn=True) is None
 
 
 @pytest.mark.parametrize(

@@ -97,7 +97,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence, Set
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
@@ -122,11 +123,13 @@ from dfo_apis.stores.database import (
     takedown_closure,
     v2_versions,
     withdrawals,
+    withheld_rows,
     write_grants,
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -160,17 +163,88 @@ class TakedownRefused(ValueError):
 
 
 class TakedownLockTimeout(TakedownRefused):
-    """The takedown's transaction passed its `time_limit` and rolled back, writing nothing.
-    `waited_on` names the last lock it asked for. A rerun goes on."""
+    """A `limited_transaction` passed its `time_limit` and rolled back, writing nothing. `run`
+    says what it was for, `waited_on` names the last lock it asked for, and `repeat` says how to
+    run it again, which goes on."""
 
-    def __init__(self, version_id: str, waited_on: str, time_limit: timedelta) -> None:
+    def __init__(self, run: str, waited_on: str, time_limit: timedelta, *, repeat: str) -> None:
         super().__init__(
-            f"the takedown of {version_id} took more than "
-            f"{int(time_limit.total_seconds())} s, the last lock it asked for being "
-            f"{waited_on}, and wrote nothing; run it again, with a longer --time-limit when many "
-            "versions are derived from it"
+            f"{run} took more than {int(time_limit.total_seconds())} s, the last lock it asked "
+            f"for being {waited_on}, and wrote nothing; {repeat}"
         )
         self.waited_on = waited_on
+
+
+_REPEAT_LONGER = "run it again, with a longer --time-limit when many versions are derived from it"
+
+
+@contextmanager
+def limited_transaction(
+    store: DatasetStore,
+    waits: Sequence[str],
+    *,
+    run: str,
+    time_limit: timedelta,
+    repeat: str = "run it again",
+) -> Generator[Transaction]:
+    """A transaction for a caller that takes the retention lock, bounded by `time_limit` as a whole
+    (`v2_versions.TimeLimited`), since every publication and v1 write waits while one that wants it
+    exclusive waits for it or holds it. The caller appends each lock it is about to ask for to `waits`.
+
+    Raises:
+        TakedownLockTimeout: the limit passed, and the transaction wrote nothing.
+    """
+    try:
+        with store.transaction() as tx:
+            yield v2_versions.TimeLimited(tx, time_limit)
+    except Exception as exc:
+        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
+            raise TakedownLockTimeout(run, waits[-1], time_limit, repeat=repeat) from exc
+        raise
+
+
+@dataclass(frozen=True)
+class RowsInForceAgain:
+    """The source `rows` named for the version `version_id` (`withheld_rows`), whose lifted block
+    a takedown sets again on `datasets`, so that no build may read them. `reason` is that of the
+    takedown of the version."""
+
+    version_id: str
+    datasets: Sequence[str]
+    rows: Set[WithheldRows]
+    reason: str
+
+
+def rows_in_force_again(
+    tx: Transaction,
+    versions: Collection[tuple[str, str]],
+    *,
+    closed_now: Collection[str],
+    source_corrected: bool,
+    reason: str,
+) -> list[RowsInForceAgain]:
+    """The rows named before that `dataset_blocks.set_blocks` of the (dataset, version) pairs
+    `versions` puts back in force, asked before it runs: those of each version of `closed_now` whose
+    blocks were all lifted. A run with `source_corrected` leaves every block lifted. `reason` is
+    the run's own, for a version whose takedown left none."""
+    if source_corrected:
+        return []
+    standing = {each.version_id for each in withheld_rows.standing(tx)}
+    found = []
+    for version_id in sorted(dataset_blocks.lifted_among(tx, versions) & set(closed_now)):
+        rows = withheld_rows.of_version(tx, version_id)
+        block = dataset_blocks.block_of_version(tx, version_id)
+        if not rows or version_id in standing or block is None:
+            continue
+        found.append(
+            RowsInForceAgain(
+                version_id=version_id,
+                datasets=sorted({dataset for dataset, each in versions if each == version_id}),
+                rows=rows,
+                reason=dataset_blocks.takedown_reason(tx, block) or reason,
+            )
+        )
+    return found
 
 
 @dataclass
@@ -207,7 +281,8 @@ class Takedown:
     of the closure as it stands after the run, one from an earlier run or one lifted since
     included, and `blocked_datasets` those of their datasets that a standing block refuses, under
     whichever of the dataset's ids it was set. `names_added` are the datasets whose earlier block
-    lacked a name of their content, which this run stored (`dataset_blocks.add_names`). `ids` are all that the takedown closes, and `left`
+    lacked a name of their content, which this run stored (`dataset_blocks.add_names`). `rows_again` has the source rows named
+    for a version before its block was lifted, which this run puts back in force. `ids` are all that the takedown closes, and `left`
     those of them that a repeated one leaves public (`left_public`). `takedown_causes.takedown_ids`
     says where each stands."""
 
@@ -227,6 +302,7 @@ class Takedown:
     blocks: list[DatasetBlock] = field(default_factory=list)
     blocked_datasets: frozenset[str] = frozenset()
     names_added: Sequence[str] = ()
+    rows_again: Sequence[RowsInForceAgain] = ()
     ids: Set[str] = frozenset()
     left: Set[str] = frozenset()
 
@@ -329,21 +405,22 @@ def take_down(
     _require_every_tier(buckets)
     outcome = Takedown(version_id=version_id, replaced_by=replaced_by)
     waits: list[str] = []
-    try:
-        with store.transaction() as tx:
-            reached = _withdraw_closure(
-                v2_versions.TimeLimited(tx, time_limit),
-                outcome,
-                reason=reason,
-                withdrawn_by=withdrawn_by,
-                source_corrected=source_corrected,
-                again=again,
-                waits=waits,
-            )
-    except Exception as exc:
-        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
-            raise TakedownLockTimeout(version_id, waits[-1], time_limit) from exc
-        raise
+    with limited_transaction(
+        store,
+        waits,
+        run=f"the takedown of {version_id}",
+        time_limit=time_limit,
+        repeat=_REPEAT_LONGER,
+    ) as tx:
+        reached = _withdraw_closure(
+            tx,
+            outcome,
+            reason=reason,
+            withdrawn_by=withdrawn_by,
+            source_corrected=source_corrected,
+            again=again,
+            waits=waits,
+        )
     if before_files is not None:
         try:
             before_files(reached)
@@ -381,7 +458,8 @@ class ApiTakedown:
     """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
     revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
     `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `blocks`, `blocked_datasets` and `names_added` are `Takedown`'s."""
+    of theirs that failed, and `blocks`, `blocked_datasets`, `names_added` and `rows_again` are
+    `Takedown`'s."""
 
     family: takedown_closure.ApiFamily
     revoked: Sequence[tuple[str, str]]
@@ -392,6 +470,7 @@ class ApiTakedown:
     blocks: Sequence[DatasetBlock]
     blocked_datasets: frozenset[str]
     names_added: Sequence[str]
+    rows_again: Sequence[RowsInForceAgain]
 
 
 def _api_family(
@@ -467,46 +546,51 @@ def take_down_api(
     if withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX):
         raise ValueError(f"{v2_versions.LINEAGE_PREFIX!r} names an inherited withdrawal")
     _require_every_tier(buckets)
-    waited_on = "the retention lock"
-    try:
-        with store.transaction() as raw:
-            tx = v2_versions.TimeLimited(raw, time_limit)
-            v2_versions.lock_retention(tx, exclusive=True)
-            waited_on = "the v1 version rows of the dataset, or the write locks of its rows' v2 ids"
-            family = _api_family(tx, pair, again=again)
-            write_grants.lock_version_writes(tx, family.refused_in_v2)
-            withdrawn = _refuse_rows(
-                tx, family.refused_in_v2, withdrawn_by=withdrawn_by, reason=reason
-            )
-            pairs = {each for each in family.reached.pairs if pair_name(each) not in family.left}
-            revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in pairs])
-            closed_now = {*withdrawn, *(version for _, version in pairs if again)}
-            closed_now |= {version for _, version in revoked}
-            if again:
-                closed_now |= set(family.refused_in_v2)
-            content = _names_of(tx, family.blocked)
-            blocks = dataset_blocks.set_blocks(
-                tx,
-                family.blocked,
-                set_by=withdrawn_by,
-                source_corrected=source_corrected,
-                closed_now=closed_now,
-                names=content,
-            )
-            names_added = dataset_blocks.add_names(tx, family.blocked, content)
-            _record_causes(
-                tx,
-                family.causes,
-                root=pair_name(family.root),
-                set_by=withdrawn_by,
-                closed_now={*withdrawn, *map(pair_name, revoked)},
-                again=again,
-            )
-            blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
-    except Exception as exc:
-        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
-            raise TakedownLockTimeout("@".join(pair), waited_on, time_limit) from exc
-        raise
+    waits = ["the retention lock"]
+    with limited_transaction(
+        store,
+        waits,
+        run=f"the takedown of {'@'.join(pair)}",
+        time_limit=time_limit,
+        repeat=_REPEAT_LONGER,
+    ) as tx:
+        v2_versions.lock_retention(tx, exclusive=True)
+        waits.append("the v1 version rows of the dataset, or the write locks of its rows' v2 ids")
+        family = _api_family(tx, pair, again=again)
+        write_grants.lock_version_writes(tx, family.refused_in_v2)
+        withdrawn = _refuse_rows(tx, family.refused_in_v2, withdrawn_by=withdrawn_by, reason=reason)
+        pairs = {each for each in family.reached.pairs if pair_name(each) not in family.left}
+        revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in pairs])
+        closed_now = {*withdrawn, *(version for _, version in pairs if again)}
+        closed_now |= {version for _, version in revoked}
+        if again:
+            closed_now |= set(family.refused_in_v2)
+        content = _names_of(tx, family.blocked)
+        rows_again = rows_in_force_again(
+            tx,
+            family.blocked,
+            closed_now=closed_now,
+            source_corrected=source_corrected,
+            reason=reason,
+        )
+        blocks = dataset_blocks.set_blocks(
+            tx,
+            family.blocked,
+            set_by=withdrawn_by,
+            source_corrected=source_corrected,
+            closed_now=closed_now,
+            names=content,
+        )
+        names_added = dataset_blocks.add_names(tx, family.blocked, content)
+        _record_causes(
+            tx,
+            family.causes,
+            root=pair_name(family.root),
+            set_by=withdrawn_by,
+            closed_now={*withdrawn, *map(pair_name, revoked)},
+            again=again,
+        )
+        blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
     reconciled = reconcile_withdrawn(
         store, buckets, tombstone=True, verified_by="admin takedown", versions=family.refused_in_v2
     )
@@ -522,6 +606,7 @@ def take_down_api(
         blocks=blocks,
         blocked_datasets=blocked,
         names_added=names_added,
+        rows_again=rows_again,
     )
 
 
@@ -687,6 +772,9 @@ def _withdraw_closure(
     closed_now = closure if again else outcome.withdrawn
     pairs = blocked_pairs(tx, closure, found, closed_now=closed_now)
     content = _names_of(tx, pairs)
+    outcome.rows_again = rows_in_force_again(
+        tx, pairs, closed_now=closed_now, source_corrected=source_corrected, reason=reason
+    )
     outcome.blocks = dataset_blocks.set_blocks(
         tx,
         pairs,

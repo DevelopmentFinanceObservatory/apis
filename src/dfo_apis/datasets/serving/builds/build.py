@@ -7,7 +7,8 @@ as `read_at`. Under one ledger reservation of the build's charge (`build_charge`
 build charge, or a party-totals cut's price by its estimated rows), every step that reads the
 frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
 definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
-dataset id and the canonical rows (`version_id.base_version_id`), registers the names its
+dataset id and the canonical rows (`version_id.base_version_id`), compares the rows with the
+source rows an operator named (`withheld.refused_rows`), registers the names its
 files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
 anything, reads the graph fields of every node the frame names once
 (`facts.read_build_fields`), which the named files, the codebook and the facts all read, and
@@ -83,6 +84,7 @@ from dfo_apis.datasets.frames.party_totals import (
     cut_party_totals,
     open_party_roles,
 )
+from dfo_apis.datasets.frames.withheld import checked_rows, refused_rows
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
@@ -113,7 +115,9 @@ from dfo_apis.datasets.serving.builds.publication import (
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
+    sound_head,
 )
+from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.wrong_figures import (
     FiguresKnownWrong,
@@ -138,11 +142,12 @@ from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
+from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
@@ -357,6 +362,17 @@ def build_and_publish(
             estimate=estimate,
             progress=progress,
         )
+    sound = (
+        sound_head(
+            services.store,
+            job,
+            reads=services.reads,
+            index=deps.code_index,
+            serving=ServingRelease.of(release),
+        )
+        if isinstance(built, _Withdrawn) and built.rows is not None
+        else None
+    )
     if progress is not None:
         progress.stop()
     if isinstance(built, _Withdrawn):
@@ -373,6 +389,15 @@ def build_and_publish(
                 *_recorded_inputs(job).values(),
                 *built.uncut_versions,
             ],
+            read=RefusedRead(
+                version_id=built.version_id,
+                uncut=built.uncut_versions,
+                knows_source=built.knows_source,
+                rows=built.rows,
+                activation=release.activation,
+                read_at=read_at,
+            ),
+            sound=sound,
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.
@@ -412,12 +437,15 @@ def build_charge(
 @dataclass(frozen=True)
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
-    `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s."""
+    `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s. `rows` are source rows it read
+    that an operator named, where those refuse it. `knows_source` is `takedown_causes.Build`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
     scope_unsettled: bool
     uncut_versions: tuple[str, ...] = ()
+    knows_source: bool = False
+    rows: WithheldRows | None = None
 
 
 def _build_version(
@@ -469,6 +497,22 @@ def _build_version(
         progress.raise_if_cancelled()
     version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
     sources = version_sources(result.dependencies, release=release)
+    with services.store.transaction() as tx:
+        named = withheld_rows.refusing(tx, read_at=read_at)
+    read = refused_rows(
+        (chunk.table for chunk in result.frame_chunks()),
+        named,
+        trace=result.trace,
+        index=deps.code_index,
+        variables=result.output_profile.stat_vars,
+    )
+    if read is not None:
+        return _Withdrawn(
+            version_id=version_id,
+            sources=sources,
+            scope_unsettled=result.dependencies.scope_unsettled,
+            rows=read,
+        )
     # A cut that leaves nothing out makes the version of its uncut rows.
     uncut_versions = tuple(
         each
@@ -496,6 +540,7 @@ def _build_version(
             sources=sources,
             scope_unsettled=result.dependencies.scope_unsettled,
             uncut_versions=() if withdrawn is None else uncut_versions,
+            knows_source=build.knows_source,
         )
     left_out_refs = _left_out_refs(left_out or ())
     late = {
@@ -610,6 +655,7 @@ def _build_version(
         scope_unsettled=dependencies.scope_unsettled,
         uncut_versions=uncut_versions,
         cut=cut,
+        rows_checked=checked_rows(named, [result.output_profile.stat_vars]),
     )
 
 

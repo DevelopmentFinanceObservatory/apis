@@ -250,8 +250,9 @@ WITHHELD_REASONS: frozenset[ObservationsOmissionReason] = frozenset(
     {"observations_withdrawn", "withdrawal_check_failed"}
 )
 """The omission reasons of an answer that shows no figure of its dataset at all: the dataset's
-current stored version is withdrawn, or the answer could not learn whether it is. Every other
-reason leaves out the preview alone."""
+current stored version is withdrawn, the dataset can have a source row that an operator named as
+wrong, or the answer could not learn whether either holds. Every other reason leaves out the
+preview alone."""
 NoDataGate = Literal[
     "no_member_has_data_at_place",
     "no_member_asserts_bound_properties",

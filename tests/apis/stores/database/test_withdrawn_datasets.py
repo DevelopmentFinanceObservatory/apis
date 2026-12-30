@@ -22,9 +22,11 @@ from dfo_apis.stores.database.withdrawn_datasets import (
     USABLE_S,
     WithdrawnDatasets,
 )
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 _A, _B = frozenset({"spec_a"}), frozenset({"spec_b"})
+_ROW = WithheldRows(version_id="cv_a", stat_var="SV")
 
 
 def _ids(held: tuple[WithdrawnDataset, ...]) -> frozenset[str]:
@@ -36,6 +38,7 @@ class _Database:
 
     def __init__(self) -> None:
         self.ids: frozenset[str] | None = _A
+        self.rows: frozenset[WithheldRows] = frozenset()
         self.reads = 0
         self.held: threading.Event | None = None
         self.budgets: list[float] = []
@@ -66,6 +69,7 @@ def database(monkeypatch: pytest.MonkeyPatch) -> _Database:
     monkeypatch.setattr(
         withdrawn_datasets, "read_withdrawn_datasets", lambda tx: database.held_now()
     )
+    monkeypatch.setattr(withdrawn_datasets, "standing", lambda tx: database.rows)
     return database
 
 
@@ -74,13 +78,13 @@ def test_a_set_serves_for_30_seconds_and_the_next_answer_reads_again(database: _
 
     async def run() -> None:
         reader = WithdrawnDatasets(named=_ids, clock=lambda: clock.now)
-        assert await reader.current() == _A
-        database.ids = _B
+        assert (await reader.current(), reader.rows()) == (_A, frozenset())
+        database.ids, database.rows = _B, frozenset({_ROW})
         clock.now += KEPT_S - 0.1
         assert await reader.current() == _A
-        assert database.reads == 1
+        assert (database.reads, reader.rows()) == (1, frozenset())
         clock.now += 0.1
-        assert await reader.current() == _B
+        assert (await reader.current(), reader.rows()) == (_B, {_ROW})
         assert database.reads == 2
         await reader.aclose()
 

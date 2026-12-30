@@ -50,6 +50,10 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
         return False
     if stored_frame != {"spec_id": spec_id, "content_version": version_id}:
         return False
+    if source is None and drawn is None and selected.drawn_version is None:
+        # A card on a v1 calculation, which has no version, is drawn from the frame itself.
+        with datasets.transaction() as tx:
+            return saved_frames.drawing_refusal(tx, (spec_id, version_id)) is None
     if not isinstance(source, Mapping):
         return False
     with datasets.transaction() as tx:

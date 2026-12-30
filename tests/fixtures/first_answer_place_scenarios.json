@@ -355,7 +355,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -485,7 +485,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -1063,7 +1063,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -1247,7 +1247,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -1409,7 +1409,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -1539,7 +1539,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -1987,7 +1987,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -2171,7 +2171,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -4368,7 +4368,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -4533,7 +4533,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -4700,7 +4700,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -4830,7 +4830,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -5408,7 +5408,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -5581,7 +5581,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -5756,7 +5756,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -5902,7 +5902,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -6450,7 +6450,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -6580,7 +6580,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -6749,7 +6749,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -6914,7 +6914,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -7321,7 +7321,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -7427,7 +7427,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -7927,7 +7927,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -8033,7 +8033,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -8577,7 +8577,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -8683,7 +8683,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -8832,7 +8832,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -8938,7 +8938,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -9993,7 +9993,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -10099,7 +10099,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -10598,7 +10598,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -10719,7 +10719,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -11340,7 +11340,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -11446,7 +11446,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -11595,7 +11595,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -11701,7 +11701,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -12187,7 +12187,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -12322,7 +12322,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -12821,7 +12821,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -12969,7 +12969,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -13604,7 +13604,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -13739,7 +13739,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -14158,7 +14158,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -14280,7 +14280,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -15079,7 +15079,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -15182,7 +15182,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -15621,7 +15621,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -15724,7 +15724,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -16093,7 +16093,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -16203,7 +16203,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -16566,7 +16566,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -16669,7 +16669,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -17038,7 +17038,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -17148,7 +17148,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -17535,7 +17535,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -17660,7 +17660,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -18023,7 +18023,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -18126,7 +18126,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -18252,7 +18252,7 @@
         "id": "base",
         "label": "Data Commons by Google"
        },
-       "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+       "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
        "label": "Scenario fixture",
        "ref": "dc/base/ScenarioFixture",
        "refs": null,
@@ -18355,7 +18355,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "source": {
@@ -19159,7 +19159,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -19262,7 +19262,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -19394,7 +19394,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -19497,7 +19497,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -20004,7 +20004,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -20107,7 +20107,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -20239,7 +20239,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -20342,7 +20342,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -20782,7 +20782,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -20885,7 +20885,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -21250,7 +21250,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -21353,7 +21353,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -21718,7 +21718,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -21821,7 +21821,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -22621,7 +22621,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -22731,7 +22731,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -23219,7 +23219,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -23322,7 +23322,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -23835,7 +23835,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -23960,7 +23960,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -24571,7 +24571,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -24674,7 +24674,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -24806,7 +24806,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -24909,7 +24909,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -25558,7 +25558,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -25668,7 +25668,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -25800,7 +25800,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -25903,7 +25903,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -26479,7 +26479,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -26589,7 +26589,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -27236,7 +27236,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -27346,7 +27346,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -27478,7 +27478,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -27588,7 +27588,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -28589,7 +28589,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -28692,7 +28692,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -28824,7 +28824,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -28927,7 +28927,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -29601,7 +29601,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -29704,7 +29704,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -29836,7 +29836,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -29939,7 +29939,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -30908,7 +30908,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -31011,7 +31011,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -32024,7 +32024,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -32151,7 +32151,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -32299,7 +32299,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -32467,7 +32467,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -33076,7 +33076,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -33203,7 +33203,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -33351,7 +33351,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -33519,7 +33519,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -34119,7 +34119,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -34253,7 +34253,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -34889,7 +34889,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -34999,7 +34999,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -35131,7 +35131,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -35234,7 +35234,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -35852,7 +35852,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -35962,7 +35962,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -36094,7 +36094,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -36197,7 +36197,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -36794,7 +36794,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -36897,7 +36897,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -37029,7 +37029,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -37132,7 +37132,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -37443,7 +37443,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -37611,7 +37611,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -38104,7 +38104,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -38272,7 +38272,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -38422,7 +38422,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -38549,7 +38549,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -39046,7 +39046,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -39214,7 +39214,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -39364,7 +39364,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -39491,7 +39491,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -40384,7 +40384,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -40552,7 +40552,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -40702,7 +40702,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -40829,7 +40829,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -41318,7 +41318,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -41445,7 +41445,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -41593,7 +41593,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
         "label": "Coverage fixture",
         "ref": "dc/base/CoverageFixture",
         "refs": null,
@@ -41761,7 +41761,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/CoverageFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FCoverageFixture",
          "label": "Coverage fixture",
          "ref": "dc/base/CoverageFixture",
          "source": {
@@ -42286,7 +42286,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -42389,7 +42389,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
@@ -42521,7 +42521,7 @@
          "id": "base",
          "label": "Data Commons by Google"
         },
-        "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
         "label": "Scenario fixture",
         "ref": "dc/base/ScenarioFixture",
         "refs": null,
@@ -42624,7 +42624,7 @@
           "id": "base",
           "label": "Data Commons by Google"
          },
-         "documentation": "/api/graph/documentation/dc/base/ScenarioFixture",
+         "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FScenarioFixture",
          "label": "Scenario fixture",
          "ref": "dc/base/ScenarioFixture",
          "source": {
