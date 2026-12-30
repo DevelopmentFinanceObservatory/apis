@@ -981,6 +981,15 @@ layers =
     withdrawals
     dataset_blocks
 
+[importlinter:contract:unit-labels-composed-once]
+name = Only a build and the labels of a version compose the label of a unit
+type = protected
+protected_modules =
+    dfo_apis.datasets.serving.builds.unit_composer
+allowed_importers =
+    dfo_apis.datasets.serving.builds.facts
+    dfo_apis.datasets.serving.builds.version_units
+
 [importlinter:contract:version-independent-operations]
 name = V2 and shared operations cannot call v1 routes
 type = forbidden

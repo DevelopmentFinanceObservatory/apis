@@ -251,7 +251,7 @@ class Frame1DecodeSettings(BaseSettings):
     materialise_flat_charge_bytes: int = Field(default=DEFAULT_FLAT_CHARGE_BYTES, ge=1)
 
     # The largest frame1 document, by the size its location records, a serving read decodes.
-    # A larger document refuses over_ceiling (bytes) before its object is requested. Its decode
+    # A larger document refuses too_many_rows (bytes) before its object is requested. Its decode
     # peaks at `FRAME1_DECODE_BYTES_PER_BYTE` per byte, so a render's base plus that peak must
     # fit the flat charge: unset, it is the largest that does (`frame1_decode_fitting`, 38.4
     # MiB at the default charge), and a larger value refuses to load.
@@ -409,7 +409,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     pivot_max_output_cells: int = Field(default=5_000_000, ge=1)
 
     # Frame rows a groupby that sums a frame folds as Arrow. A larger frame refuses
-    # over_ceiling (rows), a refusal for capacity (`render.FoldPastCeiling`). A render whose
+    # too_many_rows (rows), a refusal for capacity (`render.FoldPastCeiling`). A render whose
     # fold keeps one group of a frame at this ceiling reserves `STORED_RENDER_BASE_BYTES` and
     # `ARROW_FOLD_BYTES_PER_GROUP`, then `STORED_RENDER_BYTES_PER_ROW` plus
     # `ARROW_FOLD_BYTES_PER_ROW` a row, which must fit the outside class's cap
@@ -523,11 +523,11 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # without a confirmed root. The walk takes the whole filtered set up to this many and
     # confirms it by the subjects' arcs. The default, shared with Search's resubmit, covers the deepest measured
     # families (Person/count by gender, about 13,800) and bounds the read near 40 s and
-    # 40 MB. A larger set refuses over_ceiling (candidate_window).
+    # 40 MB. A larger set refuses too_many_rows (candidate_window).
     member_subject_ceiling: int = Field(default=DEFAULT_SUBJECT_CEILING, ge=1)
 
     # Seconds a member walk's graph reads may run, counted from the start of resolution and
-    # capped by the request's deadline. A walk past it answers timeout (504, retryable),
+    # capped by the request's deadline. A walk past it answers deadline_exceeded (504, retryable),
     # since a retry walks again.
     member_read_seconds: float = Field(default=60, gt=0)
 

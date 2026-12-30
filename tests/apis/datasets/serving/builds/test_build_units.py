@@ -523,7 +523,7 @@ class TestJobProblem:
         }
 
     def test_a_deterministic_refusal_asks_for_a_fix(self):
-        spec = ProblemSpec(status=422, code="over_ceiling", retryable=False)
+        spec = ProblemSpec(status=422, code="too_many_rows", retryable=False)
 
         assert job_problem(spec)["action"] == "fix"
 

@@ -57,7 +57,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.served_definition import rehydrate_stored
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests import excluded_series
-from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable, ExcludedByRegistry
+from dfo_apis.datasets.wire.codes.materialise import CompositeUnservable, ExcludedByRegistry
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
@@ -100,6 +100,7 @@ from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.materialise.vocabulary import window as materialisation_window
 from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.wire.problem import Refusal
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._un_sidecar import _sidecar
 from tests.apis.datasets.serving.builds._support import (
@@ -3255,11 +3256,16 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     assert again.json()["id"] != job["id"]
 
 
+def _pointed(refused: Refusal, pointer: str) -> Refusal:
+    refused.pointer = pointer
+    return refused
+
+
 @pytest.mark.parametrize(
     ("exc", "status", "code", "pointer"),
     [
         pytest.param(
-            CapabilityUnavailable(detail="no unit", pointer="/input/definition"),
+            _pointed(CompositeUnservable("no unit"), "/input/definition"),
             400,
             "request_invalid",
             "/input/definition",

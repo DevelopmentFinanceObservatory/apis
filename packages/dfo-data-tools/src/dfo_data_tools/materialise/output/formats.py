@@ -286,10 +286,10 @@ class ExcelIllegalCharacterError(MaterialisationError):
 
 
 class ParquetSizeBoundError(MaterialisationError):
-    """422 `parquet_size_bound`. Raised when encoded bytes exceed `size_bound`, checked after
+    """422 `too_many_rows`. Raised when encoded bytes exceed `size_bound`, checked after
     each row group and again after close to include footer and schema metadata."""
 
-    code = "parquet_size_bound"
+    code = "too_many_rows"
     status = 422
 
     def __init__(self, *args: object, detail: str | None = None) -> None:

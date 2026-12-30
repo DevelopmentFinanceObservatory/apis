@@ -416,7 +416,7 @@ def frame_rows(columns: tuple[str, ...], table: pa.Table) -> Table:
 
 
 class FoldPastCeiling(CapacityOverCeiling):
-    """`over_ceiling` (`rows`) for a frame past the rows a groupby that sums it may fold
+    """`too_many_rows` (`rows`) for a frame past the rows a groupby that sums it may fold
     (`refuse_past_fold_ceiling`). The ceiling is the process's `groupby_fold_max_rows`, derived
     from the bytes its outside class may reserve (`config.fold_rows_fitting`), or the operations
     worker's, so another instance can fold what this one refuses: it is a refusal for capacity,

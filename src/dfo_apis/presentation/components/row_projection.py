@@ -25,10 +25,7 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
 )
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import LABEL_FIELD, CsvEnrichment, enriched_chunks
-from dfo_apis.datasets.serving.builds.price_basis import (
-    quotient_prices,
-    version_price_basis,
-)
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
@@ -64,10 +61,10 @@ def read_enrichment(
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
     through `lookup`, the process's cached `EnrichmentLookup`, so the read grows with the rows
-    and a node read once is cached across reads; `code_index`; and the price basis the build of
-    `version`, the version the rows are of, gave its native units (`version_price_basis`), none
-    for a saved v1 card's rows of no v2 version. `names` are the labels of the variables, where the
-    caller has read them, and those that `version` records otherwise (`variable_labels`). The read
+    and a node read once is cached across reads; `code_index`; and the words for the units of
+    `version`, the version the rows are of (`version_units`), those that the cells tell for a saved
+    v1 card's rows of no v2 version. `names` are the labels of the variables, where the caller has
+    read them, and those that `version` records otherwise (`variable_labels`). The read
     stops at `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout
     when it is `None`.
 
@@ -86,8 +83,7 @@ def read_enrichment(
     return CsvEnrichment(
         fields=fields,
         code_index=code_index,
-        price_basis=version_price_basis(version),
-        quotient_prices=quotient_prices(version),
+        units=version_units(version),
     )
 
 
