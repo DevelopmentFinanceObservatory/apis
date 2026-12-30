@@ -144,6 +144,7 @@ _RECOVER_STEPS = (
     "_map_legacy_period",
     "reconcile_withdrawn",
     "_overdue",
+    "takedown_roots",
     "unwithdrawn_revocations",
     "unfinished_takedowns",
 )
@@ -164,6 +165,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         "_map_legacy_period": upkeep.Mapped(0, 0, None),
         "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
         "_overdue": [],
+        "takedown_roots": ["cv_" + "2" * 32],
         "unwithdrawn_revocations": [],
         "unfinished_takedowns": [],
     }
@@ -206,8 +208,10 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
         [failed] = [line for line in lines if line["event"] == "datasets_maintenance_failed"]
         assert (failed["task"], failed["step"]) == ("recover", step)
         assert recovered["failed_steps"] == [step]
-    # A failed object check leaves no unpurged withdrawal for the overdue check to read.
-    skipped = {failing, "_overdue"} if failing == "reconcile_withdrawn" else {failing}
+    # A failed object check leaves no unpurged withdrawal for the next two steps to read.
+    skipped = {failing}
+    if failing == "reconcile_withdrawn":
+        skipped |= {"_overdue", "takedown_roots"}
     assert ran == [name for name in _RECOVER_STEPS if name not in skipped]
 
 

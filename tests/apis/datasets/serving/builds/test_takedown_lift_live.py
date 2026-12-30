@@ -133,7 +133,7 @@ def family(store, jobs, buckets) -> _Family:
 def close(family, command, buckets, monkeypatch, store):
     """`command` with a search that finds the versions of the family that are not closed yet."""
 
-    def find(store, artifacts, rows, *, index, without):
+    def find(store, artifacts, rows, *, without, **_):
         with store.transaction() as tx:
             closed = takedown_causes.closed(
                 tx, [each if isinstance(each, str) else "@".join(each) for each in family.matches]

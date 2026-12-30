@@ -244,7 +244,12 @@ def test_a_takedown_closes_every_version_with_the_row_and_no_other(
                         assert {each.stat_var for each in withheld_rows.standing(tx)} == {_WRONG}
                         rows = {"index": None, "without": outcome.references}
                         matches = find_matches(one, artifacts, outcome.rows, **rows)
-                        assert (matches.found, matches.unread) == (planned, {})
+                        assert matches.found == planned
+                        assert matches.unread.keys() == {
+                            each.name
+                            for each in versions
+                            if each.lost and each.vague and _WRONG not in each.rows
+                        }, (seed, down)
                         withdraw_matches(one, buckets, outcome, matches.found, **run)
 
                         expected = _tainted(versions, down.name)

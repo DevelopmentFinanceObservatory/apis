@@ -20,6 +20,7 @@ from pydantic import SecretStr
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import lift_block, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.versions.storage.matching_versions import Matches
 from dfo_apis.maintenance import takedown_command, takedown_reports, upkeep
 from dfo_apis.maintenance.card_descriptions import run_remint_card_descriptions
 from dfo_apis.maintenance.takedown_command import named_rows
@@ -2844,6 +2845,51 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             assert read(ids[name]).json()["payload"] == payloads[name]
         assert read(moved).json()["payload"] == _HELD_UNNAMED
         assert read(steady).json()["payload"] == _HELD
+
+
+def test_an_expired_version_that_a_share_still_shows_is_compared(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The share has its values, so they are public after the version's files are gone."""
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    with _share_operations(presentation, store, FakeFrameStore()) as client:
+        payload = _conversation(_chat_card("late", (_DATASET, _OTHER)))
+        share_id = _create_share(client, payload)
+    _expire(store, _OTHER)
+    compared = []
+
+    def search(*_, shown, **__):
+        compared.append(shown)
+        return Matches(found={}, unread={}, compared=0)
+
+    monkeypatch.setattr(takedown_command, "find_matches", search)
+    assert run(dry_run=True)[0] == 0
+    assert compared == [{_OTHER: {share_id}}]
+
+
+def test_recover_names_the_v1_version_whose_takedown_left_a_component(
+    presentation, store, copies, monkeypatch
+):
+    """The v1 root has no withdrawal, and the version it closed has its reason."""
+    from dfo_apis.maintenance import upkeep
+
+    _write(presentation, store, copies, _SOURCE)
+    root = f"{_OLD_DATASET}@{_OLD_VERSION}"
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(
+            tx,
+            version_id=_DERIVED,
+            reason="wrong rows",
+            withdrawn_by=f"{v2_versions.ROWS_PREFIX}{root}",
+        )
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    _over_the_stores(monkeypatch, store, copies, presentation)
+
+    [unfinished] = upkeep.unfinished_takedowns(store) or []
+    assert (unfinished.version, unfinished.components) == (root, 1)
+    assert f"admin takedown {root} '--reason=wrong rows'" in unfinished.command
+    assert v2_versions.ROWS_PREFIX not in unfinished.command
+    assert upkeep.takedown_roots(store, [_DERIVED, _OTHER]) == sorted([root, _OTHER])
 
 
 @pytest.mark.usefixtures("no_shared_rows")

@@ -268,7 +268,7 @@ derived from: `lineage:<root cv>`, the version the takedown named. An operator's
 starts with it (`takedown.take_down` refuses one)."""
 
 ROWS_PREFIX = "rows:"
-"""The prefix of `withdrawn_by` on the withdrawal of a version that holds a source row withdrawn with
+"""The prefix of `withdrawn_by` on the withdrawal of a version that has a source row withdrawn with
 another one (`takedown.withdraw_matches`): `rows:<root>`, the version the takedown named."""
 
 INHERITED = (LINEAGE_PREFIX, ROWS_PREFIX)

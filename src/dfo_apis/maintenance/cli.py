@@ -52,9 +52,14 @@ gives their count. The dry run prints the count and the command with it. One who
 read is on a `datasets_takedown_unread` line, and `--unread` says whether to close or leave those.
 
 The first run for a version is refused without `--rows`, and when a `--rows` matches no row of the
-version, as one with a mistyped id. A repeat can leave them out. One that gives some replaces all of
-them (`replaces_rows`). It finishes what an earlier run left, and closes what holds a row and is
-public since.
+version, as one with a mistyped id. A repeat can leave them out. Those it
+gives are added to the ones in force, and with `--again` they replace them (`replaces_rows`). A
+repeat finishes what an earlier run left, and closes what has a row and is public since. After a
+lift it only looks: it names the versions with the rows that were published before the lift, and
+those of its own that are public again or free (`not_closed`), and exits 4 while there are any.
+
+A version that expired is compared when a share or a chart still shows it, since they can have its
+values. When what they show cannot be read, the run compares the others and exits 1.
 
 `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1 before
 it opens a store, in a dry run too, when that is not the commit of its own image, unless

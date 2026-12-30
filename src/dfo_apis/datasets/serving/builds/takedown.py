@@ -1,5 +1,5 @@
 """Taking a version down with the source rows that are wrong in it, all that is made from it and
-every stored version that holds one of those rows (`datasets-maintenance admin takedown`), and
+every stored version that has one of those rows (`datasets-maintenance admin takedown`), and
 proving that the objects of a withdrawn version are tombstones (`recover`).
 
 A withdrawal is of source rows: a variable, and optionally places, periods and a source
@@ -64,7 +64,7 @@ is finished by the same command.
    soft delete; `Takedown.soft_deleted` names those, which the operator removes.
 
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
-every tier. A repeated takedown closes what holds a row and stood until then, and tombstones what
+every tier. A repeated takedown closes what has a row and stood until then, and tombstones what
 landed under its versions' prefixes since the first.
 Components, pages and shares drawn on a withdrawn version, and cached copies at the edge, are
 outside this module. `planned_takedown` and `planned_matches` name what a run would close, writing
@@ -252,6 +252,13 @@ class Takedown:
     def references(self) -> set[VersionReference]:
         return {*self.versions, *self.pairs}
 
+    @property
+    def until(self) -> datetime | None:
+        """When the last block of the root was lifted, `None` while one stands or before there is
+        any. A version published since was read from the source as it is after the lift."""
+        lifted = [each.lifted_at for each in self.blocks if each.lifted_at is not None]
+        return max(lifted) if lifted and len(lifted) == len(self.blocks) else None
+
 
 type Pair = tuple[str, str]
 """A v1 version: its dataset and its content version."""
@@ -301,10 +308,10 @@ def _closure(tx: Transaction, named: Iterable[VersionReference]) -> _Closure:
 
 def _without_reissued(tx: Transaction, root: str, closure: _Closure) -> _Closure:
     """`closure` without what a build issued again since the takedown of `root` closed it, which a
-    repeat leaves public. One that still has a withdrawn row is found by its rows."""
-    names = {_name(each) for each in (*closure.versions, *closure.pairs)}
-    states = takedown_causes.takedown_ids(tx, root, names)
-    left = {each for each in names if states[each].state == "public" and states[each].reissued}
+    repeat leaves public. One that still has a withdrawn row is found by its rows, and one that only
+    another takedown closed is closed by this one."""
+    states = takedown_causes.takedown_ids(tx, root, ())
+    left = {each for each, it in states.items() if it.state == "public" and it.reissued}
     left.discard(root)
     return replace(
         closure,
@@ -385,13 +392,22 @@ def _begin(
             f"the block of {root} was lifted, so its rows are in force no more: run the command "
             "with --again to withdraw these"
         )
+    # A repeat adds the rows it gives, so that a mistyped one ends the refusal of none. Two v1
+    # datasets can have the version, and then the rows of the other one's takedown stay too.
+    shared = any(
+        each.lifted_at is None and each not in blocks
+        for each in dataset_blocks.blocks_of_version(tx, version)
+    )
+    replaces = bool(given) and (first or again) and not shared
+    kept = given if replaces else stored | given
     return Takedown(
         root=root,
         replaced_by=replaced_by,
         first=first,
         searches=searches,
-        rows=given or stored,
-        replaced_rows=stored - given if given else frozenset(),
+        rows=kept,
+        replaced_rows=stored - kept,
+        blocks=blocks,
     )
 
 
@@ -451,12 +467,25 @@ def planned_takedown(
 
 
 def planned_matches(
-    store: DatasetStore, root: str, matches: Collection[VersionReference]
+    store: DatasetStore,
+    root: str,
+    matches: Collection[VersionReference],
+    *,
+    replaced_by: str | None = None,
 ) -> Takedown:
-    """What `withdraw_matches` would close now. It writes nothing."""
+    """What `withdraw_matches` would close now. It writes nothing.
+
+    Raises:
+        TakedownRefused: `replaced_by` is made from one of `matches`, so it would close too.
+    """
     outcome = Takedown(root=root)
     with store.transaction() as tx:
         _plan(tx, outcome, matches)
+    if replaced_by in outcome.versions:
+        raise TakedownRefused(
+            f"replacement {replaced_by} is made from a version with these rows, so this takedown "
+            "would withdraw it"
+        )
     return outcome
 
 
@@ -489,7 +518,8 @@ def take_down(
 ) -> Takedown:
     """Withdraw `version_id`, a `cv_` or a v1 `DATASET@VERSION`, with all that is made from it, put
     its `rows` in force, block its dataset, and tombstone the v2 files in `buckets`, as the module
-    docstring describes. With no `rows`, those given before stay. `source_corrected` says that the
+    docstring describes. The rows given before stay, unless `again` or the first takedown of the
+    version gives others. `source_corrected` says that the
     source no longer has the withdrawn figures, so the block is written lifted and refuses only the
     builds that began before it. `again` takes down a version that was freed or issued again since
     an earlier takedown. `time_limit` bounds the withdrawing transaction as a whole.
@@ -559,7 +589,7 @@ def withdraw_matches(
     source_corrected: bool = False,
     time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> None:
-    """Close the stored versions `matches` that hold a row of `outcome`
+    """Close the stored versions `matches` that have a row of `outcome`
     (`versions.storage.matching_versions`) with all that is made from them, add them to it, and
     tombstone their v2 files. The rows are in force since `take_down`, so no build has published
     another since. A v2 one says in `withdrawn_by` which takedown closed it for its rows

@@ -19,6 +19,7 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
     FramePairs,
     affected_shares,
     old_cards,
+    shown_versions,
 )
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
@@ -268,6 +269,22 @@ def shares_showing(store: DatasetStore, versions: Iterable[VersionReference]) ->
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         return affected_shares(presentation, references, trace=trace)
+    finally:
+        close_presentation_pool()
+
+
+def versions_shown(store: DatasetStore) -> dict[str, set[str]]:
+    """The versions that public content shows (`withdrawn_cards.shown_versions`), without those that
+    an operator withdrew.
+
+    Raises:
+        ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset.
+        Exception: Presentation's database could not be read.
+    """
+    _require_presentation_user()
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        return shown_versions(presentation)
     finally:
         close_presentation_pool()
 

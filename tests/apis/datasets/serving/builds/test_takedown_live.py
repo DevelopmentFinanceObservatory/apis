@@ -308,6 +308,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         takedown_reports, "shares_showing", lambda store, versions: AffectedShares()
     )
     monkeypatch.setattr(takedown_reports, "old_cards_on", lambda store, versions: [])
+    monkeypatch.setattr(takedown_command, "versions_shown", lambda store: {})
 
     def run(
         buckets: Mapping[Tier, object],

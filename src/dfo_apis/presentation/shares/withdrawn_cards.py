@@ -79,6 +79,7 @@ from dfo_apis.presentation.store.shares import (
     frame_references,
     slot_cards,
 )
+from dfo_apis.presentation.store.v2_components import STILL_DRAWS
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 
@@ -103,12 +104,16 @@ __all__ = [
     "require_unwithdrawn",
     "shares_with_component",
     "shares_without_title",
+    "shown_versions",
     "withhold",
 ]
 
 # A derived frame's `ocv_` id is no `cv_`.
 _VERSION = re.compile(r"(?<![a-z])cv_[0-9a-f]{32}(?![0-9a-f])")
 
+
+# A version id and nothing else. A payload can have any text where a version belongs.
+_VERSION_ID = re.compile(r"o?cv_[0-9a-f]{32}")
 
 # The members that name the dataset beside a `content_version`.
 _DATASET_MEMBERS = ("spec_id", "id")
@@ -1139,3 +1144,104 @@ def old_cards(tx: Transaction, versions: Set[VersionReference]) -> list[str]:
             if frame_references(row["dataset"], row["version"]) & versions
         }
     )
+
+
+def shown_versions(presentation: DatasetStore) -> dict[str, set[str]]:
+    """Every version (`cv_`, v1 or v2, or `ocv_`) that public content shows, by bare id, with the ids
+    of the shares, components, pages and v1 cards that show it. Shares taken down and withdrawn
+    components are left out. A share shows the versions its payload names, those its slots
+    recorded or last served, and those drawn by a card it shows or once showed. It reads the
+    shares in batches (`_batches`), and only version ids leave the database."""
+    found: dict[str, set[str]] = {}
+
+    def add(version: object, shown_by: str) -> None:
+        if isinstance(version, str) and _VERSION_ID.fullmatch(version):
+            found.setdefault(version, set()).add(shown_by)
+
+    for batch in _batches(presentation):
+        with presentation.transaction() as tx:
+            named = tx.fetch_all(
+                "SELECT DISTINCT id, found[1] AS version FROM presentation.share, "
+                "regexp_matches(payload::text, %s, 'g') AS found WHERE id = ANY(%s)",
+                (r"(?<![a-z])(o?cv_[0-9a-f]{32})(?![0-9a-f])", batch),
+            )
+            cards = _payload_cards(tx, batch)
+            slots = tx.fetch_all(
+                "SELECT s.id, sl.component_id, sl.component_revision, "
+                "sl.frame_content_version AS recorded, c.frame_content_version AS checked "
+                "FROM presentation.share s JOIN presentation.share_slot sl ON sl.share_id = s.id "
+                "AND sl.revision = (SELECT max(r.revision) FROM presentation.share_revision r "
+                "WHERE r.share_id = s.id) LEFT JOIN presentation.share_slot_check c "
+                "ON s.mode = 'live' AND c.share_id = sl.share_id AND c.slot = sl.slot "
+                "AND c.component_id = sl.component_id "
+                "AND c.component_revision = sl.component_revision "
+                "WHERE s.id = ANY(%s) AND sl.component_id IS NOT NULL",
+                (batch,),
+            )
+            cards += [
+                (cast(str, row["id"]), (cast(str, row["component_id"]), cast(int, revision)))
+                for row in slots
+                if row["recorded"] is None and (revision := row["component_revision"]) is not None
+            ]
+            drawn = card_versions(tx, list({card for _, card in cards}))
+        for row in named:
+            add(row["version"], cast(str, row["id"]))
+        for share_id, card in cards:
+            for reference in drawn.get(card, ()):
+                add(reference, share_id)
+        for row in slots:
+            share_id = cast(str, row["id"])
+            add(row["recorded"], share_id)
+            add(row["checked"], share_id)
+    with presentation.transaction() as tx:
+        for component_id, version in _component_versions(tx):
+            add(version, component_id)
+    return found
+
+
+def _payload_cards(tx: Transaction, share_ids: Sequence[str]) -> list[tuple[str, CardRevision]]:
+    """The component revisions the stored cards of the shares `share_ids` name, and the components
+    their pages once showed, each at every revision."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT id, component ->> 'component_id' AS component, "
+        "component -> 'revision' AS revision FROM presentation.share, "
+        "jsonb_path_query(payload, '$.widgets[*].ref') AS component WHERE id = ANY(%s) "
+        "UNION SELECT DISTINCT id, component #>> '{}', NULL::jsonb FROM presentation.share, "
+        "unnest(%s::text[]) AS place, jsonb_path_query(payload, place::jsonpath) AS component "
+        "WHERE id = ANY(%s) AND jsonb_typeof(component) = 'string'",
+        (list(share_ids), list(_SHOWN_COMPONENTS), list(share_ids)),
+    )
+    found: list[tuple[str, CardRevision]] = []
+    for row in rows:
+        share_id = cast(str, row["id"])
+        component, revision = row["component"], row["revision"]
+        if revision is None and isinstance(component, str):
+            found.append((share_id, (component, None)))
+        elif card := _component_revision(
+            {"ref": {"component_id": component, "revision": revision}}
+        ):
+            found.append((share_id, card))
+    return found
+
+
+def _component_versions(tx: Transaction) -> list[tuple[str, str]]:
+    """Each component not withdrawn with each version a takedown would withdraw it for, and each v1
+    card whose v2 component is not withdrawn with each version it drew."""
+    rows: list[Mapping[str, object]] = []
+    closed = ""
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"):
+        rows += tx.fetch_all(
+            "SELECT DISTINCT c.id, v.version_id AS version "
+            "FROM presentation.v2_component_version v "
+            "JOIN presentation.v2_component c ON c.id = v.comp_id "
+            f"WHERE c.withdrawn_at IS NULL AND {STILL_DRAWS}"
+        )
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL"):
+        closed = _WITHOUT_CLOSED_CARDS
+    rows += tx.fetch_all(
+        "SELECT DISTINCT r.component_id AS id, "
+        "r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
+        "FROM presentation.component_revision r "
+        f"WHERE r.stored_intent -> 'frame_ref' ->> 'content_version' IS NOT NULL {closed}"
+    )
+    return [(cast(str, row["id"]), cast(str, row["version"])) for row in rows]

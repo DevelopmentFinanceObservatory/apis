@@ -416,16 +416,20 @@ def run_recover(
         fallback=Reconciled(),
     )
     if checked.late or checked.failed:
+        late = sorted({_version_of(entry) for entry in checked.late})
         emit(
             "datasets_withdrawn_objects_found",
             severity="ERROR",
-            versions=sorted({_version_of(entry) for entry in checked.late}),
+            versions=late,
+            takedowns=step(
+                step="takedown_roots", run=lambda: takedown_roots(store, late), fallback=late
+            ),
             objects=checked.late,
             failed_listings=checked.failed,
             action=(
                 "a writer that registered nothing wrote under a purged version: find the "
                 "instance of an image older than the write grants, and rerun `admin "
-                "takedown` for each version with its stored --replaced-by, which tombstones "
+                "takedown` for each of `takedowns` with its stored --replaced-by, which tombstones "
                 "the objects; a version whose row is gone has only its objects tombstoned"
             ),
             relisted_for_hours=int(RELIST_AFTER_PURGE.total_seconds() // 3600),
@@ -439,12 +443,17 @@ def run_recover(
             "datasets_withdrawals_unpurged",
             severity="ERROR" if overdue else "WARNING",
             versions=checked.unpurged,
+            takedowns=step(
+                step="takedown_roots",
+                run=lambda: takedown_roots(store, checked.unpurged),
+                fallback=checked.unpurged,
+            ),
             overdue=overdue,
             objects=checked.found,
             action=(
-                "run `admin takedown` for each version with its stored --replaced-by and the "
-                "commit that serves as --serving, which tombstones every registered and listed "
-                "name and writes the purge row"
+                "run `admin takedown` for each of `takedowns`, the versions that operators named, "
+                "with its stored --replaced-by and the commit that serves as --serving, which "
+                "tombstones every registered and listed name and writes the purge row"
             ),
         )
     unpaired = step(
@@ -571,32 +580,46 @@ def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown] | None
     if not withdrawn:
         return []
     drawn: dict[str, set[str]] = {}
+    versions: dict[str, set[str]] = {}
     for row in drawn_on(store, list(withdrawn)):
         if row["kind"] != "page":
             version = cast(str, row["version_id"])
-            by = cast(str, withdrawn[version]["withdrawn_by"])
-            root = v2_versions.takedown_root(by) or version
+            root = v2_versions.takedown_root(cast(str, withdrawn[version]["withdrawn_by"]))
+            root = root or version
             drawn.setdefault(root, set()).add(cast(str, row["id"]))
+            versions.setdefault(root, set()).add(version)
     with store.transaction() as tx:
-        overdue = set(withdrawals.withdrawn_before(tx, list(drawn), UNPURGED_ERROR_AFTER))
-    return [
-        UnfinishedTakedown(
-            version=root,
-            components=len(components),
-            overdue=root in overdue,
-            command=command_line(
-                "admin",
-                "takedown",
-                root,
-                reason=cast(str, withdrawn[root]["reason"]),
-                by=cast(str, withdrawn[root]["withdrawn_by"]),
-                replaced_by=cast("str | None", withdrawn[root]["replaced_by"]),
-                serving="COMMIT",
-            ),
+        overdue = set(withdrawals.withdrawn_before(tx, list(withdrawn), UNPURGED_ERROR_AFTER))
+    found: list[UnfinishedTakedown] = []
+    for root, components in sorted(drawn.items()):
+        # A v1 root has no withdrawal. The versions it closed have its reason.
+        row = withdrawn.get(root) or withdrawn[min(versions[root])]
+        by = cast(str, row["withdrawn_by"])
+        found.append(
+            UnfinishedTakedown(
+                version=root,
+                components=len(components),
+                overdue=root in overdue or bool(versions[root] & overdue),
+                command=command_line(
+                    "admin",
+                    "takedown",
+                    root,
+                    reason=cast(str, row["reason"]),
+                    by=None if v2_versions.takedown_root(by) else by,
+                    replaced_by=cast("str | None", row["replaced_by"]),
+                    serving="COMMIT",
+                ),
+            )
         )
-        for root, components in sorted(drawn.items())
-        if root in withdrawn
-    ]
+    return found
+
+
+def takedown_roots(store: DatasetStore, versions: Sequence[str]) -> list[str]:
+    """The versions that operators named in the takedowns that withdrew `versions`."""
+    with store.transaction() as tx:
+        closed = v2_versions.withdrawals_of(tx, versions)
+    roots = {each.version_id: v2_versions.takedown_root(each.withdrawn_by) for each in closed}
+    return sorted({roots.get(each) or each for each in versions})
 
 
 def _overdue(store: DatasetStore, checked: Reconciled) -> list[str]:

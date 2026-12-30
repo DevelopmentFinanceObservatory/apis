@@ -335,7 +335,15 @@ The run compares the rows of every stored version that can have the variable, so
 
 Skip this step when `versions_unread` is 0, or when the figure must go now: the version you named and the matches can close first, and the run then ends with [exit 4](#versions-could-not-be-compared-with-these-rows).
 
-Each such version has a `datasets_takedown_unread` line, with its name in `unread`. `why` gives the kind of error: its file is no longer stored, is too large, or is in a form that the run cannot read. Set `NAME` to the name and look for the place and period from step 2. If nothing is printed, open the saved file, since it can have another code for the place:
+Each such version has a `datasets_takedown_unread` line, with its name in `unread`. `why` says what stopped the run:
+
+| `why` | Meaning |
+| --- | --- |
+| `its file is no longer stored`, `its file cannot be read`, or `its file has more than 32 MiB` | The rows could not be read |
+| `what it was made from is no longer stored` | Its rows were read, and none is one that you named. It adds up, cuts, or computes from other rows, and those are gone |
+| `no record of it is stored, and ... shows it` | Only the shares or charts named still have its figures. Look at them, as in [step 8](#8-look-at-the-public-pages), since `--unread=withdraw` closes the id and a share shows what it stored |
+
+For the first two, set `NAME` to the name and look for the place and period from step 2. If nothing is printed, open the saved file, since it can have another code for the place:
 
 ```sh
 NAME=spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
@@ -382,7 +390,7 @@ rows "$VERSION"
 
 The reply names `version_withdrawn` or `version_replaced`. For a `spec_...@cv_...` that only `/api` had it is `version_unknown`, as it was before the takedown, so it proves nothing: go by `state`, and by the pages in step 8. If the reply still shows figures, or the run printed no `datasets_version_taken_down` line, go to [Exit 1](#exit-1-refused-or-partly-done).
 
-If the run ends with another status than `exit 0`, its last line is `datasets_takedown_unfinished`. Do what its `next` says and paste its `command`, until the run ends with `exit 0`. A repeat is safe. It searches again and changes nothing that is already done. It can leave out `--rows`, because the rows stay in force. Rows that a repeat does give replace the earlier ones of this version, so give all of them.
+If the run ends with another status than `exit 0`, its last line is `datasets_takedown_unfinished`. Do what its `next` says and paste its `command`, until the run ends with `exit 0`. A repeat is safe. It searches again and changes nothing that is already done. It can leave out `--rows`, because the rows stay in force. Rows that a repeat gives are added to the earlier ones of this version. To replace a wrong row, give all the right ones together with `--again`.
 
 Logs can be late, so read the last run once more with `show` and its name.
 
@@ -470,7 +478,7 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | `the takedown of ... took more than ...`, with `waited_on` | Nothing was written. Repeat. If it fails again, add `--time-limit 60`. While it runs, new versions of every dataset wait, and some requests answer 503 until it ends |
 | `a takedown would withdraw these live share slots for good ...`, or `... could not be counted` | [Choose what happens to live charts](#live-charts-that-a-takedown-withdraws) |
 | `... was withdrawn with replaced_by=...` | Repeat with the `--replaced-by` that the message names, or without the option if it says `None` |
-| `replacement cv_... has no version row`, `is withdrawn`, or `is derived from` | Give another replacement, or none |
+| `replacement cv_... has no version row`, `is withdrawn`, `is derived from`, or `is made from a version with these rows` | Give another replacement, or none |
 | `--replaced-by names no replacement for a version behind /api` | Leave the option out |
 | `CLOUDFLARE_ZONE_ID ...` or `CLOUDFLARE_PURGE_API_TOKEN ...` | The job cannot clear the website's cache. In production, and on v2 once its public address is on, have the [purge settings](purge.md) corrected. Elsewhere `DFO_EDGE_PURGE_DATASET_FILES` has to be `false` |
 
@@ -483,6 +491,7 @@ With the line `datasets_version_taken_down`, these fields name what failed. Corr
 | `failed_writes` | A file of the version could not be overwritten. The API refuses it all the same |
 | `shares_unread`, `old_cards_unread`, `api_files_left_unread` | A list could not be read, so nothing in it was checked. A message about `PRESENTATION_STORE_RUNTIME_DB_USER` means that the job lacks that setting |
 | `these rows failed` in `not_done` | The search, or closing the versions that it found. The version you named is closed, and the others can be public |
+| `what shares and charts show could not be read` in `not_done` | The run compared no expired version, though a share can still show the figures of one |
 | `failed_component_withdrawals`, or `datasets_component_takedown_failed` | Charts that could not be withdrawn |
 | `dataset_file_purge_failed` | The website's cache was not cleared, so it can still give a file |
 
@@ -505,6 +514,18 @@ The run found other versions with the rows, and `--matches` was missing or gave 
 #### `versions could not be compared with these rows`
 
 Do [step 6](#6-settle-the-versions-that-could-not-be-compared), and repeat the `command` with `--unread=leave` or `--unread=withdraw`.
+
+#### `add the wrong source rows with --rows`
+
+An earlier release closed this version, and no row was named then. So no other version was compared, and no build is refused for its rows. [Name the rows](#4-name-the-wrong-rows) and repeat the `command` with them.
+
+#### `if their rows are wrong, repeat with --again`
+
+A lift has ended the refusal of these rows, and versions published before the lift still have them. Read those on the `datasets_takedown_match` lines. If the lift was right and they are sound, the incident is over. If they are wrong, do the dry run with `--again`, which blocks the dataset again, and then the run.
+
+#### `read each version of not_closed`
+
+This takedown closed these versions once. Each is `public` again, because a build published the same rows, or `freed`, which means that a build can. Read each with `rows`. If one is wrong, repeat with `--again`, which closes them all. If they are sound, leave them: the incident is over, though the exit status stays 4.
 
 #### `read each share named under unnamed`
 
@@ -548,7 +569,7 @@ A version comes back under its old id in two steps: you free the id, and then a 
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
-If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. It also puts the [rows you named](#4-name-the-wrong-rows) for that version back in force, and `rows` on its line has them. To change them, give `--rows` in the same command. A run that names another version closes this one too if it is public again and has one of the rows.
+If a freed version must stay closed, or one that came back must go again, add `--again` to the takedown command. Without it a run that names the version refuses, so that an old command from a log cannot close it by accident. It also puts the [rows you named](#4-name-the-wrong-rows) for that version back in force, and `rows` on its line has them. To change them, give `--rows` in the same command, which replaces them all. A run that names another version closes this one too if it is public again and has one of the rows.
 
 | | After the lift and the build |
 | --- | --- |
@@ -561,7 +582,7 @@ If a freed version must stay closed, or one that came back must go again, add `-
 
 ## Correct the source and lift the block
 
-A takedown blocks the dataset of each version it closes, named in `blocked_datasets` on the `datasets_version_taken_down` line. Requests that need a build answer 410 until you lift the block, and so does a build of the same content from the same source under another id, and every build that reads a row you named. If `release_unread` is on that line, the run could not read the graph release, so the block does not say what the dataset holds. Run the same command again when the API answers: `names_added` then names each dataset whose block it completed. Until then the block of a dataset that names no source can miss the one that names it. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
+A takedown blocks the dataset of the version you named, under each id it has, in `blocked_datasets` on the `datasets_version_taken_down` line. The datasets of the other versions it closed have no block, and `stale_datasets` names them. Their builds are refused only while they read a row you named. In a blocked dataset, requests that need a build answer 410 until you lift the block, and so does a build of the same content from the same source under another id, and every build that reads a row you named. If `release_unread` is on that line, the run could not read the graph release, so the block does not say what the dataset holds. Run the same command again when the API answers: `names_added` then names each dataset whose block it completed. Until then the block of a dataset that names no source can miss the one that names it. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
 
 ### Have the source corrected
 
@@ -640,6 +661,10 @@ The figure is in `OBS_VALUE`, before any change of currency or price year. Compa
 
 Lift it when the source is correct and the API serves the graph release with the correction, or when the takedown was a mistake. When the figure was wrong, do not use `--reissue`: it lets the withdrawn rows be public again. The lift ends the refusal of the rows you named, so be sure of the release first: after a lift that comes too early, a build can publish the wrong figure again under another dataset.
 
+Lift a block only after its takedown has ended with `exit 0`. A lift ends the search for more versions with the rows, so one that the takedown left open stays public.
+
+For an `/api` version, wait for the corrected release above all. `/v2` gives the same rows another id, so the closed id does not stop a build of them once the rows are free.
+
 Write down the ids in `blocked_datasets` of all your takedowns, and work through them one at a time:
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
@@ -683,7 +708,7 @@ The line `datasets_block_lifted` confirms it. If `blocked_by` names an id, no bu
 
 ### Build the datasets again
 
-Do this for every id on your list, those from `figures_withheld_by` too:
+Do this for every id on your list, for those from `figures_withheld_by`, and for those in `stale_datasets` of the takedown:
 
 ```sh
 DATASET=spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b
@@ -743,9 +768,9 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 
 | Line | Meaning |
 | --- | --- |
-| `datasets_withdrawals_unpurged` | These versions are closed, but their files are not overwritten. Repeat the takedown of each. It needs no `--rows`, because the rows stay in force |
+| `datasets_withdrawals_unpurged` | These versions are closed, but their files are not overwritten. Repeat the takedown of each version in `takedowns`, the ones that operators named. It needs no `--rows`, because the rows stay in force |
 | `datasets_takedowns_unfinished` | Charts are left. Run each `command`, with the commit from step 3 in place of the one after `--serving` |
-| `datasets_withdrawn_objects_found` | A file appeared after the takedown. Repeat the takedown of each version |
+| `datasets_withdrawn_objects_found` | A file appeared after the takedown. Repeat the takedown of each version in `takedowns` |
 | `datasets_revoked_pins_unwithdrawn` | The version is closed on `/api` and open on `/v2`. Take down each `cv_...` named |
 
 ## Reference

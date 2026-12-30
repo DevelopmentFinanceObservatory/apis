@@ -65,8 +65,10 @@ from dfo_apis.maintenance.takedown_reports import (
     report_shares,
     stated_rows,
     unread_slots,
+    versions_shown,
     waiting_fields,
 )
+from dfo_apis.maintenance.takedown_reports import unread as said_of_error
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.presentation.components.withdraw import TakedownImpact, withdraw_drawn_on
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
@@ -609,6 +611,9 @@ def _refuse_analysis(store: DatasetStore, run: _Run) -> int:
     )
 
 
+_ROWS_EXAMPLE = "--rows, such as --rows='variable=ID;nodes=ID+ID;periods=2019..2020;source=ID'"
+
+
 def _check_rows(
     store: DatasetStore, artifacts: LiveArtifactStore, run: _Run, plan: Takedown
 ) -> None:
@@ -616,9 +621,14 @@ def _check_rows(
 
     Raises:
         TakedownRefused: The first run for a version has no rows, one of them matches no row of the
-            version or names a source while the graph release is not read, or no dataset is known to
-            block for them.
+            version, one names a source while the graph release is not read, or no dataset is known
+            to block for them.
     """
+    if run.index is None and any(each.source for each in plan.rows):
+        raise TakedownRefused(
+            "the graph release could not be read, so which tables a source stands for is not "
+            f"known ({run.image.release_unread}): repeat the command, or leave the source out"
+        )
     version = content_version(run.version)
     if not plan.searches or not (run.rows or plan.first):
         return
@@ -627,14 +637,8 @@ def _check_rows(
         blocked = "@" in run.version or bool(dataset_blocks.v2_pairs(tx, [version]))
     if not plan.rows:
         raise TakedownRefused(
-            "the first takedown of a version needs the wrong source rows in --rows, such as "
-            "--rows='variable=ID;nodes=ID+ID;periods=2019..2020;source=ID'. This version has "
-            f"{_said_of_rows(bases)}"
-        )
-    if run.index is None and any(each.source for each in run.rows):
-        raise TakedownRefused(
-            "the graph release could not be read, so which tables a source stands for is not "
-            f"known ({run.image.release_unread}): repeat the command, or leave the source out"
+            f"the first takedown of a version needs the wrong source rows in {_ROWS_EXAMPLE}. "
+            f"This version has {_said_of_rows(bases)}"
         )
     if not blocked:
         raise TakedownRefused(
@@ -685,9 +689,29 @@ def _search(
 ) -> _Search:
     """Search the stored versions for the rows of `plan`, name what it found, and decide what the
     options of the run let it close."""
-    if not plan.searches or not plan.rows:
-        return _Search(Matches({}, {}, 0), frozenset(), [], [])
-    found = find_matches(store, artifacts, plan.rows, index=run.index, without=plan.references)
+    if not plan.rows:
+        said = "no source row is named, so no other version was compared"
+        step = f"add the wrong source rows with {_ROWS_EXAMPLE}"
+        return _Search(Matches({}, {}, 0), frozenset(), [NotDone(said)], [step])
+    not_done: list[NotDone] = []
+    steps: list[str] = []
+    shown: Mapping[str, Set[str]] = {}
+    try:
+        shown = versions_shown(store)
+    except Exception as exc:
+        said = (
+            f"what shares and charts show could not be read ({said_of_error(exc)}), so no expired "
+        )
+        not_done.append(NotDone(f"{said}version was compared", status=1))
+    found = find_matches(
+        store,
+        artifacts,
+        plan.rows,
+        index=run.index,
+        shown=shown,
+        without=plan.references | {each for each in (run.replaced_by,) if each is not None},
+        until=plan.until,
+    )
     for reference, rows in found.found.items():
         emit(
             "datasets_takedown_match",
@@ -705,9 +729,19 @@ def _search(
             why=why,
         )
     closing: set[VersionReference] = set()
-    not_done: list[NotDone] = []
-    steps: list[str] = []
     count = len(found.found)
+    if not plan.searches:
+        if count:
+            not_done.append(
+                NotDone(
+                    f"{count} versions that hold these rows are public, and the block is lifted"
+                )
+            )
+            steps.append(
+                "read the versions on the `datasets_takedown_match` lines, and if their rows are "
+                "wrong, repeat with --again, which blocks the dataset again"
+            )
+        return _Search(found, closing, not_done, steps)
     if count and run.matches == count:
         closing |= found.found.keys()
     elif count:
@@ -802,7 +836,10 @@ def _take_down(
     search: _Search | None = None
     try:
         search = _search(store, artifacts, run, outcome)
-        planned = planned_matches(store, run.version, search.closing)
+        # A v1 version that was closed before gets this takedown's cause too, so that no lift of the
+        # other one serves it again. It is closed already, so it is in no count.
+        closing = search.closing | (search.found.closed if outcome.searches else frozenset())
+        planned = planned_matches(store, run.version, closing, replaced_by=run.replaced_by)
         refusal = _slots_refusal(run, _slots(store, planned.versions))
         if refusal is not None:
             not_done.append(refusal)
@@ -812,7 +849,7 @@ def _take_down(
                 store,
                 buckets,
                 outcome,
-                search.closing,
+                closing,
                 reason=run.reason,
                 withdrawn_by=run.by,
                 source_corrected=run.source_corrected,
@@ -820,7 +857,8 @@ def _take_down(
             )
     except Exception as exc:
         what = "closing the versions that hold" if search else "searching the versions for"
-        said = f"{what} these rows failed ({type(exc).__name__})"
+        why = failure_text(exc) if isinstance(exc, TakedownRefused) else type(exc).__name__
+        said = f"{what} these rows failed ({why})"
         waited = f", waiting on {exc.waited_on}" if isinstance(exc, TakedownLockTimeout) else ""
         not_done.append(NotDone(said + waited, status=1))
         steps.append("repeat `command`, which searches again")
@@ -883,14 +921,22 @@ def _plan(
     """Write what the run would close and what it would leave, on one `datasets_takedown_planned`
     line, and exit as it would. `matches` it would close need `--matches`, which `command` has."""
     search = _search(store, artifacts, run, plan)
-    found = planned_matches(store, run.version, search.found.found.keys() | search.closing)
+    found = planned_matches(
+        store,
+        run.version,
+        search.found.found.keys() | search.closing,
+        replaced_by=run.replaced_by,
+    )
     reached = plan.references | found.references | earlier
     slots = _slots(store, _v2(reached))
     reports = _report(store, run, reached)
     refusal = _slots_refusal(run, slots)
+    # A run with `again` closes them all.
+    open_ = _NotClosed({}, owed=0) if run.again else _not_closed(store, run)
     not_done = [
         *([] if refusal is None else [refusal]),
         *search.not_done,
+        *open_.not_done,
         *([] if run.components_on else _components_left(_drawn(store, _v2(reached)))),
         *reports.not_done,
     ]
@@ -917,10 +963,49 @@ def _plan(
         undo=_NO_UNDO,
         **slots,
         **reports.fields,
-        next=[*search.steps, *reports.shares.steps] or ["run `command`"],
+        not_closed=open_.states,
+        next=[*search.steps, *open_.steps, *reports.shares.steps] or ["run `command`"],
         command=run.command(matches=len(search.found.found) or run.matches),
     )
     return status
+
+
+class _NotClosed(NamedTuple):
+    """The versions this takedown closed once that are not closed now, each with its state in
+    `states`, and how many a person has to look at."""
+
+    states: Mapping[str, str]
+    owed: int
+
+    @property
+    def not_done(self) -> list[NotDone]:
+        said = f"{self.owed} versions of this takedown are not closed"
+        return [NotDone(said)] if self.owed else []
+
+    @property
+    def steps(self) -> list[str]:
+        if not self.owed:
+            return []
+        return [
+            "read each version of `not_closed`: if one is wrong, repeat with --again, which closes "
+            "them all, and if none is, leave them"
+        ]
+
+
+def _not_closed(store: DatasetStore, run: _Run) -> _NotClosed:
+    """What the run leaves open. One that a lift freed, or that a build issued again, needs a look.
+    One that the takedown itself freed does not, since its source was corrected before."""
+    with store.transaction() as tx:
+        ids = takedown_causes.takedown_ids(tx, run.version, ())
+    left = {
+        each: it
+        for each, it in ids.items()
+        if it.state == "freed" or (it.state == "public" and it.reissued)
+    }
+    return _NotClosed(
+        {each: it.state for each, it in left.items()},
+        owed=sum(not it.corrected for it in left.values()),
+    )
 
 
 def _rows_fields(outcome: Takedown) -> dict[str, object]:
@@ -974,8 +1059,9 @@ def _finish(
     reports = _report(store, run, reached)
     not_done += reports.not_done
     steps += [*reports.cards.steps, *reports.shares.steps]
-    with store.transaction() as tx:
-        states = takedown_causes.takedown_ids(tx, run.version, ())
+    open_ = _not_closed(store, run)
+    not_done += open_.not_done
+    steps += open_.steps
     status = exit_status(not_done)
     state = "withdrawing" if outcome.withdrawing else "unfinished" if not_done else "purged"
     emit(
@@ -992,7 +1078,7 @@ def _finish(
         revoked_pairs=[pair_name(each) for each in outcome.revoked],
         already_revoked=[pair_name(each) for each in outcome.already_revoked],
         **({} if search is None else search.fields),
-        not_closed={each: it.state for each, it in states.items() if it.state != "closed"},
+        not_closed=open_.states,
         stale_datasets=outcome.stale,
         **_blocks_fields(outcome),
         tombstoned_objects=len(outcome.tombstoned),
