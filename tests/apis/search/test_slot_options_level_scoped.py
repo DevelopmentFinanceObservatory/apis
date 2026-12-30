@@ -1,13 +1,11 @@
 """Index-sourced slot options show the bound code's children and parent, or two levels unbound.
 
 The fixture checks CRSPurposeCode120 and its three children, parent, and member counts against
- the fixture index. It also checks all nine flat `crsTypeOfFlow` codes, the unbound two-level
- crsPurpose menu, and the pre-bind skeleton's roots-only and capped lists.
+ the fixture index. It also checks all nine flat `crsTypeOfFlow` codes and the unbound two-level
+ crsPurpose menu.
 """
 
 from __future__ import annotations
-
-import asyncio
 
 import pytest
 
@@ -16,7 +14,6 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region.grounding import _ground_answer
-from search.engine.region.sentence_events import _build_shape_event
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -171,41 +168,3 @@ def test_flat_system_slot_publishes_all_its_values_with_no_invented_hierarchy():
     assert dcids == set(flow_dcids)
     assert all(o.relation == "root" for o in so.options)
     assert all(o.parent is None for o in so.options)
-
-
-def _shape_event_options(shape_draft: ShapeDraft, nodes: dict) -> list:
-    event = asyncio.run(
-        _build_shape_event(shape_draft, variable_index=0, graph=FakeGraph(nodes=nodes))
-    )
-    assert len(event.slot_options) == 1
-    return event.slot_options[0].options
-
-
-def test_shape_event_sends_roots_only_for_an_index_sourced_hierarchical_slot():
-    """The pre-bind skeleton holds the roots even when every child has a label."""
-    index = get_index()
-    rows = [r for r in index.codes if r.code_system == _PURPOSE]
-    roots = {r.dcid for r in rows if r.parent is None}
-    options = _shape_event_options(
-        _shape_draft(property_dcid=_PURPOSE), {r.dcid: {"label": r.label} for r in rows}
-    )
-    assert {o.value.ref.ref for o in options} == roots
-    assert all(o.relation == "root" and o.parent is None for o in options)
-
-
-def test_shape_event_caps_a_recall_sourced_list_at_fifteen():
-    values = [f"CRSPurposeCode{n}" for n in range(1, 21)]
-    shape_draft = ShapeDraft(
-        shape_id="test_shape",
-        label="test shape",
-        pop_type_dcid="FinancialFlow",
-        meas_prop_dcid="amount",
-        stat_type_dcid="measuredValue",
-        meas_qual_dcid=None,
-        meas_denom_dcid=None,
-        slot_keys=(SlotKeyDraft(axis="how", property_dcid=_PURPOSE, label="purpose"),),
-        slot_taxonomy={f"how:{_PURPOSE}": values},
-    )
-    options = _shape_event_options(shape_draft, {d: {"label": d} for d in values})
-    assert [o.value.ref.ref for o in options] == values[:15]
-    assert all(o.relation is None for o in options)

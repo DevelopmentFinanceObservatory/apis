@@ -20,7 +20,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
-from search.engine.events import Event, FrameEvent
 from search.engine.region import phase_rank_bind, source_choice
 from search.engine.region.phase_rank_bind import (
     _declined_terminal,
@@ -269,11 +268,8 @@ def _state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -472,10 +468,10 @@ class TestMenuSeatsWholeRoots:
 
         # Ten leaves where the exclusion takes one, so nine are left and still seat nothing.
         leaves = 10 if scenario == "excluded-leaf" else 9
-        seating_nothing, result, sent = self._pruned(
+        seating_nothing, result = self._pruned(
             [*outside, *flow, *self._oversized_root(leaves=leaves)], scope
         )
-        floored, floored_result, sent_floored = self._pruned(
+        floored, floored_result = self._pruned(
             [*outside, *flow, *self._oversized_root(root_score=0.60, leaves=leaves)], scope
         )
 
@@ -485,13 +481,11 @@ class TestMenuSeatsWholeRoots:
             assert result is None
             refused = seating_nothing.interpretations.refused_on_pinned
             assert [i.shape.shape_id for i in refused] == ["flow"]
-            assert len(sent) == 1
         else:
             assert result is not None
             assert (result.status, result.no_data_reason) == ("no_data", outcome)
-            assert len(sent) == (1 if excludes else 0)
             assert seating_nothing.scope_settled is excludes
-        assert sent == sent_floored
+        assert seating_nothing.frame == floored.frame
         if scenario != "scoped":
             assert (result is None) == (floored_result is None)
             if result is not None and floored_result is not None:
@@ -500,7 +494,7 @@ class TestMenuSeatsWholeRoots:
         # each shape, which the leaves pass here and miss on the floor there, with the codes
         # read in the vocabularies the pinned parts are judged in and the memo of each
         # judged shape's codes; and the clock.
-        given = {"shapes_found", "rcl", "llm", "binder", "coverage", "emit"}
+        given = {"shapes_found", "rcl", "llm", "binder", "coverage"}
         per_shape = {
             "interpretations",
             "measure_verdicts",
@@ -619,7 +613,7 @@ class TestMenuSeatsWholeRoots:
         )
         monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
 
-        state, result, _sent = self._pruned(list(shapes), scope)
+        state, result = self._pruned(list(shapes), scope)
 
         assert state.scope_removed_readings is removed
         assert excluded.isdisjoint(s.shape_id for s in state.capped_shapes)
@@ -634,20 +628,13 @@ class TestMenuSeatsWholeRoots:
 
     def _pruned(
         self, shapes: list[ShapeDraft], scope=None
-    ) -> tuple[ResolveState, RegionResult | None, list[FrameEvent]]:
-        """The state `_phase_prune_and_rank` leaves for `shapes`, its result, and the frame
-        events it sent."""
-        events: list[Event] = []
-
-        async def collect(event: Event) -> None:
-            events.append(event)
-
+    ) -> tuple[ResolveState, RegionResult | None]:
+        """The state `_phase_prune_and_rank` leaves for `shapes`, and its result."""
         state = _state(shapes)
         state.rcl = Recall(candidates=[], resolutions={})
         state.scope = scope
-        state.emit = collect
         result = asyncio.run(_phase_prune_and_rank(state))
-        return state, result, [event for event in events if isinstance(event, FrameEvent)]
+        return state, result
 
 
 @pytest.mark.parametrize(("noise_score", "idle"), [(0.60, True), (0.90, False)])
@@ -669,7 +656,7 @@ def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
     monkeypatch.setattr(source_choice, "_may_publish", lambda shape, *_: shape.shape_id == "noise")
     shapes = [_shape("answer", score=0.90), _shape("noise", score=noise_score)]
 
-    state, _, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
+    state, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
 
     assert state.scope is not None
     assert (state.scope.idle == frozenset({0})) is idle
@@ -1037,11 +1024,8 @@ def _run_prune_over(shapes_found: list[ShapeDraft], *, variable: str) -> list[Sh
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,

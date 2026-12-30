@@ -168,8 +168,7 @@ class Diagnostics(StrictModel):
     )
     trace_id: str = Field(
         description=(
-            "this request's trace_id, shared verbatim with every RFC 9457 "
-            "problem-details body and the SSE stream's `done` event"
+            "this request's trace_id, shared verbatim with every RFC 9457 problem-details body"
         )
     )
     warnings: list[Warning] = Field(
@@ -190,9 +189,7 @@ class Diagnostics(StrictModel):
         default=None,
         description=(
             "True when the pipeline's soft deadline truncated this result to a "
-            "partial response; False when it ran to completion. None on the SSE "
-            "response event (whose `done` event carries the authoritative flag "
-            "instead) -- only resolve_async's buffered ResolveResponse populates "
-            "this, since a buffered caller has no `done` event of its own to read."
+            "partial response; False when it ran to completion. None until the run "
+            "ends, when resolve_async states it."
         ),
     )

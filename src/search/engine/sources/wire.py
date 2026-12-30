@@ -569,9 +569,7 @@ def sources_of(
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
     """The `sources` of the part at `index` among `parts`, minted from its origin in
-    `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
-    trailing provenance facet_options event rebuilds a part's list through it once the
-    part's Spec has those options (`enrichment._with_part_sources`). Any exception while
+    `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). Any exception while
     listing, a request breaking the door's bounds included, is logged with the part's index
     and its origin's spec_id, and the part lists none; the answer stands."""
     if len(readings) != len(parts):

@@ -34,7 +34,6 @@ from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parser_read import read_query
-from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -1171,11 +1170,10 @@ def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
     assert [source.ref for source in response.scope.sources] == expected
 
 
-def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
-    """A reader's Studio offer sends the `route` frame after the extract step and before
-    `interpretation` on a fresh run, and before `response` on a layer-1 hit, each with its
-    own request's trace id. The reader states no probability, so the frame and the response
-    carry none, and the wire frame omits the field."""
+def test_a_reader_route_yields_its_offer_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
+    """A reader's Studio offer yields the `route` event before `interpretation` on a fresh
+    run, and before `response` on a layer-1 hit, each with its own request's trace id. The
+    reader states no probability, so the event and the response carry none."""
     _serve(monkeypatch, _ok(_target(analysis="helpful")), _ok(_target(analysis="helpful")))
     cache = ResponseCache()
 
@@ -1199,7 +1197,7 @@ def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch)
     assert [record.cache for record in records] == ["miss", "hit layer1"]
     kinds = [event.kind for event in fresh]
     at = kinds.index("route")
-    assert (fresh[at - 1].kind, fresh[at - 1].step) == ("step", "extract")
+    assert at == 0
     assert kinds[at + 1] == "interpretation"
     assert [event.kind for event in hit][:2] == ["route", "response"]
     for events in (fresh, hit):
@@ -1209,8 +1207,7 @@ def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch)
         assert (response.route.mode, response.route.probability) == ("offer", None)
         assert (frame.mode, frame.probability) == ("offer", None)
         assert frame.trace_id == response.diagnostics.trace_id
-        payload = json.loads(serialize_sse(frame).split("data: ", 1)[1])
-        assert payload == {
+        assert frame.model_dump(mode="json", exclude_none=True) == {
             "kind": "route",
             "target": "studio",
             "mode": "offer",

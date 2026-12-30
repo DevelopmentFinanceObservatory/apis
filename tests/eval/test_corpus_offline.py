@@ -18,10 +18,6 @@ The closest-match rule fires at assembly, on one reading (`closest_match.spec_cl
 or on a candidates part's readings together (`closest_match.substituted_readings_fact`), on
 exactly the cases `CLOSEST_MATCH_FIRES` names, recorded by a spy on both assembly calls.
 
-Each case's stream keeps the sentence contract: at most one sentence event per part, after
-every shape event of that part, keyed to the spec its response part states
-(`sentence_events.response_sentence_events`).
-
 The module keeps every corpus case runnable offline, and it is how
 `scripts/harvest_llm_fixtures.py` reaches the corpus's LLM fixture keys. The harvest's pytest
 pass collects it with the rest of the suite and prunes the bank to the keys that pass reached.
@@ -44,8 +40,6 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
-    NoDataPart,
-    Part,
     Resolution,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -64,7 +58,6 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import assemble
-from search.engine.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.region import pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
@@ -74,7 +67,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     build_materialise_double,
     graph_with_conversion_tables,
-    offline_events,
+    offline_resolve,
 )
 
 _CASES = load_cases()
@@ -91,42 +84,6 @@ rule has nothing to flag."""
 type Pass = tuple[ResolveState, RegionResult]
 
 
-def _answer_spec_id(part: Part) -> str | None:
-    """The spec_id of the Spec a part answers with: a definite part's Spec, a candidates
-    part's first candidate, or a no-data part's flagged match."""
-    if isinstance(part, DefinitePart):
-        return part.spec.spec_id
-    if isinstance(part, CandidatesPart):
-        return part.candidates.specs[0].spec_id
-    if isinstance(part, NoDataPart) and part.no_data.flagged_match is not None:
-        return part.no_data.flagged_match.spec_id
-    return None
-
-
-def _sentence_violations(events: list[Event]) -> list[str]:
-    """Where the stream breaks the sentence contract."""
-    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
-    if not isinstance(response, Resolution):
-        return []
-    violations: list[str] = []
-    sentences: dict[int, int] = {}
-    answered = {i for i, part in enumerate(response.parts) if _answer_spec_id(part) is not None}
-    for position, event in enumerate(events):
-        if isinstance(event, SentenceEvent):
-            index = event.variable_index
-            if index in sentences:
-                violations.append(f"part {index}: a second sentence")
-            sentences[index] = position
-            if index >= len(response.parts):
-                violations.append(f"part {index}: a sentence for no part")
-            elif event.spec_id != _answer_spec_id(response.parts[index]):
-                violations.append(f"part {index}: sentence spec_id {event.spec_id}")
-        elif isinstance(event, ShapeEvent) and event.variable_index in sentences:
-            violations.append(f"part {event.variable_index}: a shape after its sentence")
-    violations.extend(f"part {i}: no sentence" for i in sorted(answered - sentences.keys()))
-    return violations
-
-
 @pytest.mark.parametrize("case", _CASES, ids=[case.id for case in _CASES])
 def test_corpus_case_resolves_offline(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
     closest_matches = _record_closest_matches(monkeypatch)
@@ -134,8 +91,7 @@ def test_corpus_case_resolves_offline(case: Case, monkeypatch: pytest.MonkeyPatc
     assert bool(closest_matches) == (case.id in CLOSEST_MATCH_FIRES), closest_matches
     if resolved is None:
         return
-    response, passes, events = resolved
-    assert _sentence_violations(events) == []
+    response, passes = resolved
     violations = pinned_part_violations(
         response, passes, posted_identity=case.door == "dataset_resubmit"
     )
@@ -186,7 +142,7 @@ def test_the_invariant_fails_a_definite_part_that_breaks_a_pinned_part(
     (case,) = [case for case in _CASES if case.id == "remittances-pct-gdp-nigeria"]
     resolved = _resolve(case, monkeypatch)
     assert resolved is not None
-    response, passes, _events = resolved
+    response, passes = resolved
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
     assert pinned_part_violations(response, passes) == []
@@ -207,7 +163,7 @@ def test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part(
     (case,) = [case for case in _CASES if case.id == "sdg-06"]
     resolved = _resolve(case, monkeypatch)
     assert resolved is not None
-    response, passes, _events = resolved
+    response, passes = resolved
     (part,) = response.parts
     assert isinstance(part, CandidatesPart)
     assert pinned_part_violations(response, passes) == []
@@ -220,17 +176,14 @@ def test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part(
     assert all("does not honour every form of ['per_area']" in m for m in messages)
 
 
-def _resolve(
-    case: Case, monkeypatch: pytest.MonkeyPatch
-) -> tuple[Resolution, list[Pass], list[Event]] | None:
-    """Resolve `case` offline, with its region passes recorded (`_record_passes`) and the
-    events it streams. `None` when the answer is a refusal (`EngineInputError`) or answers
-    no resolution."""
+def _resolve(case: Case, monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, list[Pass]] | None:
+    """Resolve `case` offline, with its region passes recorded (`_record_passes`).
+    `None` when the answer is a refusal (`EngineInputError`) or answers no resolution."""
     request = ResolveRequest.model_validate(build_request(case))
     materialise_graph, materialise_sdmx, _requests = build_materialise_double({})
     passes = _record_passes(monkeypatch)
     try:
-        events = offline_events(
+        response = offline_resolve(
             request,
             graph=_GRAPH,
             sdmx=FakeSdmxClient(),
@@ -241,8 +194,7 @@ def _resolve(
     except EngineInputError:
         # A refusal is an answer.
         return None
-    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
-    return (response, passes, events) if isinstance(response, Resolution) else None
+    return (response, passes) if isinstance(response, Resolution) else None
 
 
 def _record_closest_matches(monkeypatch: pytest.MonkeyPatch) -> list[str]:

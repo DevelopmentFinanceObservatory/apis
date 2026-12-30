@@ -89,26 +89,21 @@ from search.engine.entry import dataset_resubmit
 from search.engine.events import (
     DoneEvent,
     Event,
-    ObservationsEvent,
     ResponseEvent,
 )
 from search.engine.region import (
     composite_answer,
     phase_answer,
     pipeline,
-    place_options,
     resubmit,
 )
 from search.engine.region.composite_answer import (
     ComponentReads,
-    CompositeRelaunch,
+    CompositePreview,
     composite_served,
     read_composite_preview,
 )
 from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.search.scope import test_basis as basis
@@ -235,7 +230,7 @@ class _Components:
         )
 
 
-def streamed_composite(
+def previewed_composite(
     monkeypatch: pytest.MonkeyPatch, *, estimated: bool = False
 ) -> tuple[Spec, _Components]:
     """The composite a fresh search of `_QUESTION` answers, with no preview asked for, and
@@ -289,8 +284,8 @@ def composite_clients() -> dict[str, Any]:
     }
 
 
-def stream_events(request: ResolveRequest) -> list[Event]:
-    return offline_events(request, stream_slot_options=True, **composite_clients())
+def composite_events(request: ResolveRequest) -> list[Event]:
+    return offline_events(request, **composite_clients())
 
 
 def answered(events: Sequence[Event]) -> Spec:
@@ -311,9 +306,11 @@ def _part(events: Sequence[Event]) -> DefinitePart:
     return part
 
 
-def observed(events: Sequence[Event]) -> ObservationsEvent:
-    (event,) = [e for e in events if isinstance(e, ObservationsEvent)]
-    return event
+def observed(events: Sequence[Event]) -> SpecObservations:
+    """The preview the one part's Spec embeds."""
+    observations = answered(events).resolved.observations
+    assert observations is not None
+    return observations
 
 
 def _done(events: Sequence[Event]) -> DoneEvent:
@@ -326,46 +323,19 @@ def dates(observations: SpecObservations | None) -> dict[str, list[str]]:
     return {s.stat_var.ref: [p.date for p in s.points] for s in observations.series}
 
 
-@pytest.mark.parametrize("door", ["fresh", "resubmit"])
-def test_a_streamed_composite_answer_previews_both_components_after_the_response(monkeypatch, door):
-    """The preview streams once, after the `response` event, under the composite's spec_id,
-    with each component's series in the years it serves. Each component embeds its preview
-    and reads no options, and only its preview warnings reach `done`, keyed to the
-    composite. Before the `response` event the imputed component, whose preview resolves no
-    table the answer read, resolves its plan with no preview, for the runs it holds."""
-    first, components = streamed_composite(monkeypatch)
-
-    events = stream_events(_request(door, first))
-
-    spec = answered(events)
-    assert spec.spec_id == first.spec_id
-    event = observed(events)
-    assert event.spec_id == spec.spec_id
-    assert dates(event.observations) == BOTH
-    kinds = [e.kind for e in events]
-    assert kinds.index("response") < kinds.index("observations")
-    assert sorted(
-        (_STAT_VARS[_provenance(inp.identity)], o.include_observations)
-        for inp, o in components.calls
-    ) == [("bilateral", True), ("imputed", False), ("imputed", True)]
-    assert {(o.stream_observations, o.include_option_coverage) for _, o in components.calls} == {
-        (False, False)
-    }
-    assert [(w.code, w.spec_id) for w in _done(events).warnings] == [(_PARTIAL.code, spec.spec_id)]
-
-
 @pytest.mark.parametrize("left_out", [False, True], ids=["shown", "unshown-left-out"])
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
 def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, door, left_out):
     """Each component reads its preview with the unshown shown, whatever its composite shows.
     A composite leaving the unshown out, whose imputed component pins its table, resolves
     each component once. Any other also resolves the imputed one's plan, before its preview."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
 
     with answering(AnswerProfile(unshown_left_out=left_out)):
         response = offline_resolve(_request(door, first), **composite_clients())
 
     assert components.left_out == [False, False]
+    assert {options.include_option_coverage for _, options in components.calls} == {False}
     assert sorted(
         (_STAT_VARS[_provenance(inp.identity)], o.include_observations)
         for inp, o in components.calls
@@ -386,7 +356,7 @@ def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, do
 
 
 def test_a_composite_resubmit_reads_its_table_identity_with_no_preview(monkeypatch):
-    first, _ = streamed_composite(monkeypatch)
+    first, _ = previewed_composite(monkeypatch)
     real = dataset_resubmit.resolve_spec_resubmit
     seen: list[EngineOptions] = []
 
@@ -396,23 +366,21 @@ def test_a_composite_resubmit_reads_its_table_identity_with_no_preview(monkeypat
 
     monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", recording)
 
-    stream_events(_resubmit(first))
+    composite_events(_resubmit(first))
 
-    assert [(o.include_observations, o.stream_observations) for o in seen] == [(False, False)]
+    assert [o.include_observations for o in seen] == [False]
 
 
-def test_a_composite_preview_keeps_each_component_s_estimates_for_the_late_departures(
+def test_a_composite_preview_keeps_each_component_s_estimates_for_the_departures(
     monkeypatch,
 ):
-    """Component series holding estimates reach the composed event as copies, so the part's
-    late departures name the modelled values."""
-    streamed_composite(monkeypatch, estimated=True)
+    """Component series holding estimates reach the composed preview as copies, so the part's
+    departures name the modelled values."""
+    previewed_composite(monkeypatch, estimated=True)
 
-    events = stream_events(_fresh())
+    events = composite_events(_fresh())
 
-    (late,) = _done(events).late_departures
-    assert late.spec_id == answered(events).spec_id
-    assert "modelled_values" in {d.code for d in late.departures}
+    assert "modelled_values" in {d.code for d in _part(events).departures}
 
 
 @pytest.mark.parametrize(
@@ -427,39 +395,28 @@ def test_a_composite_preview_keeps_each_component_s_estimates_for_the_late_depar
     ],
 )
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
-@pytest.mark.parametrize("mode", ["streamed", "buffered", "unread"])
+@pytest.mark.parametrize("mode", ["previewed", "unread"])
 def test_a_composite_states_modelled_values_exactly_when_a_component_read_continues(
     monkeypatch, mode, door, continued, lost
 ):
     """No series of either component holds an estimate, and the composite's own Spec states
     no continuation. The part names modelled values exactly when a component's answer it
-    read serves a continuation in the years it previews: streamed in its late departures
-    once its preview is read, buffered in its own, and, where the request reads no preview,
-    in its own. There the bilateral component, whose preview resolves the table the answer
+    read serves a continuation in the years it previews, whether the request reads its
+    preview or not. Where it reads none, the bilateral component, whose preview resolves the table the answer
     read, states the answer's own plan, which serves none, and the imputed one is resolved
     with no preview in the years it serves. A lost read states none; a lost preview read
     warns of it."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     components.continued = continued
     if lost is not None:
         components.failures[lost] = GraphInfraError("down")
     request = _request(door, first)
 
-    if mode == "streamed":
-        events = stream_events(request)
-        assert "modelled_values" not in {d.code for d in _part(events).departures}
-        late = _done(events).late_departures
-        departures = late[0].departures if late else _part(events).departures
-        warnings = _done(events).warnings
-    else:
-        if mode == "unread":
-            request = request.model_copy(update={"response_options": ResolveOptions()})
-        response = offline_resolve(request, **composite_clients())
-        assert isinstance(response, Resolution)
-        (part,) = response.parts
-        assert isinstance(part, DefinitePart)
-        assert part.spec.spec_id == first.spec_id
-        departures, warnings = part.departures, part.warnings
+    if mode == "unread":
+        request = request.model_copy(update={"response_options": ResolveOptions()})
+    part = _part(composite_events(request))
+    assert part.spec.spec_id == first.spec_id
+    departures, warnings = part.departures, part.warnings
 
     claimed = "imputed" in continued if mode == "unread" else bool(continued)
     assert ("modelled_values" in {d.code for d in departures}) is claimed
@@ -780,52 +737,42 @@ def _reads(coverage: Any = None) -> ComponentReads:
 
 
 @pytest.mark.parametrize(
-    ("mode", "failure", "code"),
+    ("door", "failure", "code"),
     [
         pytest.param(
-            "streamed", GraphInfraError("down"), "observations_probe_failed", id="streamed-graph"
-        ),
-        pytest.param(
-            "streamed",
+            "fresh",
             GraphDeadlineFailure("late"),
             "observations_timed_out",
-            id="streamed-graph-deadline",
+            id="fresh-graph-deadline",
         ),
+        pytest.param("fresh", GraphInfraError("down"), "observations_probe_failed", id="fresh"),
         pytest.param(
-            "streamed", EngineInputError("refused"), "observations_probe_failed", id="refused"
-        ),
-        pytest.param(
-            "buffered-fresh", GraphInfraError("down"), "observations_probe_failed", id="fresh"
-        ),
-        pytest.param(
-            "buffered-fresh",
+            "fresh",
             errors.GraphReadError("read"),
             "observations_probe_failed",
             id="fresh-upstream",
         ),
         pytest.param(
-            "buffered-fresh",
+            "fresh",
             EngineInputError("refused"),
             "observations_probe_failed",
             id="fresh-refused",
         ),
         pytest.param(
-            "buffered-resubmit",
+            "resubmit",
             GraphInfraError("down"),
             "observations_probe_failed",
             id="resubmit",
         ),
+        pytest.param("resubmit", TimeoutError(), "observations_timed_out", id="resubmit-timeout"),
         pytest.param(
-            "buffered-resubmit", TimeoutError(), "observations_timed_out", id="resubmit-timeout"
-        ),
-        pytest.param(
-            "buffered-fresh",
+            "fresh",
             errors.GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2),
             "observations_probe_failed",
             id="fresh-cap-exceeded",
         ),
         pytest.param(
-            "buffered-resubmit",
+            "resubmit",
             EngineInfraError("down"),
             "observations_probe_failed",
             id="resubmit-engine-infra",
@@ -833,26 +780,16 @@ def _reads(coverage: Any = None) -> ComponentReads:
     ],
 )
 def test_a_component_with_no_read_leaves_its_years_out_and_names_its_role(
-    monkeypatch, mode, failure, code
+    monkeypatch, door, failure, code
 ):
     """A component read that fails, crosses the deadline or is refused leaves the answer
     definite, and its preview the other component's series, with one warning keyed to the
     composite."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     components.failures["imputed"] = failure
 
-    if mode == "streamed":
-        events = stream_events(_fresh())
-        spec = answered(events)
-        observations = observed(events).observations
-        warnings = _done(events).warnings
-    else:
-        door = mode.removeprefix("buffered-")
-        response = offline_resolve(_request(door, first), **composite_clients())
-        assert isinstance(response, Resolution)
-        (part,) = response.parts
-        assert isinstance(part, DefinitePart)
-        spec, observations, warnings = part.spec, part.spec.resolved.observations, part.warnings
+    part = _part(composite_events(_request(door, first)))
+    spec, observations, warnings = part.spec, part.spec.resolved.observations, part.warnings
 
     assert spec.spec_id == first.spec_id
     assert dates(observations) == {"bilateral": BOTH["bilateral"]}
@@ -861,7 +798,7 @@ def test_a_component_with_no_read_leaves_its_years_out_and_names_its_role(
 
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
 def test_a_component_read_failing_on_a_code_fault_fails_the_request(monkeypatch, door):
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     components.failures["imputed"] = ValueError("a fault")
 
     with pytest.raises(ValueError, match="a fault"):
@@ -886,7 +823,7 @@ def test_a_continuation_resolve_that_states_nothing_still_answers_the_part(
     `_resubmit` already warned. A lost read is transient,
     so the answer is degraded and no cache stores it; a refusal or a no-data answer is
     deterministic, so the answer stays whole and is cached."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     if fault == "lost":
         components.failures["imputed"] = GraphInfraError("down")
     elif fault == "refused":
@@ -917,7 +854,7 @@ def test_a_continuation_resolve_that_states_nothing_still_answers_the_part(
 def test_a_continuation_resolve_failing_on_a_code_fault_fails_the_request(monkeypatch, door):
     """Asked with no preview, a fault in the code resolving the imputed component's
     continuation propagates, as it does on the preview path."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     components.failures["imputed"] = ValueError("a fault")
     request = _request(door, first).model_copy(update={"response_options": ResolveOptions()})
 
@@ -932,7 +869,7 @@ def test_a_degraded_component_marks_the_buffered_composite_answer_degraded(
 ):
     """A component answer standing on a read its resolve swallowed marks the composite's
     leg degraded, so no cache stores it; with no such component the leg is whole."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     components.degraded.update(degraded)
 
     events = offline_events(_request(door, first), **composite_clients())
@@ -944,7 +881,7 @@ def test_a_degraded_component_marks_the_buffered_composite_answer_degraded(
 _ABSENT = Warning(code=MEMBERS_ABSENT_FROM_GRAPH, severity="warn", message="absent")
 
 
-@pytest.mark.parametrize("mode", ["streamed", "buffered", "unread"])
+@pytest.mark.parametrize("mode", ["previewed", "unread"])
 @pytest.mark.parametrize("fault", [None, "degraded", "members_absent", "lost"])
 def test_a_component_the_cache_would_refuse_keeps_the_composite_answer_out_of_it(
     monkeypatch, mode, fault
@@ -952,11 +889,10 @@ def test_a_component_the_cache_would_refuse_keeps_the_composite_answer_out_of_it
     """A component answer the response cache would not store, one standing on a read its
     resolve swallowed or one warning `members_absent_from_graph`, or one whose resolve was
     lost, keeps the composite answer out of the cache too, so a repeat request reads the
-    components again; a whole component lets the answer be stored and replayed. The streamed
-    preview reads its components after the part's resolution has ended, and a request
-    reading no preview resolves them with none. The composite's preview shows only the
+    components again; a whole component lets the answer be stored and replayed. A request
+    reading no preview resolves its components with none. The composite's preview shows only the
     component's preview warnings."""
-    _, components = streamed_composite(monkeypatch)
+    _, components = previewed_composite(monkeypatch)
     if fault == "degraded":
         components.degraded.add("imputed")
     elif fault == "members_absent":
@@ -971,7 +907,6 @@ def test_a_component_the_cache_would_refuse_keeps_the_composite_answer_out_of_it
     def ask() -> list[Event]:
         return offline_events(
             request,
-            stream_slot_options=mode == "streamed",
             response_cache=cache,
             **composite_clients(),
         )
@@ -983,44 +918,40 @@ def test_a_component_the_cache_would_refuse_keeps_the_composite_answer_out_of_it
     if mode == "unread":
         assert answered(events).resolved.observations is None
     else:
-        shown = observed(events).observations if mode == "streamed" else None
         expected = {"bilateral": BOTH["bilateral"]} if fault == "lost" else BOTH
-        assert dates(shown or answered(events).resolved.observations) == expected
-    assert MEMBERS_ABSENT_FROM_GRAPH not in {w.code for w in _done(events).warnings}
+        assert dates(observed(events)) == expected
+    assert MEMBERS_ABSENT_FROM_GRAPH not in {w.code for w in _part(events).warnings}
     assert (cache.stats().entries > 0) is (fault is None)
     assert len(components.calls) == (reads if fault is None else 2 * reads)
 
 
-def test_a_composite_whose_every_component_read_fails_streams_its_omission(monkeypatch):
-    _, components = streamed_composite(monkeypatch)
+def test_a_composite_whose_every_component_read_fails_states_its_omission(monkeypatch):
+    _, components = previewed_composite(monkeypatch)
     components.failures.update(bilateral=GraphInfraError("down"), imputed=GraphInfraError("down"))
 
-    events = stream_events(_fresh())
+    events = composite_events(_fresh())
 
-    observations = observed(events).observations
+    observations = observed(events)
     assert observations.series == []
     assert observations.omitted is not None
     assert observations.omitted.reason == "observations_probe_failed"
-    missing = [w.spec_id for w in _done(events).warnings if w.code == "observations_probe_failed"]
+    missing = [w.spec_id for w in _part(events).warnings if w.code == "observations_probe_failed"]
     assert missing == [answered(events).spec_id] * 2
 
 
 def test_a_component_reads_under_its_own_pin_whatever_scope_the_part_read_under(monkeypatch):
     """A part whose source scope leaves out the imputed table still previews it: each
     component reads through the request's catalogue, which only its own pin narrows."""
-    spec, components = streamed_composite(monkeypatch)
-    relaunch = CompositeRelaunch(spec=spec, reads=_reads(_coverage(monkeypatch)))
+    spec, components = previewed_composite(monkeypatch)
+    pending = CompositePreview(spec=spec, reads=_reads(_coverage(monkeypatch)))
 
-    async def run() -> _ObsProbeResult:
+    async def run() -> SpecObservations:
         async with scoped_concurrency():
             with scoped_reads(frozenset({provider._CRS})):
-                task = relaunch(spec.spec_id)
-            return await task
+                observations, _warnings = await pending.read(semaphore=None)
+        return observations
 
-    (event,), _ = asyncio.run(run())
-
-    assert isinstance(event, ObservationsEvent)
-    assert dates(event.observations) == BOTH
+    assert dates(asyncio.run(run())) == BOTH
     assert components.scopes == [None, None]
 
 
@@ -1029,7 +960,7 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
     in which the bilateral table holds no 2020 series, and the composite they settle is
     minted under the request's catalogue (`resubmit.composite_mint`), as its preview reads:
     the component years the answer states are the years the preview filters by."""
-    first, _ = streamed_composite(monkeypatch)
+    first, _ = previewed_composite(monkeypatch)
     kept: list[tuple[RegionResult, ResolveState]] = []
     preview = pipeline._with_composite_preview
 
@@ -1066,7 +997,7 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
 
     monkeypatch.setattr(composite, "pinned_component_years", narrowed)
 
-    previewed = dates(observed(stream_events(_fresh())).observations)
+    previewed = dates(observed(composite_events(_fresh())))
     (stated, state), *_ = kept
 
     assert stated.scope_choices is not None
@@ -1082,12 +1013,11 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
     assert components == previewed
 
 
-def test_a_fresh_composite_answer_launches_none_of_its_table_s_trailing_tasks(monkeypatch):
-    """A fresh answer minted as the composite reaches `_with_scope_choices` holding no slot
-    options, place options or preview task of the table it read, nor a closure relaunching
-    them, so none streams under the composite's spec_id. Its preview reads each component
-    (`composite_answer.CompositeRelaunch`)."""
-    first, _ = streamed_composite(monkeypatch)
+def test_a_fresh_composite_answer_awaits_its_components_preview_alone(monkeypatch):
+    """A fresh answer minted as the composite reaches `_with_scope_choices` holding only the
+    composite's own preview still to be read, which reads each component
+    (`composite_answer.CompositePreview`)."""
+    first, _ = previewed_composite(monkeypatch)
     arrived: list[RegionResult] = []
     real = pipeline._with_scope_choices
 
@@ -1097,17 +1027,11 @@ def test_a_fresh_composite_answer_launches_none_of_its_table_s_trailing_tasks(mo
 
     monkeypatch.setattr(pipeline, "_with_scope_choices", capture)
 
-    observed(stream_events(_fresh()))
+    observed(composite_events(_fresh()))
 
     (region, *_) = arrived
     assert region.spec.spec_id == first.spec_id
-    assert (region.slot_options_task, region.place_options_task, region.observations_task) == (
-        None,
-        None,
-        None,
-    )
-    assert (region.slot_options_relaunch, region.place_options_relaunch) == (None, None)
-    assert isinstance(region.observations_relaunch, CompositeRelaunch)
+    assert isinstance(region.pending_preview, CompositePreview)
 
 
 @pytest.mark.parametrize(
@@ -1121,7 +1045,7 @@ def test_a_fresh_composite_answer_launches_none_of_its_table_s_trailing_tasks(mo
 def test_a_component_previewing_no_year_is_not_read_and_warns_nothing(monkeypatch, unread):
     """The imputed component previews no year here, and its read would fail: it is not read,
     so the preview holds the bilateral series and the bilateral component's warning alone."""
-    spec, components = streamed_composite(monkeypatch)
+    spec, components = previewed_composite(monkeypatch)
     components.failures["imputed"] = GraphInfraError("down")
     reads = _reads(_coverage(monkeypatch))
     served = [
@@ -1154,7 +1078,7 @@ def test_a_preview_limit_keeps_each_component_s_latest_points_in_the_years_it_se
     preview keeps its latest two points. Each component reads under the window a Datasets
     mint reads it under, and its preview keeps the years it serves before the limit cuts, so
     each line shows two served points, past an unserved tail or an unserved gap alike."""
-    spec, components = streamed_composite(monkeypatch)
+    spec, components = previewed_composite(monkeypatch)
     components.held["bilateral"] = range(2015, 2025)
     components.limit = 2
     reads = _reads(_coverage(monkeypatch))
@@ -1191,7 +1115,7 @@ def test_a_stacked_composite_under_latest_previews_the_year_it_elects_on_every_l
     """Under a `latest` window the bilateral component's own latest year (2024) lies past the
     last year the imputed table covers, and so the composite serves (2020). Each component
     reads the composite's elected year alone, so both lines show it."""
-    spec, components = streamed_composite(monkeypatch)
+    spec, components = previewed_composite(monkeypatch)
     components.held["bilateral"] = range(2015, 2025)
     rows, extra = provider._coverage_rows(range(2005, 2021))
     reads = _reads(FakeCoverageService(patch_coverage(monkeypatch, rows, **extra)).snapshot())
@@ -1264,8 +1188,8 @@ def test_a_composite_preview_states_a_continuation_only_as_its_reads_settle_it(s
     assert compose_observations(items, reads).continued is continued
 
 
-def test_cancelling_the_composite_task_cancels_every_component_read(monkeypatch):
-    spec, _ = streamed_composite(monkeypatch)
+def test_cancelling_the_composite_preview_cancels_every_component_read(monkeypatch):
+    spec, _ = previewed_composite(monkeypatch)
     served = [
         ServedComponent(
             component=_unperiodised(index),
@@ -1293,7 +1217,8 @@ def test_cancelling_the_composite_task_cancels_every_component_read(monkeypatch)
 
     async def run() -> tuple[BaseException | None, list[int]]:
         async with scoped_concurrency():
-            task = CompositeRelaunch(spec=spec, reads=_reads())(spec.spec_id)
+            pending = CompositePreview(spec=spec, reads=_reads())
+            task = asyncio.create_task(pending.read(semaphore=None))
             while len(started) < len(served):
                 await asyncio.sleep(0)
             task.cancel()
@@ -1420,17 +1345,8 @@ def _composite_facts(spec: Spec) -> tuple[object, ...]:
     )
 
 
-def _answer(request: ResolveRequest, mode: str) -> tuple[list[Spec], SpecObservations | None]:
-    """The Specs `request` answers in `mode`, and the first one's preview: its streamed
-    event, once the stream completed, or the one it embeds."""
-    if mode == "streamed":
-        events = stream_events(request)
-        assert _done(events).timed_out is False
-        resolution = next(e.response for e in events if isinstance(e, ResponseEvent))
-        specs = [part.spec for part in _answered_parts(resolution)]
-        event = observed(events)
-        assert event.spec_id == specs[0].spec_id
-        return specs, event.observations
+def _answer(request: ResolveRequest) -> tuple[list[Spec], SpecObservations | None]:
+    """The Specs `request` answers, and the preview the first one embeds."""
     specs = [part.spec for part in _answered_parts(offline_resolve(request, **composite_clients()))]
     return specs, specs[0].resolved.observations
 
@@ -1441,28 +1357,27 @@ _PARTIAL_2020 = HeldRun(
 
 
 @pytest.mark.parametrize("runs", [(), (_PARTIAL_2020,)], ids=["no-runs", "partial-run"])
-@pytest.mark.parametrize("mode", ["streamed", "buffered"])
-def test_two_merged_composites_answer_the_composite_over_both_members(monkeypatch, mode, runs):
+def test_two_merged_composites_answer_the_composite_over_both_members(monkeypatch, runs):
     """Two composite entries the same-shape merge folds, one per purpose, answer the composite
     over both purposes as one entry posting it does, the held-back runs its components'
     plans settle included, and its preview holds every component in every year each serves,
     each component read over both purposes."""
-    first, components = streamed_composite(monkeypatch)
-    settled = CompositeRelaunch.plans
+    first, components = previewed_composite(monkeypatch)
+    settled = CompositePreview.plans
 
     async def plans(self, **given: Any):
         found = await settled(self, **given)
         return dataclasses.replace(found, runs=runs)
 
-    monkeypatch.setattr(CompositeRelaunch, "plans", plans)
+    monkeypatch.setattr(CompositePreview, "plans", plans)
     identity = first.definition.identity
 
-    specs, observations = _answer(_entries(*(_purpose(identity, code) for code in _PURPOSES)), mode)
+    specs, observations = _answer(_entries(*(_purpose(identity, code) for code in _PURPOSES)))
     read = {
         (_STAT_VARS[_provenance(inp.identity)], _purposes(inp.identity))
         for inp, _ in components.calls
     }
-    (expected,), _ = _answer(_entries(_purpose(identity, *_PURPOSES)), mode)
+    (expected,), _ = _answer(_entries(_purpose(identity, *_PURPOSES)))
 
     assert [_composite_facts(spec) for spec in specs] == [_composite_facts(expected)] * 2
     assert [
@@ -1494,11 +1409,11 @@ def test_a_composite_entry_and_a_single_table_entry_stay_apart(monkeypatch):
     """A composite answer and a single-table answer the merge would otherwise fold keep their
     own Specs: the composite previews its components, and the table answer claims no
     composite."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     identity = first.definition.identity
     table = identity.model_copy(update={"facets": None})
 
-    events = stream_events(
+    events = composite_events(
         _entries(_purpose(identity, _PURPOSES[0]), _purpose(table, _PURPOSES[1]))
     )
 
@@ -1507,21 +1422,19 @@ def test_a_composite_entry_and_a_single_table_entry_stay_apart(monkeypatch):
     assert _provenance(composite_part.spec.definition.identity) == provider._INCLUSIVE_SOURCE
     assert _provenance(table_part.spec.definition.identity) is None
     assert composite_part.spec.spec_id != table_part.spec.spec_id
-    previews = {e.spec_id: e.observations for e in events if isinstance(e, ObservationsEvent)}
-    assert dates(previews[composite_part.spec.spec_id]) == BOTH
+    assert dates(composite_part.spec.resolved.observations) == BOTH
     assert {_purposes(inp.identity) for inp, _ in components.calls} == {_PURPOSES[:1]}
 
 
 @pytest.mark.parametrize("merged", [False, True], ids=["one-entry", "merged"])
-@pytest.mark.parametrize("mode", ["streamed", "buffered"])
 def test_a_composite_entry_whose_walk_ran_the_full_read_previews_to_its_deadline(
-    monkeypatch, mode, merged
+    monkeypatch, merged
 ):
     """A composite entry whose member walk ran the full read, past the request deadline,
     reads its components to the full read's deadline, so its preview holds both and warns
     no timeout. A component read bound by the request deadline finds it passed. A merge
     whose second member alone ran the full read reads to that member's deadline."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     identity = first.definition.identity
     real = dataset_resubmit.resolve_spec_resubmit
     request_deadlines: set[float | None] = set()
@@ -1546,24 +1459,17 @@ def test_a_composite_entry_whose_walk_ran_the_full_read_previews_to_its_deadline
         _entries(*(_purpose(identity, code) for code in _PURPOSES)) if merged else _resubmit(first)
     )
 
-    if mode == "streamed":
-        events = stream_events(request)
-        observations = observed(events).observations
-        warnings = _done(events).warnings
-    else:
-        part, *_ = _answered_parts(offline_resolve(request, **composite_clients()))
-        observations, warnings = part.spec.resolved.observations, part.warnings
+    part, *_ = _answered_parts(offline_resolve(request, **composite_clients()))
 
-    assert dates(observations) == BOTH
-    assert "observations_timed_out" not in {w.code for w in warnings}
+    assert dates(part.spec.resolved.observations) == BOTH
+    assert "observations_timed_out" not in {w.code for w in part.warnings}
 
 
-@pytest.mark.parametrize("streamed", [True, False])
-def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed):
+def test_two_merged_composites_preview_both_members_places(monkeypatch):
     """A same-shape merge of two composite answers, one per recipient, previews as a resubmit
     of the merged identity previews it: each component is read once, over both recipients,
-    under the merged spec_id, streamed or embedded."""
-    spec, components = streamed_composite(monkeypatch)
+    and embedded under the merged spec_id."""
+    spec, components = previewed_composite(monkeypatch)
     identity = spec.definition.identity
     reads = _reads(_coverage(monkeypatch))
 
@@ -1580,11 +1486,10 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
 
     def member(destination: str, index: int) -> RegionResult:
         own = with_destinations(spec, destination, destination)
-        if not streamed:
-            embedded = SpecObservations(series=[], total_obs=0, truncated=False)
-            own = own.model_copy(
-                update={"resolved": own.resolved.model_copy(update={"observations": embedded})}
-            )
+        embedded = SpecObservations(series=[], total_obs=0, truncated=False)
+        own = own.model_copy(
+            update={"resolved": own.resolved.model_copy(update={"observations": embedded})}
+        )
         return RegionResult(
             variable_text="health aid",
             status="definite",
@@ -1593,7 +1498,6 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
             warnings=(),
             timing_by_step={},
             earliest_index=index,
-            observations_relaunch=CompositeRelaunch(spec=own, reads=reads) if streamed else None,
         )
 
     region = same_shape._finalize_merged_region(
@@ -1612,22 +1516,11 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
         served_members=(),
         served_plans=(),
     )
-    if streamed:
-        relaunch = region.observations_relaunch
-        assert isinstance(relaunch, CompositeRelaunch)
-
-        async def run() -> _ObsProbeResult:
-            async with scoped_concurrency():
-                return await relaunch("merged")
-
-        (event,), _ = asyncio.run(run())
-        assert isinstance(event, ObservationsEvent)
-        assert event.spec_id == "merged"
-        observations = event.observations
-    else:
-        (region,) = same_shape._read_merged_previews([region])
-        assert region.observations_relaunch is None
-        observations = region.spec.resolved.observations
+    assert isinstance(region.pending_preview, CompositePreview)
+    (region,) = same_shape._read_merged_previews([region])
+    assert region.pending_preview is None
+    assert region.spec.spec_id == "merged"
+    observations = region.spec.resolved.observations
 
     assert sorted(_STAT_VARS[_provenance(inp.identity)] for inp, _ in components.calls) == [
         "bilateral",
@@ -1637,42 +1530,6 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
         [provider._KEN, _UGA]
     ] * 2
     assert dates(observations) == BOTH
-
-
-def test_a_cache_hit_launches_no_place_options_for_a_composite_answer(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A response cache hit launches the place options a fresh run launches: one task per
-    definite table answer, none for a composite answer, whose place options a fresh run
-    launches none of."""
-    composite_part = provider._posted_dac2a(monkeypatch, provider._DAC2A_BILATERAL, provider._KEN)
-    table_part = provider._resubmitted_part(
-        provider._dac2a_identity("Gross", destination=provider._DEVELOPING), None
-    )
-    assert provider._source(composite_part.spec) == provider._DAC2A_BILATERAL
-    assert provider._source(table_part.spec) is None
-    launched: list[str] = []
-
-    def recorded(spec: Spec, **_kwargs: Any) -> Any:
-        launched.append(spec.spec_id)
-        return spec.spec_id
-
-    monkeypatch.setattr(place_options, "place_options_task", recorded)
-    launch = place_options.replayed_place_options(
-        stream=True,
-        graph=cast(Any, None),
-        sdmx=cast(Any, None),
-        materialise_graph=cast(Any, object()),
-        materialise_sdmx=None,
-        pool=cast(Any, object()),
-        coverage=cast(Any, None),
-        population_memo=None,
-    )
-    assert launch is not None
-
-    launch(cast(Any, SimpleNamespace(kind="resolution", parts=[composite_part, table_part])))
-
-    assert launched == [table_part.spec.spec_id]
 
 
 def test_a_merge_of_composite_parts_with_no_axis_states_the_composite_scope(
@@ -1795,7 +1652,7 @@ def _composite_region(
         warnings=(),
         timing_by_step={},
         preview_read=_PLAIN,
-        observations_relaunch=CompositeRelaunch(spec=spec, reads=reads, served=served),
+        pending_preview=CompositePreview(spec=spec, reads=reads, served=served),
     )
 
 
@@ -1803,7 +1660,7 @@ def _settled(region: RegionResult, profile: AnswerProfile) -> RegionResult:
     with answering(profile):
         return asyncio.run(
             composite_answer.settled_composite(
-                region, stream=False, embed=True, plans_semaphore=None, preview_semaphore=None
+                region, embed=True, plans_semaphore=None, preview_semaphore=None
             )
         )
 
@@ -1832,16 +1689,16 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     requested. The answer states its component's continuation whichever resolve gave it. A
     component's facets are read once where the unshown is left out, and not at all otherwise.
     The first step's time includes the read of the components, which takes 1,000 ms here."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     clock = [0]
     monkeypatch.setattr(composite_answer, "now_ms", lambda: clock[0])
-    components_of = CompositeRelaunch.components
+    components_of = CompositePreview.components
 
     async def slow_components(self) -> Any:
         clock[0] = 1_000
         return await components_of(self)
 
-    monkeypatch.setattr(CompositeRelaunch, "components", slow_components)
+    monkeypatch.setattr(CompositePreview, "components", slow_components)
     facets_read: list[str] = []
     component_facets = composite_answer.component_facets
 
@@ -1867,7 +1724,7 @@ def test_a_composite_leaving_the_unshown_out_reads_only_a_preview_its_part_state
     assert (observations is not None) is any(previewed for _, previewed in resolves)
     states = settled.spec.resolved.continued if observations is None else observations.continued
     assert states is bool(resolves)
-    assert settled.observations_relaunch is None
+    assert settled.pending_preview is None
     assert len(facets_read) == len(set(facets_read))
     assert bool(facets_read) is left_out
     plans_first = not resolves or _PLAN in resolves
@@ -1887,7 +1744,7 @@ def test_a_composite_serves_the_variables_of_every_component(monkeypatch, settle
 
     monkeypatch.setattr(composite, "_members", members)
 
-    spec, _components = streamed_composite(monkeypatch)
+    spec, _components = previewed_composite(monkeypatch)
 
     assert spec.resolved.served_variables == ({"of_bilateral", "of_imputed"} if settled else None)
 
@@ -1895,7 +1752,7 @@ def test_a_composite_serves_the_variables_of_every_component(monkeypatch, settle
 def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(monkeypatch, caplog):
     """The lost preview marks the answer degraded, and its excluded runs come from a resolve
     of the component with no preview, whose time is logged under the component's spec_id."""
-    first, components = streamed_composite(monkeypatch)
+    first, components = previewed_composite(monkeypatch)
     held = HeldBack(
         kind="partial",
         source=provider._CRS,
@@ -1925,7 +1782,7 @@ def test_a_composite_whose_preview_is_lost_takes_its_runs_from_a_plan_resolve(mo
 
     assert asked == [True, False]
     logged = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
-    (component,) = cast(CompositeRelaunch, region.observations_relaunch).served or ()
+    (component,) = cast(CompositePreview, region.pending_preview).served or ()
     assert [fields["spec_id"] for fields in logged if "composite_plans_ms" in fields] == [
         composite.component_spec_id(component)
     ]

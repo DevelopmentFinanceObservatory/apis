@@ -6,7 +6,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast, override
 from unittest.mock import patch
@@ -66,10 +66,6 @@ from search.engine.entry import exclusions
 from search.engine.events import (
     DoneEvent,
     Event,
-    FrameEvent,
-    ShapeEvent,
-    SlotOptionsEvent,
-    StepEvent,
 )
 from search.engine.region import phase_election
 from search.engine.region.phase_election import _phase_settle
@@ -92,7 +88,6 @@ from tests.apis.search.test_dispositions import ReadingOnlyLLM, StubResolver
 from tests.apis.search.test_dispositions import raw_text_events as _disposition_events
 from tests.apis.search.test_dispositions import reading as _disposition_reading
 from tests.apis.search.test_dispositions import response_of as _disposition_answer
-from tests.apis.search.test_dispositions import shape as _disposition_shape
 from tests.apis.search.test_measure_query_collapse_pipeline import collapse_state as _election_state
 from tests.apis.search.test_raw_text_handle_close_order import stub_region
 from tests.apis.search.test_raw_text_parser_service import _ok as _parser_ok
@@ -868,60 +863,26 @@ def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_t
     assert response.scope.place is None
 
 
-_CATALOGUE_AFTER_RECALL = {
-    "table-name": [
-        "step(extract)",
-        "InterpretationEvent",
-        "step(recall)",
-        "step(shape)",
-        "ResponseEvent",
-        "DoneEvent",
-    ],
-    "two-parts": [
-        "step(extract)",
-        "InterpretationEvent",
-        "step(recall)",
-        "step(recall)",
-        "step(shape)",
-        "step(shape)",
-        "ResponseEvent",
-        "DoneEvent",
-    ],
-}
-
-
 @pytest.mark.parametrize(
-    ("query", "variables", "shape"),
+    ("query", "variables"),
     [
-        ("Kenya census", ["Kenya census"], _CATALOGUE_AFTER_RECALL["table-name"]),
+        ("Kenya census", ["Kenya census"]),
         (
             "Kenya census and adolescent birth rate data",
             ["Kenya census", "adolescent birth rate data"],
-            _CATALOGUE_AFTER_RECALL["two-parts"],
         ),
     ],
-    ids=list(_CATALOGUE_AFTER_RECALL),
+    ids=["table-name", "two-parts"],
 )
-def test_a_resolution_answering_catalogue_streams_its_recall_then_the_answer(
-    catalogue: CatalogueSnapshot, query: str, variables: list[str], shape: list[str]
+def test_a_resolution_answering_catalogue_keeps_its_recall_timings(
+    catalogue: CatalogueSnapshot, query: str, variables: list[str]
 ):
-    """A resolution that answers catalogue once its recall ends keeps the interpretation and
-    the per-part step events it streamed, and the answer that follows has no parts, with
-    the recall's step timings on its diagnostics. The parts' legs run side by side, so
-    their step events interleave in any order and each part's own steps keep theirs."""
+    """A resolution that answers catalogue once its recall ends answers with no parts, with
+    the recall's step timings on its diagnostics."""
     llm = _ReaderLLM(_disposition_reading("resolution", entities=["Kenya"], measures=variables))
     with bound_catalogue(catalogue):
         events = _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
 
-    seen = _disposition_shape(events)
-    assert seen[:2] == shape[:2]
-    assert seen[-2:] == shape[-2:]
-    assert sorted(seen[2:-2]) == sorted(shape[2:-2])
-    part_steps = [
-        ev for ev in events if isinstance(ev, StepEvent) and ev.variable_index is not None
-    ]
-    for index in range(len(variables)):
-        assert [ev.step for ev in part_steps if ev.variable_index == index] == ["recall", "shape"]
     response = _disposition_answer(events)
     assert response.kind == "catalogue"
     assert "parts" not in response.model_dump()
@@ -1037,20 +998,17 @@ async def _elected_region(
     recall: str,
     *,
     sources_alone: str | None = None,
-    emit: Callable[[Event], Awaitable[None]] | None = None,
     variable_index: int = 0,
     **_leg: Any,
 ) -> RegionResult:
     """The part's result where its binder elects a shape and the election settles
-    (`_phase_settle`) under the leg's `sources_alone` and `emit`, as `resolve_variable`
-    receives them. "elected-closest" elects person count from `_CENSUS_MENU`,
+    (`_phase_settle`) under the leg's `sources_alone`, as `resolve_variable`
+    receives it. "elected-closest" elects person count from `_CENSUS_MENU`,
     "elected-named" an adolescent birth rate shape and "elected-publisher" a series labelled
     "UNHCR refugees". "elected-replay" elects person count from `_CENSUS_MENU` with
     the adolescent birth rate shape beside it, then settles a copy of the part on that
     shape, as a stand-in replay does (`phase_place_materialise._replayed_election`), which
-    the part adopts with "elected-replay-adopted" and drops otherwise. Ranking sends the
-    part's `frame` and `step(shape)` events, and the bind its `shape` and `step(bind)`
-    events. "elected-unheld" elects person count and installing it refuses the part
+    the part adopts with "elected-replay-adopted" and drops otherwise. "elected-unheld" elects person count and installing it refuses the part
     `qualifier_not_bound`, as a code no table of the part's scope holds refuses
     (`phase_election._install_vetted`). "elected-named-relabelled" then labels the elected
     shape "Fertility", as the aggregate class of a ratio family may relabel it before a
@@ -1073,13 +1031,9 @@ async def _elected_region(
         menu, elected = _CENSUS_MENU, _PERSON_COUNT
     state = _election_state(variable=variable, shapes_found=list(menu))
     state.graph = FakeGraph()
-    state.emit = emit
     state.sources_alone = sources_alone
     state.variable_index = variable_index
     assert await _phase_prune_and_rank(state) is None
-    if emit is not None:
-        await emit(ShapeEvent.model_construct(kind="shape", variable_index=variable_index))
-        await emit(StepEvent(variable_index=variable_index, step="bind", ran=True, ms=1))
     index = [shape.shape_id for shape in state.capped_shapes].index(elected.shape_id)
     state.bind_result = elected_reply(index, bindings=[], also_plausible=[])
     if recall == "elected-unheld":
@@ -1097,7 +1051,6 @@ async def _elected_region(
     if recall.startswith("elected-replay"):
         assert state.pre_election is not None
         replay = state.pre_election.fork()
-        replay.emit = None
         named = [shape.shape_id for shape in replay.capped_shapes].index(
             _ADOLESCENT_BIRTH_RATE.shape_id
         )
@@ -1392,200 +1345,101 @@ def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_a
         assert [part.status for part in response.parts] == statuses[0]
 
 
-_HELD = {
+_SOURCES_ALONE = {
     "converted": (
         "Kenya census",
         ["census"],
         ["elected-closest-definite"],
         ("catalogue", None),
-        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
     ),
     "replay-dropped": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-replay-refused-definite"],
         ("catalogue", None),
-        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
     ),
     "replay-adopted": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-replay-adopted-definite"],
         ("resolution", ["definite"]),
-        [
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ]
-        ],
     ),
     "replay-dropped-candidate-named": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-replay-dropped-candidates"],
         ("resolution", ["candidates"]),
-        [
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ]
-        ],
     ),
     "named-election-candidates-none-named": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-named-candidates"],
         ("catalogue", None),
-        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
     ),
     "standin-named": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-closest-standin-definite"],
         ("resolution", ["definite"]),
-        [
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ]
-        ],
     ),
     "named-election-standin-unnamed": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-named-standin-definite"],
         ("catalogue", None),
-        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]],
     ),
     "named-election-relabelled-refused": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-named-relabelled"],
         ("resolution", ["no_data"]),
-        [["step(recall)", "FrameEvent", "step(shape)", "ShapeEvent", "step(bind)"]],
     ),
     "measure-named": (
         "adolescent birth rate data",
         ["adolescent birth rate data"],
         ["elected-named-definite"],
         ("resolution", ["definite"]),
-        [
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ]
-        ],
     ),
     "two-parts-both-definite": (
         "Kenya census and UNHCR data",
         ["Kenya census", "UNHCR data"],
         ["elected-closest-definite", "elected-publisher-definite"],
         ("catalogue", None),
-        [["step(recall)", "step(shape)", "step(bind)", "step(answer)"]] * 2,
     ),
     "another-part-answers": (
         "Kenya census and adolescent birth rate data",
         ["census", "adolescent birth rate data"],
         ["elected-closest-definite", "elected-named-definite"],
         ("resolution", ["definite", "definite"]),
-        [
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ],
-            [
-                "step(recall)",
-                "FrameEvent",
-                "step(shape)",
-                "ShapeEvent",
-                "step(bind)",
-                "step(answer)",
-                "SlotOptionsEvent",
-            ],
-        ],
     ),
 }
 
 
-def _leg_events(events: Sequence[Event], index: int) -> list[str]:
-    """The events of `events` leg `index` sent: its `step`, `frame` and `shape` events, and
-    the `slot_options` events `_leg` sends for it."""
-    return _disposition_shape(
-        [
-            ev
-            for ev in events
-            if (isinstance(ev, StepEvent | FrameEvent | ShapeEvent) and ev.variable_index == index)
-            or (isinstance(ev, SlotOptionsEvent) and ev.spec_id == f"leg{index}")
-        ]
-    )
-
-
 @pytest.mark.parametrize(
-    ("query", "variables", "recalls", "answer", "legs"), _HELD.values(), ids=list(_HELD)
+    ("query", "variables", "recalls", "answer"), _SOURCES_ALONE.values(), ids=list(_SOURCES_ALONE)
 )
-def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_words_name_the_measure(
+def test_a_text_naming_sources_alone_answers_catalogue_unless_a_part_s_words_name_its_measure(
     catalogue: CatalogueSnapshot,
     query: str,
     variables: list[str],
     recalls: list[str],
     answer: tuple[str, list[str] | None],
-    legs: list[list[str]],
 ):
-    """On a text naming sources alone, a leg's `frame` and `shape` events, and every event
-    after them, wait until its final result shows its words name the elected measure. A
-    copy of the part settled on a shape the words name releases nothing unless the part
-    adopts it. A leg whose words do not name its measure releases neither and goes on
-    answering: a catalogue answer sends its held `step` events alone, and drops the rest,
-    and a resolution another part keeps sends them all once the legs end, with the part's
-    own closest-measure answer. A part that answers rests on its readings: a candidates part
-    on every reading it offers, so one reading the words name keeps both, though the part
-    first elected a measure they do not name, and a part offering none they name converts,
-    though it first elected one they name; a definite answer on a stand-in the part never
-    adopted rests on the stand-in, whatever it elected. A refusal rests on the election as
-    it settled, whatever later relabels the shape. Each leg's events arrive in the order it
-    sent them."""
+    """On a text naming sources alone, a part whose words do not name its measure still
+    answers: the request answers catalogue when no part's words name one, and a resolution
+    another part keeps carries the part's own closest-measure answer. A copy of the part
+    settled on a shape the words name counts only once the part adopts it. A part that
+    answers rests on its readings: a candidates part on every reading it offers, so one
+    reading the words name keeps the resolution, though the part first elected a measure
+    they do not name, and a part offering none they name converts, though it first elected
+    one they name; a definite answer on a stand-in the part never adopted rests on the
+    stand-in, whatever it elected. A refusal rests on the election as it settled, whatever
+    later relabels the shape."""
 
-    async def _leg(variable, *, variable_index, emit, **kwargs):
-        async def step(name):
-            await emit(StepEvent(variable_index=variable_index, step=name, ran=True, ms=1))
-
-        await step("recall")
-        region = await _elected_region(
-            variable, recalls[variable_index], emit=emit, variable_index=variable_index, **kwargs
+    async def _leg(variable, *, variable_index, **kwargs):
+        return await _elected_region(
+            variable, recalls[variable_index], variable_index=variable_index, **kwargs
         )
-        if region.status != "no_data":
-            await step("answer")
-            await emit(
-                SlotOptionsEvent.model_construct(
-                    kind="slot_options", spec_id=f"leg{variable_index}"
-                )
-            )
-        return region
 
     llm = _ReaderLLM(_disposition_reading("resolution", entities=["Kenya"], measures=variables))
     with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
@@ -1602,7 +1456,6 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
             for part in response.parts
             if part.status == "candidates"
         )
-    assert [_leg_events(events, i) for i in range(len(variables))] == legs
 
 
 def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot):

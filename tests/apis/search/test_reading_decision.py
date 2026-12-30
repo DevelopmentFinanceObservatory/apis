@@ -797,7 +797,6 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         deadline=None,
         coverage=None,
         include_observations=False,
-        stream_observations=False,
         scope_selection=ScopeState(),
         operations=(),
         excluded_sources=frozenset(),

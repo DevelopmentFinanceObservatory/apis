@@ -56,7 +56,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from search.engine.conjoin import assemble_region
-from search.engine.events import SentenceEvent
 from search.engine.region import (
     grounding,
     phase_answer,
@@ -221,15 +220,14 @@ _NO_WIRE = frozenset(
 
 @dataclass
 class Recorder:
-    """What one answer did: each request as `(client, method, tick)`, each sentence event and
-    each phase as the number of requests logged before it, and each unit decision the engine
+    """What one answer did: each request as `(client, method, tick)`, each
+    phase as the number of requests logged before it, and each unit decision the engine
     made. The requests a nearest-real relaxation's member walk made are also logged apart,
     with each walk's first and last tick, and so are the requests the member walks of the
     alternates and re-election siblings made, and so are the requests each Spec's facet
     options made (`log_facet_options`), with each build's first and last tick."""
 
     requests: list[tuple[str, str, int]] = field(default_factory=list)
-    sentences: list[int] = field(default_factory=list)
     phases: list[tuple[str, int]] = field(default_factory=list)
     unit_decisions: list[Mapping[str, tuple[Mapping[str, Any], ...]]] = field(default_factory=list)
     relaxation_requests: list[str] = field(default_factory=list)
@@ -1066,10 +1064,6 @@ class World:
         )
 
         async def run(recorder: Recorder) -> RegionResult:
-            async def emit(event) -> None:
-                if isinstance(event, SentenceEvent):
-                    recorder.sentences.append(len(recorder.requests))
-
             return await resolve_variable(
                 "amount",
                 identity_version=identity_version,
@@ -1085,7 +1079,6 @@ class World:
                 llm=_Bind(self.also_plausible, bindings),
                 sdmx=self.sdmx,
                 base_timing={},
-                emit=emit,
                 unit_text=unit_text,
                 coverage=self.coverage,
                 options=self._options(preview=preview),

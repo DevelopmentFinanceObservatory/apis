@@ -177,7 +177,7 @@ class ResolvedSpec(StrictModel):
         description=(
             "the facet axis values of the series this Spec's read plan serves, the "
             "series its observations carry (see ResolvedFacet); the same whether or not "
-            "observations are included or deferred to a trailing SSE event. Sparse, "
+            "observations are included. Sparse, "
             "meaning an axis no served series carries is omitted, never a null "
             "placeholder. {} when the Spec serves no series"
         ),
@@ -186,10 +186,7 @@ class ResolvedSpec(StrictModel):
         default=None,
         description=(
             "the observation values behind coverage above; None when not resolved for this "
-            "Spec (e.g. no entity to probe, or response_options.include_observations is false), when "
-            "ResolveOptions.include_observations opts into deferred SSE delivery (populated "
-            "instead via a trailing observations event, mirroring slot_options/entity_options' "
-            "own coverage-probe transport split), or for a candidates-status entry, "
+            "Spec (e.g. no entity to probe, or response_options.include_observations is false), or for a candidates-status entry, "
             "nearest_real, or flagged_match spec (this iteration only populates it on a "
             "primary definite answer)."
         ),
@@ -222,9 +219,7 @@ class ResolvedSpec(StrictModel):
             "chosen from, one entry per axis with at least one value observed on the "
             "resolved candidates' unfiltered facets; an axis with no observed value is "
             "omitted, never an empty entry. Computed for every definite Spec and every "
-            "candidate. Over SSE with response_options.include_option_coverage set, "
-            "the entries arrive as trailing facet_options events and this list stays "
-            "empty. Unlike slot_options, "
+            "candidate. Unlike slot_options, "
             "this has no bind-time baseline to fall back to. spec_id does not depend on "
             "this field."
         ),

@@ -15,7 +15,6 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -221,65 +220,6 @@ def run(
             options=EngineOptions(include_observations=include_observations),
         )
     )
-
-
-def _run_streamed(
-    *,
-    entities: list[str],
-    sv_dcid: str,
-    sv_arcs: dict,
-    resolve: dict[str, str],
-    sv_score: float,
-    role_query: str,
-    sdmx: FakeSdmxClient,
-    date_request: DateRequest | None = None,
-    monkeypatch: pytest.MonkeyPatch | None = None,
-    coverage_rows: list[CoverageRow] | None = None,
-    coverage_role_names: dict[str, RoleNames] | None = None,
-    coverage_facet_metadata: dict[str, FacetMetadata] | None = None,
-):
-    coverage_snapshot = empty_coverage_snapshot()
-    if coverage_rows is not None:
-        assert monkeypatch is not None, "coverage_rows needs monkeypatch to seed it"
-        _coverage_index = patch_coverage(
-            monkeypatch,
-            coverage_rows,
-            role_names=coverage_role_names or {},
-            facet_metadata=coverage_facet_metadata,
-        )
-        coverage_snapshot = FakeCoverageService(_coverage_index).snapshot()
-    """Run the streamed resolve and await its observations task in the same event loop.
-
-    Opens request-scoped concurrency because this direct call bypasses core.resolve_events (#624)."""
-    graph = graph_for(
-        sv_dcid=sv_dcid, sv_arcs=sv_arcs, resolve=resolve, role_query=role_query, sv_score=sv_score
-    )
-
-    async def _body():
-        async with scoped_concurrency():
-            result = await resolve_variable(
-                "aid",
-                identity_version="spec1",
-                entities=entities,
-                date_request=date_request,
-                detect_query=role_query,
-                role_query=role_query,
-                entity_roles=door_roles_for_test_query(role_query, entities),
-                pac=True,
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FixedBindLLM(),
-                sdmx=sdmx,
-                base_timing={},
-                coverage=coverage_snapshot,
-                options=EngineOptions(stream_observations=True),
-            )
-            events, warns = (
-                await result.observations_task if result.observations_task is not None else ((), ())
-            )
-            return result, events, warns
-
-    return asyncio.run(_body())
 
 
 # ---------------------------------------------------------------------------
@@ -1004,50 +944,6 @@ def test_windowed_request_narrows_availability_and_reuses_the_facet_index(
     assert spec.resolved.observations is not None
     assert len(spec.resolved.observations.series) == 2
     for series in spec.resolved.observations.series:
-        assert [p.date for p in series.points] == ["2020"]
-
-
-def test_streamed_windowed_request_reuses_the_discovered_index(monkeypatch, search_settings):
-    """Both eager and deferred streamed reads reuse the index and filter to 2018-2020.
-
-    Without the deferred index, streaming emits OBSERVATIONS_PROBE_FAILED and no event."""
-    search_settings(obs_preview_max_pairs=1)
-    time_period = ["2018", "2019", "2020"]
-    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
-    observations = {
-        SV_DCID: {
-            (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [facet()],
-            (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [facet()],
-        }
-    }
-    sdmx = FakeSdmxClient(observations=observations, availability={})
-
-    result, events, warns = _run_streamed(
-        entities=[],
-        sv_dcid=SV_DCID,
-        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
-        resolve={"Kenya": _KEN, "Norway": _NOR},
-        sv_score=0.9,
-        role_query="aid disbursed",
-        sdmx=sdmx,
-        date_request=DateRequest(window=TimeWindow(start_year=2018, end_year=2020), latest=False),
-        monkeypatch=monkeypatch,
-        coverage_rows=rows,
-        coverage_role_names=role_names,
-    )
-
-    assert result.status == "definite", result
-    assert warns == ()
-    assert len(events) == 1
-    # One role_series call from the eager availability fetch, one from the
-    # deferred relaunch -- both narrowed to the discovered scope's own
-    # explicit year list, never full history.
-    assert len(sdmx.series_calls) == 2
-    for call in sdmx.series_calls:
-        assert call["time_period"] == time_period
-    series_list = events[0].observations.series
-    assert len(series_list) == 2
-    for series in series_list:
         assert [p.date for p in series.points] == ["2020"]
 
 

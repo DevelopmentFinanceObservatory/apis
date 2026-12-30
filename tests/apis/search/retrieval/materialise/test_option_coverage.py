@@ -1,10 +1,9 @@
-"""Tests option-coverage probes, request wiring, and trailing SSE enrichment."""
+"""Tests option-coverage probes and their request wiring."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
-import time
 from dataclasses import replace
 
 import httpx
@@ -667,70 +666,8 @@ def test_resubmit_include_option_coverage_populates_coverage():
 
 
 # ---------------------------------------------------------------------------
-# SSE end-to-end: trailing `slot_options` events (lazy enrichment)
+# The probe inside a whole request
 # ---------------------------------------------------------------------------
-
-
-def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Parse an SSE body into [(event_type, data_dict), ...], skipping `: ping` comments."""
-    frames: list[tuple[str, dict]] = []
-    event_type: str | None = None
-    for line in body.splitlines():
-        if line.startswith(":"):
-            continue
-        if line.startswith("event:"):
-            event_type = line[len("event:") :].strip()
-        elif line.startswith("data:") and event_type is not None:
-            frames.append((event_type, json.loads(line[len("data:") :].strip())))
-            event_type = None
-    return frames
-
-
-def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
-    """The response event arrives while the coverage probe is still running.
-
-    The probe ends only once the response is seen, or after 30 seconds if it is awaited first."""
-    import asyncio
-    import threading
-    from unittest.mock import patch
-
-    from search.engine.core import resolve_events
-
-    real_option_coverage = standard_option_coverage
-    response_arrived = threading.Event()
-    probe_waited: list[bool] = []
-
-    def _slow_option_coverage(*args, **kwargs):
-        probe_waited.append(response_arrived.wait(timeout=30))
-        return real_option_coverage(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _slow_option_coverage
-    )
-
-    async def _body():
-        kinds: list[str] = []
-        with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="fertility rate in Kenya"),
-                    response_options=ResolveOptions(include_option_coverage=True),
-                ),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                kinds.append(ev.kind)
-                if ev.kind == "response":
-                    response_arrived.set()
-
-        assert "slot_options" in kinds, "expected the held probe to still complete"
-        assert probe_waited, "expected the coverage probe to run"
-        assert all(probe_waited), "the probe was awaited before `response` was emitted"
-
-    asyncio.run(_body())
 
 
 def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
@@ -792,97 +729,16 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
         asyncio.run(_body())
 
 
-def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
-    """A deadline during optional enrichment leaves the completed answer untimed out.
-    The stalled probe is cancelled.
-
-    The deadline fires when the trailing enrichment starts, after the response event, so the
-    primary fan-out runs under the configured request budget on any runner."""
-    import asyncio
-    import threading
-    from unittest.mock import patch
-
-    from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
-    from search.engine.core import resolve_events
-    from search.engine.entry import parsed
-
-    real_option_coverage = standard_option_coverage
-    real_stream_slot_options = parsed._stream_slot_options
-    release_probe = threading.Event()
-
-    def _hanging_option_coverage(*args, **kwargs):
-        # Cancellation cannot interrupt the worker thread, so it waits on an event the test
-        # sets. The timeout bounds a deadlock.
-        release_probe.wait(timeout=10.0)
-        return real_option_coverage(*args, **kwargs)
-
-    def _expired_stream_slot_options(*args, **kwargs):
-        return real_stream_slot_options(*args, **{**kwargs, "deadline": time.monotonic()})
-
-    monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _hanging_option_coverage
-    )
-    # The raw_text door answers through the parsed door, which streams the slot options.
-    monkeypatch.setattr(parsed, "_stream_slot_options", _expired_stream_slot_options)
-
-    async def _body():
-        try:
-            events = [
-                ev
-                async for ev in resolve_events(
-                    ResolveRequest(
-                        input=RawTextInput(query="fertility rate in Kenya"),
-                        response_options=ResolveOptions(include_option_coverage=True),
-                    ),
-                    identity_version="spec1",
-                    graph=FakeGraph(),
-                    llm=FakeLLM(),
-                    stream_slot_options=True,
-                    sdmx=FakeSdmxClient(),
-                )
-            ]
-        finally:
-            release_probe.set()
-
-        kinds = [e.kind for e in events]
-        assert kinds.count("done") == 1
-        assert kinds.count("response") == 1
-        done = next(e for e in events if e.kind == "done")
-        assert done.timed_out is False, (
-            "a stalled enrichment probe must never mark the overall response as timed out"
-        )
-        codes = [warning.code for warning in done.warnings]
-        assert OPTION_COVERAGE_TIMED_OUT in codes, (
-            "a deadline-cancelled probe must surface a distinct warning rather "
-            "than look like an honest empty probe"
-        )
-
-        # Cancellation removes the probe task from the event loop that ran the request.
-        await asyncio.sleep(0.1)  # let the cancellation finalize
-        current = asyncio.current_task()
-        pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
-        assert not pending, f"Orphaned tasks remain: {pending}"
-
-    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
-        asyncio.run(_body())
-
-
 # ---------------------------------------------------------------------------
-# Probe results must be distinguishable: honest-empty, probe-failed, or
-# deadline-cancelled must each be represented differently
+# Probe results must be distinguishable: honest-empty and probe-failed must each
+# be represented differently
 # ---------------------------------------------------------------------------
 
 
-def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatch):
-    """A failed probe still streams uncovered `slot_options` and warns on `done`.
-
-    The response event has already shipped when the probe fails."""
-    import asyncio
-    from unittest.mock import patch
-
+def test_probe_failure_keeps_the_uncovered_menu_and_surfaces_a_warning(monkeypatch):
+    """A failed probe leaves the answer's slot options uncovered and warns on its part."""
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
     from dfo_apis.search.runtime.errors import GraphInfraError
-    from search.engine.core import resolve_events
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")
@@ -891,40 +747,24 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
         "search.engine.region.option_coverage.standard_option_coverage", _raising_option_coverage
     )
 
-    async def _body():
-        events = [
-            ev
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="fertility rate in Kenya"),
-                    response_options=ResolveOptions(include_option_coverage=True),
-                ),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            )
-        ]
+    part = offline_resolve(
+        ResolveRequest(
+            input=RawTextInput(query="fertility rate in Kenya"),
+            response_options=ResolveOptions(include_option_coverage=True),
+        ),
+        sdmx=FakeSdmxClient(),
+    ).parts[0]
 
-        slot_options_events = [e for e in events if e.kind == "slot_options"]
-        assert slot_options_events, (
-            "a probe failure must fail open to the original (uncovered) slot "
-            "options and still stream the event, not vanish it"
-        )
-        assert all(o.coverage is None for ev in slot_options_events for o in ev.options), (
-            "the failed probe must not fabricate coverage"
-        )
-
-        done = next(e for e in events if e.kind == "done")
-        codes = [w.code for w in done.warnings]
-        assert OPTION_COVERAGE_PROBE_FAILED in codes, (
-            "a probe failure must be distinguishable from an honest "
-            "'probed, nothing found' via a warning on the terminal event"
-        )
-
-    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
-        asyncio.run(_body())
+    assert part.status == "definite"
+    menus = part.spec.resolved.slot_options
+    assert menus, "a probe failure must fail open to the original (uncovered) slot options"
+    assert all(o.coverage is None for menu in menus for o in menu.options), (
+        "the failed probe must not fabricate coverage"
+    )
+    assert OPTION_COVERAGE_PROBE_FAILED in [w.code for w in part.warnings], (
+        "a probe failure must be distinguishable from an honest "
+        "'probed, nothing found' via a warning"
+    )
 
 
 def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):

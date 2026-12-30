@@ -27,32 +27,20 @@ from dfo_apis.search.models.spec.spec import (
 )
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
-    PipelineStepName,
 )
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
     DoneEvent,
-    DoneTelemetry,
     Event,
-    EventSink,
     ResponseEvent,
-    StepEvent,
 )
 
 
 def now_ms() -> int:
     """Current monotonic time in milliseconds."""
     return int(time.monotonic() * 1000)
-
-
-async def _emit_step(
-    emit: EventSink | None, variable_index: int, step: PipelineStepName, *, ms: int
-) -> None:
-    """Emit a `step` event for a step that ran, when streaming."""
-    if emit is not None:
-        await emit(StepEvent(variable_index=variable_index, step=step, ran=True, ms=ms))
 
 
 def make_query_echo(
@@ -224,21 +212,10 @@ def make_response(
 
 
 def _terminal_events(
-    response: ResolveResponse,
-    *,
-    start_ms: int,
-    timed_out: bool = False,
-    degraded_leg: bool,
-    llm_usage: dict | None = None,
+    response: ResolveResponse, *, timed_out: bool = False, degraded_leg: bool
 ) -> tuple[Event, Event]:
-    """Build terminal response and done events for early-exit paths."""
+    """The two events every answer ends with: the response, then its health."""
     return (
         ResponseEvent(response=response),
-        DoneEvent(
-            elapsed_ms=now_ms() - start_ms,
-            timed_out=timed_out,
-            degraded_leg=degraded_leg,
-            trace_id=get_trace_id(),
-            telemetry=DoneTelemetry(llm_usage=llm_usage),
-        ),
+        DoneEvent(timed_out=timed_out, degraded_leg=degraded_leg),
     )

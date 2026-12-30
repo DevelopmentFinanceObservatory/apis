@@ -1,6 +1,6 @@
-"""Buffered and streamed observation paths apply the same requested unit conversion.
+"""The observations preview applies the requested unit conversion.
 
-The relaunch needs a rate cache; without one it raises `MaterialisationUsageError` before SDMX.
+It needs a rate cache; without one it raises `MaterialisationUsageError` before SDMX.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ import asyncio
 import httpx
 import pytest
 
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
@@ -134,7 +133,7 @@ def _graph() -> FakeGraph:
     )
 
 
-def _run_buffered():
+def _run(*, rate_cache: RateTableCache | None):
     return asyncio.run(
         resolve_variable(
             "amount",
@@ -155,60 +154,21 @@ def _run_buffered():
                 include_observations=True,
                 materialise_graph=_materialise_graph(),
                 materialise_sdmx=_materialise_sdmx(),
-                rate_cache=RateTableCache(),
+                rate_cache=rate_cache,
             ),
         )
     )
 
 
-def _run_streamed(*, rate_cache: RateTableCache | None):
-    async def _body():
-        async with scoped_concurrency():
-            result = await resolve_variable(
-                "amount",
-                identity_version="spec1",
-                entities=["Kenya"],
-                date_request=None,
-                detect_query=_QUERY,
-                role_query=_QUERY,
-                pac=True,
-                graph=_graph(),
-                resolver=make_resolver(_graph()),
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                llm=_FixedBindLLM(),
-                base_timing={},
-                unit_text="EUR",
-                coverage=empty_coverage_snapshot(),
-                options=EngineOptions(
-                    stream_observations=True,
-                    materialise_graph=_materialise_graph(),
-                    materialise_sdmx=_materialise_sdmx(),
-                    rate_cache=rate_cache,
-                ),
-            )
-            assert result.observations_task is not None
-            events, warns = await result.observations_task
-            return result, events, warns
-
-    return asyncio.run(_body())
-
-
-def test_streamed_and_buffered_paths_serve_the_same_converted_points():
-    """Buffered and streamed `{EUR, current}` requests convert the native-USD point identically."""
-    buffered = _run_buffered()
-    assert buffered.status == "definite", buffered
-    buffered_series = buffered.specs[0].resolved.observations.series[0]
-    assert buffered_series.conversion is not None
-    assert [p.value for p in buffered_series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
-
-    streamed, events, warns = _run_streamed(rate_cache=RateTableCache())
-    assert streamed.status == "definite", streamed
-    assert not warns
-    assert len(events) == 1
-    streamed_series = events[0].observations.series[0]
-    assert streamed_series.conversion is not None
-    assert [p.value for p in streamed_series.points] == [p.value for p in buffered_series.points]
-    assert [p.value for p in streamed_series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
+def test_a_preview_serves_the_converted_points():
+    """An `{EUR, current}` request converts the native-USD point."""
+    result = _run(rate_cache=RateTableCache())
+    assert result.status == "definite", result
+    # The preview read adds no warning of its own.
+    assert [w.code for w in result.warnings] == ["membership_unverified"]
+    series = result.specs[0].resolved.observations.series[0]
+    assert series.conversion is not None
+    assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
 
 
 def test_converting_request_still_cites_dates_and_covers_the_converting_stat_var():
@@ -216,9 +176,9 @@ def test_converting_request_still_cites_dates_and_covers_the_converting_stat_var
 
     The EUR request changes values, not the selected facet metadata.
     """
-    buffered = _run_buffered()
-    assert buffered.status == "definite", buffered
-    spec = buffered.specs[0]
+    result = _run(rate_cache=RateTableCache())
+    assert result.status == "definite", result
+    spec = result.specs[0]
 
     # The selected facet supplies the converted series' provenance citation.
     cited_dcids = {ref.ref for ref in spec.resolved.trace.resolved_sources}
@@ -236,10 +196,10 @@ def test_converting_request_still_cites_dates_and_covers_the_converting_stat_var
         assert spec.resolved.coverage.observation_count == 1
 
 
-def test_streamed_relaunch_needs_rate_cache_to_reach_the_conversion():
-    """Without a rate cache, streamed materialisation raises MaterialisationUsageError.
+def test_a_preview_needs_a_rate_cache_to_reach_the_conversion():
+    """Without a rate cache, the preview read raises MaterialisationUsageError.
 
     SDMX receives no request.
     """
     with pytest.raises(MaterialisationUsageError):
-        _run_streamed(rate_cache=None)
+        _run(rate_cache=None)

@@ -278,41 +278,6 @@ def test_buffered_include_observations_is_cached():
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
 
 
-def test_a_transport_with_trailing_events_replays_its_bundle():
-    """Over SSE, observations stream after the response event. The scope stores the whole
-    event bundle at `done`, and an identical streamed request replays it without a model
-    call, trailing events included."""
-    llm = CountingLLM(reader())
-    cache = ResponseCache()
-    request = ResolveRequest(
-        input=RawTextInput(query=QUERY_A),
-        response_options=ResolveOptions(include_observations=True),
-    )
-
-    async def _drain() -> list[str]:
-        return [
-            event.kind
-            async for event in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=llm,
-                sdmx=EMPTY_SDMX,
-                response_cache=cache,
-                stream_slot_options=True,
-                materialise_graph=member_walk_reader(FakeGraph()),
-            )
-        ]
-
-    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
-        first = asyncio.run(_drain())
-        second = asyncio.run(_drain())
-    assert "observations" in first
-    assert llm.calls == ["Target", "_UniversalBindOutput"]
-    assert second == first[first.index("response") :]
-    assert cache.stats().hits == 1
-
-
 def _lose_withheld_re_read(monkeypatch) -> ReadingLLM:
     from search.engine.region import pipeline
 
@@ -397,14 +362,11 @@ def test_a_first_answer_whose_read_its_budget_cut_is_served_whole_and_not_stored
     assert fired == ["withheld re-read"]
     assert cut == clean
     assert (
-        (cut_done.degraded_leg, cut_done.timed_out, cut_done.warnings)
-        == (
-            clean_done.degraded_leg,
-            clean_done.timed_out,
-            clean_done.warnings,
-        )
-        == (False, False, [])
+        (cut_done.degraded_leg, cut_done.timed_out)
+        == (clean_done.degraded_leg, clean_done.timed_out)
+        == (False, False)
     )
+    assert cut["diagnostics"]["warnings"] == []
     assert cache.stats().entries == 0
 
 
@@ -499,9 +461,8 @@ def test_a_raw_text_request_stores_only_its_layer1_entry():
     assert wire_parts(r2) == wire_parts(r1)
 
 
-def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
-    """Stream `request` over a transport with no trailing events; its event kinds and the
-    response event's response."""
+def _kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
+    """The kinds of event `request` yields, and the response event's response."""
 
     async def _drain():
         return [
@@ -513,7 +474,6 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
                 llm=reader(),
                 sdmx=EMPTY_SDMX,
                 response_cache=cache,
-                stream_slot_options=True,
                 materialise_graph=member_walk_reader(FakeGraph()),
             )
         ]
@@ -537,18 +497,17 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
     ],
     ids=["raw_text", "parsed"],
 )
-def test_a_streamed_hit_emits_the_answer_without_progress_events(request_input):
-    """A streamed hit sends the stored response and `done`, as a raw-text layer-1 hit
-    always has: the progress events (`interpretation`, `step`, `sentence`) describe a
-    resolution that did not run. The response carries every part, with its sentence plan,
-    as the fresh run's does, which is what a client renders the answer from."""
+def test_a_hit_yields_the_answer_without_its_interpretation(request_input):
+    """A hit yields the stored response and `done`: the interpretation describes a resolution
+    that did not run. The response carries every part, with its sentence plan, as the fresh
+    run's does, which is what a client renders the answer from."""
     cache = ResponseCache()
     request = ResolveRequest(input=request_input)
 
-    fresh_kinds, fresh = _streamed_kinds_and_response(request, cache=cache)
-    hit_kinds, hit = _streamed_kinds_and_response(request, cache=cache)
+    fresh_kinds, fresh = _kinds_and_response(request, cache=cache)
+    hit_kinds, hit = _kinds_and_response(request, cache=cache)
 
-    assert {"step", "sentence"} <= set(fresh_kinds)
+    assert fresh_kinds == ["interpretation", "response", "done"]
     assert hit_kinds == ["response", "done"]
     assert wire_parts(hit) == wire_parts(fresh)
     assert hit.sentence_plan == fresh.sentence_plan

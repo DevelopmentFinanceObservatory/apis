@@ -1,13 +1,11 @@
 """The frame each door builds for one part (`dfo_apis.search.reading.frame`).
 
-The two text doors ask the place-set world (`_place_set_world`) one selection each; the
-event tests ask the fixture CRS index for "aid flows to Kenya".
+The two text doors ask the place-set world (`_place_set_world`) one selection each; one
+test asks the fixture CRS index for "aid flows to Kenya".
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -28,9 +26,8 @@ from dfo_apis.search.reading.frame import Frame, door_frame, with_recall
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.core import resolve_events
-from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._place_set_world import (
     AID,
     WHO,
@@ -60,22 +57,6 @@ def _llm() -> OpenFlowAndSectorBindLLM:
     return OpenFlowAndSectorBindLLM(
         target(measures=[_VARIABLE], entities=[entity("Kenya", "destination")])
     )
-
-
-def _events(request: ResolveRequest) -> list[Any]:
-    async def collect() -> list[Any]:
-        return [
-            event
-            async for event in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=e2e_graph_for(_VARIABLE),
-                llm=_llm(),
-                sdmx=_EMPTY_SDMX,
-            )
-        ]
-
-    return asyncio.run(collect())
 
 
 def _without_stated_by(value: Any) -> Any:
@@ -155,25 +136,21 @@ def test_one_selection_gives_one_frame_through_both_text_doors(
     ]
 
 
-def test_the_frame_event_follows_the_interpretation_and_precedes_the_shape():
-    """The interpretation fires once for the request at entry, and each part's completed
-    frame fires after its recall, before its shape."""
-    events = _events(
-        ResolveRequest(
-            input=RawTextInput(query="aid flows to Kenya"), response_options=ResolveOptions()
+def test_a_request_with_one_part_completes_one_frame():
+    """The part's frame states the variable the reading extracted and the default form."""
+    with _built_frames() as frames:
+        offline_resolve(
+            ResolveRequest(
+                input=RawTextInput(query="aid flows to Kenya"), response_options=ResolveOptions()
+            ),
+            graph=e2e_graph_for(_VARIABLE),
+            llm=_llm(),
+            sdmx=_EMPTY_SDMX,
         )
-    )
-    kinds = [
-        event.kind
-        for event in events
-        if isinstance(event, InterpretationEvent | FrameEvent | ShapeEvent)
-    ]
-    assert kinds == ["interpretation", "frame", "shape"]
-    (frame_event,) = [event for event in events if isinstance(event, FrameEvent)]
-    sent = json.loads(serialize_sse(frame_event).split("data: ", 1)[1])
-    assert sent["variable_index"] == 0
-    assert sent["frame"]["variable"] == {"value": _VARIABLE, "stated_by": "extraction"}
-    assert sent["frame"]["normalisation"]["form"] == {"value": ["level"], "stated_by": "default"}
+    (frame,) = frames
+    sent = frame.model_dump(mode="json")
+    assert sent["variable"] == {"value": _VARIABLE, "stated_by": "extraction"}
+    assert sent["normalisation"]["form"] == {"value": ["level"], "stated_by": "default"}
 
 
 def _completed(variable: str, *, date_request: DateRequest | None = None) -> Frame:
