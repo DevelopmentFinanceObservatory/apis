@@ -858,7 +858,11 @@ def map_components_command(
 
 
 CALCULATION_RETRY = timedelta(hours=1)
-"""How long after a failed build of a dataset that live cards wait for the next one is queued."""
+"""How long after a failed build of a dataset that live cards wait for the next one is queued. Each
+further failure in a row doubles it, up to `CALCULATION_RETRY_LONGEST`."""
+
+CALCULATION_RETRY_LONGEST = timedelta(days=1)
+"""The daily refresh tries the dataset of a card that moved as often."""
 
 
 def build_calculations(
@@ -868,8 +872,9 @@ def build_calculations(
     (`Mapped.awaited`), as `enqueue_live_refresh` does, so that a later run maps the card. That is
     the first version, or the next one where the latest is stale, withdrawn or expired
     (`staleness.judge`): the daily refresh reaches a dataset only once a live card follows it. A
-    dataset that a block refuses gets none, nor does one whose last build failed less than
-    `CALCULATION_RETRY` ago."""
+    dataset that a block refuses gets none, nor does one whose last build failed lately
+    (`CALCULATION_RETRY`). A full background queue leaves the rest to a later run, which is no
+    failure."""
     if not awaited:
         return 0, 0
     due: list[tuple[str, str]] = []
@@ -886,6 +891,7 @@ def build_calculations(
                 mode=mode,
                 build_rule=V2_BUILD_RULE,
                 within=CALCULATION_RETRY,
+                longest=CALCULATION_RETRY_LONGEST,
             ):
                 due.append((dataset_id, mode))
     return enqueue_live_refresh(
@@ -893,6 +899,7 @@ def build_calculations(
         jobs=LiveJobStore(store=store),
         task_client=task_client,
         refusal_event="datasets_calculation_builds_left",
+        full_fails=False,
     )
 
 
