@@ -12,8 +12,7 @@ from pydantic import MISSING
 
 from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.serving.builds.native_units import unit_words
-from dfo_apis.datasets.serving.builds.price_basis import quotient_prices, version_price_basis
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.datasets.versions.manifests.description_steps import caveat_codes
 from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
@@ -124,8 +123,8 @@ def _row_units(
     version: Version, rows: Sequence[Mapping[str, object]], names: Mapping[str, str]
 ) -> set[UnitWords | None]:
     """The words of each unit that `rows` of `version` are in, as the component's rows label it
-    (`native_units.unit_words`), with `names` the graph's names."""
-    basis_of, prices = version_price_basis(version), quotient_prices(version)
+    (`version_units.version_units`), with `names` the graph's names."""
+    stored = version_units(version)
     cells = {
         (hashable_cell(row[UNIT_COLUMN]), row[STAT_VAR_COLUMN]): row[UNIT_COLUMN] for row in rows
     }
@@ -138,11 +137,8 @@ def _row_units(
     for (_, stat_var), unit in cells.items():
         cell = unit_cell_from_json(unit)
         units.add(
-            unit_words(
-                bare_dcid(cell) if isinstance(cell, str) else cell,
-                basis_of(stat_var),
-                name_of,
-                quotient_prices=prices,
+            stored.words(
+                cast("str", stat_var), bare_dcid(cell) if isinstance(cell, str) else cell, name_of
             )
         )
     return units

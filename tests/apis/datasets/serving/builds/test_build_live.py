@@ -1517,6 +1517,11 @@ def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     # The release's id is a digest of the fixtures it is made from, so any change of theirs moves it.
     facts = dict(version.facts)
     assert facts.pop("release") == current_release().release_id
+    build = dict(facts["build"])
+    [units] = build.pop("units")
+    assert units.pop("stat_var") in ("FlowMember", "MalariaGrantDisbursements")
+    assert units == {"unit": "USD", "label": "US dollars"}
+    facts["build"] = build
     digest = json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(digest).hexdigest(), objects.sha256(version.files["csv"].object_name)
 
