@@ -5,6 +5,8 @@ A route binds the request's hard deadline with `request_deadline`. The graph and
 narrow each read's explicit deadline with `bounded_deadline`, so an explicit deadline still
 applies as the tighter bound. Outside a bound request no deadline is added.
 
+A route whose event loop does the work ends it there too, with `until_deadline`.
+
 The value is a `ContextVar`. It reaches tasks and `asyncio.to_thread` workers, which copy the
 caller's context, and pool threads only through `submit_with_context` or
 `run_in_executor_with_context` (`dfo_data_tools.platform.runtime.executor`). A bare `Executor.submit` or
@@ -25,10 +27,12 @@ response that trickles bytes can outlive the deadline by up to one read timeout.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
-from collections.abc import Callable, Generator
+import time
+from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import Executor, Future
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from dfo_data_tools.platform.runtime.executor import hold_submitted
 
@@ -45,6 +49,15 @@ def request_deadline(deadline: float) -> Generator[None]:
         yield
     finally:
         _deadline.reset(token)
+
+
+@asynccontextmanager
+async def until_deadline(deadline: float) -> AsyncGenerator[None]:
+    """Run the block under `request_deadline`, and cancel it at `deadline`, which leaves it as
+    `TimeoutError`."""
+    with request_deadline(deadline):
+        async with asyncio.timeout(deadline - time.monotonic()):
+            yield
 
 
 def bounded_deadline(deadline: float | None) -> float | None:

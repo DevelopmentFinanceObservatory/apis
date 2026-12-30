@@ -91,7 +91,7 @@ def _by_turn(saved: _Object, widgets: list[_Object]) -> list[_Object]:
     """The cards a save without a manifest shows (`legacyCanvasWidgetsOf`): the latest turn's,
     the pinned ones, and those on grace since that turn."""
     turns = [cast(float, turn) if is_number(turn := w.get("turn")) else 0 for w in widgets]
-    latest = max(0, *turns)
+    latest = max([0, *turns])
     kept = set(strings_of(saved.get("pinnedIds")) or ())
     grace_turn = saved.get("graceTurn")
     if (grace_turn if is_number(grace_turn) else 0) == latest:

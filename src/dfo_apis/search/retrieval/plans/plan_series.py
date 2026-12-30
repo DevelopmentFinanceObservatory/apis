@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.families.series.reading_coverage import CoverageYears
-from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
+from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_apis.search.retrieval.plans.facet_election import (
     RoleBulkCandidate,
@@ -30,6 +30,8 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.facets import overlaps_window, subject_probe
 from dfo_data_tools.materialise.facets.group_facets import elect_probes, is_populated
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
+from dfo_data_tools.platform.vocabulary.window import dates_within as dates_within
+from dfo_data_tools.platform.vocabulary.window import leading_year as year_of
 
 if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate, RoleTuple
@@ -46,6 +48,10 @@ type PlanYears = CoverageYears
 
 type YearBounds = tuple[int | None, int | None]
 """A read's first and last years, None for an open bound."""
+
+
+type _WindowKey = tuple[YearBounds, frozenset[HeldKind], CutBasis]
+"""What the dates a group serves under a window depend on beside its facets (`_window_key`)."""
 
 
 type Admits = Callable[[str, Facet | RoleFacetCandidate], bool]
@@ -99,6 +105,13 @@ def opt_in(years: PlanYears) -> frozenset[HeldKind]:
     return (years.opt_in if isinstance(years, TimeWindow) else None) or _NO_OPT_IN
 
 
+def _window_key(years: PlanYears) -> _WindowKey:
+    """The key a group keeps its dates under `years` by. `latest` and every date share one,
+    as `facet_dates` reads both alike, and no range does, since a `TimeWindow` states a bound."""
+    bounds = (years.start_year, years.end_year) if isinstance(years, TimeWindow) else (None, None)
+    return bounds, opt_in(years), cut_basis()
+
+
 @dataclass(frozen=True)
 class PlanRoles:
     """A role-bearing read's bound roles in coverage terms (`bound`), and the graph role
@@ -116,8 +129,8 @@ class PlanSeries:
     `rows` gives the recipient and provider used to count headline coverage. It uses
     `None` for each undeclared role, and is itself `None` for a standard read. A role-bearing
     group binds every role on the shape, including open roles, as a bulk read does.
-    `_point_dates` has the dates `point_dates` counted, by its window and the catalogue
-    they were cut under.
+    `_point_dates` has the dates `point_dates` counted and `_group_dates` those `group_dates`
+    read, each by its window and the catalogue they were cut under (`_window_key`).
     """
 
     stat_var: str
@@ -125,7 +138,10 @@ class PlanSeries:
     candidates: tuple[Facet, ...]
     rows: tuple[str | None, str | None] | None = None
     group: tuple[Facet, ...] = ()
-    _point_dates: dict[tuple[YearBounds, frozenset[str], CutBasis], tuple[str, ...]] = field(
+    _point_dates: dict[_WindowKey, tuple[str, ...]] = field(
+        default_factory=dict, init=False, compare=False, repr=False
+    )
+    _group_dates: dict[_WindowKey, tuple[ServedDates | None, ...]] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
 
@@ -155,9 +171,8 @@ class PlanSeries:
         it is None, after applying the partial-mark rules from `read` to each facet
         (`kept_points`). They are counted once per window and catalogue (`cut_basis`), as an
         answer's coverage, sources and download each read them."""
-        bounds = (None, None) if read is None else (read.start_year, read.end_year)
+        key = _window_key(read)
         include = opt_in(read)
-        key = (bounds, include, cut_basis())
         if (counted := self._point_dates.get(key)) is None:
             counted = tuple(
                 dict.fromkeys(
@@ -165,13 +180,26 @@ class PlanSeries:
                     for f in self.group
                     for d in kept_points(
                         f,
-                        (d for d in f.dates if read is None or in_window(d, read)),
+                        f.dates if read is None else dates_within(f.dates, read),
                         include=include,
                     )
                 )
             )
             self._point_dates[key] = counted
         return counted
+
+    def group_dates(self, years: PlanYears) -> tuple[ServedDates | None, ...]:
+        """The first and last dates of each facet of `group` under `years` (`facet_dates`), in
+        its order. They are read once per window and catalogue (`_window_key`), and every plan
+        holding this group shares them."""
+        key = _window_key(years)
+        if (dates := self._group_dates.get(key)) is None:
+            dates = self._group_dates[key] = tuple(facet_dates(f, years) for f in self.group)
+        return dates
+
+    def has_points(self, years: PlanYears) -> bool:
+        """Whether `group` has a point under `years`, by the rule of the function `has_points`."""
+        return any(dates is not None for dates in self.group_dates(years))
 
     @property
     def unservable(self) -> bool:
@@ -188,12 +216,6 @@ def has_points(facets: Sequence[Facet], years: PlanYears) -> bool:
     rule (`dfo_data_tools.materialise.facets.facets.overlaps_window`): use its dates when complete, otherwise its
     span after partial-mark filtering (`kept_dates`)."""
     return any(facet_dates(f, years) is not None for f in facets)
-
-
-def _holds_points(facet: Facet, years: PlanYears) -> bool:
-    """Whether `facet` has a point under `years` before the read excludes any years
-    (`has_points`)."""
-    return facet.obs_count > 0 and overlaps_window(facet, window=plan_window(years))
 
 
 def kept_dates(
@@ -265,7 +287,7 @@ def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
     the facet's span clipped to it, which is the most its points can reach. An every-date or
     `latest` read uses the whole span after `kept_dates` applies its opt-in rules (`opt_in`).
     For a read of `years`, apply that rule to `facet`."""
-    if not _holds_points(facet, years):
+    if facet.obs_count <= 0:
         return None
     if not isinstance(years, TimeWindow):
         dates: ServedDates = (
@@ -275,8 +297,10 @@ def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
         return kept_dates(facet, dates)
     include = opt_in(years)
     if facet.dates and facet.dates_complete:
-        inside = [d for d in facet.dates if in_window(d, years)]
-        return kept_dates(facet, (min(inside), max(inside)), include=include)
+        inside = dates_within(facet.dates, years)
+        return kept_dates(facet, (min(inside), max(inside)), include=include) if inside else None
+    if not overlaps_window(facet, window=plan_window(years)):
+        return None
     first, last = facet.earliest_date, facet.latest_date
     if years.start_year is not None and (
         (year := year_of(first)) is None or year < years.start_year
@@ -285,14 +309,6 @@ def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
     if years.end_year is not None and ((year := year_of(last)) is None or year > years.end_year):
         last = str(years.end_year)
     return kept_dates(facet, (first, last), include=include)
-
-
-def year_of(date: str | None) -> int | None:
-    """The leading year of `date`, or None when it has none."""
-    try:
-        return int(str(date)[:4])
-    except (ValueError, TypeError):
-        return None
 
 
 def _scope_group(
@@ -447,7 +463,7 @@ def _group_of(candidates: Sequence[Facet], group: Sequence[str]) -> tuple[Facet,
 
 def holds_year(series: PlanSeries, year: int) -> bool:
     """Whether `series`' group has a point in `year` (`has_points`)."""
-    return has_points(series.group, TimeWindow(start_year=year, end_year=year))
+    return series.has_points(TimeWindow(start_year=year, end_year=year))
 
 
 @dataclass(frozen=True)
@@ -605,7 +621,7 @@ def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
     if years == "latest":
         latest = series.latest_period
         return (latest, latest) if latest is not None else None
-    return served_dates_hull(d for f in series.group if (d := facet_dates(f, years)) is not None)
+    return served_dates_hull(d for d in series.group_dates(years) if d is not None)
 
 
 def bulk_populated(

@@ -499,19 +499,23 @@ class RebuildFlights:
         waiter this raises). Work that raises keeps nothing, and each waiter then runs its own.
         A lapsed answer stays readable (`last_kept`) until the next one for `key` replaces it or
         `KEPT_ANSWERS_MAX` later ones push it out."""
-        if (kept := self._answer_kept(key, now=now())) is not None:
+        if (kept := self.answer_kept(key, now=now())) is not None:
             return kept.value
         with self.turn(key, deadline=deadline, wait_seconds=wait_seconds):
-            if (kept := self._answer_kept(key, now=now())) is not None:
+            if (kept := self.answer_kept(key, now=now())) is not None:
                 return kept.value
             value = work()
-            with self._lock:
-                # Stored again at the end, so the first entry is the one stored longest ago.
-                self._kept.pop(key, None)
-                self._kept[key] = _Kept(value=value, until=now() + lasts)
-                if len(self._kept) > KEPT_ANSWERS_MAX:
-                    del self._kept[next(iter(self._kept))]
+            self.keep(key, value, until=now() + lasts)
             return value
+
+    def keep(self, key: Hashable, value: object, *, until: datetime) -> None:
+        """Keep `value` as the answer for `key` until `until`, in place of any kept before."""
+        with self._lock:
+            # Stored again at the end, so the first entry is the one stored longest ago.
+            self._kept.pop(key, None)
+            self._kept[key] = _Kept(value=value, until=until)
+            if len(self._kept) > KEPT_ANSWERS_MAX:
+                del self._kept[next(iter(self._kept))]
 
     def last_kept[T](self, key: Hashable, default: T) -> T:
         """The last answer kept for `key` (`kept`), lapsed or not, `default` when none is held."""
@@ -519,7 +523,7 @@ class RebuildFlights:
             kept = self._kept.get(key)
         return default if kept is None else kept.value
 
-    def _answer_kept(self, key: Hashable, *, now: datetime) -> _Kept | None:
+    def answer_kept(self, key: Hashable, *, now: datetime) -> _Kept | None:
         """The answer kept for `key` that has not lapsed at `now`."""
         with self._lock:
             kept = self._kept.get(key)

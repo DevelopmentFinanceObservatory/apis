@@ -18,7 +18,7 @@ As the wire response streams in, `dfo_data_tools.datacommons.sdmx.client.SdmxCli
 
 ## Facet probing
 
-Route: `POST /v2/observation`, one batched call across a whole entity-scope group of subject-only members at once, naming every member's  `StatVar` crossed with every entity any member binds.
+Route: `POST /v2/observation`, one batched read across a whole entity-scope group of subject-only members at once, naming every member's  `StatVar` crossed with every entity any member binds.
 
 Fetching SDMX rows to learn which facets exist would pay for the whole frame merely to inspect its facet identity. The agent's `get_variable_metadata` route includes richer per-facet fields, but caps at ten variables by ten entities, too narrow for a group including more members. This deployment's graph does not populate its refresh-date fields for every source either. Of three sources checked live, two included a `lastDataRefreshDate`, one did not.
 

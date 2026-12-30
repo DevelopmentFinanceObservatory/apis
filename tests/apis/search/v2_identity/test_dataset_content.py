@@ -13,7 +13,9 @@ import pytest
 from dfo_apis.search.families.dataset_content import (
     content_names,
     read_names,
+    shares_no_subject,
     stored_names,
+    subject_name,
     withdrawn_names,
 )
 from dfo_apis.search.models.response import DefinitePart
@@ -122,7 +124,8 @@ def _stored(identity: BaseIdentity, sources: Collection[str] = ()) -> frozenset[
 
 def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_content() -> None:
     """Whichever id of a content is taken down, an answer with any other one finds it, and a build
-    under any other one is refused. Two contents that neither surface gives one id share no name."""
+    under any other one is refused. Two contents that neither surface gives one id share no name, and
+    two that share one have one subject."""
     specs = {spec.spec_id: spec for _, a in RECORDED for spec in iter_response_specs(a.parts)}
     assert len(specs) > 100
     issued = {spec_id: _ids_of(spec) for spec_id, spec in specs.items()}
@@ -136,7 +139,14 @@ def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_conten
         for one, other in product(ids, repeat=2):
             assert asked[one] & taken[other]
             assert read_names(taken[one]) & read_names(taken[other])
+    subjects = {
+        spec_id: {subject_name(identity) for identity in ids.values()}
+        for spec_id, ids in issued.items()
+    }
+    assert {len(each) for each in subjects.values()} == {1}
     for one, other in combinations(specs, 2):
+        if asked[one] & taken[other]:
+            assert subjects[one] == subjects[other]
         if _question(specs[one]) != _question(specs[other]):
             assert not asked[one] & taken[other]
             assert not taken[one] & asked[other]
@@ -448,6 +458,49 @@ def test_the_names_of_a_dataset_outlive_its_definition(caplog: pytest.LogCapture
     names = withdrawn_names((kept, lost, broken, made))
 
     assert names == {"spec_a", "content_a", "spec_b", "spec_c", "spec_d"}
-    unread, unknown = (getattr(record, JSON_FIELDS_ATTR) for record in caplog.records)
+    unread, unknown, untold = (getattr(record, JSON_FIELDS_ATTR) for record in caplog.records)
     assert (unread["dataset"], unread["reason"]) == ("spec_d", "JSONDecodeError")
     assert unknown["datasets"] == ["spec_b", "spec_d"]
+    assert untold["datasets"] == ["spec_a", "spec_b", "spec_d"]
+
+
+def test_no_dataset_is_ruled_out_by_subject_while_that_of_one_withdrawn_is_unknown() -> None:
+    """A dataset with no definition that can be read can have any subject, unless it shares a name
+    with one whose subject is known. A dataset made from others, or known by the id of an analysis,
+    has the subject of no identity."""
+    identity = next(iter_response_specs(_recorded("crs-001").parts)).definition.identity
+    definition = ("spec1", json.dumps(_document(identity)).encode())
+    known = KnownDataset(id="spec_a", ids=frozenset({"spec_a"}), definitions=(definition,))
+    derived = ("2", b'{"inputs": {}}')
+    made = KnownDataset(id="spec_b", ids=frozenset({"spec_b"}), definitions=(derived,))
+    own = {subject_name(identity)}
+    window = {"requested_window": {"kind": "range", "start_year": 1961, "end_year": 1961}}
+    latest = {"requested_window": {"kind": "latest"}}
+    moved = BaseIdentity.model_validate({**_document(identity), **window})
+    elsewhere = ("spec1", json.dumps(_document(moved)).encode())
+    other = {subject_name(BaseIdentity.model_validate({**_document(identity), **latest}))}
+
+    analysis = KnownDataset(id="ops_a", ids=frozenset({"ops_a"}))
+    without_one = KnownDataset(
+        id="spec_c", ids=frozenset({"spec_c", "spec_d"}), definitions=(definition,)
+    )
+    alike = KnownDataset(
+        id="spec_c", ids=frozenset({"spec_c"}), names=stored_names(definition[1], definition[0])
+    )
+    for told in ((known,), (known, made), (known, analysis), (alike, known)):
+        assert shares_no_subject(other, withdrawn_names(told))
+        assert not shares_no_subject(own, withdrawn_names(told))
+    assert shares_no_subject(own, withdrawn_names((made,)))
+    for unknown in (
+        without_one,
+        KnownDataset(id="spec_c", ids=frozenset({"spec_c"})),
+        KnownDataset(id="spec_c", ids=frozenset({"spec_c"}), names=frozenset({"content_a"})),
+        KnownDataset(id="ops_a", ids=frozenset({"ops_a"}), names=frozenset({"content_a"})),
+        KnownDataset(id="spec_c", ids=frozenset({"spec_c"}), definitions=(("2", b"{"),)),
+        KnownDataset(
+            id="spec_c",
+            ids=frozenset({"spec_c", "spec_d", "spec_e"}),
+            definitions=(definition, elsewhere),
+        ),
+    ):
+        assert not shares_no_subject(other, withdrawn_names((known, unknown)))

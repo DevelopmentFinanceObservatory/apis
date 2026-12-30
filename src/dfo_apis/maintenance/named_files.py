@@ -20,6 +20,10 @@ with the CSV it was written from, and each object a kept version no longer names
 (`publication.log_orphaned_pinned`). The version's id, its canonical Parquet, its `release`,
 `kept_at`, `expires_at` and `hold` rows and every other fact stay, and no version is deleted.
 
+Our graph and the UN's each name their own nodes. When three reads of one of them fail in a row,
+the run asks it for nothing more (`enrichment.NamesByServer`): each later version that needs a
+name from it is left at once, and the versions that need none are written.
+
 The names and codes are those the graph and the code index give when the run reads them. The
 units take the price basis that the version's build stored in its facts.
 
@@ -30,9 +34,9 @@ version's pinned objects.
 
 A version left as it was is counted under one reason: `withdrawn`, one a takedown withdrew,
 and `expired`, one that expired during the run, both out of scope; `unreadable`, whose canonical
-Parquet is gone, has other bytes or is no canonical frame; `names_unread`, whose graph read
-failed; `changed`, whose `files` another writer changed while the run wrote its own; and
-`failed`, for any other error. The run writes one `datasets_names_unwritten`
+Parquet is gone, has other bytes or is no canonical frame; `names_unread`, whose names a graph
+server did not give; `changed`, whose `files` another writer changed while the run wrote its own;
+and `failed`, for any other error. The run writes one `datasets_names_unwritten`
 `WARNING` line for each version under the last four, then one `datasets_names_written` line, and
 exits 1 when any version is left under them. A rerun visits those versions again.
 
@@ -51,6 +55,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import cast
 
 from dfo_frame_grammar import Frame, FrameError
 from pyarrow import ArrowException
@@ -91,7 +96,6 @@ from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -99,7 +103,11 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
-from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.enrichment import (
+    EnrichmentLookup,
+    NamesByServer,
+    NamesUnread,
+)
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text
 
@@ -157,13 +165,14 @@ class NamesRun:
 @dataclass(frozen=True)
 class NameWriter:
     """What a run reads and writes with: the store, the reads of each bucket, the writes to the
-    working bucket, the copies to the pinned one, the graph's names and the code index."""
+    working bucket, the copies to the pinned one, the names of the graph servers and the
+    code index."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
     objects: NamedObjects
     copies: NamedCopies
-    enrichment: EnrichmentLookup
+    enrichment: NamesByServer
     code_index: CodeIndex
 
 
@@ -218,7 +227,7 @@ def _visit(writer: NameWriter, version: Version, *, dry_run: bool) -> tuple[Left
         return (None if dry_run else _write(writer, row, frame)), ""
     except FrameUnreadable as exc:
         return Left.UNREADABLE, failure_text(exc)
-    except GraphReadError as exc:
+    except NamesUnread as exc:
         return Left.NAMES_UNREAD, failure_text(exc)
     except Exception as exc:
         logger.exception("writing the names of version %s failed", version.version_id)
@@ -261,7 +270,9 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
     inputs = sorted(set(version.inputs.values()))
     enrichment = CsvEnrichment(
         fields=read_build_fields(
-            writer.enrichment, frame_refs(chunks), deadline=time.monotonic() + NAMES_READ_SECONDS
+            cast("EnrichmentLookup", writer.enrichment),
+            frame_refs(chunks),
+            deadline=time.monotonic() + NAMES_READ_SECONDS,
         ),
         code_index=writer.code_index,
         price_basis=version_price_basis(version),
@@ -383,7 +394,7 @@ def write_names_command(*, dry_run: bool = False) -> int:
                     },
                     objects=working,
                     copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
-                    enrichment=EnrichmentLookup(graph),
+                    enrichment=NamesByServer(EnrichmentLookup(graph)),
                     code_index=get_index(),
                 ),
                 dry_run=dry_run,

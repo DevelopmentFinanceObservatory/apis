@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from contextlib import ExitStack
 from types import SimpleNamespace
 from typing import cast
@@ -11,13 +12,15 @@ from google.cloud import storage
 
 from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.artifacts.errors import ArtifactSigningError
+from dfo_apis.stores.artifacts.named import NamedObjects, ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2 import runtime as v2_runtime
 from dfo_apis.v2.runtime import OpenWaits, _GcsVersionFiles, idle_settings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 
 
@@ -92,6 +95,74 @@ def test_a_version_file_is_read_before_a_cached_url_is_reused(monkeypatch):
     with pytest.raises(ObjectMissing):
         signed()
     assert signings == ["v/cv_a.csv"]
+
+
+_SIGNING_ERROR = ArtifactSigningError(
+    bucket="working",
+    object_name="v/cv_a.csv",
+    digest="sha256:" + "0" * 64,
+    error_class_name="TransportError",
+    status_code=None,
+)
+
+
+@pytest.mark.parametrize(
+    ("stored", "signing"),
+    [(True, "signs"), (True, "fails"), (False, "signs"), (False, "fails"), (False, "hangs")],
+)
+def test_a_link_is_signed_beside_the_existence_read_that_decides(monkeypatch, stored, signing):
+    started, release = threading.Event(), threading.Event()
+
+    def sign(**kwargs: object) -> str:
+        started.set()
+        if signing == "hangs":
+            release.wait(timeout=10)
+        if signing == "fails":
+            raise _SIGNING_ERROR
+        return f"https://storage.test/{kwargs['object_name']}"
+
+    monkeypatch.setattr("dfo_apis.stores.artifacts.store.sign_get_url", sign)
+    client = FakeGCSClient()
+    store = LiveArtifactStore(
+        buckets={StorageTier.working: "working", StorageTier.pinned: "pinned"},
+        inventory=RecordingArtifactInventory(),
+        client=cast("storage.Client", client),
+    )
+    objects = store.named_objects(StorageTier.working)
+    read = type(objects).exists
+
+    def exists(named: NamedObjects, object_name: str) -> bool:
+        assert started.wait(timeout=10), "the signature waits for the existence read"
+        return read(named, object_name)
+
+    monkeypatch.setattr(type(objects), "exists", exists)
+    if stored:
+        client.bucket("working")._land("v/cv_a.csv", b"a,b\n")
+    timings = PhaseTimings()
+
+    def signed() -> str:
+        with collecting(timings):
+            return _GcsVersionFiles(artifact_store=store).signed_url(
+                StorageTier.working,
+                "v/cv_a.csv",
+                sha256="0" * 64,
+                content_type="text/csv",
+                filename="cv_a.csv",
+            )
+
+    try:
+        if not stored:
+            with pytest.raises(ObjectMissing):
+                signed()
+        elif signing == "fails":
+            with pytest.raises(ArtifactSigningError):
+                signed()
+        else:
+            assert signed() == "https://storage.test/v/cv_a.csv"
+        assert not release.is_set()
+    finally:
+        release.set()
+    assert timings.count_snapshot() == {"sign_blob_calls": 1}
 
 
 def test_inline_builds_read_versions_from_both_storage_tiers(monkeypatch):

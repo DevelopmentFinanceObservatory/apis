@@ -20,7 +20,9 @@ import asyncio
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
@@ -44,6 +46,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.artifacts.signing import SIGNINGS_PER_INSTANCE
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
 from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
@@ -91,9 +94,12 @@ class VersionFiles(Protocol):
         """
         ...
 
-    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
+    def open(
+        self, tier: StorageTier, object_name: str, size: int | None = None
+    ) -> AbstractContextManager[BinaryIO]:
         """A seekable reader of the object for the block, which reads only the bytes asked
-        for.
+        for, or a small object whole at once when its recorded `size` is given
+        (`dfo_apis.stores.artifacts.named.GcsNamedObjects.open_reader`).
 
         Raises:
             ObjectMissing: The bucket has no object under the name
@@ -312,14 +318,21 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
+        # One thread for each of the 40 threads of the shared pool the routes run on, so a request
+        # waits for one only while signatures of missing objects, which no request awaits, run.
+        self._signers = ThreadPoolExecutor(
+            max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
+        )
 
     def signed_url(
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
+        """The link is signed on another thread while this one reads the object's existence. A
+        missing object raises without waiting for the signature, whose result is dropped."""
         named = self._store.named_objects(tier)
-        if not named.exists(object_name):
-            raise ObjectMissing(bucket=named.bucket, object_name=object_name)
-        return self._store.signed_location_url(
+        signing = self._signers.submit(
+            copy_context().run,
+            self._store.signed_location_url,
             f"sha256:{sha256}",
             tier=tier,
             bucket=named.bucket,
@@ -328,9 +341,14 @@ class _GcsVersionFiles:
             response_type=content_type,
             response_disposition=f'attachment; filename="{filename}"',
         )
+        if not named.exists(object_name):
+            raise ObjectMissing(bucket=named.bucket, object_name=object_name)
+        return signing.result()
 
-    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
-        return self._store.named_objects(tier).open_reader(object_name)
+    def open(
+        self, tier: StorageTier, object_name: str, size: int | None = None
+    ) -> AbstractContextManager[BinaryIO]:
+        return self._store.named_objects(tier).open_reader(object_name, size=size)
 
 
 @asynccontextmanager

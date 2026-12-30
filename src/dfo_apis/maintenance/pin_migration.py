@@ -15,8 +15,12 @@ an old `cv_`, and each pair maps to a kept version of that pair's dataset.
 The kept `cv_` is the one a v2 build of the same rows mints (`version_id.base_version_id`):
 the dataset the id map has for the old `spec_` id with kind `spec_v1`, or the old id itself
 when the registry records it at identity version 2, and `rows_sha256`, the hash of the pinned
-canonical frame's rows (`dfo_frame_grammar.frame_sha256`). The old `cv_` must be minted from
-that hash (`mint_content_version`), so the bytes are the rows the old id names. Its files are
+canonical frame's rows (`dfo_frame_grammar.frame_sha256`). The rows must give the old `cv_`
+(`proven_rows`), so the bytes are the rows the old id names. V1 has named versions under two
+rules: `cv2` hashes the frame's hash alone (`mint_content_version`), and `cv1`, which named the
+older versions, hashed it with the lineage the version's record still states in its trace
+(`_lineage_content_version`). Either rule proves the rows, and the kept `cv_` is the same under
+both. Its files are
 the canonical Parquet and the CSV of those rows, written by the writers a v2 build uses
 (`files.encode_version_files`) to the working bucket under `{cv}/kept/{sha}/`, named by each
 file's content hash (`recorded_kept_files`),
@@ -64,8 +68,8 @@ revoked version, an old id with no `spec_v1` mapping and no identity version 2 r
 a pin whose holders are all gone (no `presentation.component` row) or that has none, a
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
 pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
-not mint the old `cv_` or do not read as a canonical frame, a map row of the pair naming
-another target, an object under a kept file's name with other bytes, a version another keep is
+not give the old `cv_` under either rule or do not read as a canonical frame, a map row of
+the pair naming another target, an object under a kept file's name with other bytes, a version another keep is
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 pin whose kept `cv_` would be a new version of a dataset with a block, one that stands or a lifted
@@ -107,6 +111,7 @@ from typing import Protocol, cast
 
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import FrameError
+from dfo_spec_kit.identity import canonicalize
 from pyarrow import ArrowException
 from pydantic import ValidationError
 
@@ -539,7 +544,7 @@ def _plan(
     basis = pin_basis(store, pin, snapshots=snapshots, gone=gone)
     locations = snapshots.read_artifact_locations(pin.subject_id, pin.content_version)
     location, data = pinned_frame(locations, pinned)
-    frame, rows_sha256 = proven_rows(data, old_id=pin.content_version, source=location.object_name)
+    frame, rows_sha256 = proven_rows(data, stored=basis.stored, source=location.object_name)
     encoded = kept_files(frame)
     version_id = base_version_id(dataset_id=basis.dataset_id, rows_sha256=rows_sha256)
     files = recorded_kept_files(version_id, encoded)
@@ -671,13 +676,51 @@ def record_basis(
     )
 
 
-def proven_rows(data: bytes, *, old_id: str, source: str) -> tuple[Frame, str]:
-    """The canonical frame in `data` and its `rows_sha256`, which must mint `old_id`.
-    `source` names the object in the evidence.
+def _lineage_content_version(rows_sha256: str, trace: Mapping[str, object]) -> str | None:
+    """The `cv_` that rule `cv1` gives rows with the hash `rows_sha256` and the lineage `trace`
+    states: the graph revision, the source revisions, the facets the mint chose (`mint_facets`)
+    and the conversion. `None` for a trace that lacks a member the rule hashes, as one written
+    under `cv2` does, or that states more than one conversion."""
+    try:
+        document: dict[str, object] = {
+            "identity_version": "cv1",
+            "frame_sha256": rows_sha256,
+            "graph_revision": trace["graph_revision"],
+            "source_revisions": _members(
+                trace.get("source_revisions") or (), ("source", "revision")
+            ),
+            "facets": _members(trace["mint_facets"], ("axis", "ref", "basis")),
+        }
+        if trace.get("conversion") is not None:
+            (entry,) = cast("Sequence[Mapping[str, object]]", trace["conversion"])
+            members = ["recipe", "rate_table_version"]
+            if "deflator_table_version" in entry:
+                members.append("deflator_table_version")
+            document["conversion"] = {member: entry[member] for member in members}
+        canonical = canonicalize(document)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return f"cv_{hashlib.sha256(canonical).hexdigest()[:32]}"
+
+
+def _members(entries: object, members: tuple[str, ...]) -> list[dict[str, object]]:
+    """Each of a trace's `entries` with `members` alone, sorted by the first of them."""
+    listed = cast("Iterable[Mapping[str, object]]", entries)
+    return sorted(
+        ({member: entry[member] for member in members} for entry in listed),
+        key=lambda entry: cast(str, entry[members[0]]),
+    )
+
+
+def proven_rows(data: bytes, *, stored: StoredVersion, source: str) -> tuple[Frame, str]:
+    """The canonical frame in `data` and its `rows_sha256`, which must give the old `cv_` of
+    the v1 record `stored`: by the hash alone (`mint_content_version`), or by the hash with the
+    lineage the record's own trace states (`_lineage_content_version`). `source` names the
+    object in the evidence.
 
     Raises:
         PinSkipped: `rows_unproven` for bytes that do not read as a canonical frame, or rows
-            that mint another `cv_`.
+            that give another `cv_` under both rules.
     """
     try:
         frame = read_canonical_frame(data)
@@ -687,11 +730,15 @@ def proven_rows(data: bytes, *, old_id: str, source: str) -> tuple[Frame, str]:
             f"{source} does not read as a canonical frame: {type(exc).__name__}",
         ) from None
     rows_sha256 = frame_sha256(frame)
-    minted = mint_content_version(frame_sha256=rows_sha256)
-    if minted != old_id:
+    minted = [mint_content_version(frame_sha256=rows_sha256)]
+    if isinstance(stored.facts, ManifestFacts):
+        with_lineage = _lineage_content_version(rows_sha256, stored.facts.trace)
+        if with_lineage is not None:
+            minted.append(with_lineage)
+    if stored.content_version not in minted:
         raise PinSkipped(
             Outcome.ROWS_UNPROVEN,
-            f"the rows of {source} hash to {rows_sha256}, which mints {minted}",
+            f"the rows of {source} hash to {rows_sha256}, which mints {' or '.join(minted)}",
         )
     return frame, rows_sha256
 
@@ -1152,7 +1199,7 @@ def migrate_pins_command(
     accept_blocked: Sequence[tuple[str, str, str]] | None = None,
 ) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
-    components, once, when Presentation switches to v2 ids. The whole run reads the one graph
+    components, when Presentation switches to v2 ids. The whole run reads the one graph
     release the process serves when it starts (`served_release.bind_served_release`). Writes one
     `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, and for a
     `dataset_blocked` one the dataset and every block of it, the lines of `accept_blocked`

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.spec.resolved_facts import DownloadLicence
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from search.engine.deps import SEARCH_DEPS_SLOT
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.support._harness import (
@@ -149,3 +150,25 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
         part["spec"]["resolved"] for part in before
     ]
+
+    # France's aid to every recipient, and every donor's to Ethiopia. No preview is asked for.
+    france, germany = dac2a.FRA, dac2a.DEU
+    for variable, nodes, kept in (
+        (dac2a.DAC2A_MEMBER, {france, dac2a.ETH}, [False, False]),
+        (dac2a.DAC2A_MEMBER, {germany, dac2a.ETH}, [True, False]),
+        (dac2a.DAC2A_MEMBER, {germany, dac2a.KEN}, [True, True]),
+        ("another", (), [True, True]),
+    ):
+        named = WithheldRows(version_id="cv_other", stat_var=variable, nodes=frozenset(nodes))
+        reader._rows = frozenset({named})
+        parts = ask()["parts"]
+        omitted = [
+            part["spec"]["resolved"].get("observations", {}).get("omitted") for part in parts
+        ]
+        assert [each and each["reason"] for each in omitted] == [
+            None if keeps else "observations_withdrawn" for keeps in kept
+        ]
+        assert [
+            part["spec"]["resolved"] == held["spec"]["resolved"]
+            for part, held in zip(parts, before, strict=True)
+        ] == kept

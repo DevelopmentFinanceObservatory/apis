@@ -74,7 +74,7 @@ curl -fsS "$DFO_API/v2/datasets/$dataset/versions" \
 jq '{id, built_at, retention, cite_as, warnings}' version.json
 ```
 
-`id` names these exact data, and `cite_as` is the link to cite. `retention` says how long the version is kept. Read `warnings` before you publish. For example, `not_refreshed` means that a source could not be asked for newer data, so the numbers are the last ones stored.
+`id` names these exact data, and `cite_as` is the link to cite. `retention` says how long the version is kept. Read `warnings` before you publish. For example, `not_refreshed` means that newer data could not be read or are withheld, so the numbers are the last ones stored.
 
 ## Use Python instead
 
