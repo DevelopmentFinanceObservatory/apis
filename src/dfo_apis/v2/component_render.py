@@ -18,9 +18,9 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
     priced_unit,
-    version_price_basis,
     version_prices,
 )
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
@@ -221,7 +221,7 @@ def stored_payload(
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
                 priced_unit=None if prices is None else partial(priced_unit, prices=prices),
-                price_basis=None if prices is None else version_price_basis(version),
+                units=None if prices is None else version_units(version),
                 stored_selection=revision is not None,
                 saved_on=saved_on(
                     revision.editing_state if revision is not None else state,

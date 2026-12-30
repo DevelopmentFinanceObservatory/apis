@@ -526,19 +526,16 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
         "_unit_omitted_warning",
         "related_read_for",
         "_attach_candidate_slot_options",
-        "_make_slot_options_task",
-        "_relaunch_place_options",
-        "CompositeRelaunch",
+        "CompositePreview",
     ):
         monkeypatch.setattr(
             candidate_collapse, name, recording(name, getattr(candidate_collapse, name))
         )
-    for name in ("relaunch", "observations"):
-        monkeypatch.setattr(
-            candidate_collapse.PreviewReader,
-            name,
-            recording(name, getattr(candidate_collapse.PreviewReader, name)),
-        )
+    monkeypatch.setattr(
+        candidate_collapse.PreviewReader,
+        "observations",
+        recording("observations", candidate_collapse.PreviewReader.observations),
+    )
     assembled: list[tuple[Any, RegionResult]] = []
     assemble = candidate_collapse._assemble_definite
 
@@ -561,7 +558,6 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
 
     events = offline_events(
         india_request(open_role="recipient", observations=True),
-        stream_slot_options=True,
         **india_clients(),
     )
 
@@ -634,7 +630,6 @@ def test_a_survivor_that_fails_closed_raises_and_judges_nothing(
 
     offline_events(
         india_request(open_role="recipient", observations=True),
-        stream_slot_options=True,
         **india_clients(),
     )
 
@@ -658,7 +653,7 @@ def test_a_survivor_stated_as_no_composite_reads_as_its_table(
 ) -> None:
     """A survivor minted as a composite whose check returns a decision compiling none reads
     as the table that decision states, as the answer phase's does
-    (`phase_answer._finalize_definite_result`): its preview streams from the table's read,
+    (`phase_answer._finalize_definite_result`): its preview reads the table's plan,
     and nothing reads it per component."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
     finished = candidate_collapse.finished_scope
@@ -681,14 +676,13 @@ def test_a_survivor_stated_as_no_composite_reads_as_its_table(
 
     offline_events(
         india_request(open_role="recipient", observations=True),
-        stream_slot_options=True,
         **india_clients(),
     )
 
     (result,) = results
     assert result.status == "definite"
-    assert not isinstance(result.observations_relaunch, candidate_collapse.CompositeRelaunch)
-    assert result.observations_task is not None
+    assert not isinstance(result.pending_preview, candidate_collapse.CompositePreview)
+    assert result.specs[0].resolved.observations is not None
 
 
 def test_each_candidate_is_minted_under_the_request_s_catalogue(

@@ -151,7 +151,7 @@ def _period(label: object) -> tuple[str, int] | None:
 
 
 def _unit_cell(unit: object) -> object:
-    """The logical unit behind a served row's unit text (`files.served_unit_text`: a ref as
+    """The logical unit behind a served row's unit text (`native_units.served_unit_text`: a ref as
     it is, a converted or composed unit as its JCS object), a Parquet struct, or a resolved
     chart's JSON cell."""
     if isinstance(unit, str) and unit.startswith("{"):
@@ -213,7 +213,7 @@ def _cell_text(row: Mapping[str, Any], column: str) -> str:
     """The words of a row's cell: the label served beside it, else the cell itself, and "" for a
     cell with neither. A converted unit is short ("USD/current") so that a table's narrow column
     has its currency and prices, and a quotient has its label only where that names both units
-    (`quotient_label`)."""
+    (`unit_composer.quotient_words`)."""
     value = row.get(column)
     if column == UNIT_COLUMN:
         stated = row.get(f"{UNIT_COLUMN}_label")

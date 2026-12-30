@@ -92,15 +92,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine import core as search_core
-from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.entry import exclusions, parsed_fields
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.envelope import make_query_echo
-from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
-from search.engine.region import option_coverage, phase_election
+from search.engine.region import phase_answer, phase_election
 from search.engine.region.result import RegionResult
-from search.engine.response_cache_keys import from_bundle, from_entry, to_bundle, to_entry
+from search.engine.response_cache_keys import from_entry, to_entry
 from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
@@ -110,7 +108,6 @@ from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
-    offline_events,
     offline_resolve,
 )
 from tests.apis.search.support._held_loop import HeldLoop
@@ -345,14 +342,12 @@ def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.parametrize("stored", ["entry", "bundle"])
 @pytest.mark.parametrize("question", ["asked", "described"])
 def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
-    question: str, stored: str
+    question: str,
 ) -> None:
     """The response cache `/v2` shares stores each source row's identity beside the v1 bytes, so an
-    answer rebuilt from its entry or its SSE bundle carries every row's minted identity and
-    offers route 4 the same source alternatives as the answer it stored, a described part's
+    answer rebuilt from its entry carries every row's minted identity and offers route 4 the same source alternatives as the answer it stored, a described part's
     rows included."""
     identity = BaseIdentity.model_validate(dac2a("DAC2aAidType216"))
     if question == "described":
@@ -371,25 +366,13 @@ def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
         llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    if stored == "entry":
-        restored = from_entry(
-            to_entry(response, row_identities=True)[0],
-            query=None,
-            extract_skipped=False,
-            start_ms=0,
-            llm_usage=None,
-        )
-    else:
-        events = offline_events(
-            request,
-            graph=minted_graph("ODA"),
-            llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
-        at = next(i for i, event in enumerate(events) if isinstance(event, ResponseEvent))
-        bundle = from_bundle(to_bundle(events[at:], row_identities=True)[0])
-        assert bundle.response == events[at]
-        restored = bundle.response.response
+    restored = from_entry(
+        to_entry(response, row_identities=True)[0],
+        query=None,
+        extract_skipped=False,
+        start_ms=0,
+        llm_usage=None,
+    )
 
     (part,) = _definite(response.parts)
     (again,) = _definite(restored.parts)
@@ -945,86 +928,50 @@ def test_a_described_part_lists_its_same_series_publishers_with_their_identities
         }
 
 
-def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sources(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """On SSE the Spec's facet options stream after the response, so its parts list no
-    same_series rows. The provenance facet_options event carries the complete list of each
-    part answering with the event's Spec, built with the streamed options, and names no
-    other part."""
+def test_a_part_alone_lists_the_publishers_of_its_own_spec(monkeypatch: pytest.MonkeyPatch):
+    """A part's provenance facet options add same_series rows to that part's list alone: the
+    other part keeps its minted row, and each request names the publishers the origin lists."""
     wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
     weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
+    options = [{"value": {"ref": ref, "value_kind": "source"}} for ref in (wdi, weo)]
     spec = _spec(
         "s-gdp",
         facets={"provenance": {"basis": "fallback", "ref": wdi["ref"], "label": wdi["label"]}},
-    )
-    response = Resolution.model_validate(
-        base_response(
-            parts=[
-                _definite_payload("GDP", spec),
-                _definite_payload("debt", _spec("s-debt", "debt")),
-            ]
-        )
-    )
-    answered = [_region(part) for part in response.parts]
-    response = response.model_copy(
-        update={
-            "parts": [
-                wire_module.with_entry(part, region)
-                for part, region in zip(response.parts, answered, strict=True)
-            ]
-        }
+        facet_options=[
+            {"axis": "provenance", "options": options, "truncated": False, "source": "observed"}
+        ],
     )
     monkeypatch.setattr(
         wire_module, "mint_sources", lambda origin, **_: (_offer(origin, IATI, home=False),)
     )
-    event = FacetOptionsEvent(
-        spec_id="s-gdp",
-        axis="provenance",
-        options=[SlotOption(value={"ref": ref, "value_kind": "source"}) for ref in (wdi, weo)],
-        truncated=False,
+
+    gdp, debt = _with_sources(
+        _parts(_definite_payload("GDP", spec), _definite_payload("debt", _spec("s-debt", "debt"))),
+        [None, None],
     )
 
-    carried = enrichment._with_part_sources(
-        event,
-        identity_version="spec1",
-        response=response,
-        answered=answered,
-        coverage=search_core.get_coverage_service().snapshot(),
-    )
-
-    assert carried.sources is not None
-    ((part_index, rows),) = [(listed.part_index, listed.sources) for listed in carried.sources]
-    assert part_index == 0
-    (entry,) = [
-        entry
-        for row in rows
-        if row.request is not None
-        for entry in row.request.entries[:1]
-        if row.kind == "same_series"
-    ]
-    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
-    assert [publisher.ref for publisher in entry.origin.publishers] == [wdi["ref"], weo["ref"]]
-    assert [(row.key, row.kind, row.current) for row in rows] == [
+    assert [(row.key, row.kind, row.current) for row in gdp.sources] == [
         (IATI, "equivalent", False),
         (wdi["ref"], "same_series", True),
         (weo["ref"], "same_series", False),
     ]
-    assert "sources" not in json.loads(serialize_sse(event).split("data: ")[1])
+    assert [(row.key, row.kind) for row in debt.sources] == [(IATI, "equivalent")]
+    request = _row(gdp, weo["ref"]).request
+    assert request is not None
+    entry = request.entries[0]
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    assert [publisher.ref for publisher in entry.origin.publishers] == [wdi["ref"], weo["ref"]]
 
 
-def test_on_sse_the_provenance_event_carries_the_list_with_its_same_series_rows(
+def test_an_answer_with_option_coverage_lists_its_same_series_rows(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Streamed with option coverage, "basic nutrition aid to Kenya in 2024" (the CRS) lists
-    its equivalent rows in the response and no same_series row, since its facet options
-    stream after it. The
-    provenance facet_options event carries part 0's complete list: the response's rows,
-    then the streamed publisher no equivalent row names, offered with a request that pins
-    it on the origin's identity. Every request now carries the streamed publishers as the
+    """Asked with option coverage, "basic nutrition aid to Kenya in 2024" (the CRS) lists its
+    equivalent rows, then the publisher no equivalent row names, offered with a request that
+    pins it on the origin's identity. Every request carries the listed publishers as the
     origin's, so a switch keeps them listed."""
     other = {"ref": "dataset/OtherPublisher", "label": "Other publisher"}
-    streamed = FacetOptions(
+    options = FacetOptions(
         axis="provenance",
         options=[
             SlotOption(value={"ref": ref, "value_kind": "source"})
@@ -1034,37 +981,24 @@ def test_on_sse_the_provenance_event_carries_the_list_with_its_same_series_rows(
         source="observed",
     )
     monkeypatch.setattr(
-        option_coverage, "_maybe_build_facet_options", lambda *_a, **_k: ([streamed], None)
+        phase_answer, "_maybe_build_facet_options", lambda *_a, **_k: ([options], None)
     )
     variable = "basic nutrition aid"
     request = make_request(f"{variable} to Kenya in 2024").model_copy(
         update={"response_options": ResolveOptions(include_option_coverage=True)}
     )
 
-    events = offline_events(
+    response = offline_resolve(
         request,
         graph=minted_graph(variable, CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
         llm=DefaultSeatLLM(variable, date=IN_2024, entities=(TO_KENYA,)),
-        stream_slot_options=True,
     )
 
-    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
-    assert {row.kind for row in part.sources} == {"equivalent"}
-    (event,) = [
-        event
-        for event in events
-        if isinstance(event, FacetOptionsEvent) and event.axis == "provenance"
-    ]
-    assert event.spec_id == part.spec.spec_id
-    assert event.sources is not None
-    ((part_index, rows),) = [(entry.part_index, entry.sources) for entry in event.sources]
-    assert part_index == 0
-    assert [row.model_copy(update={"request": None}) for row in rows[: len(part.sources)]] == [
-        row.model_copy(update={"request": None}) for row in part.sources
-    ]
-    (added,) = rows[len(part.sources) :]
+    *equivalent, added = part.sources
+    assert equivalent
+    assert {row.kind for row in equivalent} == {"equivalent"}
     assert (added.key, added.kind, added.current, added.status) == (
         other["ref"],
         "same_series",
@@ -1077,8 +1011,8 @@ def test_on_sse_the_provenance_event_carries_the_list_with_its_same_series_rows(
     assert entry.origin is not None
     assert [publisher.ref for publisher in entry.origin.publishers] == [CRS, other["ref"]]
     assert entry.identity.facets == {"provenance": IdentityBindingValue(ref=other["ref"])}
-    frame = json.loads(serialize_sse(event).split("data: ")[1])
-    assert frame["sources"][0]["sources"][-1]["key"] == other["ref"]
+    sent = json.loads(response.model_dump_json())["parts"][0]["sources"]
+    assert sent[-1]["key"] == other["ref"]
 
 
 def test_a_switch_and_back_on_one_of_two_merged_parts_keeps_both_menus(
@@ -1439,105 +1373,31 @@ def test_a_part_whose_sources_raise_lists_nothing_and_the_others_stand(
     assert _row(built[1], IATI).request is not None
 
 
-def test_a_streamed_rebuild_that_raises_or_runs_past_the_deadline_leaves_the_event(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The provenance event's rebuild of its parts' sources, raising or past the deadline,
-    leaves the event as it came, so the stream goes on."""
-    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
-
-    def boom(*_args: object, **_kwargs: object) -> FacetOptionsEvent:
-        raise KeyError("injected")
-
-    monkeypatch.setattr(enrichment, "_with_part_sources", boom)
-
-    def rebuilt(deadline: float) -> FacetOptionsEvent:
-        return asyncio.run(
-            enrichment._bounded_part_sources(
-                event,
-                identity_version="spec1",
-                response=None,
-                answered=[],
-                coverage=None,
-                deadline=deadline,
-            )
-        )
-
-    assert rebuilt(time.monotonic() + 5) is event
-    assert rebuilt(time.monotonic() - 1) is event
-
-
-@pytest.mark.parametrize("fate", ["sent", "past_the_deadline", "raises"])
-def test_a_streamed_rebuild_that_fails_or_runs_late_leaves_its_event_as_it_was(
-    fate: str, monkeypatch: pytest.MonkeyPatch
-):
-    """The rebuilt provenance event is sent only when the rebuild ends in time: one that
-    finishes past the deadline, or raises, leaves the event unchanged."""
-    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
-
-    def rebuild(*_args: object, **_kwargs: object) -> FacetOptionsEvent:
-        if fate == "raises":
-            raise KeyError("injected")
-        return event.model_copy(update={"truncated": True})
-
-    async def past_the_deadline(read: Callable[[], Any], **_: Any) -> Any:
-        await asyncio.to_thread(read)
-        raise TimeoutError
-
-    monkeypatch.setattr(enrichment, "_with_part_sources", rebuild)
-    if fate == "past_the_deadline":
-        monkeypatch.setattr(enrichment, "await_read", past_the_deadline)
-
-    async def rebuilt() -> FacetOptionsEvent:
-        return await enrichment._bounded_part_sources(
-            event,
-            identity_version="spec1",
-            response=None,
-            answered=[],
-            coverage=None,
-            deadline=time.monotonic() + 5,
-        )
-
-    sent = asyncio.run(rebuilt())
-
-    assert (sent is event) is (fate != "sent")
-
-
-@pytest.mark.parametrize("door", ["listing", "streamed_rebuild"])
 def test_sources_finished_while_the_loop_was_held_are_kept(
-    door: str, monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
+    monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
 ):
     """Other work holds the loop past the deadline's timer and the sources are built inside
-    the hold, so the answer or the streamed event keeps them."""
+    the hold, so the answer keeps them."""
     response = Resolution.model_validate(
         base_response(parts=[_definite_payload("ODA", _spec("s-ODA"))])
     )
-    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
     listed = response.model_copy(
         update={"query_echo": make_query_echo("listed", extract_skipped=False)}
     )
-    rebuilt = event.model_copy(update={"truncated": True})
     monkeypatch.setattr(wire_module, "response_with_sources", lambda *_a, **_k: listed)
-    monkeypatch.setattr(enrichment, "_with_part_sources", lambda *_a, **_k: rebuilt)
 
     async def build() -> object:
-        deadline = time.monotonic() + 600.0
-        if door == "listing":
-            return await wire_module.listed_sources(
-                response, [], identity_version="spec1", coverage=cast(Any, None), deadline=deadline
-            )
-        return await enrichment._bounded_part_sources(
-            event,
+        return await wire_module.listed_sources(
+            response,
+            [],
             identity_version="spec1",
-            response=None,
-            answered=[],
-            coverage=None,
-            deadline=deadline,
+            coverage=cast(Any, None),
+            deadline=time.monotonic() + 600.0,
         )
 
     built = asyncio.run(build())
 
-    assert built is (listed if door == "listing" else rebuilt)
+    assert built is listed
     assert len(held_loop.loops) == 1
 
 

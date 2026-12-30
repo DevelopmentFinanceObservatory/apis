@@ -604,7 +604,7 @@ class RequestLine:
     `cpu_shared` says other requests' work is part of), what the route put in its state's
     `answer_fields` (route 4's model use and cache outcome), and each phase the request
     recorded (`telemetry.timings.phase`) in milliseconds: the pool's `db_pool_wait`,
-    `db_connect` and `db_ping`, the job store's `pg_job`, the answer memo's `pg_memo`, the
+    `db_connect` and `db_ping`, the job store's `pg_job`, the
     version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing`
     holds each phase recorded before the response started and `app`, the time to the
     response's start.

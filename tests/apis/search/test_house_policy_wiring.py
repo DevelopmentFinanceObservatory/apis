@@ -529,11 +529,8 @@ def _state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -2208,7 +2205,7 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
         note_degraded_read(record)
         note_unsettled_scope(record)
 
-    async def prune_and_rank(state, *, query_text, held):
+    async def prune_and_rank(state, *, query_text):
         runs.append(len(runs))
         note("first run" if len(runs) == 1 else "second run")
         if (len(runs), second) in {(1, "raise-first"), (2, "raise")}:

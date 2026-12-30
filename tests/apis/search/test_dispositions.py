@@ -1,8 +1,8 @@
 """Pins the raw-text door's catalogue and declined answers: once the reading returns they
 answer with no recall, bind or second cache lookup, read the graph only through the entity
 resolver's place lookup and only when the question names a place, carry the one confirmed
-country the query named as `scope.place`, stream `step(extract)`, `response` and `done`
-only, and round-trip through the layer-1 response cache.
+country the query named as `scope.place`, yield `response` and `done` only, and
+round-trip through the layer-1 response cache.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityResolution
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
-from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
+from search.engine.events import DoneEvent, Event, ResponseEvent
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph
 
@@ -193,14 +193,14 @@ def _done(events: list[Event]) -> DoneEvent:
 
 
 def shape(events: list[Event]) -> list[str]:
-    return [f"step({ev.step})" if isinstance(ev, StepEvent) else type(ev).__name__ for ev in events]
+    return [type(ev).__name__ for ev in events]
 
 
-_SHORT_CIRCUIT_SEQUENCE = ["step(extract)", "ResponseEvent", "DoneEvent"]
+_WHOLE_ANSWER = ["ResponseEvent", "DoneEvent"]
 
 
 # ---------------------------------------------------------------------------
-# Each disposition kind answers with its own body and three events
+# Each disposition kind answers with its own body
 # ---------------------------------------------------------------------------
 
 
@@ -212,7 +212,7 @@ def test_a_declining_kind_answers_declined_with_its_reason(reason: str):
 
     events = raw_text_events(query, llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.reason == reason
@@ -243,7 +243,7 @@ def test_the_catalogue_kind_answers_catalogue():
 
     events = raw_text_events("What data do you have?", llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
@@ -267,7 +267,7 @@ def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
 
     events = raw_text_events("What can I find there?", llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place == expected_place
@@ -323,7 +323,7 @@ def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
 
     events = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
@@ -331,7 +331,7 @@ def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
     assert _done(events).degraded_leg is True
 
     repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
-    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "a degraded answer is not stored"
+    assert llm.schemas == ["Target"] * 2, "a degraded answer is not stored"
     assert response_of(repeat).scope.place == GraphRef(ref="country/KEN", label="Kenya")
 
 
@@ -350,7 +350,8 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
     assert isinstance(response_of(first), CatalogueAnswer)
     assert _done(first).degraded_leg is False
     repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
-    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
+    assert isinstance(response_of(repeat), CatalogueAnswer)
+    assert llm.schemas == ["Target"] * 2, "no cache entry was stored"
 
 
 @pytest.mark.parametrize(
@@ -388,7 +389,7 @@ def test_a_resolver_timeout_answers_without_a_place(search_settings):
 
     events = raw_text_events("Temperature in Kenya right now", llm, resolver)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.scope.place is None
@@ -408,7 +409,7 @@ def test_a_repeated_catalogue_question_is_a_layer1_hit():
     first = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
     second = raw_text_events("What can I find  on Kenya?", llm, resolver, response_cache=cache)
 
-    assert shape(second) == ["ResponseEvent", "DoneEvent"], "a hit emits what any hit emits"
+    assert shape(second) == _WHOLE_ANSWER
     assert llm.schemas == ["Target"], "the hit ran no reading"
     assert resolver.calls == [["Kenya"]], "the hit made no resolver call"
     stored, served = response_of(first), response_of(second)

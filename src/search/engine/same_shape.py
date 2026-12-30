@@ -4,9 +4,8 @@ The merge itself does not make any LLM read. The caller injects the two graph re
 need: `set_ref_for` names a merged value set, and `facet_options_for` judges the merged spec's
 facet options over its merged `FacetProbe`. A merged answer's preview reads its merged
 identity, a composite's components, the merged read plan where the merge rebuilds it, or else
-one resubmit, through the request clients the caller passes (`preview_reads`): a streamed
-merge launches it as a trailing task, and a buffered one reads it in the calling thread
-(`_with_merged_preview`).
+one resubmit, through the request clients the caller passes (`preview_reads`), in the
+calling thread (`_with_merged_preview`).
 """
 
 from __future__ import annotations
@@ -169,9 +168,7 @@ if TYPE_CHECKING:
     )
     from search.engine.region.composite_answer import (
         ComponentReads,
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
+        PendingPreview,
     )
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.result import RegionResult
@@ -925,23 +922,19 @@ def collapse_same_shape(
 
     effective: list[RegionResult] = []
     residual_texts: list[tuple[str | None, int]] = []
-    # The merged regions that embed their previews, which read theirs here: those whose
-    # members embed one, and a composite that reads one no member streams.
-    buffered: list[RegionResult] = []
+    # The merged regions with a preview still to be read.
+    unread: list[RegionResult] = []
     for group in groups.values():
         group_effective, group_residual = _collapse_group(
             group, identity_version, set_ref_for, facet_options_for, scope_for, preview_reads
         )
         merged = group_effective[0]
-        if merged.observations_relaunch is not None and (
-            any(r.spec.resolved.observations is not None for r in group)
-            or all(r.observations_relaunch is None for r in group)
-        ):
-            buffered.append(merged)
+        if merged.pending_preview is not None:
+            unread.append(merged)
         effective.extend(group_effective)
         residual_texts.extend(group_residual)
-    if buffered:
-        read = dict(zip(map(id, buffered), _read_merged_previews(buffered), strict=True))
+    if unread:
+        read = dict(zip(map(id, unread), _read_merged_previews(unread), strict=True))
         effective = [read.get(id(r), r) for r in effective]
     return effective, residual_texts
 
@@ -1623,8 +1616,7 @@ def _finalize_merged_region(
     """Assemble the merged region and preserve group-wide trace data.
 
     Copy the agreed lexicon and declaration versions from the base spec.
-    Clear pending option tasks so enrichment can relaunch them for the new
-    spec id, and retain place-option relaunch state. Remap group warnings to the merged spec
+    Remap group warnings to the merged spec
     id so they remain attached to their result, and add the facet-options read's warning.
     A member's `stated_choice_not_applied` warning is dropped. Each part of the group states
     its own from the merged scope (`conjoin._merged_stated_warnings`), so each has its
@@ -1691,8 +1683,6 @@ def _finalize_merged_region(
         warnings=_dedupe_merged_warnings((*newer, *remapped, *facet_warnings)),
         timing_by_step=dict(group[0].timing_by_step),
         earliest_index=min(r.earliest_index for r in group),
-        slot_options_task=None,
-        place_options_task=None,
         facet_probe=facet_probe,
         # Any member may admit a phrase that suppresses a request-wide warning.
         admitted_qualifier_phrases=frozenset(
@@ -1741,15 +1731,14 @@ def _with_merged_preview(
     preview_read: PreviewRead | None,
     composite: CompositeMint | None = None,
 ) -> RegionResult:
-    """`merged`, the region `group` merged into, with the relaunch that previews it when the
-    members preview. The shared composite binding (`_binds_composite`) chooses the relaunch.
-    A group of composite answers
+    """`merged`, the region `group` merged into, with the preview it still has to read
+    (`RegionResult.pending_preview`) when the members preview. The shared composite binding
+    (`_binds_composite`) chooses it. A group of composite answers
     merges into the composite over the merged identity, minted as `composite`
-    (`_merged_composite`), whose `CompositeRelaunch` reads the components it serves to the
+    (`_merged_composite`), whose `CompositePreview` reads the components it serves to the
     later of the deadline of `reads` and the latest any member's reads ran to
     (`RegionResult.reads_deadline`), and whose `role_scope_defaulted` warnings count the
-    composite's parties (`CompositeMint.role_scope_warnings`). Its trailing slot and place
-    options read the one table the merge resolved, so it includes none. With `preview_read`,
+    composite's parties (`CompositeMint.role_scope_warnings`). With `preview_read`,
     what a read of the merged read plan the merge rebuilt previews
     (`_merged_preview_read`), any other merge reads that, as one answer reads its preview,
     and states it as its `preview_read` (`composite_answer.PlanPreview`), so its preview and
@@ -1760,20 +1749,14 @@ def _with_merged_preview(
     Where the members do not preview, the merged region reads no preview, except that a
     merged composite leaving the unshown out decides by its own need (`_composite_previews`).
 
-    Where the members stream their previews, `enrichment._reconcile_after_collapse` launches
-    the relaunch and cancels the members' tasks. Where they embed them,
     `collapse_same_shape` reads it (`_read_merged_previews`).
 
     Raises `ValueError` when the members are composite answers or preview and `reads` is
     None: every door that combines previewing regions passes its clients, and
     `_collapse_group` refuses a composite group without them."""
-    streamed = any(r.observations_relaunch is not None for r in group)
-    embedded = any(r.spec.resolved.observations is not None for r in group)
-    previews = streamed or embedded
+    previews = any(r.spec.resolved.observations is not None for r in group)
     binds = _binds_composite(group[0].spec)
-    unread = dataclasses.replace(
-        merged, observations_task=None, observations_relaunch=None, preview_read=None
-    )
+    unread = dataclasses.replace(merged, preview_read=None)
     if not previews and not binds:
         return unread
     if reads is None:
@@ -1783,7 +1766,7 @@ def _with_merged_preview(
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
     from search.engine.region.composite_answer import (
         PREVIEW_WARNING_CODES,
-        CompositeRelaunch,
+        CompositePreview,
         IdentityPreview,
         PlanPreview,
     )
@@ -1799,7 +1782,7 @@ def _with_merged_preview(
         return dataclasses.replace(
             unread,
             preview_read=preview_read,
-            observations_relaunch=PlanPreview(
+            pending_preview=PlanPreview(
                 preview=preview_read,
                 reads=reads,
                 variable_labels=member_labels((merged.spec,)),
@@ -1807,7 +1790,7 @@ def _with_merged_preview(
         )
     if not binds:
         return dataclasses.replace(
-            unread, observations_relaunch=IdentityPreview(spec=merged.spec, reads=reads)
+            unread, pending_preview=IdentityPreview(spec=merged.spec, reads=reads)
         )
     deadlines = [
         deadline
@@ -1818,19 +1801,17 @@ def _with_merged_preview(
         reads = dataclasses.replace(reads, deadline=max(deadlines))
     if composite is not None:
         warnings = composite.role_scope_warnings(warnings, merged.spec)
-    relaunch = CompositeRelaunch(
+    pending = CompositePreview(
         spec=merged.spec, reads=reads, served=None if composite is None else composite.served
     )
-    if not streamed and answer_profile.current().unshown_left_out:
+    if answer_profile.current().unshown_left_out:
         previews = _composite_previews(
             merged.spec, group, served=() if composite is None else composite.served
         )
     return dataclasses.replace(
         unread,
         warnings=warnings,
-        slot_options_relaunch=None,
-        place_options_relaunch=None,
-        observations_relaunch=relaunch if previews else None,
+        pending_preview=pending if previews else None,
     )
 
 
@@ -1861,42 +1842,33 @@ them and build the response in memory."""
 
 def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]:
     """Each of `pending`, merged regions whose members embedded their previews, embedding the
-    preview its relaunch reads (`_with_merged_preview`), as one answer's buffered preview is
-    (`dispatch._attach_observations`), with its relaunch dropped.
+    preview still to be read (`_with_merged_preview`), as one answer's preview is
+    (`dispatch._attach_observations`).
 
     The reads run together on an event loop in the calling thread, a worker
     thread off the request's loop (`combine_regions`), without taking a permit from the request
     semaphore, which belongs to the request's loop. The loop's tasks copy the thread's
     context, so the request deadline, the catalogue and the bound below reach every read.
     A merged preview is its answer's preview, a full observation read, so like a single
-    answer's buffered preview it reads to the deadline without using the fail-open budget: the
+    answer's preview it reads to the deadline without using the fail-open budget: the
     latest read deadline (`ComponentReads.deadline`) less `_COMBINE_TAIL_S`,
     so the reads end before the door's bound on the combine. A read still running at that
     bound is cut: it previews its omission (`cut_merged_preview`) and notes a degraded
     read, as does a read that swallowed one, so no cache stores its region. Abandoned
     worker threads run on, and the loop does not wait for them. The reads are timed as the
     `merged_preview` step. A code fault in a read propagates."""
-    from search.engine.region.composite_answer import (
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
-        cut_merged_preview,
-    )
+    from search.engine.region.composite_answer import cut_merged_preview
 
     started = now_ms()
-    relaunches: list[CompositeRelaunch | IdentityPreview | PlanPreview] = []
-    for region in pending:
-        relaunch = region.observations_relaunch
-        assert isinstance(relaunch, CompositeRelaunch | IdentityPreview | PlanPreview)
-        relaunches.append(relaunch)
+    previews = [r.pending_preview for r in pending if r.pending_preview is not None]
     # A composite's reads run to its latest member's (`_with_merged_preview`), which may pass
     # the deadline in the request's client configuration.
-    deadlines = [r.reads.deadline for r in relaunches if r.reads.deadline is not None]
+    deadlines = [r.reads.deadline for r in previews if r.reads.deadline is not None]
     bound = bounded_deadline(max(deadlines) - _COMBINE_TAIL_S if deadlines else None)
     with request_deadline(bound) if bound is not None else nullcontext():
         bounded = [
-            dataclasses.replace(relaunch, reads=dataclasses.replace(relaunch.reads, deadline=bound))
-            for relaunch in relaunches
+            dataclasses.replace(preview, reads=dataclasses.replace(preview.reads, deadline=bound))
+            for preview in previews
         ]
         outcomes = _run_together(bounded, deadline=bound)
     elapsed = now_ms() - started
@@ -1923,7 +1895,7 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
                 specs=(spec,),
                 warnings=tuple(warnings),
                 degraded=region.degraded or degraded,
-                observations_relaunch=None,
+                pending_preview=None,
                 timing_by_step={**region.timing_by_step, "merged_preview": elapsed},
             )
         )
@@ -1941,23 +1913,23 @@ type _MergedRead = tuple[SpecObservations, tuple[Warning, ...], bool]
 
 
 def _run_together(
-    relaunches: Sequence[CompositeRelaunch | IdentityPreview | PlanPreview],
+    previews: Sequence[PendingPreview],
     *,
     deadline: float | None,
 ) -> list[_MergedRead | None]:
-    """Each of `relaunches` read (`read`), with whether it swallowed a read, all together on
+    """Each of `previews` read (`read`), with whether it swallowed a read, all together on
     a new event loop run in the calling thread until `deadline` (to the end with none), and
     None for a read still running then, which is cancelled. The loop is closed without
     waiting for the worker threads its reads started, so a stalled thread has nothing past
     `deadline`."""
 
-    async def one(relaunch: CompositeRelaunch | IdentityPreview | PlanPreview) -> _MergedRead:
+    async def one(preview: PendingPreview) -> _MergedRead:
         with recording_degraded_reads() as lost:
-            observations, raised = await relaunch.read(semaphore=None)
+            observations, raised = await preview.read(semaphore=None)
         return observations, raised, lost.degraded
 
     async def every() -> list[_MergedRead | None]:
-        tasks = [asyncio.ensure_future(one(relaunch)) for relaunch in relaunches]
+        tasks = [asyncio.ensure_future(one(preview)) for preview in previews]
         timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
         _done, running = await asyncio.wait(tasks, timeout=timeout)
         for task in running:

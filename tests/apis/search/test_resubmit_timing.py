@@ -205,7 +205,6 @@ def test_standard_promote_resubmit_times_every_phase(monkeypatch):
         "options",
         "finalize_related",
         "finalize_wholes",
-        "finalize_relaunch",
     ):
         assert key in by_step, f"expected {key!r} in timing_by_step, got {by_step!r}"
         assert by_step[key] >= 1, f"{key!r} should read a nonzero tick, got {by_step[key]!r}"

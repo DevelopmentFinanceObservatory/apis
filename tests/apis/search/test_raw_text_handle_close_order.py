@@ -38,9 +38,7 @@ def params() -> EntryParams:
         deadline=time.monotonic() + 30,
         max_candidates=5,
         pac=True,
-        stream_option_coverage=False,
         include_option_coverage=False,
-        stream_observations=False,
         include_observations=False,
         include_skills=False,
         skills_index=None,
@@ -109,7 +107,7 @@ def test_handle_close_finishes_combiner_cleanup_before_aclose_returns():
     with (
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         patch(
-            "search.engine.entry.parsed._stream_combined_regions",
+            "search.engine.entry.parsed.combined_answer_events",
             fake_combined_regions(log),
         ),
     ):

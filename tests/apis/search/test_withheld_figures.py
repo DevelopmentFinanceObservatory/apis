@@ -4,11 +4,10 @@ and nothing read from the data (`search.engine.withheld_figures`)."""
 from __future__ import annotations
 
 import ast
-import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, TypeAliasType, cast, get_args
@@ -36,7 +35,7 @@ from dfo_apis.search.models.response import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations
-from dfo_apis.search.models.spec.options import SlotOption
+from dfo_apis.search.models.spec.options import EntityOptions, SlotOption
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.spec.scope import (
     DerivedSide,
@@ -71,18 +70,7 @@ from search.engine import withheld_fields, withheld_figures, withheld_options, w
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
 from search.engine.events import (
-    DoneEvent,
-    DoneTelemetry,
-    EntityOptionsEvent,
-    Event,
-    FacetOptionsEvent,
-    LateDepartures,
-    ObservationsEvent,
-    PartSources,
-    PlaceOptionsEvent,
     ResponseEvent,
-    SentenceEvent,
-    SlotOptionsEvent,
 )
 from search.engine.response_cache_keys import from_entry, to_entry
 from search.engine.withheld_fields import (
@@ -96,7 +84,7 @@ from search.engine.withheld_fields import (
     without_data,
     without_others,
 )
-from search.engine.withheld_figures import withhold, withholding
+from search.engine.withheld_figures import withhold
 from search.engine.withheld_options import Picks
 from search.scope.side import side_rule
 from tests.apis.search import test_composite_answer as composite
@@ -105,7 +93,6 @@ from tests.apis.search import test_whole_total_bind_e2e as whole
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope import test_whole_option as whole_option
 from tests.apis.search.support._harness import (
-    offline_events,
     offline_resolve,
 )
 from tests.apis.search.support._oda_answer import oda_to_kenya as _oda_to_kenya
@@ -524,8 +511,7 @@ _SOURCE_FIXTURES = ("_coverage", "_extender_release", "listing")
 @pytest.mark.usefixtures(*_SOURCE_FIXTURES)
 def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> None:
     """ODA to Kenya reads DAC2a and lists IATI, whose dataset is withdrawn, beside it. The row
-    keeps its name and its request, in the answer and in the event that lists the sources again,
-    and the rest of the part stays. `/v2` states no year of a source."""
+    keeps its name and its request, and the rest of the part stays. `/v2` states no year of a source."""
     response = _oda_to_kenya()
     assert isinstance(response, Resolution)
     (before,) = response.parts
@@ -533,46 +519,26 @@ def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> Non
     (row,) = [row for row in before.sources if row.years is not None and not row.current]
     assert row.series is not None and row.spec_id is not None
     assert row.spec_id != before.spec.spec_id
-    listed = FacetOptionsEvent(
-        spec_id=before.spec.spec_id,
-        axis="provenance",
-        options=[],
-        truncated=False,
-        sources=[PartSources(part_index=0, sources=before.sources)],
-    )
-    events: list[Event] = [ResponseEvent(response=response), listed]
+    shown = withhold(response, frozenset({row.spec_id})).shown
 
-    async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader({row.spec_id}))]
-
-    first, second = asyncio.run(through())
-
-    assert isinstance(first, ResponseEvent) and isinstance(second, FacetOptionsEvent)
-    (after,) = first.response.parts
-    assert isinstance(after, DefinitePart) and second.sources is not None
+    assert isinstance(shown, Resolution)
+    (after,) = shown.parts
+    assert isinstance(after, DefinitePart)
     bare = row.model_copy(update={"years": None, "series": None})
-    for rows in (after.sources, second.sources[0].sources):
-        assert rows == [bare if source is row else source for source in before.sources]
+    assert after.sources == [bare if source is row else source for source in before.sources]
     assert after == before.model_copy(update={"sources": after.sources})
-    assert first.response.rendered_sentence == response.rendered_sentence
+    assert shown.rendered_sentence == response.rendered_sentence
 
     # A named row of a variable the answer does not serve can be in every other source.
     named = named_rows(served=before.spec.resolved.served_variables or ())
-
-    async def beside_a_row() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader((), rows=named))]
-
-    answered, relisted = asyncio.run(beside_a_row())
-    assert isinstance(answered, ResponseEvent) and isinstance(relisted, FacetOptionsEvent)
-    (held,) = answered.response.parts
-    assert isinstance(held, DefinitePart) and relisted.sources is not None
+    (held,) = withhold(response, frozenset(), rows=named).shown.parts
+    assert isinstance(held, DefinitePart)
     assert held.spec.resolved.headline == before.spec.resolved.headline
-    for rows in (held.sources, relisted.sources[0].sources):
-        assert [r.key for r in rows if r.years] == [
-            r.key for r in before.sources if r.years and r.current
-        ]
+    assert [r.key for r in held.sources if r.years] == [
+        r.key for r in before.sources if r.years and r.current
+    ]
     with edit_checks.unchecked():
-        answer = project(first.response, context=CONTEXT)
+        answer = project(shown, context=CONTEXT)
         assert answer == project(response, context=CONTEXT)
     assert schema_errors(answer) == []
 
@@ -736,35 +702,6 @@ def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
     assert bare > 200
 
 
-def test_a_stream_whose_later_events_cannot_be_rebuilt_ends_with_done(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = _group_answer(monkeypatch, "every-recipient")
-    (part,) = response.parts
-    assert isinstance(part, DefinitePart)
-    spec_id = part.spec.spec_id
-    done = DoneEvent(
-        elapsed_ms=5, timed_out=False, degraded_leg=False, trace_id="t", telemetry=DoneTelemetry()
-    )
-    events: list[Event] = [
-        ResponseEvent(response=response),
-        ObservationsEvent(spec_id=spec_id, observations=SpecObservations.model_construct()),
-        done,
-    ]
-
-    def fail(*_: object, **__: object) -> None:
-        raise LookupError("a field with no ruling")
-
-    monkeypatch.setattr(withheld_figures, "without_data", fail)
-
-    async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader({spec_id}))]
-
-    sent = asyncio.run(through())
-    assert [event.kind for event in sent] == ["response", "done"]
-    assert sent[1] == done
-
-
 def test_the_walk_finds_the_figures_of_a_recorded_answer() -> None:
     """Most recorded answers state a number that only their data gave."""
     found = [case for case, answer in RECORDED if any(_left(answer, p) for p in answer.parts)]
@@ -786,7 +723,7 @@ def test_a_withheld_composite_states_no_year_its_tables_serve(
 ) -> None:
     """Its components state the years each serves, and its provider options the years they
     cover, the active one's label included."""
-    composite.streamed_composite(monkeypatch)
+    composite.previewed_composite(monkeypatch)
     # The imputed table ends in 2020 and the bilateral one goes on.
     provider._cover(monkeypatch, range(2005, 2021))
     request = composite._fresh()
@@ -799,7 +736,7 @@ def test_a_withheld_composite_states_no_year_its_tables_serve(
         }
     )
     (response,) = [
-        e.response for e in composite.stream_events(request) if isinstance(e, ResponseEvent)
+        e.response for e in composite.composite_events(request) if isinstance(e, ResponseEvent)
     ]
     assert isinstance(response, Resolution)
     (part,) = response.parts
@@ -862,10 +799,10 @@ def test_an_option_that_moves_the_destination_states_no_year_in_its_label() -> N
     assert shown.label == inclusive(provider._ALL_YEARS).label
 
 
-def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
+def test_every_field_an_answer_can_hold_has_a_ruling() -> None:
     """A field added to one of these models, or to a new one inside them, fails here until
     `withheld_fields.FIELDS` says what becomes of it."""
-    unread, seen = list(models_in(Event)), set()
+    unread, seen = list(models_in(ResolveResponse)), set()
     unruled: set[str] = set()
     while unread:
         model = unread.pop()
@@ -1320,70 +1257,34 @@ def test_an_option_loses_its_years_when_one_id_of_a_switch_cannot_be_worked_out(
         assert picks.faulted([spec.spec_id])
 
 
-@pytest.mark.parametrize("after", [False, True], ids=["in-the-answer", "after-the-answer"])
 def test_a_fault_in_the_options_is_logged_once_and_warned_of(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, after: bool
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The answer keeps its own figures. The part warns, or the `done` event of a menu sent
-    after the answer."""
+    """The answer keeps its own figures, and the part warns."""
     response = _recorded("answer-definite-fetch")
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
-    menus = part.spec.resolved.slot_options
     options = len(stated_picks(part.spec))
-    if after:
-        options = sum(o.served_rows is not None for menu in menus for o in menu.options)
-        bare = {"slot_options": [], "entity_options": [], "scope_choices": None}
-        resolved = part.spec.resolved.model_copy(update=bare)
-        part = part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": resolved})})
-        response = response.model_copy(update={"parts": [part]})
-    events: list[Event] = [
-        ResponseEvent(response=response),
-        *(
-            SlotOptionsEvent(
-                spec_id=part.spec.spec_id, key=m.key, options=m.options, truncated=False
-            )
-            for m in menus
-        ),
-        DoneEvent(
-            elapsed_ms=5,
-            timed_out=False,
-            degraded_leg=False,
-            trace_id="t",
-            telemetry=DoneTelemetry(),
-        ),
-    ]
     _failing_at(monkeypatch, None, own=part.spec.definition.identity)
 
-    async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
-
-    sent = asyncio.run(through())
+    answer = withhold(response, _UNRELATED).shown
 
     (record,) = caplog.records
     assert record.json_fields["event"] == "withholding_failed"  # ty: ignore[unresolved-attribute]
     assert record.json_fields["options"] == options > 1  # ty: ignore[unresolved-attribute]
     assert "the reader's own words" not in caplog.text
-    answer, *offered, done = sent
-    assert isinstance(answer, ResponseEvent) and isinstance(done, DoneEvent)
-    assert {
-        o.served_rows for e in offered if isinstance(e, SlotOptionsEvent) for o in e.options
-    } == {None}
-    (shown,) = answer.response.parts
+    (shown,) = answer.parts
     assert isinstance(shown, DefinitePart)
     assert shown.spec.resolved.headline == part.spec.resolved.headline
     code = "withdrawal_check_failed"
-    warned = [[w for w in held if w.code == code] for held in (shown.warnings, done.warnings)]
-    assert [len(found) for found in warned] == ([0, 1] if after else [1, 0])
+    (warned,) = [w for w in shown.warnings if w.code == code]
     # It names no dataset, since no dataset's own figures are left out.
-    assert {w.spec_id for found in warned for w in found} == {None}
+    assert warned.spec_id is None
     with edit_checks.unchecked():
-        projected = project(answer.response, context=CONTEXT)
+        projected = project(answer, context=CONTEXT)
     assert schema_errors(projected) == []
     (on_v2,) = projected["parts"]
-    assert [w.get("dataset") for w in on_v2.get("warnings", []) if w["code"] == code] == (
-        [] if after else [None]
-    )
+    assert [w.get("dataset") for w in on_v2.get("warnings", []) if w["code"] == code] == [None]
 
 
 @pytest.mark.parametrize(
@@ -1433,47 +1334,27 @@ def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
     for response in (fresh, entry):
         assert "ends in 2020" in (response.rendered_sentence or "")
         assert withhold(response, _UNRELATED).shown is response
-        late = LateDepartures(
-            part_index=0, spec_id=part.spec.spec_id, departures=response.parts[0].departures
-        )
-        done = DoneEvent(
-            elapsed_ms=5,
-            timed_out=False,
-            degraded_leg=False,
-            trace_id="t",
-            telemetry=DoneTelemetry(),
-            late_departures=[late],
-        )
-        events: list[Event] = [ResponseEvent(response=response), done]
-
-        async def through(held: _Reader, events: list[Event] = events) -> list[Event]:
-            return [event async for event in withholding(_replay(events), held)]
-
-        def reader(served: Collection[str]) -> _Reader:
-            if not named_row:
-                return _Reader({total})
-            return _Reader((), rows=named_rows("DACOfficialDonors", whole.ETH, served=served))
-
         served = part.spec.resolved.served_variables or ()
         assert served
-        elsewhere = _Reader((), rows=named_rows(whole.FRA, whole.ETH, served=served))
-        answer, end = asyncio.run(through(elsewhere))
-        assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
-        assert end == done
-        assert answer.response.rendered_sentence == response.rendered_sentence
+        elsewhere = named_rows(whole.FRA, whole.ETH, served=served)
+        same = withhold(response, frozenset(), rows=elsewhere).shown
+        assert same.parts[0].departures == response.parts[0].departures
+        assert same.rendered_sentence == response.rendered_sentence
 
-        answer, end = asyncio.run(through(reader(served)))
-        assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
-        assert isinstance(answer.response, Resolution)
-        (shown,) = answer.response.parts
+        if named_row:
+            row = named_rows("DACOfficialDonors", whole.ETH, served=served)
+            answer = withhold(response, frozenset(), rows=row).shown
+        else:
+            answer = withhold(response, frozenset({total})).shown
+        assert isinstance(answer, Resolution)
+        (shown,) = answer.parts
         assert [d.code for d in shown.departures] == [d.code for d in part.departures]
-        assert end.late_departures[0].departures == shown.departures
         (text,) = [d.text for d in shown.departures if d.code == "year_unavailable"]
         assert _digits(text) == {"2021"}
-        assert text in (answer.response.rendered_sentence or "")
-        assert "2020" not in _digits(answer.response.rendered_sentence or "")
+        assert text in (answer.rendered_sentence or "")
+        assert "2020" not in _digits(answer.rendered_sentence or "")
         with edit_checks.unchecked():
-            projected = json.dumps(project(answer.response, context=CONTEXT))
+            projected = json.dumps(project(answer, context=CONTEXT))
         assert text in projected and "undated" not in projected
         # The part keeps its own figures.
         assert isinstance(shown, DefinitePart)
@@ -1493,11 +1374,9 @@ def test_a_total_that_cannot_be_named_loses_its_year_while_anything_is_withdrawn
     assert "2020" not in _digits(" ".join(d.text for d in shown))
 
 
-def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_events(
+def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A menu sent after the answer names its Spec by id. Its options follow the answer's, and
-    those of a Spec the answer does not hold go."""
     response = _recorded("crs-001")
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
@@ -1512,47 +1391,31 @@ def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_even
 
     monkeypatch.setattr(withheld_options, "lookup_names", counting)
 
-    def event(spec_id: str) -> SlotOptionsEvent:
-        return SlotOptionsEvent(
-            spec_id=spec_id, key=menu.key, options=menu.options, truncated=False
-        )
-
-    async def sent(withdrawn: set[str], *rows: WithheldRows) -> list[Event]:
-        events: list[Event] = [
-            ResponseEvent(response=response),
-            event(part.spec.spec_id),
-            event(part.spec.spec_id),
-            event("spec_" + "0" * 32),
-        ]
-        return [e async for e in withholding(_replay(events), _Reader(withdrawn, rows=rows))]
-
-    asyncio.run(sent(set()))
+    withhold(response, frozenset())
     assert hashed == []
     served = part.spec.resolved.served_variables or ()
     parties = [ref for refs in part.spec.definition.identity.entities.values() for ref in refs]
-    (row,) = named_rows(*parties, served=served)
-    _, *menus = asyncio.run(sent(set(), row))
+    (held,) = withhold(response, frozenset(), rows=named_rows(*parties, served=served)).shown.parts
+    assert isinstance(held, DefinitePart)
     assert hashed == []
     # The options in force are the answer's own, which does not serve the row's variable.
     prop = menu.key.property.ref if menu.key.property is not None else ""
     (slot,) = [s for s in part.spec.definition.identity.slots if s.property == prop]
-    held = {getattr(slot.binding, "ref", None), *getattr(slot.binding, "refs", ())}
-    for shown in menus:
-        assert isinstance(shown, SlotOptionsEvent)
-        stating = {
-            o.value.ref.ref for o in shown.options if o.served_rows is not None and o.value.ref
-        }
-        assert stating <= held
-    asyncio.run(sent({"spec_" + "f" * 32}))
+    bound = {getattr(slot.binding, "ref", None), *getattr(slot.binding, "refs", ())}
+    (beside,) = [m for m in held.spec.resolved.slot_options if m.key == menu.key]
+    stating = {o.value.ref.ref for o in beside.options if o.served_rows is not None and o.value.ref}
+    assert stating <= bound
+    withhold(response, frozenset({"spec_" + "f" * 32}))
     assert len(hashed) == len(set(hashed))
     picked = next(i for i in hashed if i != part.spec.spec_id)
-    _, first, second, unknown = asyncio.run(sent({picked}))
-    assert isinstance(first, SlotOptionsEvent) and isinstance(unknown, SlotOptionsEvent)
-    assert first == second
-    assert [o.value for o in first.options] == [o.value for o in menu.options]
-    left = [o for o in first.options if o.served_rows is not None]
+    answer = withhold(response, frozenset({picked})).shown
+    assert isinstance(answer, Resolution)
+    (shown,) = answer.parts
+    assert isinstance(shown, DefinitePart)
+    (offered,) = [m for m in shown.spec.resolved.slot_options if m.key == menu.key]
+    assert [o.value for o in offered.options] == [o.value for o in menu.options]
+    left = [o for o in offered.options if o.served_rows is not None]
     assert len(left) < len(counted)
-    assert {o.served_rows for o in unknown.options} == {None}
 
 
 @pytest.mark.parametrize("place", ["country/UGA", None], ids=["named", "unnamed"])
@@ -1561,14 +1424,12 @@ def test_a_place_on_offer_loses_its_years_with_the_dataset_that_binds_it(place: 
         s
         for _, response in RECORDED
         for s in iter_response_specs(response.parts)
-        if s.definition.identity.entities.keys() == {"observationAbout"}
+        if "destination" in s.definition.identity.entities
     )
     ref = None if place is None else GraphRef(ref=place, label="Uganda")
-    offered = PlaceOptionsEvent(
-        spec_id=spec.spec_id,
-        role="observationAbout",
-        scope="peers",
-        anchor_ref="country/KEN",
+    offered = EntityOptions(
+        role="destination",
+        source="observed",
         options=[
             SlotOption(
                 value=SlotValue(ref=ref, value_kind="entity"),
@@ -1581,7 +1442,9 @@ def test_a_place_on_offer_loses_its_years_with_the_dataset_that_binds_it(place: 
     )
     identity = spec.definition.identity
     picked = identity_spec_id(
-        identity.model_copy(update={"entities": {"observationAbout": ["country/UGA"]}})
+        identity.model_copy(
+            update={"entities": {**identity.entities, "destination": ["country/UGA"]}}
+        )
     )
     picks = Picks()
     picks.shown(spec, frozenset({picked}))
@@ -1591,7 +1454,8 @@ def test_a_place_on_offer_loses_its_years_with_the_dataset_that_binds_it(place: 
     other = picks.shown_menu(offered, spec.spec_id, frozenset({"spec_" + "f" * 32}))
     assert (other is offered) == (place is not None)
     for node, keeps in (("country/UGA", False), ("country/KEN", place is not None)):
-        row = WithheldRows("cv_other", "sv/unlisted", nodes=frozenset({node}))
+        # It declares both roles. A row of a variable outside the index can stand in either.
+        row = WithheldRows("cv_other", dac2a.DAC2A_MEMBER, nodes=frozenset({node}))
         held = picks.shown_menu(offered, spec.spec_id, frozenset(), frozenset({row}))
         assert (held is offered) == keeps, node
     assert picks.shown_menu(offered, spec.spec_id, frozenset()) is offered
@@ -1669,62 +1533,53 @@ class _Reader:
         return self._rows
 
 
-async def _replay(events: list[Event]) -> AsyncGenerator[Event]:
-    for event in events:
-        yield event
-
-
-def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _with_preview(monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, DefinitePart]:
+    """What France gave each recipient, answered with its preview, and the answer's part."""
     dac2a.patched_coverage(monkeypatch, dac2a.HELD)
     graph, sdmx = dac2a.materialise()
-    request = dac2a.SCENARIOS["H1"]()
-    request = request.model_copy(
-        update={"response_options": ResolveOptions(include_observations=True)}
-    )
-    events = offline_events(
-        request,
+    response = offline_resolve(
+        dac2a.SCENARIOS["H1"]().model_copy(
+            update={"response_options": ResolveOptions(include_observations=True)}
+        ),
         graph=dac2a.graph_with_parties(),
         llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
         sdmx=dac2a.fake_sdmx(),
         materialise_graph=graph,
         materialise_sdmx=sdmx,
-        stream_slot_options=True,
     )
-    (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
+    assert isinstance(response, Resolution)
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
-    spec_id = part.spec.spec_id
-    assert any(isinstance(e, ObservationsEvent) and e.observations.series for e in events)
-    reader = _Reader({spec_id})
+    assert part.spec.resolved.observations is not None
+    assert part.spec.resolved.observations.series
+    return response, part
 
-    async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), reader)]
 
-    sent = asyncio.run(through())
-
-    assert (reader.begun, reader.looked_up) == (1, 1)
-    assert [e.kind for e in sent] == [e.kind for e in events]
+def _states_no_figure(shown: ResolveResponse) -> None:
+    """The one part of `shown`, whose Spec is withheld, holds only the years asked about."""
     asked = {"2019", "2021"}
-    for event in sent:
-        if isinstance(event, SentenceEvent) and event.spec_id == spec_id:
-            assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
-            bound = [slot.binding.model_dump(mode="json") for slot in event.slots]
-            assert {number for _, number in _numbers(bound)} == asked
-        elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent) and event.spec_id == spec_id:
-            assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
-        elif isinstance(event, ResponseEvent):
-            (shown,) = event.response.parts
-            assert "observations_withdrawn" in {w.code for w in shown.warnings}
-            assert _digits(_stated(shown)) <= asked
-        elif isinstance(event, ObservationsEvent) and event.spec_id == spec_id:
-            assert (event.observations.series, event.headline) == ([], None)
-            assert event.observations.omitted is not None
-            assert event.observations.omitted.reason == "observations_withdrawn"
-        elif isinstance(event, FacetOptionsEvent):
-            rows = [row for entry in event.sources or () for row in entry.sources]
-            assert {(row.years, row.series) for row in rows} <= {(None, None)}
+    assert isinstance(shown, Resolution)
+    (part,) = shown.parts
+    assert isinstance(part, DefinitePart)
+    assert "observations_withdrawn" in {w.code for w in part.warnings}
+    assert _digits(_stated(part)) <= asked
+    resolved = part.spec.resolved
+    assert _digits("".join(token.text for token in resolved.sentence_plan or ())) <= asked
+    bound = [slot.binding.model_dump(mode="json") for slot in resolved.slots]
+    assert {number for _, number in _numbers(bound)} == asked
+    for menu in (*resolved.slot_options, *resolved.entity_options):
+        assert {(o.served_rows, o.member_count) for o in menu.options} <= {(None, None)}
+    assert (resolved.observations.series, resolved.headline) == ([], None)
+    assert resolved.observations.omitted is not None
+    assert resolved.observations.omitted.reason == "observations_withdrawn"
+    assert {(row.years, row.series) for row in part.sources} <= {(None, None)}
+
+
+def test_an_answer_states_a_withdrawn_part_without_figures_anywhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response, part = _with_preview(monkeypatch)
+    _states_no_figure(withhold(response, frozenset({part.spec.spec_id})).shown)
 
 
 @pytest.mark.parametrize(
@@ -1735,23 +1590,11 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
         pytest.param("another", dac2a.FRA, True, id="another-variable"),
     ],
 )
-def test_a_stream_that_can_have_a_named_row_states_no_figure_in_any_event(
+def test_an_answer_that_can_have_a_named_row_states_no_figure_anywhere(
     monkeypatch: pytest.MonkeyPatch, stat_var: str, provider: str, kept: bool
 ) -> None:
-    """The question is what France gave each recipient, and the named row is of one of them. The
-    answer goes out before the preview is read."""
-    dac2a.patched_coverage(monkeypatch, dac2a.HELD)
-    graph, sdmx = dac2a.materialise()
-    request = dac2a.SCENARIOS["H1"]()
-    events = offline_events(
-        request.model_copy(update={"response_options": ResolveOptions(include_observations=True)}),
-        graph=dac2a.graph_with_parties(),
-        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
-        sdmx=dac2a.fake_sdmx(),
-        materialise_graph=graph,
-        materialise_sdmx=sdmx,
-        stream_slot_options=True,
-    )
+    """The question is what France gave each recipient, and the named row is of one of them."""
+    response, _part = _with_preview(monkeypatch)
     row = WithheldRows(
         version_id="cv_other",
         stat_var=stat_var,
@@ -1760,64 +1603,19 @@ def test_a_stream_that_can_have_a_named_row_states_no_figure_in_any_event(
         last_period="1990",
     )
 
-    async def through() -> tuple[list[Event], list[str]]:
-        """What is sent, and the events read when the response went out."""
-        read: list[str] = []
+    shown = withhold(response, frozenset(), rows=frozenset({row})).shown
 
-        async def reading() -> AsyncGenerator[Event]:
-            for event in events:
-                read.append(event.kind)
-                yield event
-
-        sent, at_response = [], []
-        async for event in withholding(reading(), _Reader((), rows=[row])):
-            sent.append(event)
-            if isinstance(event, ResponseEvent):
-                at_response = list(read)
-        return sent, at_response
-
-    sent, at_response = asyncio.run(through())
-
-    assert at_response[-1] == "response"
-    assert [event.kind for event in sent] == [event.kind for event in events]
-    (preview,) = [event for event in events if isinstance(event, ObservationsEvent)]
-    assert preview.observations.series
     if kept:
-        assert sent == events
-        return
-    asked = {"2019", "2021"}
-    for event in sent:
-        if isinstance(event, SentenceEvent):
-            assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
-        elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent):
-            assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
-        elif isinstance(event, ResponseEvent):
-            (shown,) = event.response.parts
-            assert "observations_withdrawn" in {warning.code for warning in shown.warnings}
-            assert _digits(_stated(shown)) <= asked
-        elif isinstance(event, ObservationsEvent):
-            assert (event.observations.series, event.headline) == ([], None)
+        assert shown is response
+    else:
+        _states_no_figure(shown)
 
 
-def test_a_stream_that_names_no_withdrawn_dataset_passes_unchanged(
+def test_an_answer_that_names_no_withdrawn_dataset_passes_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     response = _group_answer(monkeypatch, "every-recipient")
-    events: list[Event] = [
-        ResponseEvent(response=response),
-        DoneEvent(
-            elapsed_ms=5,
-            timed_out=False,
-            degraded_leg=False,
-            trace_id="t",
-            telemetry=DoneTelemetry(),
-        ),
-    ]
-
-    async def through() -> list[Event]:
-        return [event async for event in withholding(_replay(events), _Reader(()))]
-
-    assert [a is b for a, b in zip(asyncio.run(through()), events, strict=True)] == [True, True]
+    assert withhold(response, frozenset()).shown is response
 
 
 def two_part_request() -> dict[str, Any]:

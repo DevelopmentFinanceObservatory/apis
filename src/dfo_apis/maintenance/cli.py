@@ -27,10 +27,6 @@ failed and deferred counts, and exits non-zero when any failed or were deferred,
 alerts. Every settlement names the claim's generation, so a second run changes nothing. A refund
 lands on the UTC day that spent the unit.
 
-`admin purge --question TEXT` and `admin purge --dataset ID` delete matching
-Search memo rows across versions. Only the count is logged. The daily
-`age-operations` task removes expired rows even with memo lookup disabled.
-
 `admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
 [--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N]
 [--accept-standing ID]... [--accept-uncovered ID]... [--search-limit SECONDS]
@@ -571,8 +567,7 @@ older than `head_store.FILE_READ_RETENTION`
 (`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
 the four counts. When failing the abandoned rows or deleting the rows, the refusals or the reads
 fails, it writes the line with that count null, writes a `datasets_maintenance_failed` line
-naming the step and exits 1. It then
-deletes expired memo rows, and runs the v2 retention (`expiry.mark_expired`,
+naming the step and exits 1. It then runs the v2 retention (`expiry.mark_expired`,
 `expiry.delete_unused_definitions`, `expiry.delete_orphaned_registrations`): it marks each v2
 version kept once whose `expires_at` has passed and that has no live `hold` row and no
 withdrawal, for `admin delete-expired-pinned`, deletes the dataset row and version rows of every
@@ -1118,7 +1113,6 @@ from dfo_apis.maintenance.upkeep import (
     lift_block_command,
     load_id_map_command,
     map_components_command,
-    purge_memo,
     recover_command,
     refresh_live_components_command,
     sweep_command,
@@ -1292,15 +1286,9 @@ def build_parser() -> argparse.ArgumentParser:
     ).set_defaults(run=refresh_live_components_command)
     admin = tasks.add_parser(
         "admin",
-        help="maintain the Search memo and the id map, migrate pins, back-fill cited frames, "
-        "and take versions down",
+        help="maintain the id map, migrate pins, back-fill cited frames, and take versions down",
     )
     admin_tasks = admin.add_subparsers(required=True)
-    purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
-    target = purge.add_mutually_exclusive_group(required=True)
-    target.add_argument("--question")
-    target.add_argument("--dataset")
-    purge.set_defaults(run=purge_memo)
     mapper = admin_tasks.add_parser(
         "map-components", help="map v1 cards and shares to v2 components"
     )

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from dfo_apis.search.models.request import (
@@ -26,7 +24,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -81,17 +78,6 @@ def _find_source_slot(slots: list[Slot]) -> Slot:
     return next(s for s in slots if s.key.axis == "source")
 
 
-def _run_relaunch(region):
-    """Run the streamed observations task in its required request scope (#624)."""
-
-    async def _await() -> tuple:
-        async with scoped_concurrency():
-            task = region.observations_relaunch(region.specs[0].spec_id)
-            return await task
-
-    return asyncio.run(_await())
-
-
 # Two provenance dcids supply facets for the same StatVar and entity.
 _SOURCE_WDI = "dc/base/WorldDevelopmentIndicators"
 _SOURCE_UNRELATED = "dc/base/India_NationalAccountsStatistics"
@@ -143,7 +129,7 @@ class _ScopeRecordingGraph(FakeGraph):
         return super().observation_facets_batch(*args, **kwargs)
 
 
-def _resolve_standard(source_slot: Slot | None, graph: FakeGraph, *, stream: bool = False):
+def _resolve_standard(source_slot: Slot | None, graph: FakeGraph):
     # The declared activitySource key must be present, even when unbound.
     activity_source_slot = Slot(
         key=SlotKey(
@@ -171,8 +157,7 @@ def _resolve_standard(source_slot: Slot | None, graph: FakeGraph, *, stream: boo
         options=walk_options(
             graph,
             EngineOptions(
-                include_observations=not stream,
-                stream_observations=stream,
+                include_observations=True,
                 materialise_graph=with_member_arcs(materialise_graph, graph),
                 materialise_sdmx=materialise_sdmx,
             ),
@@ -246,32 +231,6 @@ class TestStandardPromoteSourceSwitch:
         assert isinstance(source_slot.binding, BindingUnbound)
         # Without a source binding, the 2-observation facet wins over WDI's 1.
         series = spec.resolved.observations.series[0]
-        assert [p.date for p in series.points] == ["2018", "2019"]
-
-
-class TestStandardPromoteSourceSwitchStreaming:
-    """Exercise streamed resubmits through the observations relaunch task."""
-
-    def test_stream_filters_identically_to_buffered(self):
-        graph = FakeGraph(obs=_GDP_TWO_SOURCE_OBS)
-        region = _resolve_standard(_source_slot_value(_SOURCE_WDI), graph, stream=True)
-        assert region.specs[0].resolved.observations is None
-        assert region.observations_relaunch is not None
-
-        events, warns = _run_relaunch(region)
-        assert warns == ()
-        series = events[0].observations.series[0]
-        assert [p.date for p in series.points] == ["2020"]
-        assert series.source_refs == [
-            ProvenanceRef(ref=_SOURCE_WDI, label="WorldDevelopmentIndicators")
-        ]
-
-    def test_stream_no_source_posted_is_byte_identical_to_before_this_feature(self):
-        graph = FakeGraph(obs=_GDP_TWO_SOURCE_OBS)
-        region = _resolve_standard(None, graph, stream=True)
-        events, warns = _run_relaunch(region)
-        assert warns == ()
-        series = events[0].observations.series[0]
         assert [p.date for p in series.points] == ["2018", "2019"]
 
 

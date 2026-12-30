@@ -66,7 +66,6 @@ naming a real axis."""
 
 EntryPath = Literal["raw_text", "parsed", "dataset_resubmit"]
 ValueKind = Literal["entity", "enum_value", "time_window", "source", "literal"]
-PipelineStepName = Literal["extract", "recall", "shape", "bind", "materialise", "answer"]
 DataCommonsId = Literal["dfo", "base", "un_system"]
 """The Data Commons a provenance's data comes from: the Development Finance
 Observatory's own imports, Data Commons by Google, or the UN System Data

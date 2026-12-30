@@ -35,11 +35,7 @@ from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
 )
-from dfo_apis.search.models.spec.observations import (
-    SpecObservations,
-)
 from dfo_apis.search.models.spec.options import (
-    EntityOptions,
     SlotOptions,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -89,14 +85,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_apis.stores.specs.definition_plan import DefinitionPlan
-    from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.option_coverage import RoleServedFilter
-
-    # region.place_options sits downstream of the exact same cycle (see
-    # region/resubmit_promote.py's _relaunch_place_options closure for
-    # the full chain), so PlaceOptionsPool is deferred here for the same
-    # reason.
-    from search.engine.region.place_options import PlaceOptionsPool
     from search.engine.region.related_read import PendingRelated
     from search.engine.region.requirements import Judgement
     from search.engine.region.state import Requirement
@@ -113,14 +102,10 @@ class _PromoteState:
     sdmx: EngineSdmxClient
     deadline: float | None
     include_option_coverage: bool
-    stream_slot_options: bool
     include_observations: bool
-    stream_observations: bool
     materialise_graph: GraphReader | None
     materialise_sdmx: MaterialiseSdmxClient | None
     rate_cache: RateTableCache | None = None
-    population_memo: OptionsPopulationMemo | None = None
-    place_options_pool: PlaceOptionsPool | None = None
     # Shared coverage snapshot for materialise, unit decisions, and observations; required.
     coverage: CoverageSnapshot
     # The composite the Spec is minted as (`ResubmitIdentityPayload.composite`), None when it
@@ -331,12 +316,6 @@ class _PromoteState:
     # _phase_ground_build already confirmed convertible. None when no unit
     # request was bound, or role bindings were empty during grounding.
     elected_unit: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None
-    # The eagerly-fetched observations preview, when stream_observations,
-    # include_observations, or a bound facet filter with a resolved window
-    # requires one.
-    fetched_obs: SpecObservations | None = None
-    # Raw entity options used by the slot-options relaunch. Populated during finalisation.
-    entity_options_raw: list[EntityOptions] | None = None
 
     def depart(self, warning: Warning, fact: DepartureFact) -> Warning:
         """Record `fact` as the departure `warning` discloses, and return `warning` for the

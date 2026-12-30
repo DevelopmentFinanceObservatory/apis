@@ -225,7 +225,7 @@ def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
     from dfo_apis.search.models.parts.asked import AskedQuestion, PartAsked
     from dfo_apis.search.models.request import ResubmitIdentityEntry
     from search.engine.region import resubmit_request
-    from tests.apis.search import test_dataset_resubmit_trailing as trailing
+    from tests.apis.search import test_dataset_resubmit_health as health
 
     recorded = AskedSet(
         role="observationAbout",
@@ -244,8 +244,8 @@ def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
         failure.read_budget_exhausted = True
         raise failure
 
-    monkeypatch.setattr(trailing, "ResubmitIdentityEntry", entry)
+    monkeypatch.setattr(health, "ResubmitIdentityEntry", entry)
     monkeypatch.setattr(resubmit_request, "_graph_members", cut)
-    regions = [trailing.stub_region(None) for _ in range(parts)]
-    _, done = trailing._run(regions, deadline=monotonic() + 30, stream=True)
+    regions = [health.stub_region(None) for _ in range(parts)]
+    _, done = health._run(regions, deadline=monotonic() + 30)
     assert [event.degraded_leg for event in done] == [True]

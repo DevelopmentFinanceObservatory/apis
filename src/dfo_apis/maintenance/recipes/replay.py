@@ -11,7 +11,7 @@ else its `options`, so a rewritten request never moves the file a replay reads. 
 no record answers `RootNotStored`, a frame or file the version does not have `RootExpired`,
 and a frame pair named under no format this build knows `RootRenderingUnreadable`.
 A root or stored frame read from a frame1 document past `StoredRootSource.frame1_max_bytes`
-refuses `over_ceiling` (`bytes`) before its document is requested
+refuses `too_many_rows` (`bytes`) before its document is requested
 (`render.Frame1PastDecodeBound`, a refusal for capacity), and each root includes the
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
@@ -115,6 +115,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootRenderingUnreadable,
     SpecRoot,
 )
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.frames.frame_name import complete_rendering, is_statistics_rendering
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import (
@@ -130,7 +131,6 @@ from dfo_apis.datasets.wire.records.versions import (
     NO_PARTY_ROLE,
     party_role_names,
 )
-from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
@@ -144,6 +144,7 @@ from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.job_output import failure_text
+from dfo_data_tools.platform.wire.problem import Refusal
 
 # A frame-layout file's rendering has no site setting, which only a bundle's names.
 NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
@@ -462,11 +463,13 @@ class ReplayOutcome(StrEnum):
 def _unavailable(exc: Exception) -> bool:
     """Whether `exc`, a failure other than a refusal for capacity, says the run could not
     compute now rather than anything about the recipe (`ReplayOutcome.UNAVAILABLE`): a store
-    failure, or a failure the mint door answers as retryable, each of which a rerun can get
+    failure, or a failure a build answers as retryable, each of which a rerun can get
     past."""
     if isinstance(exc, DatasetsStoreUnavailable | SpecRegistryStoreError):
         return True
-    problem = classify_mint_exception(exc)
+    if isinstance(exc, Refusal):
+        return exc.retryable
+    problem = classify_definition_exception(exc)
     return problem is not None and problem.retryable
 
 

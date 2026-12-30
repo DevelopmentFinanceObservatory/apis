@@ -49,7 +49,7 @@ containers = dfo_data_tools.platform
 exhaustive = True
 layers =
     web
-    single_flight_cache | memo
+    single_flight_cache
     generation | publication | cloud_run_auth
     wire | vocabulary
     runtime
@@ -875,7 +875,7 @@ layers =
     budgets | response_cache
     config | degraded_reads
     errors | observation_settings
-    durable_memo | answer_profile
+    request_clock | answer_profile
 
 [importlinter:contract:search-runtime-budgets-layers]
 name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other
@@ -980,6 +980,15 @@ layers =
     pinned_map
     withdrawals
     dataset_blocks
+
+[importlinter:contract:unit-labels-composed-once]
+name = Only a build and the labels of a version compose the label of a unit
+type = protected
+protected_modules =
+    dfo_apis.datasets.serving.builds.unit_composer
+allowed_importers =
+    dfo_apis.datasets.serving.builds.facts
+    dfo_apis.datasets.serving.builds.version_units
 
 [importlinter:contract:version-independent-operations]
 name = V2 and shared operations cannot call v1 routes
