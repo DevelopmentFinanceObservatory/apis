@@ -25,7 +25,13 @@ from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevResponse
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    GraphInfraError,
+    LLMOutputRefused,
+    classify_refusal,
+)
+from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
 from search.engine.core import resolve_async
 from search.engine.region import phase_shared, pipeline, resubmit_promote
 from search.engine.region.promote_state import _PromoteState
@@ -171,17 +177,49 @@ def test_a_refused_resubmit_frees_its_state(
     assert _left(states) == []
 
 
-@pytest.mark.parametrize("candidates", [False, True], ids=["identity", "candidates"])
-def test_a_refusal_naming_no_field_frees_its_state(
-    states: _States, monkeypatch: pytest.MonkeyPatch, candidates: bool
+async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
+    """The problem the route serves for the refusal `resolve_async` raises, caught inside the
+    event loop as `_error_text` catches it."""
+    try:
+        await resolve_async(*args, **kwargs)
+    except EngineInputError as exc:
+        return classify_refusal(exc)
+    return None
+
+
+@pytest.mark.parametrize(
+    ("candidates", "pointer", "served"),
+    [
+        (False, None, None),
+        (True, None, None),
+        (False, "/input/entity_groups", "/input/entries/0/entity_groups"),
+        (True, "/input/entity_groups", "/input/entries/0/candidates/0/entity_groups"),
+        (False, "/input/facets/unit", "/input/entries/0/identity/facets/unit"),
+    ],
+    ids=["identity", "candidates", "identity-field", "candidates-field", "nested-field"],
+)
+def test_a_refusal_keeps_its_fields_and_frees_its_state(
+    states: _States,
+    monkeypatch: pytest.MonkeyPatch,
+    candidates: bool,
+    pointer: str | None,
+    served: str | None,
 ) -> None:
-    """It leaves each entry as it was raised, since it has no pointer to rewrite."""
+    """One naming a field is served at the entry's own pointer, and one naming none leaves
+    each entry as it was raised. Everything else it states is served as raised."""
+    stated = {
+        "code": "request_invalid",
+        "status": 422,
+        "alternatives": [Alternative(ref="USDollar", label="US dollars")],
+        "cause": Cause(code="rate_missing"),
+        "retryable": True,
+    }
 
     def _phase_refused(state: _PromoteState) -> NoReturn:
-        raise EngineInputError("the members share no shape", code="request_invalid")
+        raise EngineInputError("the members share no shape", pointer=pointer, **stated)
 
     monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
-    monkeypatch.setattr(_harness, "resolve_async", _error_text)
+    monkeypatch.setattr(_harness, "resolve_async", _served_refusal)
     entry = gdp_entry(_INDIA, "GDP")
     if candidates:
         others = [gdp_entry(place, "GDP").identity for place in (_INDIA, "country/KEN")]
@@ -192,7 +230,9 @@ def test_a_refusal_naming_no_field_frees_its_state(
             candidates=[ResubmitCandidate(identity=identity) for identity in others],
         )
     request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
-    assert offline_resolve(request) == "request_invalid"
+    assert offline_resolve(request) == ProblemSpec(
+        detail="the members share no shape", pointer=served, **stated
+    )
     assert states
     assert _left(states) == []
 
