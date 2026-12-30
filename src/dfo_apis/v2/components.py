@@ -669,8 +669,8 @@ def saved_drawing(
 ) -> tuple[dict[str, object], list[str]]:
     """Read an original revision by capability ID or verify an exact, public mapping.
 
-    A stale mapping cannot prove that the original card is still public. Only a
-    card that has never been mapped can use its original ID and revision alone.
+    A card that has no mapping, or one behind its last revision, uses its original ID and
+    revision alone (`saved_card_record`).
     """
     if not (
         COMPONENT_ID.fullmatch(component_id)

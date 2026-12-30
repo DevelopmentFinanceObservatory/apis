@@ -4183,8 +4183,16 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
     assert not card_answers(presentation, first.component_id, 1)
     path = _legacy(first.component_id, 1)
-    stale = client.get(path, headers=_FIRST_PARTY, follow_redirects=False)
-    assert stale.status_code == 404
+    # The mapping is behind the card's last revision, and each exact one is read from v1.
+    for written in (first, revised):
+        behind = client.get(_legacy(first.component_id, written.revision), headers=_FIRST_PARTY)
+        assert behind.status_code == 200, behind.text
+        assert behind.json()["component_id"] == first.component_id
+        assert behind.json()["revision"] == written.revision
+        drawn = behind.json()["resolved_payload"]["component"]
+        assert drawn == written.resolved_payload["component"]
+    unnamed = client.get(_legacy(first.component_id), headers=_FIRST_PARTY)
+    assert unnamed.status_code == 404
     first_id = initial.json()["items"][0]["id"]
     assert client.get(_legacy(first_id, 1), headers=_FIRST_PARTY).status_code == 404
     new_share = "NewPage2"
