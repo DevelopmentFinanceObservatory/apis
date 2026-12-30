@@ -29,7 +29,6 @@ from search.eval.bank import (
     digest,
     neutral,
 )
-from search.eval.bank_memo import ReplayStore
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -95,7 +94,7 @@ def fixed_day(day: date) -> Generator[None]:
             stack.enter_context(patch(f"{module}.date", FixedDate))
         for module in (
             "search.engine.core",
-            "dfo_apis.search.runtime.durable_memo",
+            "dfo_apis.search.runtime.request_clock",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
             "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
         ):
@@ -168,7 +167,6 @@ async def post_cases(
     requests: dict[str, dict[str, Any]],
     *,
     concurrency: int,
-    memo: ReplayStore | None = None,
     api_version: int = 1,
 ) -> dict[str, dict[str, Any]]:
     from search.eval.native_replay import HEADERS, replay_case
@@ -199,12 +197,7 @@ async def post_cases(
     async def worker() -> None:
         for case_id, request in pending:
             with replay_case(request) if native else nullcontext():
-                if memo is not None:
-                    memo.begin()
                 answers[case_id] = await post(case_id)
-                if memo is not None and memo.stored():
-                    warm = await post(case_id)
-                    memo.verify(case_id, answers[case_id], warm, api_version=api_version)
                 print(
                     f"[{len(answers)}/{len(requests)}] {case_id} HTTP {answers[case_id]['status']}",
                     file=sys.stderr,
@@ -296,9 +289,6 @@ async def run_cases(
 
     if requests is None:
         requests = case_requests(())
-    from dfo_data_tools.platform.memo import memo_enabled
-
-    use_memo = memo_enabled() and not bank.recording
     if api_version == 2:
         from dfo_apis.v2.mount import mount_v2
         from search.engine.deps import SearchDepsCell
@@ -307,8 +297,7 @@ async def run_cases(
         class BankCell(SearchDepsCell):
             @override
             def set(self, deps: Any, *, request_scope: Any) -> None:
-                cache = deps.response_cache if use_memo else None
-                super().set(replace(deps, response_cache=cache), request_scope=request_scope)
+                super().set(replace(deps, response_cache=None), request_scope=request_scope)
 
         cell = BankCell()
         serving = serving_app(
@@ -317,29 +306,10 @@ async def run_cases(
     else:
         serving = serving_app(bank)
     async with serving as (app, client, deps):
-        memo = None
-        cache = None
-        if use_memo:
-            memo = ReplayStore()
-            cache = deps.response_cache
-            if cache is None or cache.durable is None:
-                raise BankError("Search started without the requested memo")
-            cache.durable.store = memo
-            cache.durable.offline = True
-            # As for model and graph work, let the offline watchdog bound the pass.
-            cache.durable.timeout = 600
-        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=cache))
-        answers = await post_cases(
-            bank, client, requests, concurrency=concurrency, memo=memo, api_version=api_version
+        SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=None))
+        return await post_cases(
+            bank, client, requests, concurrency=concurrency, api_version=api_version
         )
-        if memo is not None:
-            assert cache is not None and cache.durable is not None
-            if cache.durable.failures:
-                raise BankError(f"{cache.durable.failures} memo faults during replay")
-            if not memo.hits:
-                raise BankError("no complete answers replayed from the memo")
-            print(f"{memo.hits} warm memo hits verified")
-        return answers
 
 
 def configure(root: Path, metadata: Mapping[str, Any], *, recording: bool) -> None:

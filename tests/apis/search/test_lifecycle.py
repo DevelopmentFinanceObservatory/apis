@@ -105,7 +105,7 @@ class _TrackingGraph(FakeGraph):
 
 def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
     req = ResolveRequest(input=RawTextInput(query=query))
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(
             resolve_async(req, identity_version="spec1", graph=graph, llm=_FAKE_LLM, sdmx=sdmx)
         )

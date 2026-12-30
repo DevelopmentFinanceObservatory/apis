@@ -725,7 +725,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 

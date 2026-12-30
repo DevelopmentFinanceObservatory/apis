@@ -301,9 +301,8 @@ def test_shape_skeleton_all_slots_unbound_renders_what_plus_period():
 
 # ---------------------------------------------------------------------------
 # Case 28: connective lazy-separator. A connective token drops its own leading
-# whitespace/comma when nothing precedes it in the plan -- reachable when the
-# "what" fallback text is itself empty (region/sentence_events.py's pre-materialise SSE
-# paths can pass a shape with no label/measured_property/population_type).
+# whitespace/comma when nothing precedes it in the plan, as when the "what" fallback
+# text is itself empty (a shape with no label, measured property or population type).
 # ---------------------------------------------------------------------------
 
 

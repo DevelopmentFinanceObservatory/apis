@@ -478,7 +478,9 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
         )
         tx.execute(
             "INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, "
-            "expires_at) VALUES ('spec_gone', 'definition', '\\x7b7d', '{}', '', now())"
+            "question_hash, expires_at) VALUES "
+            "('spec_gone', 'definition', '\\x7b7d', '{}', '', NULL, now()), "
+            "('an answer of an earlier build', 'answer', '\\x7b7d', '{}', '', 'q', now())"
         )
 
     assert upkeep.run_v2_retention(store=store) == 0
