@@ -1,7 +1,7 @@
 """Async Search pipeline orchestration.
 
-``resolve_events`` streams typed events. ``resolve_async`` buffers them into
-one response. Per-variable work from recall through assembly is in
+``resolve_events`` yields typed events. ``resolve_async`` reads the one response from
+them. Per-variable work from recall through assembly is in
 ``region.resolve_variable``.
 """
 
@@ -57,7 +57,7 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request, request_day
+from dfo_apis.search.runtime.request_clock import request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
@@ -78,7 +78,6 @@ from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
-from dfo_data_tools.platform.memo import membership_day
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID, current_metrics
 from dfo_data_tools.platform.telemetry.trace import (
@@ -116,19 +115,15 @@ from search.engine.events import (
     ResponseEvent,
     RouteEvent,
 )
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.process_use import ProcessUse, measuring_process_use
-from search.engine.region.index_reads import scheduling_index_reads
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
     await_resolve_trace,
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache_flow import CacheScope, mixer_verified
+from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import with_entry
-from search.engine.withheld_figures import WithdrawnReader, withholding
 
 logger = logging.getLogger(__name__)
 
@@ -161,8 +156,7 @@ class ResolveRecord:
     (`CacheScope.not_stored`), None when it did or had none to store.
     `response` and `done` are what
     the pipeline produced, None when it ended before them. `error_code` is how a request that
-    did not run to its end ended (`resolve_line`), None for one that did. `delivered` says
-    the SSE route's last frame has left, so nothing after it can end the request.
+    did not run to its end ended (`resolve_line`), None for one that did.
     `pre_ms` is the time from the platform middleware receiving the
     request to the route body having passed its input checks, and `refresh_ms` is the part of
     it spent in the generation refresh. Both stay None when the route does not set them.
@@ -185,7 +179,6 @@ class ResolveRecord:
     response: ResolveResponse | None = None
     done: DoneEvent | None = None
     error_code: str | None = None
-    delivered: bool = False
     pre_ms: int | None = None
     refresh_ms: int | None = None
     studio_route: RouteRecord | None = None
@@ -241,14 +234,11 @@ async def resolve_line(
     cancellation, since `asyncio.timeout` has turned the cap's into a `TimeoutError`. A
     logging failure neither replaces the response nor reaches the route.
 
-    The SSE route sets `record.delivered` when its last frame has left, and reads delivery:
-    a client that stalls delays the line, and one that leaves before taking the last frame
-    reads `cancelled` even when the pipeline finished, since it never took the answer. The
-    buffered route ends the block once the response is built, before it is sent, so its line
+    A route ends the block once the response is built, before it is sent, so its line
     cannot tell whether the client received the answer.
 
     The trace ids and the delivery identity are read on entry, and the trace ids bound for the
-    line, which `JsonFormatter` stamps at format time, because an SSE body abandoned at a
+    line, which `JsonFormatter` stamps at format time, because a block abandoned at a
     `yield` closes later in a separate task, outside the request's context, where the
     identity reads `UNRESOLVED_IDENTITY`.
 
@@ -265,8 +255,7 @@ async def resolve_line(
     try:
         yield
     except BaseException as exc:
-        if not record.delivered:
-            record.error_code = served_code(exc) if isinstance(exc, Exception) else "cancelled"
+        record.error_code = served_code(exc) if isinstance(exc, Exception) else "cancelled"
         may_wait = isinstance(exc, Exception)
         raise
     finally:
@@ -334,8 +323,7 @@ def _log_resolve(
     direct caller of `resolve_events`, `resolve_async` or `resolve`.
 
     The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
-    posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
-    `buffered`), the response cache outcome and why a miss was not stored
+    posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport, the response cache outcome and why a miss was not stored
     (`CacheScope.not_stored`), the envelope's
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
@@ -563,7 +551,7 @@ class RequestBudget:
     """One resolve request's deadlines, measured from one clock origin.
 
     ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
-    and answers with what it has. ``hard`` caps the whole request on both transports and
+    and answers with what it has. ``hard`` caps the whole request and
     bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
     ``time.monotonic()`` values. ``day`` is the UTC day the request reads as today, read
@@ -618,49 +606,35 @@ async def resolve_events(
     admission: Admission | None = None,
     llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient | None = None,
-    stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
-    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
 ) -> AsyncGenerator[Event]:
-    """Stream typed events for one resolve request.
+    """Yield typed events for one resolve request.
 
-    Success ends with exactly one ``response`` event followed by ``done``.
+    Success ends with exactly one ``ResponseEvent`` followed by a ``DoneEvent``.
     Failures propagate to route-level sanitisation. ``resolve_async`` drains the
-    stream and returns the same response.
+    events and returns the same response.
 
     Missing graph, LLM, or SDMX clients are built here and closed on exit.
     Default resolvers and admissions are request-scoped. Production injects
     shared instances from the app lifespan. A default resolver acquires and
     releases shared resolvekit. A default admission owns its per-instance cache.
-    One ``RequestScope`` spans the pipeline, sharing the concurrency limit
-    and cancelling and awaiting trailing tasks on exit.
-
-    ``stream_slot_options`` enables trailing ``slot_options`` and
-    ``entity_options`` events after the response for raw-text SSE requests.
-    The buffered ``resolve_async`` path leaves it off.
+    One concurrency scope spans the pipeline, sharing the concurrency limit.
 
     The app lifespan supplies ``materialise_graph``, ``materialise_sdmx``,
-    ``rate_cache``, ``population_memo``, ``place_options_pool``, and
-    ``shared_skills_index``. Missing materialise clients reach the preview's
-    fail-open guard. A missing rate cache uses handler defaults. A missing
-    population memo bypasses memo lookup. A missing place-options pool skips
-    those tasks. A missing skills snapshot emits ``skills_index_unavailable``
+    ``rate_cache`` and ``shared_skills_index``. Missing materialise clients reach the
+    preview's fail-open guard. A missing rate cache uses handler defaults. A missing skills snapshot emits ``skills_index_unavailable``
     when requested.
 
     ``response_cache=None`` disables caching. Raw-text and parsed requests use its
-    per-request ``CacheScope``, built after ``max_candidates`` and PAC are resolved. It
-    stores the event bundle of a request that streams trailing events and the response
-    of any other. ``generation`` supplies
+    per-request ``CacheScope``, built after ``max_candidates`` and PAC are resolved. ``generation`` supplies
     each scope's one graph stamp. The default stamp has key ``unknown`` and a short
     lifetime.
 
@@ -717,7 +691,6 @@ async def resolve_events(
         checks = CatalogueSettings()
         async with scoped_concurrency():
             with (
-                scheduling_index_reads(shared_loop=shared_memo_loop),
                 held_family_memo(),
                 noting_left_out_once(),
                 place_scope.waiting_once(),
@@ -738,12 +711,9 @@ async def resolve_events(
                     start_ms=start_ms,
                     deadline=budget.soft,
                     day=budget.day,
-                    stream_slot_options=stream_slot_options,
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     rate_cache=request_rate_cache,
-                    population_memo=population_memo,
-                    place_options_pool=place_options_pool,
                     shared_skills_index=shared_skills_index,
                     response_cache=response_cache,
                     generation=generation,
@@ -876,12 +846,9 @@ async def _resolve_pipeline_events(
     start_ms: int,
     deadline: float,
     day: date,
-    stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
     response_cache: ResponseCache | None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
@@ -916,27 +883,22 @@ async def _resolve_pipeline_events(
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost
     or cut (`degraded_reads`), which every record not detached passes its notes to. A cut
-    read in it keeps the response and its bundle out of every cache.
+    read in it keeps the response out of every cache.
     """
     inp = request.input
 
     # Per-option coverage probes and entity-option labels are opt-in, for example,
-    # "Kenya, 205 obs". Facet options are built either way. Over SSE with this flag set they
-    # arrive in trailing events with the slot coverage.
+    # "Kenya, 205 obs". Facet options are built either way.
     include_option_coverage = bool(
         request.response_options and request.response_options.include_option_coverage
     )
-    _trailing = stream_slot_options and include_option_coverage
-    _include_option_coverage = include_option_coverage and not _trailing
 
-    # Previews are opt-in. include_observations records request intent for warnings.
-    # True puts previews in trailing SSE events. False embeds them inline.
+    # Previews are opt-in.
     include_observations = bool(
         request.response_options and request.response_options.include_observations
     )
-    _obs_trailing = stream_slot_options and include_observations
 
-    # Skills matching is opt-in and stays in the response for both transports.
+    # Skills matching is opt-in.
     # Read one index snapshot for the whole request.
     # It is None when disabled, uninjected, or unbuilt.
     include_skills = bool(request.response_options and request.response_options.include_skills)
@@ -956,7 +918,6 @@ async def _resolve_pipeline_events(
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
     if isinstance(inp, DatasetResubmitInput):
         dataset_resubmit.validate_posted_identities(inp)
-    injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
@@ -972,9 +933,7 @@ async def _resolve_pipeline_events(
         deadline=deadline,
         max_candidates=_max_cand,
         pac=pac,
-        stream_option_coverage=_trailing,
-        include_option_coverage=_include_option_coverage,
-        stream_observations=_obs_trailing,
+        include_option_coverage=include_option_coverage,
         include_observations=include_observations,
         include_skills=include_skills,
         skills_index=skills_index,
@@ -996,8 +955,6 @@ async def _resolve_pipeline_events(
             start_ms=start_ms,
             params=params,
             rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
         )
         day_token = request_day.set(day)
         try:
@@ -1010,14 +967,10 @@ async def _resolve_pipeline_events(
 
     # A describe request answers through the resubmit door above, so this is a resolve one.
     assert isinstance(request, ResolveRequest)
-    # The cache key includes the resolved candidate cap and PAC setting. A transport that
-    # streams trailing events stores the events from `response` to `done`, since the
-    # response event lacks the trailing ones.
+    # The cache key includes the resolved candidate cap and PAC setting.
     scope = CacheScope(
         response_cache,
         identity_version=identity_version,
-        injected_binder=injected_binder,
-        llm=llm,
         request=request,
         start_ms=start_ms,
         deadline=deadline,
@@ -1031,18 +984,10 @@ async def _resolve_pipeline_events(
         seam_default=pac,
         generation=generation,
         coverage=coverage_snapshot,
-        trailing=_trailing or _obs_trailing,
         skills_index_incomplete=(
             include_skills and skills_index is not None and skills_index.may_omit_published_skills
         ),
         studio_routing=studio_routing,
-        # Only a durable memo reads the check, which may await a mixer poll.
-        mixer_verified=(
-            response_cache is not None
-            and response_cache.durable is not None
-            and inp.kind == "raw_text"
-            and await mixer_verified(generation)
-        ),
     )
 
     if inp.kind not in ("raw_text", "parsed"):
@@ -1055,20 +1000,14 @@ async def _resolve_pipeline_events(
             include_skills=include_skills,
             skills_index=skills_index,
         )
-        for ev in _terminal_events(response, start_ms=start_ms, degraded_leg=False):
+        for ev in _terminal_events(response, degraded_leg=False):
             yield ev
         return
 
     # CacheScope.observe stores the answer and decides whether it is storable.
     # finally releases any unpublished lease if the request raises.
     lookup_ms: int | None = None
-    if scope.durable is not None:
-        scope.durable.scope["warn_index_drift"] = warn_index_drift
-        if include_skills:
-            scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
-    token = active_request.set(scope.durable)
     day_token = request_day.set(day)
-    clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
             # Key the first lookup by raw query string and the reader expected to read it. A
@@ -1082,25 +1021,8 @@ async def _resolve_pipeline_events(
                 record.reader.reader, record.reader.fallback_reason = reader, fallback_reason
                 if record.studio_route is not None:
                     record.studio_route.note_cached(cached.route, shared=scope.served_unstored)
-                async with aclosing(
-                    scope.hit_events(
-                        cached,
-                        start_ms=start_ms,
-                        place_options=replayed_place_options(
-                            stream=params.stream_option_coverage,
-                            graph=graph,
-                            sdmx=sdmx,
-                            materialise_graph=materialise_graph,
-                            materialise_sdmx=materialise_sdmx,
-                            pool=place_options_pool,
-                            coverage=coverage_snapshot,
-                            population_memo=population_memo,
-                        ),
-                        route_frame=True,
-                    )
-                ) as hit:
-                    async for ev in hit:
-                        yield ev
+                for ev in scope.hit_events(cached, offers_route=True):
+                    yield ev
                 return
             events = raw_text.handle(
                 inp,
@@ -1114,8 +1036,6 @@ async def _resolve_pipeline_events(
                 start_ms=start_ms,
                 params=params,
                 rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
                 scope=scope,
                 route_record=record.studio_route,
                 reader_note=record.reader,
@@ -1135,8 +1055,6 @@ async def _resolve_pipeline_events(
                 start_ms=start_ms,
                 params=params,
                 rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
                 scope=scope,
             )
         async with aclosing(events):
@@ -1149,9 +1067,7 @@ async def _resolve_pipeline_events(
                     )
                 yield ev
     finally:
-        membership_day.reset(clock_token)
         request_day.reset(day_token)
-        active_request.reset(token)
         record.cache = scope.outcome
         record.not_stored = scope.not_stored
         await scope.release()
@@ -1169,28 +1085,21 @@ async def resolve_async(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
-    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
     budget: RequestBudget | None = None,
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
-    withdrawn_datasets: WithdrawnReader | None = None,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
-    """Drain ``resolve_events`` into one buffered response.
+    """The response of ``resolve_events``.
 
-    The ``response`` event precedes ``done``. Copy ``done.timed_out`` into
-    diagnostics so buffered callers can detect a partial result. Client
-    injection and lifetimes match ``resolve_events``. The buffered path emits
-    no trailing SSE events, so ``place_options_pool`` launches no tasks.
+    Copy ``DoneEvent.timed_out`` into diagnostics so callers can detect a partial result.
+    Client injection and lifetimes match ``resolve_events``.
     ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
-    ``withdrawn_datasets`` leaves the figures of withdrawn datasets out of the response
-    (``withheld_figures.withholding``). A caller that shows the response without it withholds
-    them itself (``withheld_figures.withhold``).
+    The response still states the figures of withdrawn datasets. A caller that shows it
+    withholds them (``withheld_figures.withhold``).
     ``on_interpretation`` is called once with the run's interpretation, sent before the
     fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
     ``None``. A caller can act on both while the run goes on. A run with no
@@ -1212,18 +1121,13 @@ async def resolve_async(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
         shared_skills_index=shared_skills_index,
-        shared_memo_loop=shared_memo_loop,
         response_cache=response_cache,
         generation=generation,
         binder=binder,
         budget=budget,
         record=record,
     )
-    if withdrawn_datasets is not None:
-        events = withholding(events, withdrawn_datasets)
     offer: RouteEvent | None = None
     interpreted = False
     async for event in events:

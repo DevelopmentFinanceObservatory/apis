@@ -279,7 +279,6 @@ def resolve_two_ended(
     binder: MenuRecordingBinder | JevBinder | None = None,
     binds: int = 1,
     served: tuple[tuple[str, str, str], ...] = (),
-    emit=None,
     places: Mapping[str, str] = {},
 ):
     """Resolve `query` over the `recalled` StatVars and their scores, and return the result
@@ -288,7 +287,7 @@ def resolve_two_ended(
     `source_scope` the sources the part names or excludes, `binder` the binder, the
     Gemini binder electing the first shape by default, `binds` the bind calls the part
     makes, `served` the (StatVar, donor, recipient) series the coverage holds beside the
-    by-creditor debt series, `emit` the part's event sink, and `places` further place
+    by-creditor debt series, and `places` further place
     names the resolver reads, each with its dcid, a group's members included."""
     binder = binder or MenuRecordingBinder()
     graph = FakeGraph(
@@ -359,7 +358,6 @@ def resolve_two_ended(
             sdmx=FakeSdmxClient(observations={}),
             base_timing={},
             coverage=coverage.snapshot(),
-            emit=emit,
         )
     )
     assert len(binder.menus) == binds, binder.menus
@@ -1728,35 +1726,6 @@ def test_the_election_moves_only_to_a_table_with_data_where_the_part_asks(
 
     assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
     assert result.status == "definite"
-
-
-def test_a_seated_menu_sends_its_frame_before_the_availability_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A part seating a menu of two shapes sends its frame as the menu is seated, before
-    the menu's availability read, since no seat on a part with no election can follow
-    (`phase_rank_bind._HeldEvents`). The read is stubbed to run at the places the part
-    names."""
-    order: list[str] = []
-
-    async def availability(state, shapes, places):
-        order.append("availability")
-        return shapes
-
-    async def emit(event) -> None:
-        order.append(type(event).__name__)
-
-    monkeypatch.setattr(phase_rank_bind, "menu_read_places", lambda *_args: (_KEN,))
-    monkeypatch.setattr(phase_rank_bind, "_read_availability", availability)
-
-    resolve_two_ended(
-        "debt from China to Kenya",
-        ["China", "Kenya"],
-        recalled=((SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (CRS_SV, 0.61)),
-        emit=emit,
-    )
-
-    assert order.index("FrameEvent") < order.index("availability")
 
 
 @pytest.mark.parametrize(

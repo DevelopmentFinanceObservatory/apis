@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.llm_clients import (
     INFLIGHT_LEADERS,
@@ -185,17 +184,13 @@ async def _generate_structured[SchemaT: BaseModel](
     The memo then detaches the key and cancels the call. LLMs without a memo,
     including test doubles, run directly and cancellation stops their request.
     """
-    request = durable_memo.current()
-    if not isinstance(llm, LLM) or llm._memo is None or (request and not request.can_share):
+    if not isinstance(llm, LLM) or llm._memo is None:
         answer, usage = await llm.generate_structured(prompt=prompt, system=system, schema=schema)
         return Sampled(answer, usage)
 
     memo = llm._memo
     config_obj = llm._resolve_config(system=system, schema=schema)
     key = memo_key(model=llm._model, prompt=prompt, schema=schema, **_sent_config(llm, config_obj))
-
-    if request is not None:
-        key = f"durable:{request.local_generation}:{key}"
     stored, lease = await memo.acquire(key)
     if stored is not None:
         logger.info("LLM memo hit: schema=%s", schema.__name__)
@@ -266,20 +261,11 @@ async def _lead[SchemaT: BaseModel](
     followers. The orphan callback cancels it when the last holder leaves.
     """
 
-    request = durable_memo.current()
-    generation = request.local_generation if request is not None else None
-
     async def publish(text: str) -> None:
         # Preserve the caller's outcome if memo publication fails.
         try:
             payload = text.encode()
-            await memo.publish(
-                lease,
-                payload,
-                size=len(payload),
-                storable=request is None
-                or (request.can_share and request.local_generation == generation),
-            )
+            await memo.publish(lease, payload, size=len(payload))
         except BaseException:
             logger.exception(
                 "LLM memo publish failed after a successful fetch; serving "
@@ -396,11 +382,6 @@ class LLM:
         # A shared memo serves both app surfaces, and for_stage clones share it.
         # None keeps every call live.
         self._memo = memo
-
-    @property
-    def model_name(self) -> str:
-        """The model selected by this client, including an explicit override."""
-        return self._model
 
     def sampling_identity(self) -> dict[str, object]:
         """The model id, seed and thinking level that, with the request, decide the answer."""

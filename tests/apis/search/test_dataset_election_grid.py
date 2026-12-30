@@ -243,7 +243,6 @@ from search.engine.region.place_roles import (
 from search.engine.region.related_read import start_answer_related_read
 from search.engine.region.requirements import judge
 from search.engine.region.result import RegionResult
-from search.engine.region.sentence_events import _build_shape_event
 from search.engine.region.state import (
     Requirement,
     ResolveState,
@@ -1736,11 +1735,8 @@ def _repair_state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -2211,38 +2207,6 @@ def test_a_named_donor_total_offers_no_menu_its_table_does_not_carry(index):
     assert outcome.elected == _TOTALS
     assert _menus(outcome) == {"channel": set(_CODES["channel"])}
     assert first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=BROAD).datasets is None
-
-
-class _EchoLabels:
-    """A graph that labels every node with its dcid."""
-
-    def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        return {dcid: dcid for dcid in dcids}
-
-
-@pytest.mark.parametrize(
-    ("source", "family_of", "menus"),
-    [
-        (None, BROAD, {"channel", "sector"}),
-        (None, _TOTALS, {"channel"}),
-        (_TOTALS, _TOTALS, {"channel"}),
-    ],
-    ids=["unnamed-breakdowns", "unnamed-total", "named-total"],
-)
-def test_the_shape_event_offers_the_menus_of_the_datasets_the_part_answers_from(
-    index, source, family_of, menus
-):
-    """Before bind, a part offers a menu when the datasets of its shape's family it may
-    answer from carry the slot's property."""
-    (shape,) = _dataset_candidates(
-        [_derived_shape(_DRILLED, family_of=family_of)], part_scope(source)
-    )
-
-    event = asyncio.run(
-        _build_shape_event(shape, variable_index=0, graph=cast(EngineGraphClient, _EchoLabels()))
-    )
-
-    assert {cast(GraphRef, menu.key.property).ref for menu in event.slot_options} == menus
 
 
 # A `_TOTALS` donor row of channel K1, beside `_BROAD`'s `drill_a`.

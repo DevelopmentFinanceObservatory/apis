@@ -20,8 +20,6 @@ the world holds, and returns one message per disagreement naming both sides:
   binds no provenance still refuses it.
 - `i6_nearest_real_is_the_relaxed_answer`: a suggestion states what the relaxed query
   answers.
-- `i7_one_sentence_names_the_answer`: the pipeline streams no sentence of its own, and the
-  part's one sentence names the Spec its response states.
 - `i8_place_order_independence`: both orders of the named places answer and request alike.
 - `i9_latency`: no door makes a request or a serial step beyond the same door at c669cc874
   where that door gave the same answer, and beyond a bound of its own where it did not.
@@ -1180,21 +1178,6 @@ def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# I7. The bind-stage sentence.
-# ---------------------------------------------------------------------------
-
-
-def i7_one_sentence_names_the_answer(run: Doors) -> list[str]:
-    """The first door's pipeline streams no sentence: the part's one sentence goes out with
-    the response, built from the part the response states
-    (`sentence_events.response_sentence_events`)."""
-    first = run.first
-    if first.recorder.sentences:
-        return [f"{FIRST} streamed sentences at requests {first.recorder.sentences}"]
-    return []
-
-
-# ---------------------------------------------------------------------------
 # I8. Place order.
 # ---------------------------------------------------------------------------
 
@@ -1765,7 +1748,6 @@ CHECKS: dict[str, Callable[[Doors], list[str]]] = {
     "I4": i4_dates,
     "I5": i5_provenance_less_dispatch,
     "I6": i6_nearest_real_is_the_relaxed_answer,
-    "I7": i7_one_sentence_names_the_answer,
     "I8": i8_place_order_independence,
     "I9": i9_latency,
     "I10": i10_election_warnings,

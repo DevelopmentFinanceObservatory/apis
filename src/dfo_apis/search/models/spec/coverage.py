@@ -113,9 +113,7 @@ class CoverageExact(StrictModel):
             "graph's facet index and no observation series was delivered for this spec in "
             "this payload. 'observed': a preview series was delivered for this spec in this "
             "payload, and observation_count is still the facet-index count, now backed by "
-            "fetchable data. A streaming response's `response` event ships before any "
-            "observation fetch, so it always carries 'facet_metadata'; its trailing "
-            "`observations` event carries the series. dfo-apis wire field outside the "
+            "fetchable data. dfo-apis wire field outside the "
             "spec-kit contract."
         ),
     )
@@ -233,8 +231,7 @@ class Headline(StrictModel):
             "least half as many series hold as the fullest of the three, and with several "
             "variables the newest year any of them elects. When the preview finds no row in "
             "that year and serves the newest period across the read, it is that period's "
-            "year, the counts are its series' and `recent_years` end at it; a streamed "
-            "answer states that headline in its trailing observations event. A bulk preview "
+            "year, the counts are its series' and `recent_years` end at it. A bulk preview "
             "in the `fixed` order reads no other period, so there the elected year stays "
             "unconfirmed: the preview serves nothing and coverage `evidence` is not "
             "`observed`. For a named window it is the "

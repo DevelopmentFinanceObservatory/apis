@@ -264,7 +264,6 @@ from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.telemetry.timings import phase
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -377,8 +376,7 @@ def refusal_problem(exc: BaseException) -> ProblemError:
     build core cannot read answers `not_buildable_problem`."""
     if isinstance(exc, DefinitionNotBuildable):
         return stored_problem(not_buildable_problem(exc))
-    with bound_registry_endpoint("datasets.mint"):
-        spec = classify_definition_exception(exc)
+    spec = classify_definition_exception(exc)
     if spec is None:
         raise exc
     return stored_problem(job_problem(spec))

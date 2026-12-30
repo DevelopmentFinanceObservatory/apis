@@ -131,7 +131,7 @@ def test_a_lineage_budget_refuses_before_reading_the_level(store):
     with pytest.raises(AnalysisTooLarge) as refused:
         inputs.read(["top"], max_versions=2)
 
-    assert refused.value.code == "over_ceiling"
+    assert refused.value.code == "too_many_rows"
     assert refused.value.count == 3
     assert store.read == ["transaction", ["top"]]
 

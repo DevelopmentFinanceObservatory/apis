@@ -8,7 +8,6 @@ fixture covers buffered, streamed, and availability-check paths.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -49,7 +48,6 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -241,15 +239,13 @@ class _Request:
 
 def _run(
     *,
-    stream_observations: bool = False,
-    include_observations: bool | None = None,
+    include_observations: bool = True,
     rates: dict[str, dict[int, float]] = _RATES,
     years: tuple[str, ...] = (YEAR,),
     currency: str = "USD",
     places: tuple[str, ...] = (ENTITY,),
 ) -> RegionResult:
     return conversion_resubmit(
-        stream_observations=stream_observations,
         include_observations=include_observations,
         rates=rates,
         years=years,
@@ -260,8 +256,7 @@ def _run(
 
 def conversion_resubmit(
     *,
-    stream_observations: bool = False,
-    include_observations: bool | None = None,
+    include_observations: bool = True,
     rates: dict[str, dict[int, float]] = _RATES,
     years: tuple[str, ...] = (YEAR,),
     currency: str = "USD",
@@ -333,12 +328,7 @@ def conversion_resubmit(
         options=walk_options(
             graph,
             EngineOptions(
-                include_observations=(
-                    not stream_observations
-                    if include_observations is None
-                    else include_observations
-                ),
-                stream_observations=stream_observations,
+                include_observations=include_observations,
                 materialise_graph=with_member_arcs(materialise_graph, graph),
                 materialise_sdmx=materialise_sdmx,
                 rate_cache=RateTableCache(),
@@ -409,17 +399,6 @@ def _names_the_left_out_series(warnings: tuple[Warning, ...]) -> None:
     assert _left_out_of_requested(warning) == (1, 2)
 
 
-def _run_relaunch(region):
-    """Run the streamed observations relaunch closure for a resubmit result."""
-
-    async def _await() -> tuple:
-        async with scoped_concurrency():
-            task = region.observations_relaunch(region.specs[0].spec_id)
-            return await task
-
-    return asyncio.run(_await())
-
-
 def test_a_dollar_request_serves_the_dollar_member_and_leaves_the_euro_one():
     """A US dollar request elects SourceA's native dollar facet, the group's, and SourceB,
     which holds only euros, is unserved: it has no elected unit and no series, and the part
@@ -452,40 +431,22 @@ def test_a_dollar_request_serves_the_dollar_member_and_leaves_the_euro_one():
 _GBP_RATES = {**_RATES, "CurrencyGBP": {int(YEAR): 0.8}}
 
 
-def test_streamed_relaunch_with_a_bound_request_unit_carries_converted_points():
-    """The streamed relaunch converts with the same rate cache as the buffered path. A pound
-    request serves SourceA (neither member holds pounds, and SourceA's provenance sorts first
-    on a tie), whose dollars convert at 0.8 pounds to the dollar."""
-    region = _run(stream_observations=True, currency="GBP", rates=_GBP_RATES)
+def test_a_preview_with_a_bound_request_unit_carries_converted_points():
+    """The preview converts with the request's rate cache. A pound request serves SourceA
+    (neither member holds pounds, and SourceA's provenance sorts first on a tie), whose dollars
+    convert at 0.8 pounds to the dollar. The read's member facts give the series its
+    StatVar's constraints as `axes`."""
+    region = _run(currency="GBP", rates=_GBP_RATES)
     assert region.status == "definite", f"expected definite, got {region.status!r}"
-    assert region.specs[0].resolved.observations is None
-    assert region.observations_relaunch is not None
 
-    events, warns = _run_relaunch(region)
-    _names_the_left_out_series(warns)
-    assert {w.code for w in warns} == {OBSERVATIONS_NO_MATCHING_SOURCE}
-    assert events, "expected at least one streamed observations event"
-    (series,) = events[0].observations.series
+    _names_the_left_out_series(tuple(region.warnings))
+    observations = region.specs[0].resolved.observations
+    assert observations is not None
+    (series,) = observations.series
     assert series.stat_var.ref == SV_A
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.8)]
-
-
-def test_a_resubmit_previews_the_same_streamed_and_buffered():
-    """One resubmit previews equal observations streamed and buffered, series `axes`
-    included: both read the answer's one `PreviewRead`, whose member facts give each series
-    its StatVar's constraints."""
-    buffered = _run(currency="GBP", rates=_GBP_RATES)
-    streamed = _run(stream_observations=True, currency="GBP", rates=_GBP_RATES)
-    assert buffered.status == streamed.status == "definite"
-    assert buffered.specs[0].spec_id == streamed.specs[0].spec_id
-
-    events, _warns = _run_relaunch(streamed)
-    (event,) = events
-    embedded = buffered.specs[0].resolved.observations
-    assert embedded is not None
-    assert [axis.property for axis in embedded.series[0].axes] == [_PROP]
-    assert event.observations == embedded
+    assert [axis.property for axis in series.axes] == [_PROP]
 
 
 def test_facet_refusal_receives_the_served_members_elected_units():

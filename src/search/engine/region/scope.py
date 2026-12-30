@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import Materialised
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
-    from search.engine.events import SlotOptionsEvent
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:
@@ -68,9 +67,7 @@ def build_scope(
     )
 
 
-def stated_menus[MenuT: (SlotOptions, SlotOptionsEvent)](
-    menus: Iterable[MenuT], *, unsettled: bool
-) -> list[MenuT]:
+def stated_menus(menus: Iterable[SlotOptions], *, unsettled: bool) -> list[SlotOptions]:
     """`menus`, whose options state no rows and no coverage where their answer's scope is
     `unsettled` (`scope_unsettled`): a mint of a pick reads the places the answer lacks too.
     An option that had rows is still marked `SlotOption.counted`."""

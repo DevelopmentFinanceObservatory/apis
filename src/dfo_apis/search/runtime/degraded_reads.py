@@ -11,12 +11,9 @@ extent notes what it lost with `note_degraded_read`, and the resolution marks it
 `RegionResult.degraded`. The record travels in the context, so the worker threads a
 resolution starts with `asyncio.to_thread` or `submit_with_context` note into it. A record
 bound inside another passes each note to the outer one as it is noted, unless it is detached,
-so a task that outlives the record it started in, such as a trailing preview, still reaches
-the records around it. A detached record keeps its notes. The UN leg's reads
+so a task that outlives the record it started in still reaches the records around it. A detached record keeps its notes. The UN leg's reads
 (`phase_intake._un_shapes`) bear on the answer only when the UN pass runs, so
-`pipeline._fill_gap` notes them then, and a place-options scope's reads
-(`place_options.build_place_options_events`) mark only its options, which the response bundle
-does not include.
+`pipeline._fill_gap` notes them then.
 
 The record spans every pass of a resolution, so a fact noted in a pass reaches the region
 whichever pass answers. A reading the part may set aside records into a separate record,
@@ -31,8 +28,8 @@ alternate admission reads hands on both (`candidate_admission`).
 A read on the request's critical path whose loss the answer survives runs inside
 `fail_open_reads`, which bounds it by a budget and notes it when it is lost. A read that ran
 out its budget was healthy but slow. It is noted as cut (`DegradedReads.cut`), which leaves
-`degraded` and so everything the user sees unchanged: no warning, no degraded leg, no
-incomplete trailing event. The answer stands on less than a later request may read, so
+`degraded` and so everything the user sees unchanged: no warning and no
+degraded leg. The answer stands on less than a later request may read, so
 no cache stores it. `core.resolve_events` binds one record for the whole request, which every
 record not detached passes its notes to, and the response cache stores nothing
 of a request whose record has a cut read (`response_cache_flow.CacheScope`). A cut read follows a lost read's rule: a detached record keeps it, and
@@ -97,13 +94,6 @@ class DegradedReads:
         """Whether a cache may store the result this record covers: only when it is not
         `degraded` and no read was cut."""
         return not (self.degraded or self.cut)
-
-    def merge_into(self, other: DegradedReads) -> None:
-        """Merge this record's notes into `other`."""
-        other.reads.extend(self.reads)
-        other.unsettled.update(self.unsettled)
-        other.cut.extend(self.cut)
-        other.words.extend(self.words)
 
 
 _RECORD: ContextVar[DegradedReads | None] = ContextVar("search_degraded_reads", default=None)

@@ -122,7 +122,6 @@ from search.engine.region.phase_shared import _elected_flagged_match
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_context import PlaceContext, place_context
 from search.engine.region.place_roles import PlaceAssignment
-from search.engine.region.sentence_events import _member_count
 from search.engine.region.state import (
     EngineOptions,
     ResolveState,
@@ -775,11 +774,8 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -872,11 +868,6 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
                 )
             ],
             id="no-observations-member-labels",
-        ),
-        pytest.param(
-            lambda shape: asyncio.run(_member_count(shape)),
-            len(_DEBT),
-            id="sentence-member-count",
         ),
         pytest.param(
             lambda shape: alternate_representative(

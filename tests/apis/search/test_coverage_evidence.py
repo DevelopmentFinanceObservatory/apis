@@ -1,6 +1,4 @@
-"""Tests `CoverageExact.evidence` in buffered and streaming responses (#627).
-SSE response events precede observation fetches; trailing events carry the series.
-"""
+"""Tests `CoverageExact.evidence` with and without the observations preview (#627)."""
 
 from __future__ import annotations
 

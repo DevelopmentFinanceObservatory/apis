@@ -183,7 +183,7 @@ def _classify(exc: BaseException) -> ProblemSpec | None:
     return classify_refusal(exc)
 
 
-def publisher_door(deps: DepsCell, *, ceiling: int = PUBLISH_MAX_ROWS) -> DoorContribution:
+def publisher_door(deps: DepsCell) -> DoorContribution:
     """A door that publishes the frame a JSON body states, through the stores of `deps`."""
     router = APIRouter()
 
@@ -205,7 +205,7 @@ def publisher_door(deps: DepsCell, *, ceiling: int = PUBLISH_MAX_ROWS) -> DoorCo
                 artifact_store=bundle.artifact_store,
                 site=bundle.settings.site,
                 prepared_at=bundle.now(),
-                ceiling=ceiling,
+                ceiling=PUBLISH_MAX_ROWS,
             )
         result = record_published_frame(
             stored,

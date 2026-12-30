@@ -178,7 +178,7 @@ writes no more rows than its `data` side has, so these bound every intermediate 
 rows are checked against the counts the roots' versions record before any frame is read, and
 against the rows read so far after each read. The computed frame has at most
 `PUBLISH_MAX_ROWS` rows, checked as soon as the tree's top step has computed
-it, before it is digested or stored. Each refuses `over_ceiling`. The door bounds the run's
+it, before it is digested or stored. Each refuses `too_many_rows`. The door bounds the run's
 time.
 """
 
@@ -894,9 +894,9 @@ _UNREAD_ROOT = {
 
 
 class AnalysisTooLarge(Refusal):
-    """A tree, its root frames or its output pass a bound. Maps to `over_ceiling` (422)."""
+    """A tree, its root frames or its output pass a bound. Maps to `too_many_rows` (422)."""
 
-    code = "over_ceiling"
+    code = "too_many_rows"
 
     def __init__(self, *, ceiling_kind: str, count: int, cap: int) -> None:
         self.ceiling_kind = ceiling_kind

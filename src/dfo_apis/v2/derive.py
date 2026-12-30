@@ -144,6 +144,7 @@ from dfo_apis.datasets.execution.step_refusals import (
     ratio_wholes_detail,
     ratio_years_detail,
 )
+from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import (
@@ -157,7 +158,6 @@ from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
-from dfo_apis.v2.codes import v2_code
 from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
@@ -749,10 +749,10 @@ def _check_steps(
     except StepRefused as refused:
         index = next(i for i, step in enumerate(steps) if step["as"] == refused.step)
         at = f"{pointer}/steps/{index}"
-        code = v2_code(refused.code.value)
+        problem = derive_step_problem(refused.code.value)
         raise ProblemError(
-            code,
-            cause=refused.code.value if code == "derive_step_invalid" else None,
+            problem["code"],
+            cause=problem.get("cause"),
             detail=refused.refusal.message,
             pointer=at if refused.member is None else f"{at}/{refused.member}",
         ) from None

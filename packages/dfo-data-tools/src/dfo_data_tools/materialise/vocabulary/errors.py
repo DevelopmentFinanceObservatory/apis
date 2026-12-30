@@ -49,10 +49,10 @@ class MaterialisationError(Refusal):
 
 
 class CollectionProbeCeilingExceededError(MaterialisationError):
-    """422 `collection_probe_ceiling`. Raised before any facet probe when a request group's sum of
+    """422 `scope_too_broad`. Raised before any facet probe when a request group's sum of
     distinct statistical variables x entities across subject-only scope groups exceeds the pair cap."""
 
-    code = "collection_probe_ceiling"
+    code = "scope_too_broad"
     status = 422
 
     def __init__(self, *args: object) -> None:
@@ -115,7 +115,7 @@ class FacetBindingUnsupportedError(MaterialisationError):
 
 
 class OverCeilingError(MaterialisationError):
-    """422 `over_ceiling`. Raised by row, byte, member-cardinality, and candidate-window checks.
+    """422 `too_many_rows`. Raised by row, byte, member-cardinality, and candidate-window checks.
 
     `ceiling_kind` identifies the unit. Narrower scope can clear row/byte limits. Identity
     fixes member-cardinality and candidate-window limits. A candidate-window refusal means
@@ -125,7 +125,7 @@ class OverCeilingError(MaterialisationError):
     For truncated reverse-arc reads, `count` is returned candidates and `cap` is the read
     window, with `count <= cap`."""
 
-    code = "over_ceiling"
+    code = "too_many_rows"
     status = 422
 
     def __init__(
@@ -143,12 +143,12 @@ class OverCeilingError(MaterialisationError):
 
 
 class MembersNotHeldError(MaterialisationError):
-    """500 `members_not_held`. Raised when SDMX rejects one fetch chunk's statistical variables as having
-    incompatible shapes and a graph probe finds some of them have no node. `stat_vars` lists
+    """422 `member_not_resolvable`. Raised when SDMX rejects one fetch chunk's statistical
+    variables as having incompatible shapes and a graph probe finds some of them have no node. `stat_vars` lists
     that chunk's absent bare dcids, sorted. statistical variables in other chunks are not probed."""
 
-    code = "members_not_held"
-    status = 500
+    code = "member_not_resolvable"
+    status = 422
 
     def __init__(self, *, stat_vars: Sequence[str]) -> None:
         self.stat_vars = tuple(sorted(stat_vars))

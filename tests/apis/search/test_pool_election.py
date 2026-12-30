@@ -51,6 +51,7 @@ from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
     GraphCapExceededError,
     GraphInfraError,
+    LLMOutputRefused,
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import SourceScope
@@ -62,12 +63,7 @@ from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.conjoin import assemble_region
 from search.engine.events import (
     DoneEvent,
-    Event,
-    EventSink,
-    FrameEvent,
     ResponseEvent,
-    SentenceEvent,
-    StepEvent,
 )
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
@@ -250,7 +246,6 @@ async def _resolving(
     query: str = QUERY,
     entities: tuple[str, ...] = ("Kenya",),
     llm: ElectLLM | None = None,
-    emit: EventSink | None = None,
     source_scope: SourceScope | None = None,
     qualifiers: tuple[CodedQualifier, ...] | None = None,
     deadline: float | None = None,
@@ -271,7 +266,6 @@ async def _resolving(
         sdmx=FakeSdmxClient(observations={}, availability={}),
         llm=llm or ElectLLM(),
         base_timing={},
-        emit=emit,
         source_scope=source_scope,
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(deadline=deadline),
@@ -649,16 +643,11 @@ def test_one_measure_in_both_pools_stays_two_readings(search_settings, nominated
 
 def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> None:
     """Our literacy rate has no data at Kenya. The UN pass elects over the UN pool alone,
-    with each shape's origin shown, and its answer stands. The stream's frame, shape and
-    step events describe our pass, and the answer carries both passes' model usage."""
+    with each shape's origin shown, and its answer stands. The answer
+    carries both passes' model usage."""
     llm = ElectLLM(_UN)
-    events: list[Event] = []
-
-    async def collect(event: Event) -> None:
-        events.append(event)
-
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = resolve(_graph(), llm=llm, emit=collect)
+        result = resolve(_graph(), llm=llm)
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
     (spec,) = result.specs
@@ -667,9 +656,6 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
     assert _named(llm, _UN) == [False, True]
     (un_block,) = menu_blocks(llm.prompts[1])
     assert re.search(r"origin: ([^\n]*)", un_block).group(1) == "UN System Data Commons"
-    assert [e.step for e in events if isinstance(e, StepEvent)].count("bind") == 1
-    assert len([e for e in events if isinstance(e, FrameEvent)]) == 1
-    assert not [e for e in events if isinstance(e, SentenceEvent)]
     assert result.llm_usage == {"input_tokens": 2, "output_tokens": 2, "cached_tokens": 0}
     assert "un_system_unavailable" not in _codes(result)
     assert _gap_fill_line(caplog).startswith(
@@ -687,6 +673,24 @@ def test_a_un_pass_that_also_ends_no_data_keeps_our_refusal(caplog) -> None:
     assert [sv.ref for sv in result.elected_stat_vars or []] == [OURS]
     assert _named(llm, _UN) == [False, True]
     assert "un_pass=ran:no_data/" in _gap_fill_line(caplog)
+
+
+def test_a_un_pass_whose_bind_the_schema_refuses_keeps_our_refusal_unwarned() -> None:
+    """The refused UN pass does not stand, so the part carries no warning of its bind."""
+
+    class RefusedUnPass(ElectLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            answer = await super().generate_structured(prompt=prompt, system=system, schema=schema)
+            if issubclass(schema, _UniversalBindOutput) and _named(self, OURS)[-1] is False:
+                raise LLMOutputRefused("a binding that names no value")
+            return answer
+
+    llm = RefusedUnPass(_UN)
+    result = resolve(_graph(), llm=llm)
+
+    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
+    assert _named(llm, _UN) == [False, True]
+    assert _codes(result) == ["membership_unverified"]
 
 
 def test_a_un_fallback_answers_where_the_bound_member_of_ours_reads_zero() -> None:
@@ -1356,7 +1360,6 @@ def _fill(
     missed: str | None = None,
     merged: bool = False,
     seated: bool = True,
-    trailing: dict[str, bool] | None = None,
     un_score: float | None = None,
     un_elected: bool | None = None,
 ) -> tuple[RegionResult, list[ShapeDraft] | None]:
@@ -1366,21 +1369,12 @@ def _fill(
     `ours_doubted` and `un_doubted` say each pass's binder rated "none of the shapes"
     first (`BindResult.none_first`), `missed` is why the UN leg's pool is missing, and
     `merged` puts the UN pool on our pass's menu (`ResolveState.un_pool`), where its shape
-    takes a seat when `seated` (`ResolveState.capped_shapes`). Given
-    `trailing`, each pass's result holds a pending observations task, and `trailing` maps
-    "ours" and "un" to whether `_fill_gap` cancelled it. `un_score` is the measured
+    takes a seat when `seated` (`ResolveState.capped_shapes`). `un_score` is the measured
     score of the shape the UN pass elects; it elects one when `un_elected`, which defaults
     to whether `un_score` is given."""
     ran: list[list[ShapeDraft]] = []
 
     async def fill() -> RegionResult:
-        nonlocal ours, un
-        tasks: dict[str, asyncio.Task[None]] = {}
-        if trailing is not None:
-            tasks = {side: asyncio.create_task(asyncio.sleep(60)) for side in ("ours", "un")}
-            ours = dataclasses.replace(ours, observations_task=tasks["ours"])
-            un = dataclasses.replace(un, observations_task=tasks["un"])
-
         async def shapes() -> UnPool:
             if missed is not None:
                 return UnPool(shapes=[], missed=missed)
@@ -1420,15 +1414,12 @@ def _fill(
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(pipeline, "_run_phases", run)
-            result = await pipeline._fill_gap(
+            return await pipeline._fill_gap(
                 ours,
                 first=cast(ResolveState, first),
                 deadline=None,
                 un_state=lambda _bound: cast(ResolveState, un_state),
             )
-        if trailing is not None:
-            trailing.update({side: task.cancelled() for side, task in tasks.items()})
-        return result
 
     result = asyncio.run(fill())
     return result, ran[0] if ran else None
@@ -1770,35 +1761,6 @@ def test_a_un_refusal_before_election_leaves_ours_matching_none(caplog) -> None:
 
     assert "un_pass=ran:no_data/denominator_not_available " in _gap_fill_line(caplog)
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")
-
-
-@pytest.mark.parametrize(
-    ("ours", "un", "ours_doubted", "un_doubted", "dropped"),
-    [
-        # Our doubted answer gives way to the UN answer.
-        ("definite", "definite", True, False, "ours"),
-        # Both binders doubt, so the UN answer is dropped.
-        ("definite", "definite", True, True, "un"),
-        ("no_data", "definite", False, False, "ours"),
-    ],
-    ids=["ours-replaced", "both-doubted", "gap-filled"],
-)
-def test_the_dropped_answer_of_a_gap_fill_cancels_its_trailing_tasks(
-    ours: str, un: str, ours_doubted: bool, un_doubted: bool, dropped: str
-) -> None:
-    """Both passes stream their trailing reads, and the answer that does not stand names a
-    Spec the response never shows, so its reads are cancelled and the standing one's run."""
-    trailing: dict[str, bool] = {}
-
-    _fill(
-        _gap_result(ours),
-        _gap_result(un),
-        ours_doubted=ours_doubted,
-        un_doubted=un_doubted,
-        trailing=trailing,
-    )
-
-    assert trailing == {"ours": dropped == "ours", "un": dropped == "un"}
 
 
 @pytest.mark.parametrize("seated", [True, False], ids=["seated", "unseated"])

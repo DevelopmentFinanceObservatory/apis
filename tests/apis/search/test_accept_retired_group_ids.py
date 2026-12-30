@@ -145,8 +145,6 @@ def test_a_retired_group_id_on_a_posted_candidate_is_refused_at_that_candidates_
                 materialise_graph=walk_options(graph).materialise_graph,
                 materialise_sdmx=None,
                 rate_cache=None,
-                population_memo=None,
-                place_options_pool=None,
                 deadline=None,
                 full_read_deadline=None,
                 sem=asyncio.Semaphore(1),

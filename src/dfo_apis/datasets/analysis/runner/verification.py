@@ -451,9 +451,10 @@ def _recorded_execution_identity(stores: AnalysisStores, ref: FrameRef) -> str |
 def _refusal_of(
     refused: AnalysisRefused | AnalysisTooLarge | OverCeilingError,
 ) -> tuple[str, str]:
-    """The code and reason a verification records for a refused computation."""
+    """The code and reason a verification records for a refused computation: `over_ceiling` for
+    a size ceiling, else the engine's code."""
     if isinstance(refused, AnalysisTooLarge | OverCeilingError):
-        return refused.code, f"{refused.ceiling_kind}: {refused}"
+        return "over_ceiling", f"{refused.ceiling_kind}: {refused}"
     return refused.refusal.code.value, refused.refusal.message
 
 
@@ -486,7 +487,7 @@ def verify_analysis(
     3. With nothing, the computation is priced as a run's (`_verification_ask`): the base,
        each root read from a file, each rendering made in memory at its charge
        (`current.plan_unstored`), and the engine and join terms over their rows. A price past
-       `charge.cap` raises `over_ceiling` (`bytes`) before any read.
+       `charge.cap` raises `too_many_rows` (`bytes`) before any read.
     4. Under one reservation of that price (`charge.reserve`), taken only if any root will be
        read, each rendering is made in memory from its plan, reading no record
        (`made_in_memory`), the roots are read and the tree is computed. The reservation hands

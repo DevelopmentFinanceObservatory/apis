@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -52,9 +51,6 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.models.response import (
     Unsupported,
-)
-from dfo_apis.search.models.spec.options import (
-    SlotOptions,
 )
 from dfo_apis.search.models.spec.scope import (
     PartScope,
@@ -107,12 +103,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
 )
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.events import PlaceOptionsEvent
 from search.engine.region.facet_probe import FacetProbe
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-    _OptionProbeResult,
-)
 from search.engine.spec_build import RoleAxisFactInput
 
 if TYPE_CHECKING:
@@ -121,9 +112,9 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.runtime.degraded_reads import DegradedReads
     from dfo_apis.search.runtime.errors import RateGap
+    from search.engine.region.composite_answer import PendingPreview
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
-    from search.engine.region.promote_relaunch import PromoteRelaunch
     from search.engine.region.scope_decision import ScopeDecision
 
 FacetPredicate = Callable[[Facet], bool]
@@ -497,48 +488,16 @@ class RegionResult:
     # whole that is absent here states that nothing was named on it. None on a question
     # door, whose part reads that from its words (`departures.spec_departure_facts`).
     named_sides: frozenset[RoleAxis] | None = None
-    # Unawaited coverage probe for streamed slot options, sent after `response`.
-    # It leaves `specs[].slot_options` and the buffered response unchanged.
-    # Its events and warnings feed the terminal `done` event.
-    slot_options_task: asyncio.Task[_OptionProbeResult] | None = None
     # What this region's facet options are judged over: its statistical variables, probe entities,
     # preview window and facet pins. Set on every definite result. A same-shape merge
     # builds the merged spec's probe from its members' and derives its options from it.
     facet_probe: FacetProbe | None = None
-    # Relaunch a slot-options probe with a merged spec id and facet probe.
-    # It captures the same shape, bindings, and graph clients as the original.
-    # Only the event-loop thread may call it because it creates an asyncio task.
-    slot_options_relaunch: (
-        Callable[
-            [str, list[SlotOptions], FacetProbe | None],
-            asyncio.Task[_OptionProbeResult],
-        ]
-        | None
-    ) = None
-    # Unawaited observation fetch, streamed after the response with slot options.
-    # Scheduled only with `stream_observations` and `include_observations`. Its
-    # (events, warnings) result shares the slot-options await loop.
-    observations_task: asyncio.Task[_ObsProbeResult] | None = None
-    # Relaunch the fetch under a merged spec id. The observed `StatVar`/entity
-    # pair stays unchanged. Reconciliation detects stale tasks by object identity.
-    observations_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
-    # Unawaited peers/children prefetch, streamed after the response. It needs
-    # `stream_slot_options=True`, a materialise graph reader, and the finalised identity.
-    # It is independent of slot-option coverage.
-    # `[]` means the task ran without an observationAbout place. `None` marks
-    # an unscheduled task.
-    place_options_task: asyncio.Task[list[PlaceOptionsEvent]] | None = None
-    # Launch for the region's current Spec, a merged one included; the task reads that
-    # Spec's identity (`place_options.place_options_task`). The closure captures the same
-    # graph and materialise clients.
-    place_options_relaunch: Callable[[Spec], asyncio.Task[list[PlaceOptionsEvent]]] | None = None
-    # What a resubmitted definite part's three relaunch closures read, apart from the
-    # request's clients (`promote_relaunch.bind_relaunches`).
-    # None off the resubmit's definite path.
-    promote_relaunch: PromoteRelaunch | None = None
+    # A definite answer's preview still to be read: a composite's, one read per component
+    # (`pipeline._with_composite_preview`), or a same-shape merge's
+    # (`same_shape._read_merged_previews`). None once read, and where none is asked for.
+    pending_preview: PendingPreview | None = None
     # What the definite answer's observation preview reads, apart from the request's
-    # clients (`dispatch.PreviewRead`): the buffered read and the streamed task
-    # both read it. Set on a fresh or resubmitted definite answer, a
+    # clients (`dispatch.PreviewRead`). Set on a fresh or resubmitted definite answer, a
     # lone candidate survivor and a same-shape merge whose read plan the merge rebuilds,
     # which reads that plan (`same_shape._with_merged_preview`). None elsewhere.
     preview_read: PreviewRead | None = None
@@ -642,7 +601,7 @@ class RegionResult:
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response.
     degraded: bool = False
-    # The `time.monotonic()` instant this region's reads, its trailing streams included, run
+    # The `time.monotonic()` instant this region's reads run
     # to: the request deadline, or the later full-read bound when a resubmit's member walk
     # read the whole filtered set (`promote_reread._elected_members`). `None` when the region
     # was built without a deadline.
@@ -710,10 +669,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
     describe that identity's rows (`assemble.with_scope_choices`). None otherwise.
 
     The refusal is a producer's fault, logged at ERROR with both spec_ids. It is marked
-    `degraded`, so the door reports a degraded leg and no cache stores the response, and
-    it includes none of `region`'s trailing tasks or relaunches, so nothing streams under
-    the refused spec_id once the caller cancels `region`'s tasks
-    (`deadline.cancel_trailing_tasks`)."""
+    `degraded`, so the door reports a degraded leg and no cache stores the response."""
     scope = region.scope_choices
     if (
         region.status != "definite"
@@ -815,8 +771,7 @@ def source_unanswered_result(region: RegionResult) -> RegionResult:
     It includes none of `region`'s refusal: its reason, its match without data and the
     warnings about that match would tell the reader to change a question that the same words
     may answer when asked again. It is marked `degraded`, so every door reports a degraded leg and no
-    cache stores it. The caller cancels `region`'s trailing tasks
-    (`deadline.cancel_trailing_tasks`)."""
+    cache stores it."""
     return RegionResult(
         variable_text=region.variable_text,
         status="no_data",
@@ -945,7 +900,7 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
     one it cannot.
 
     Every door stamps a part's operations through this function. An operation over a flow
-    axis opens that axis (`fanout._stream_one_variable`), so a family with a by-creditor
+    axis opens that axis (`fanout._run_one_variable`), so a family with a by-creditor
     twin elects the twin, whose answer declares the role and keeps the operation, and its
     identity states the axis in `open_roles`. The operation is unrunnable on a role-bearing
     answer that declares no role on that axis (`RegionResult.answered_roles`): a
@@ -1180,8 +1135,7 @@ _UNFINISHED_SEARCH_MESSAGE = (
 def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResult:
     """The refusal of a part that asks for `giving_role` alone, in place of `region`, whose
     series does not mark which places are. It keeps what `region` says of a read that did not
-    finish, so no cache stores it and no door says that nothing else serves the part. The caller
-    cancels `region`'s trailing tasks (`deadline.cancel_trailing_tasks`). Each kept warning says
+    finish, so no cache stores it and no door says that nothing else serves the part. Each kept warning says
     so of the search, since the answer its own words describe is gone; a failed UN read names
     what it did not read."""
     return RegionResult(
