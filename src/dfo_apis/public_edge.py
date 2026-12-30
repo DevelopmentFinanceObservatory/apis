@@ -72,7 +72,7 @@ def check_settings(*, principals: PrincipalSettings, caller: CallerSettings) -> 
     Raises:
         RuntimeError: naming the setting at fault.
     """
-    check_first_party_callers(principals, needed_by="DFO_PUBLIC_EDGE")
+    check_first_party_callers(principals, needed_by="DFO_PUBLIC_EDGE", record_reads=True)
     if not caller.caller_hmac_key.get_secret_value():
         raise RuntimeError("DFO_PUBLIC_EDGE needs DFO_CALLER_HMAC_KEY")
     if caller.trusted_proxy_hops:

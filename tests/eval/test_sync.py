@@ -32,6 +32,7 @@ from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
 from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.service_accounts import service_headers
 
 ETHIOPIA = """
 - id: eth
@@ -1125,6 +1126,7 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         else:
             assert url == f"{prefix}/internal/datasets/records/{dataset}/members"
             assert kwargs["auth"] is m.apis_auth()
+            assert kwargs["headers"].items() >= service_headers("records").items()
             status = member_status
             body = {"members": members, "served_count": len(members)}
         return httpx.Response(status, json=body, request=httpx.Request("GET", url))
@@ -1165,3 +1167,50 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         assert selected.id in diagnostic
         assert failure in diagnostic
     assert calls == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "records", "asks"),
+    [
+        ("http://127.0.0.1:8100", service_headers("records"), service_headers("publish")),
+        ("https://apis.example", {}, {}),
+    ],
+    ids=["local", "deployed"],
+)
+def test_the_native_nightly_asks_a_local_app_as_its_test_accounts(
+    tmp_path, monkeypatch, url, records, asks
+):
+    import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
+    import search.eval.live_clients as live_clients
+
+    class Asked(Exception):
+        pass
+
+    seen = {}
+
+    @contextmanager
+    def clients():
+        yield SimpleNamespace(graph=None, sdmx=None, coverage=None)
+
+    async def ask(cases, *, headers, **_):
+        seen["asks"] = headers
+        raise Asked
+
+    def nightly(by_file, *, url, ctx, inner=m.nightly):
+        seen["records"] = ctx.records_headers
+        return inner(by_file, url=url, ctx=ctx)
+
+    monkeypatch.setattr(live_clients, "score_clients", clients)
+    monkeypatch.setattr(catalogue_service, "get_catalogue_service", fake_catalogue_service)
+    monkeypatch.setattr(m, "run_v2_cases", ask)
+    monkeypatch.setattr(m, "nightly", nightly)
+    by_file = _write(tmp_path / "corpus", {"main": ETHIOPIA})
+    with pytest.raises(Asked):
+        m._run_nightly(
+            by_file,
+            url,
+            {"components": {"schemas": {"Answer": {}}}},
+            current_release(),
+            api_version=2,
+        )
+    assert seen == {"asks": asks, "records": records}

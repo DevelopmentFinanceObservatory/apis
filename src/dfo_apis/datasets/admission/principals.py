@@ -59,16 +59,23 @@ class Principal:
         return f"account:{self.service_account}" if self.service_account else None
 
 
-def check_first_party_callers(settings: PrincipalSettings, *, needed_by: str) -> None:
-    """Refuse settings that admit no first-party caller.
+def check_first_party_callers(
+    settings: PrincipalSettings, *, needed_by: str, record_reads: bool = False
+) -> None:
+    """Refuse settings that admit no first-party caller. An account that holds `records` alone
+    counts only with `record_reads`, as in `Principals.resolve`.
 
     Raises:
         RuntimeError: naming `needed_by` and the setting at fault.
     """
     if not settings.service_token_audience.strip():
         raise RuntimeError(f"{needed_by} needs DATASETS_SERVICE_TOKEN_AUDIENCE")
-    if not any(_granting_accounts(settings).values()):
-        raise RuntimeError(f"{needed_by} needs an account in DATASETS_PRINCIPAL_ACCOUNTS")
+    accounts = Principals.resolve(settings=settings, record_reads=record_reads).accounts
+    if not any(accounts.values()):
+        idle = "share_import" if record_reads else "records or share_import"
+        raise RuntimeError(
+            f"{needed_by} needs an account in DATASETS_PRINCIPAL_ACCOUNTS with a grant other than {idle}"
+        )
 
 
 def _granting_accounts(settings: PrincipalSettings) -> dict[Grant, frozenset[str]]:

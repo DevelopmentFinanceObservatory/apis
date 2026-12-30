@@ -423,6 +423,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                     samples=_NIGHTLY_SAMPLES,
                     concurrency=1,
                     gate=gate,
+                    headers=ctx.first_party_headers,
                     observer_url=ctx.parser_observer,
                 )
             else:
@@ -708,10 +709,11 @@ def _check_native_resubmits(
     cases: Mapping[str, Sequence[Case]], *, url: str, release: Release
 ) -> None:
     """Prove that the selected unchanged resubmits have readable native records."""
+    from search.eval.local_proof import local_proof
     from search.eval.v2_members import members_reader
     from search.eval.v2_requests import unchanged_base
 
-    read = members_reader(url)
+    read = members_reader(url, headers=local_proof(url, "records"))
     with bound_release(release):
         for file in cases.values():
             for case in file:
@@ -765,6 +767,7 @@ def _run_nightly(
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
+    from search.eval.local_proof import local_proof
 
     # The graph client reads under a bound origin catalogue and graph release. The tasks, the
     # requests they build and the scoring threads inherit both bindings.
@@ -781,6 +784,8 @@ def _run_nightly(
             api_version=api_version,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url if api_version == 2 else None,
+            records_headers=local_proof(url, "records") if api_version == 2 else None,
+            first_party_headers=local_proof(url, "publish") if api_version == 2 else None,
             members=members_door_reader(url) if api_version == 1 else None,
         )
         return nightly(by_file, url=url, ctx=ctx)

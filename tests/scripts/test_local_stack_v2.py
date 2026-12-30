@@ -10,7 +10,7 @@ import httpx
 import pytest
 from jsonschema import Draft202012Validator
 
-from tests.service_accounts import service_headers
+from tests.service_accounts import service_headers, undoing_local_accounts
 
 _LOCAL = Path(__file__).parents[2] / "scripts" / "local-stack"
 
@@ -212,10 +212,12 @@ def test_local_app_mounts_the_route_groups_of_its_surfaces(monkeypatch):
         lambda groups, **kwargs: captured.append((groups, kwargs)) or FastAPI(),
     )
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets", "components"))
-    module.create_app()
+    with undoing_local_accounts():
+        module.create_app()
     assert module.RouteGroup.COMPONENTS in captured[0][0]
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets"))
-    module.create_app()
+    with undoing_local_accounts():
+        module.create_app()
     assert module.RouteGroup.COMPONENTS not in captured[1][0]
 
 

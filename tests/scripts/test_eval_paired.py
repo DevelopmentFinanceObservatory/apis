@@ -31,6 +31,7 @@ from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
+from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case, asserted_checks, load_case_files, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
@@ -1522,12 +1523,30 @@ def test_a_paired_run_proves_itself_to_a_base_that_reads_a_secret_and_to_one_tha
 ):
     monkeypatch.setenv("RECORDS_PRINCIPAL", "base-secret")
     token = service_headers("records")
-    assert m.local_proof("records", secret_env="RECORDS_PRINCIPAL") == {
+    url = "http://127.0.0.1:8101"
+    assert m.grant_proof(url, "records", secret_env="RECORDS_PRINCIPAL") == {
         **token,
         "x-dfo-principal": "base-secret",
     }
     monkeypatch.delenv("RECORDS_PRINCIPAL")
-    assert m.local_proof("records", secret_env="RECORDS_PRINCIPAL") == token
+    assert m.grant_proof(url, "records", secret_env="RECORDS_PRINCIPAL") == token
+
+
+@pytest.mark.parametrize(
+    ("url", "audience"),
+    [("https://apis.example", ""), ("http://localhost:8080", "https://apis.example/")],
+    ids=["deployed", "proxied"],
+)
+def test_a_deployed_target_is_sent_no_test_token(monkeypatch, url, audience):
+    monkeypatch.setenv("DFO_APIS_AUDIENCE", audience)
+    apis_auth.cache_clear()
+    try:
+        ctx = m.Reads(catalogue=CATALOGUE, release=get_release_service(), api_version=2).context(
+            {"components": {"schemas": {"Answer": {}}}}, "head", url=url
+        )
+    finally:
+        apis_auth.cache_clear()
+    assert (ctx.records_headers, ctx.first_party_headers) == ({}, {})
 
 
 def test_native_context_uses_public_schema_and_records_proof():
@@ -1535,7 +1554,6 @@ def test_native_context_uses_public_schema_and_records_proof():
         catalogue=CATALOGUE,
         release=get_release_service(),
         api_version=2,
-        records_headers=service_headers("records"),
     )
     document = {
         "components": {"schemas": {"Answer": {"properties": {"status": {"type": "string"}}}}}
@@ -1743,7 +1761,6 @@ def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
         release=release,
         base_release=release,
         api_version=2,
-        records_headers=service_headers("records"),
     )
     requests = []
 

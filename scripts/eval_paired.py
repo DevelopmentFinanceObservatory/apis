@@ -106,7 +106,9 @@ Scoring reads the graph, SDMX and the graph release's coverage view
 ``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` in paired mode also needs
 ``BASE_GRAPH_RELEASE_URI``, the release base's answers are scored under. It reads a dataset's
 members and asks every question as the test accounts ``tests/service_accounts.py`` has the apps
-admit (``local_proof``), and a deployed app takes ``search.eval.apis_auth``'s token instead.
+admit (``search.eval.local_proof``), and a deployed app takes ``search.eval.apis_auth``'s token
+instead. For a deployed service behind ``gcloud run services proxy``, set ``DFO_APIS_AUDIENCE`` to
+the service's own URL, and an ``http`` target on this machine gets that token too.
 ``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a base
 build that reads them, sent beside those tokens. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
@@ -178,6 +180,7 @@ from search.eval.gate import (
     judge,
 )
 from search.eval.live_clients import score_clients
+from search.eval.local_proof import local_proof
 from search.eval.run_record import parse_run_id, record_manifest, run_record
 from search.eval.runner import (
     EVAL_HEADERS,
@@ -240,8 +243,6 @@ class Reads:
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
     api_version: Literal[1, 2] = 1
-    records_headers: Mapping[str, str] | None = field(default=None, repr=False)
-    first_party_headers: Mapping[str, str] | None = field(default=None, repr=False)
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
 
@@ -266,22 +267,20 @@ class Reads:
             if side == "head"
             else self.base_parser_observer,
             source_url=url if self.api_version == 2 else None,
-            records_headers=self.records_headers,
-            first_party_headers=self.first_party_headers,
+            records_headers=grant_proof(url, "records", secret_env="RECORDS_PRINCIPAL"),
+            first_party_headers=grant_proof(
+                url, "publish", secret_env="DATASETS_FIRST_PARTY_PRINCIPAL"
+            ),
             members=members_door_reader(url) if self.api_version == 1 else None,
         )
 
 
-def local_proof(grant: str, *, secret_env: str) -> dict[str, str]:
-    """The headers that prove `grant` to an app on this machine: the test account's token, and
-    the shared secret `secret_env` holds, for a base build that reads one."""
-    repo = str(Path(__file__).resolve().parents[1])
-    if repo not in sys.path:
-        sys.path.append(repo)
-    from tests.service_accounts import service_headers
-
+def grant_proof(url: str, grant: str, *, secret_env: str) -> dict[str, str]:
+    """The headers that prove `grant` to the app at `url` beside what `apis_auth` sends: the
+    test account's token for a local app, and the shared secret `secret_env` holds, for a base
+    build that reads one."""
     secret = os.environ.get(secret_env)
-    return {**service_headers(grant), **({"x-dfo-principal": secret} if secret else {})}
+    return {**local_proof(url, grant), **({"x-dfo-principal": secret} if secret else {})}
 
 
 def _runner_for(ctx: ScoreContext) -> Any:
@@ -1712,10 +1711,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sdmx=clients.sdmx,
                 coverage=clients.coverage,
                 api_version=args.api_version,
-                records_headers=local_proof("records", secret_env="RECORDS_PRINCIPAL"),
-                first_party_headers=local_proof(
-                    "publish", secret_env="DATASETS_FIRST_PARTY_PRINCIPAL"
-                ),
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
             )

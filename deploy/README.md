@@ -823,7 +823,7 @@ The apis service serves `/v2` on every start, and no setting turns a part of it 
    | `verify` | The replay of a stored version and the component sample | The replay job |
    | `records` | The member and input readers under `/internal/datasets/records/` | The topics job, and on dev the account of the nightly evaluation |
 
-   The apis service does not start on Cloud Run without the audience and at least one of these accounts. A revision that fails to start takes no traffic, so the one before it keeps serving.
+   The apis service does not start on Cloud Run without the audience and at least one account with a grant other than `records`. A revision that fails to start takes no traffic, so the one before it keeps serving.
 1. `DFO_TOKEN_KEYS_FILE` names the mounted public keys of the website's visitor tokens, and `DFO_TOKEN_ISSUER` its issuer. Without them the component routes refuse every visitor token. In dfo-infra, `token_verify_keys_version` mounts the keys.
 1. The five-minute `recover` schedule is on (`datasets_recover_schedule_enabled` in dfo-infra). It is the only path that recovers a lost task, and it maps old cards wherever the maintenance job has `PRESENTATION_STORE_RUNTIME_DB_USER` ([recover and age-operations](#recover-and-age-operations)).
 1. The daily `reconcile-slot-holds` schedule is on (`datasets_reconcile_slot_holds_schedule_enabled`).

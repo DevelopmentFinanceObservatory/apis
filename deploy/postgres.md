@@ -69,7 +69,7 @@ either door's lifespan runs.
 on Cloud Run, whichever surfaces are on. The first is the audience of the Google ID
 token that a calling service sends in `x-dfo-service-token`, the apis service's URL.
 The second lists the service accounts that hold each grant. Without an audience
-and at least one account the apis service refuses to start. The worker needs neither.
+and an account with a grant other than `records` the apis service refuses to start. The worker needs neither.
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
 safe default. The pin door names a caller without the pin grant by them

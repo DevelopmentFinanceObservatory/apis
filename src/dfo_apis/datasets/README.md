@@ -210,7 +210,7 @@ A series listed in more than 5,000 places, or in 320,000 bytes of them, answers 
 
 ### Analysis verification
 
-`POST /api/datasets/analysis` with `"verify": true` computes the tree again at the versions its roots name and compares the frame with the one stored under the tree's pair (`analysis.verify_analysis`). It is how a probe asks whether a stored derived frame still reproduces: send the frame's pair as the tree, `{"tree": {"spec_id": "ops_...", "content_version": "ocv_..."}, "verify": true}`. It admits the `VERIFY_PRINCIPAL` holder alone (the `verify` grant), checked once the body validates, and refuses any other caller `verify_not_permitted` (403). A `verify` request that sets `latest` or names a Spec root refuses `request_invalid` (400), since neither names a version.
+`POST /api/datasets/analysis` with `"verify": true` computes the tree again at the versions its roots name and compares the frame with the one stored under the tree's pair (`analysis.verify_analysis`). It is how a probe asks whether a stored derived frame still reproduces: send the frame's pair as the tree, `{"tree": {"spec_id": "ops_...", "content_version": "ocv_..."}, "verify": true}`. It admits a service account with the `verify` grant alone, checked once the body validates, and refuses any other caller `verify_not_permitted` (403). A `verify` request that sets `latest` or names a Spec root refuses `request_invalid` (400), since neither names a version.
 
 It answers 200 `{status: "verified", outcome, frame, frame_content_version, output_digest, stored, stored_frame_content_version, stored_output_digest, stored_execution_identity, execution_identity, refusal_code, refusal_reason, unavailable_roots, unproven_roots}`:
 

@@ -34,11 +34,18 @@ name: Eval nightly
 # first question, and it fails the job whether or not alerting is on.
 #
 # Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (search.eval.apis_auth), once for Cloud
-# Run and once in x-dfo-service-token for the service, whose
-# DATASETS_PRINCIPAL_ACCOUNTS gives that account the records grant alone. A 401
-# or 403 from the service is a crash (2), which fails the job. An eval the
-# service refuses measures nothing.
+# account mints and refreshes for the run (search.eval.apis_auth). Its reads of
+# dataset members also carry the token in x-dfo-service-token for the service,
+# whose DATASETS_PRINCIPAL_ACCOUNTS gives that account the records grant alone.
+#
+# Three calls check the service before the first question. Each exits:
+#   GET /v2/openapi.json: 2 on a 401 or 403, or when no token can be had, and 3
+#     on any other HTTP or network failure.
+#   GET /v2: 3 on every failure, a 401 or 403 included.
+#   GET /internal/datasets/records/{id}/members: 3 on every failure, a 401 or
+#     403 for a missing records grant included.
+# A 401 or 403 to a question exits 2. Each of these fails the job: an exit of 2
+# always does, and an exit of 3 here leaves no run record.
 #
 # Native v2 samples the served release from /v2 and needs proof of the served
 # origin catalogue to skip. The service document currently omits that build.

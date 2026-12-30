@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from scripts import eval_v2_app
 from scripts.stage_eval_resubmits import seed
 from search.eval.bank_cli import case_requests
-from tests.service_accounts import service_headers
+from tests.service_accounts import service_headers, undoing_local_accounts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -169,6 +169,7 @@ def test_the_replay_app_refuses_tasks_and_replays_the_fallback(monkeypatch, tmp_
     shared_client = parser_service._client
     monkeypatch.setattr(parser_service, "_client", shared_client)  # restored after the test
     with (
+        undoing_local_accounts(),
         patch.object(reader_bank, "fallback_reads", return_value=nullcontext()) as fallback,
         patch.object(surface, "datasets_surface", wraps=surface.datasets_surface) as built,
     ):

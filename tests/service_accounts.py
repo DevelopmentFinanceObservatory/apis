@@ -110,9 +110,27 @@ def accepting_test_tokens() -> Generator[list[tuple[str, str]]]:
 
 def serve_local_accounts() -> None:
     """Have this process grant each `Grant` to the test account named after it, and take test
-    tokens, until it exits. For a server on this machine alone."""
+    tokens, until it exits. For a server on this machine alone. A test calls it inside
+    `undoing_local_accounts`.
+
+    Raises:
+        RuntimeError: on Cloud Run, which sets `K_SERVICE`.
+    """
+    if os.environ.get("K_SERVICE"):
+        raise RuntimeError("a service on Cloud Run never takes unsigned test tokens")
     os.environ.update(principal_environment({grant.value: grant for grant in Grant}))
     LiveOidcVerifier.verified_email = FakeAccountVerifier.verified_email  # type: ignore[method-assign]
+
+
+@contextmanager
+def undoing_local_accounts() -> Generator[None]:
+    """Put back, after the block, the environment and the verifier `serve_local_accounts`
+    changes."""
+    with (
+        patch.dict(os.environ),
+        patch.object(LiveOidcVerifier, "verified_email", LiveOidcVerifier.verified_email),
+    ):
+        yield
 
 
 def create_local_app() -> FastAPI:

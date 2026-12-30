@@ -73,8 +73,8 @@ def _echo(status: int = 200):
         sent = request.headers.get(TOKEN_HEADER)
         # The service names the caller by the token Cloud Run admitted it with.
         named = request.headers.get(SERVICE_TOKEN_HEADER)
-        assert sent == (None if named is None else f"Bearer {named}")
-        return httpx.Response(status, json={"token": sent})
+        assert named is None or sent in (None, f"Bearer {named}")
+        return httpx.Response(status, json={"token": sent, "named": named})
 
     return handler
 
@@ -92,6 +92,55 @@ def test_plain_http_gets_no_token_and_mints_none(url):
     fetcher = _Fetcher(_Clock())
     assert _send(_auth(fetcher), url) is None
     assert fetcher.mints == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "named"),
+    [
+        ("/internal/datasets/records/spec_1/members", None, True),
+        ("/v2/search/resolve", {"question": "q", "skip_cache": True}, True),
+        ("/v2/search/resolve", {"question": "q", "skip_cache": False}, False),
+        ("/v2/search/resolve", {"question": "q"}, False),
+        ("/v2/datasets/spec_1", None, False),
+        ("/v2", None, False),
+    ],
+)
+@pytest.mark.parametrize(
+    ("origin", "audience", "to_cloud_run"),
+    [
+        ("https://apis.example", "https://apis.example", True),
+        ("http://localhost:8080", "https://apis.example", False),
+        ("http://apis.example", None, False),
+    ],
+    ids=["deployed", "proxied", "plain http elsewhere"],
+)
+def test_the_service_is_shown_an_account_only_where_it_needs_a_grant(
+    path, body, named, origin, audience, to_cloud_run
+):
+    """An account without a grant is refused on a public route that shows it a token."""
+    auth = ApisAuth(
+        minter=IdTokenMinter(fetch_token=_Fetcher(_Clock()), clock=_Clock()),
+        local_audience="https://apis.example",
+    )
+
+    async def go() -> dict[str, str | None]:
+        transport = httpx.MockTransport(_echo())
+        async with httpx.AsyncClient(transport=transport, auth=auth) as client:
+            return (
+                await client.request("POST" if body else "GET", origin + path, json=body)
+            ).json()
+
+    with httpx.Client(transport=httpx.MockTransport(_echo()), auth=auth) as client:
+        sent = client.request("POST" if body else "GET", origin + path, json=body).json()
+    assert sent == asyncio.run(go())
+    assert _token_id(sent["named"]) == (f"{audience}#1" if named and audience else None)
+    assert _token_id(sent["token"]) == (f"{audience}#1" if to_cloud_run else None)
+
+
+def test_a_refused_token_behind_the_proxy_names_the_service_audience():
+    auth = ApisAuth(static_token="t", local_audience="https://apis.example")
+    with pytest.raises(ApisAuthError, match=r"audience must be https://apis\.example"):
+        _send(auth, "http://localhost:8080/internal/x", status=401)
 
 
 def test_an_https_request_carries_a_token_minted_for_its_origin():
@@ -139,9 +188,13 @@ def test_the_static_token_overrides_minting():
 
 def test_the_process_auth_reads_the_override_from_the_environment(monkeypatch):
     monkeypatch.setenv(module.TOKEN_ENV, "from-env")
+    monkeypatch.setenv(module.AUDIENCE_ENV, "https://apis.example/")
     module.apis_auth.cache_clear()
     try:
         assert _send(module.apis_auth(), "https://apis.example/a") == "Bearer from-env"
+        assert (
+            module.apis_auth().audience(httpx.URL("http://127.0.0.1:1")) == "https://apis.example"
+        )
     finally:
         module.apis_auth.cache_clear()
 

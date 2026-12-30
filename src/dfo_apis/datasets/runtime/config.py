@@ -324,10 +324,20 @@ class PrincipalSettings(BaseSettings):
     def _parse_principal_accounts(cls, value: object) -> object:
         if isinstance(value, str):
             try:
-                return json.loads(value)
+                value = json.loads(value)
             except (ValueError, RecursionError):
                 raise ValueError("expected a JSON object mapping grants to accounts") from None
         return value
+
+    @field_validator("principal_accounts")
+    @classmethod
+    def _drop_blank_accounts(
+        cls, value: dict[Grant, frozenset[str]]
+    ) -> dict[Grant, frozenset[str]]:
+        return {
+            grant: frozenset(email.strip() for email in emails if email.strip())
+            for grant, emails in value.items()
+        }
 
 
 class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
