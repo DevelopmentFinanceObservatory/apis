@@ -222,20 +222,17 @@ def test_local_app_mounts_the_route_groups_of_its_surfaces(monkeypatch):
 
 
 def test_the_local_launcher_mounts_the_routes_its_seed_and_smoke_use(monkeypatch):
-    from dfo_apis.app import datasets_link, v2_route_groups
-    from dfo_apis.v2.mount import RouteGroup, build_v2_app
-    from search.engine.deps import SearchDepsCell
-
+    monkeypatch.syspath_prepend(str(_LOCAL))
+    spec = importlib.util.spec_from_file_location("local_stack_app", _LOCAL / "local_app.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     launcher = (_LOCAL / "stack.sh").read_text()
     for line in (_LOCAL / "local.env").read_text().splitlines():
         name, _, value = line.partition("=")
         if name.endswith("_SURFACE"):
             monkeypatch.setenv(name, value)
-    app = build_v2_app(
-        [RouteGroup(group) for group in v2_route_groups()],
-        datasets_deps=datasets_link().cell,
-        search_deps=SearchDepsCell(),
-    )
+    app = module.build_local_v2(module.datasets_link())
     offered = {
         (method, route.path) for route in app.state.offered_routes for method in route.methods
     }

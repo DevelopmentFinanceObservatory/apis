@@ -43,7 +43,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from in_process_tasks import InProcessTaskClient
 from upstream import coverage, graph_nodes, graph_reader, load_fixture, node_reply, sdmx_client
 
-from dfo_apis.app import build_presentation_surface, datasets_link, v2_route_groups
+from dfo_apis.app import DatasetsLink, build_presentation_surface, datasets_link, v2_route_groups
 from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.stores.artifacts.signing import STORAGE_EMULATOR_ENV, emulator_media_path
@@ -55,6 +55,17 @@ from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.service_accounts import serve_local_accounts
+
+
+def build_local_v2(datasets: DatasetsLink) -> FastAPI:
+    """The `/v2` app over `datasets`, without the search group: it needs the Search surface,
+    which this app does not mount."""
+    groups = [RouteGroup(group) for group in v2_route_groups()]
+    return build_v2_app(
+        [group for group in groups if group is not RouteGroup.SEARCH],
+        datasets_deps=datasets.cell,
+        allowed_origins=parse_cors_origins(),
+    )
 
 
 def create_app() -> FastAPI:
@@ -85,12 +96,7 @@ def create_app() -> FastAPI:
     app = platform_create_app(
         surfaces, cors_origins=parse_cors_origins(), title="DFO APIs (local stack)", version="1.0"
     )
-    v2 = build_v2_app(
-        [RouteGroup(group) for group in v2_route_groups()],
-        datasets_deps=datasets.cell,
-        allowed_origins=parse_cors_origins(),
-    )
-    mount_v2(app, v2)
+    mount_v2(app, build_local_v2(datasets))
     install_class_admission(app)
     nodes = graph_nodes(fixture)
 

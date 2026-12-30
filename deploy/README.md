@@ -810,7 +810,7 @@ Query Insights stores the text of statements, which holds no row's value: every 
 
 ### What each environment needs before this build runs
 
-The apis service serves `/v2` on every start, and no setting turns a part of it off. The service routes are always there. The graph routes follow the Graph surface, the datasets, jobs and search routes follow the Datasets surface, and the component routes need both the Presentation and the Datasets surface. Every surface is on unless its `DFO_*_SURFACE` setting turns it off. Each of these must be true in an environment before the first deploy of this build there:
+The apis service serves `/v2` on every start. The service routes are always there. The graph routes follow the Graph surface, the datasets, jobs and search routes follow the Datasets surface, and the component routes need both the Presentation and the Datasets surface. A surface is off unless its `DFO_*_SURFACE` setting is `1` or `true`. Each of these must be true in an environment before the first deploy of this build there:
 
 1. `DATASETS_SERVICE_TOKEN_AUDIENCE` holds the apis service's URL, with no path. The website, `ai`, the analytics jobs and the operators' tools each send a Google ID token for that audience in `x-dfo-service-token`. That token is the only proof of a first-party caller, so each of them sends it before this build takes traffic.
 1. `DATASETS_PRINCIPAL_ACCOUNTS` lists the service accounts that hold each grant, and the website and `ai` each hold at least one:
@@ -825,6 +825,7 @@ The apis service serves `/v2` on every start, and no setting turns a part of it 
 
    The apis service does not start on Cloud Run without the audience and at least one account with a grant other than `records`. A revision that fails to start takes no traffic, so the one before it keeps serving.
 1. `DFO_TOKEN_KEYS_FILE` names the mounted public keys of the website's visitor tokens, and `DFO_TOKEN_ISSUER` its issuer. Without them the component routes refuse every visitor token. In dfo-infra, `token_verify_keys_version` mounts the keys.
+1. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE` and `DFO_PRESENTATION_SURFACE` are each `1` or `true` on the apis service. An unset one leaves its routes out.
 1. The five-minute `recover` schedule is on (`datasets_recover_schedule_enabled` in dfo-infra). It is the only path that recovers a lost task, and it maps old cards wherever the maintenance job has `PRESENTATION_STORE_RUNTIME_DB_USER` ([recover and age-operations](#recover-and-age-operations)).
 1. The daily `reconcile-slot-holds` schedule is on (`datasets_reconcile_slot_holds_schedule_enabled`).
 1. Component takedown is on: `DFO_TAKEDOWN_COMPONENTS` is `true` on the maintenance job, with `datasets_takedown_image` and `datasets_takedown_operators` set in dfo-infra, and in production the Cloudflare token and zone too.
@@ -862,10 +863,10 @@ Before a rollback to one, list what the services and the job set, and put back i
 v2_settings() {
   for SERVICE in "$SERVICE_APIS" "$SERVICE_WORKER"; do
     gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT_ID" --format=json |
-      jq -r '"\(.metadata.name) created \(.status.latestCreatedRevisionName) ready \(.status.latestReadyRevisionName) serving \([.status.traffic[] | select((.percent // 0) > 0) | "\(.revisionName) \(.percent)%"] | join(", ")) \([.spec.template.spec.containers[].env[]? | select(.name | startswith("DFO_V2_") or . == "DFO_ADMISSION") | "\(.name)=\(.value)"] | sort | join(" "))"'
+      jq -r '"\(.metadata.name) created \(.status.latestCreatedRevisionName) ready \(.status.latestReadyRevisionName) serving \([.status.traffic[] | select((.percent // 0) > 0) | "\(.revisionName) \(.percent)%"] | join(", ")) \([.spec.template.spec.containers[].env[]? | select(.name | startswith("DFO_V2_") or . == "DFO_ADMISSION" or . == "DFO_EMIT_V2_PATHS") | "\(.name)=\(.value)"] | sort | join(" "))"'
   done
   gcloud run jobs describe "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --format=json |
-    jq -r '"\(.metadata.name) \([.spec.template.spec.template.spec.containers[].env[]? | select(.name | startswith("DFO_V2_") or . == "DFO_ADMISSION") | "\(.name)=\(.value)"] | sort | join(" "))"'
+    jq -r '"\(.metadata.name) \([.spec.template.spec.template.spec.containers[].env[]? | select(.name | startswith("DFO_V2_") or . == "DFO_ADMISSION" or . == "DFO_EMIT_V2_PATHS") | "\(.name)=\(.value)"] | sort | join(" "))"'
 }
 v2_settings
 ```
