@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
@@ -499,7 +500,7 @@ class GroupElection:
     incoherent: tuple[int, ...] = ()
     ranked_ids: tuple[str, ...] = ()
 
-    @property
+    @cached_property
     def unserved(self) -> tuple[int, ...]:
         """The populated members with no facet that matches the selections, which serve
         nothing, in request order."""

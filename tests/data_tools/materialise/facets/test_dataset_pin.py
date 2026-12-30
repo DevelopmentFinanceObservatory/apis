@@ -15,6 +15,7 @@ import pytest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
@@ -27,6 +28,7 @@ from dfo_data_tools.materialise.facets.candidates import (
     role_bearing_facet_candidates_by_donor,
     role_bearing_facet_candidates_of,
     role_bearing_facets,
+    role_bearing_probe,
 )
 from dfo_data_tools.materialise.facets.facets import (
     probe_collection_candidates,
@@ -35,6 +37,7 @@ from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -495,3 +498,95 @@ def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
     assert [f.provenance_id for f in together[BARE_A]] == [served]
     assert together[BARE_B] == []
     assert reads == [members]
+
+
+def test_a_group_probe_reads_members_alike_in_bound_roles_together(monkeypatch):
+    """Members with the same bound roles share one read of their candidates and one of each
+    window's counts. A member of other roles or another entity reads its own, and under a
+    source scope each count is read under the catalogue bound at the time. Every probe equals
+    the one its member has alone."""
+    served, other = "provenance/Served", "provenance/Other"
+    no_rows, one_role = "No_Rows", "One_Role"
+    pair = RoleNames(donor="donor", recipient="recipient")
+    coverage = build_coverage_index(
+        [
+            (BARE_A, "f-served", "country/DONOR", ENTITY, [2015, 2016]),
+            (BARE_A, "f-other", "country/DONOR", ENTITY, [2016]),
+            (BARE_A, "f-served", "country/NOR", ENTITY, [2012]),
+            (BARE_B, "f-other", "country/DONOR", ENTITY, [2010]),
+            (BARE_B, "f-served", "country/DONOR", "country/ELSEWHERE", [2016]),
+            (one_role, "f-served", ENTITY, "", [2016]),
+        ],
+        role_names={
+            BARE_A: pair,
+            BARE_B: pair,
+            no_rows: pair,
+            one_role: RoleNames(donor="recipient", recipient=None),
+        },
+        facet_metadata={
+            "f-served": FacetMetadata(provenance_id=served),
+            "f-other": FacetMetadata(provenance_id=other),
+        },
+    )
+    requests = [
+        group_request(stat_var=f"dcid:{bare}", facet_bindings={}, entity=entity)
+        for bare, entity in (
+            (BARE_B, ENTITY),
+            (one_role, ENTITY),
+            (BARE_B, "country/ELSEWHERE"),
+            (no_rows, ENTITY),
+            ("No_Role_Names", ENTITY),
+            (BARE_A, ENTITY),
+        )
+    ]
+    windows = [
+        RequestedWindow(kind="range", start_year=2015, end_year=2020),
+        RequestedWindow(kind="all"),
+    ]
+    scoped = restrictive_catalogue(
+        provenances=[provenance_row(served, BASE), provenance_row(other, BASE)]
+    ).scoped(frozenset({served}))
+
+    def counts(members):
+        return [
+            None if (found := member.breadth_in(window)) is None else dict(found)
+            for window in windows
+            for member in members
+        ]
+
+    alone = [
+        role_bearing_probe(
+            stat_var=request.stat_var.removeprefix("dcid:"),
+            role_bindings=request.role_bindings,
+            coverage=coverage,
+        )
+        for request in requests
+    ]
+    counts_alone = counts(alone)
+    with bound_catalogue(scoped):
+        scoped_counts_alone = counts(alone)
+    reads: list[list[str]] = []
+    member_rows = CoverageIndex._member_rows
+
+    def counted(self, *, variables, **kwargs):
+        reads.append(list(variables))
+        return member_rows(self, variables=variables, **kwargs)
+
+    monkeypatch.setattr(CoverageIndex, "_member_rows", counted)
+
+    together = probe_collection_candidates(
+        requests,
+        graph=FakeGraphReader(),
+        availability=NO_SCOPE_READ,
+        settle=True,
+        coverage=coverage,
+    )
+
+    assert list(together) == alone
+    by_scope = [[BARE_B, no_rows, BARE_A], [one_role], [BARE_B]]
+    assert reads == by_scope
+    reads.clear()
+    assert counts(together) == counts_alone
+    assert sorted(reads) == sorted(by_scope * len(windows))
+    with bound_catalogue(scoped):
+        assert counts(together) == scoped_counts_alone != counts_alone

@@ -441,15 +441,17 @@ def test_series_counts_count_each_facets_pairs_with_data_in_the_window(
     index = slice_index()
     first, last = window
     counted = 0
-    for variable in sorted(index.role_names):
+    variables = [*sorted(index.role_names), "TEST/NoSuchVariable"]
+    counts_of = index.series_counts(
+        variables=variables, bound=bound, first_year=first, last_year=last
+    )
+    assert list(counts_of) == variables
+    for variable, counts in counts_of.items():
         pairs: dict[str, int] = {}
         rows = index.pair_rows(variables=[variable], bound=bound, first_year=first, last_year=last)
         for (_variable, facet_id, _donor, _recipient), n_obs in _pair_map(rows).items():
             if n_obs:
                 pairs[facet_id] = pairs.get(facet_id, 0) + 1
-        counts = index.series_counts(
-            variable=variable, bound=bound, first_year=first, last_year=last
-        )
         assert counts == pairs
         counted += len(counts)
     if window == (None, None):
