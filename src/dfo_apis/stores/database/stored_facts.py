@@ -91,12 +91,10 @@ class CheckFacts(_Member):
 
 class TriedFacts(_Member):
     """How many rebuilds of a calculation in a row did not state the cautions of its inputs, and
-    when the last one ended (`amounts_check`). `input_lost` says that it failed since an expired
-    input came back as another version or an input has no row."""
+    when the last one ended (`amounts_check`)."""
 
     tries: int = 0
     tried_at: datetime | None = None
-    input_lost: bool = False
 
 
 type Kind = Literal["amount", "ratio", "position"]

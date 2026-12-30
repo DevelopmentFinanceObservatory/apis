@@ -1209,8 +1209,7 @@ def test_a_rebuild_gives_a_stored_version_the_caution_it_lacks(rig, monkeypatch)
     stored = _latest(rig, derived)
     _sql(
         "UPDATE datasets.v2_version "
-        "SET facts = (facts - 'warnings') #- '{build,findings}' #- '{build,check}' "
-        "WHERE id = %s",
+        "SET facts = (facts - 'warnings') #- '{build,findings}' WHERE id = %s",
         stored,
     )
     with rig.store.transaction() as tx:
@@ -3388,8 +3387,7 @@ _DOWN = GraphReadError("the graph answered 503")
 def test_two_workers_that_end_the_check_of_one_version_at_once_leave_one_record(
     rig, monkeypatch, failures, record
 ):
-    """Two images run at once during a deployment, and each has builds of its own. The second finds
-    a check that the first settled, and has nothing left to state."""
+    """Two images run at once during a deployment, and each has builds of its own."""
     over, stored = _due_check(rig)
     jobs = [
         _queued(rig, over, "ops", mode=f"rebuild:{stored}", rule=rule).id
@@ -3409,8 +3407,7 @@ def test_two_workers_that_end_the_check_of_one_version_at_once_leave_one_record(
         at=(v2_versions, "restate"),
     )
 
-    second = "succeeded" if failures[0] is _NO_COLUMN else "failed"
-    assert [rig.runtime.job_store.get(each).status for each in jobs] == ["failed", second]
+    assert [rig.runtime.job_store.get(each).status for each in jobs] == ["failed", "failed"]
     facts = _facts_of(stored)
     assert {k: v for k, v in facts["build"]["check"].items() if k != "tried_at"} == record
     cautions = [each for each in facts.get("warnings", []) if each["code"] == "amounts_overlap"]
@@ -3814,7 +3811,6 @@ def test_the_largest_economies_are_countries_alone(rig, stored):
         place: _GDP[place] for place in _LARGEST
     }
     assert "observationAbout_type" not in rows[0]
-    _expire(facts["id"])
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
 
@@ -4034,7 +4030,6 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert [(found["years"], found["years_present"], "count" in found) for found in missing] == (
         [(7, 2, False)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
     )
-    _expire(facts["id"])
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
 
@@ -4177,7 +4172,6 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
         resolved_periods=resolved,
     )
 
-    _expire(facts["id"])
     rebuilt = _build(rig, derived, facts["id"])
 
     assert rebuilt.status_code == 201, rebuilt.text
@@ -4330,7 +4324,6 @@ def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig)
         facts["id"],
     )
 
-    _expire(recorded)
     rebuilt = _build(rig, derived, recorded)
 
     assert rebuilt.status_code in (200, 201), rebuilt.text
@@ -7096,11 +7089,14 @@ def test_the_calculations_over_one_that_cannot_be_stated_again_compute_nothing_a
 
 
 @pytest.mark.parametrize(
-    "cause", [None, "expired", "lost-file", "earlier-rules", "earlier-check", "withdrawn"]
+    "cause", [None, "expired", "lost-file", "earlier-rules", "earlier-check", "named-row", "sound"]
 )
-def test_a_rebuild_computes_a_version_unless_it_stands_as_it_was_stated(rig, monkeypatch, cause):
-    derived = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_rank("aid")]})
-    stored = _build(rig, derived).json()["id"]
+def test_a_rebuild_computes_unless_one_under_it_is_stuck_and_it_has_nothing_to_state(
+    rig, monkeypatch, cause
+):
+    base, [(lowest, _), (derived, stored), _] = _three_rankings(rig)
+    if cause != "sound":
+        _restate(rig, monkeypatch, base)
     before = _files_of(stored)
     match cause:
         case "expired":
@@ -7114,43 +7110,15 @@ def test_a_rebuild_computes_a_version_unless_it_stands_as_it_was_stated(rig, mon
                 "UPDATE datasets.v2_version SET facts = facts #- '{build,check}' WHERE id = %s",
                 stored,
             )
-        case "withdrawn":
-            _take_down(rig, stored)
-            _sql("DELETE FROM datasets.dataset_block")
-    computed = _computing(monkeypatch)
+        case "named-row":
+            monkeypatch.setattr(v2_jobs, "named_row", lambda *_, **__: (object(), None))
+    computed = _computing(monkeypatch, failing=lowest)
 
     job = _deliver(rig, _queued(rig, derived, "ops", mode=f"rebuild:{stored}").id)
 
-    assert computed == [derived] * (cause is not None)
-    if cause != "withdrawn":
-        assert (job.status, job.result_version) == ("succeeded", stored), job.problem
-    written = cause in ("expired", "lost-file")
-    if cause != "withdrawn":
-        assert (_files_of(stored)["csv"] != before["csv"]) is written
-
-
-def test_a_cited_calculation_whose_input_expired_for_good_is_not_tried_until_it_can_be_read(
-    rig, monkeypatch
-):
-    base, [(lowest, under), (over, version), _] = _three_rankings(rig)
-    _sql(
-        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
-    )
-    _restate(rig, monkeypatch, base)
-    _expire(under)
-    due = [(over, f"rebuild:{version}")]
-    assert upkeep.pinned_checks_due(rig.store) == due
-    with monkeypatch.context() as moved:
-        _with_other_figures(moved)
-        job = _deliver(rig, _queued(rig, over, "ops", mode=f"rebuild:{version}").id)
-    assert (job.status, job.problem["code"]) == ("failed", "version_expired")
-
-    for each in (lowest, over):
-        _age(each, "25 hours")
-    assert upkeep.pinned_checks_due(rig.store) == []
-
-    _sql("UPDATE datasets.v2_version SET expires_at = NULL WHERE id = %s", under)
-    assert upkeep.pinned_checks_due(rig.store) == due
+    assert (derived in computed) is (cause is not None)
+    assert (job.status, job.result_version) == ("succeeded", stored), job.problem
+    assert (_files_of(stored)["csv"] != before["csv"]) is (cause in ("expired", "lost-file"))
 
 
 def _change_base_year(listed: dict) -> None:

@@ -111,12 +111,12 @@ A rebuild that does not state the version again writes so on it, and the version
 `SCOPE_RETRY`, or `BASE_WINDOW` once `amounts_check.MOST_TRIES` were made. Its check and the
 cautions of its inputs have a record each (`amounts_check`), and one rule says how long either waits
 (`VersionReads.waits`). A version whose cautions wait is not due for a version under it either, nor
-is any version above it through it. So a rebuild that always fails runs once a day. One that failed
-since an input of the version expired and came back as another, or has no row, waits until each input
-can be read again. An open check waits in the same way from the build that left it so.
+is any version above it through it. So a rebuild that always fails runs once a day. An open check
+waits in the same way from the build that left it so.
 
-A rebuild whose version has nothing of its own to state once its inputs are taken computes nothing
-and ends with the version as it is (`stands_as_stated`, `publication.finish_as_stored`).
+A rebuild that finds a version under its own still to be stated again once its inputs are taken, and
+nothing to state of its own, computes nothing and ends with the version as it is
+(`held_by_one_under`, `publication.finish_as_stored`).
 
 A derived head is `StaleReason.REFUSED` in place of any reason that asks for its next version while
 the refusal of that version stands (`refusals.Refusal.stands`) and each input it follows is fresh at
@@ -341,28 +341,30 @@ def own_reasons(version: Version, *, versions: VersionReads) -> set[StaleReason]
     return found
 
 
-def stands_as_stated(
-    version: Version, *, versions: VersionReads, now: datetime, queued: datetime
-) -> bool:
-    """Whether a rebuild of the stored `version` that was `queued` then has nothing to state of it,
-    its inputs being taken: it was made and its amounts were checked under today's rules, no open
-    check of it is due, and its inputs state the cautions it was made with."""
-    own = own_reasons(version, versions=versions)
-    check = AmountsCheck.of(version.facts)
-    if versions.waits(version, check, now=now, queued=queued):
-        own.discard(StaleReason.AMOUNTS_OPEN)
+def held_by_one_under(version: Version, *, versions: VersionReads) -> bool:
+    """Whether a rebuild of the stored `version`, its inputs being taken, has nothing to state of it
+    while a version under it is still to be stated again, since the rebuild of that one failed or
+    waits. `version` was then made and its amounts were checked under today's rules, and its inputs
+    state the cautions it was made with."""
     return not (
-        own or versions.under_other_rules(version) or versions.lacks_one_year_members(version)
-    )
+        own_reasons(version, versions=versions)
+        or versions.under_other_rules(version)
+        or versions.lacks_one_year_members(version)
+    ) and any(own_reasons(each, versions=versions) for each in _beneath(version, versions=versions))
 
 
-def unstated_under(version: Version, *, versions: VersionReads) -> bool:
-    """Whether a version under `version` is still to be stated again, also where its rebuild waits."""
-    return any(
-        own_reasons(each, versions=versions)
-        for each in versions.under([version])
-        if each.version_id != version.version_id
-    )
+def tried_under(version: Version, *, versions: VersionReads, since: datetime) -> bool:
+    """Whether a rebuild of a version under `version` that did not state it ended after `since`."""
+    ended = [
+        record.tried_at
+        for each in _beneath(version, versions=versions)
+        for record in (AmountsCheck.of(each.facts), build_facts(each.facts).cautions_tried)
+    ]
+    return any(at is not None and at >= since for at in ended)
+
+
+def _beneath(version: Version, *, versions: VersionReads) -> list[Version]:
+    return [each for each in versions.under([version]) if each.version_id != version.version_id]
 
 
 def _first(found: Collection[StaleReason | None]) -> StaleReason | None:
@@ -711,35 +713,20 @@ class VersionReads:
         record: AmountsCheck | TriedFacts,
         *,
         now: datetime,
-        queued: datetime | None = None,
     ) -> bool:
         """Whether the next rebuild of `version` for `record` waits, since the last one ended
         without what the record asks for. The wait counts from the last try, and for the latest
         version of a dataset also from the last build of it, or from when one was queued. Where none
-        of these is known it counts from the build of the version. A rebuild that asks this of
-        itself was `queued` then, and its own queueing does not count. After one that an input was
-        lost to (`TriedFacts.input_lost`), the next waits while an input is expired or has no row."""
+        of these is known it counts from the build of the version."""
         if not record.tries:
             return False
-        if isinstance(record, TriedFacts) and record.input_lost and self._lacks_input(version, now):
-            return True
         tried = [record.tried_at]
         head = self.head(version.dataset_id)
         if head is not None and head.dataset.latest_version == version.version_id:
-            kept = head.dataset.head_kept_at
-            own = kept is not None and queued is not None and kept >= queued
-            tried += [head.dataset.head_read_at, None if own else kept]
+            tried += [head.dataset.head_read_at, head.dataset.head_kept_at]
         last = max((at for at in tried if at is not None), default=version.built_at)
         wait = SCOPE_RETRY if record.tries < MOST_TRIES else BASE_WINDOW
         return now < last + wait
-
-    def _lacks_input(self, version: Version, now: datetime) -> bool:
-        """Whether an input of `version` has expired or has no row."""
-        named = {*version.inputs.values()}
-        rows = self.many(named)
-        return len(rows) < len(named) or any(
-            row.expires_at is not None and row.expires_at <= now for row in rows
-        )
 
     def get(self, version_id: str | None) -> Version | None:
         if version_id is None:
@@ -903,6 +890,7 @@ __all__ = [
     "VersionReads",
     "dataset_stale_reason",
     "dataset_stale_reasons",
+    "held_by_one_under",
     "judge",
     "lacks_only_newer_data",
     "not_refreshed",
@@ -911,7 +899,6 @@ __all__ = [
     "restating_reason",
     "serves_excluded_head",
     "stale_reason",
-    "stands_as_stated",
-    "unstated_under",
+    "tried_under",
     "withdrawn_head_due",
 ]

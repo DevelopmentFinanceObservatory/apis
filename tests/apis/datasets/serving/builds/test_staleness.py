@@ -955,19 +955,6 @@ def _rows_of_a_job(
     return found
 
 
-def _judged_with(monkeypatch, **changes: Any) -> None:
-    """Give the head of the top of a chain of two calculations `changes`."""
-    read = v2_versions.get_head
-
-    def changed(tx: Any, each: str) -> Head | None:
-        head = read(tx, each)
-        if head is None or each != "spec_2":
-            return head
-        return replace(head, dataset=replace(head.dataset, **changes))
-
-    monkeypatch.setattr(v2_versions, "get_head", changed)
-
-
 _QUEUED = _READ + _HOUR
 _ENDED = _QUEUED + _SECOND
 
@@ -975,12 +962,11 @@ _ENDED = _QUEUED + _SECOND
 @pytest.mark.parametrize(
     ("state", "ends", "tried"),
     [
-        ("sound", True, TriedFacts()),
-        ("sound-after-tries", True, TriedFacts()),
         ("input-stuck", True, TriedFacts(tries=1, tried_at=_ENDED)),
         ("input-stuck-again", True, TriedFacts(tries=2, tried_at=_ENDED)),
-        ("open-check-waits", True, TriedFacts()),
-        ("open-check-due", False, None),
+        ("input-waits", True, TriedFacts()),
+        ("input-given-again", False, None),
+        ("open-check", False, None),
         ("input-restated", False, None),
         ("amounts-rules", False, None),
         ("build-rules", False, None),
@@ -991,22 +977,21 @@ _ENDED = _QUEUED + _SECOND
         ("refused", False, None),
     ],
 )
-def test_a_rebuild_with_nothing_of_its_own_to_state_ends_with_the_stored_version(
+def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck(
     monkeypatch, state, ends, tried
 ):
     """The top of two calculations, once its inputs were taken. The one under it is stuck where the
     base states a caution that its rebuild did not state."""
-    base = _cautioned(_PARTIAL) if state.startswith("input-stuck") else _cautioned()
+    base = _cautioned() if state == "input-given-again" else _cautioned(_PARTIAL)
     middle = _over(_cautioned())
+    failed = _QUEUED - _SECOND if state == "input-waits" else _QUEUED
+    middle["build"]["cautions_tried"] = TriedFacts(tries=1, tried_at=failed).document
     top = _over(_cautioned(), middle)
     build = top["build"]
     match state:
-        case "sound-after-tries" | "input-stuck-again":
+        case "input-stuck-again":
             build["cautions_tried"] = _FAILED.document
-        case "open-check-waits":
-            failed = AmountsCheck(rules=_TODAY, tries=1, tried_at=_QUEUED - _SECOND)
-            build["check"] = failed.stated.document
-        case "open-check-due":
+        case "open-check":
             build["check"] = CheckFacts(rules=_TODAY, tries=1).document
         case "input-restated":
             build["input_cautions"] = {"cv_1": "the digest of other cautions"}
@@ -1017,8 +1002,6 @@ def test_a_rebuild_with_nothing_of_its_own_to_state_ends_with_the_stored_version
         case "declared-tables":
             build["declared"] = "the digest of other tables"
     rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)
-    # Route 8 records the head as kept once it has queued the rebuild.
-    _judged_with(monkeypatch, head_kept_at=_QUEUED)
     release = None if state == "no-release" else "release"
     rows["cv_2"] = replace(rows["cv_2"], release=release)
     if state == "expired":
@@ -1049,36 +1032,6 @@ def test_a_rebuild_with_nothing_of_its_own_to_state_ends_with_the_stored_version
         assert rows["cv_2"].facts == before
     else:
         assert BuildFacts.model_validate(rows["cv_2"].facts["build"]).cautions_tried == tried
-
-
-@pytest.mark.parametrize("lost", ["expired", "gone"])
-@pytest.mark.parametrize("code", ["version_expired", "version_unknown", "version_withdrawn"])
-def test_a_rebuild_that_lost_an_input_is_due_again_once_the_input_can_be_read(
-    monkeypatch, code, lost
-):
-    """An operator can lift the withdrawal of an input, so that failure is tried again."""
-    stored = _over(_cautioned())
-    rows = _rows_of_a_job(monkeypatch, _cautioned(_PARTIAL), stored, now=lambda: _READ)
-    record_unmade_check(
-        cast(Any, None),
-        "cv_1",
-        retryable=False,
-        began=_READ,
-        problem={"code": code, "action": "fix"},
-    )
-    base = rows["cv_0"]
-    if lost == "expired":
-        rows["cv_0"] = replace(base, expires_at=_READ)
-    else:
-        # The other input states the caution.
-        rows["cv_1"] = replace(rows["cv_1"], inputs={"a": "cv_0", "b": "cv_gone"})
-
-    given_up = code != "version_withdrawn"
-    due = None if given_up else StaleReason.INPUT_RESTATED
-    assert _restating("cv_1", after=30 * _DAY) is due
-    rows["cv_0"], rows["cv_gone"] = base, _version("cv_gone")
-    assert _restating("cv_1", after=_RETRY - _SECOND) is None
-    assert _restating("cv_1", after=_RETRY) is StaleReason.INPUT_RESTATED
 
 
 def test_the_heads_of_tried_versions_that_inputs_are_fixed_to_are_read_with_the_others(monkeypatch):

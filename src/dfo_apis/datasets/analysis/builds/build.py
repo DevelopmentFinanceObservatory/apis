@@ -204,7 +204,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.stores.database.withheld_rows import RowsChecked
+from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.series_relations import SeriesDefinition
@@ -222,6 +222,29 @@ def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None
         return None
     definition = json.loads(stored.identity_bytes)
     return definition if "steps" in definition else None
+
+
+def named_row(
+    versions: Mapping[str, InputVersion],
+    *,
+    read_at: datetime,
+    stored_inputs: StoredInputs,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> tuple[WithheldRows | None, RowsChecked]:
+    """A row that an operator named and that lies under the input `versions`, for which a build that
+    began reading at `read_at` is refused (`withheld_inputs.refused_input`), with what the build
+    compared."""
+    with services.store.transaction() as tx:
+        named = withheld_rows.refusing(tx, read_at=read_at)
+    bases = [
+        v2_base(each)
+        for version_id in sorted({version.version_id for version in versions.values()})
+        for each in stored_inputs.under(version_id)
+        if not each.inputs
+    ]
+    rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
+    return rows, checked_rows(named, [base.variables for base in bases])
 
 
 def build_derived(
@@ -257,18 +280,12 @@ def build_derived(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     stored_inputs.read(version.version_id for version in versions.values())
-    with services.store.transaction() as tx:
-        named = withheld_rows.refusing(tx, read_at=read_at)
-    bases = [
-        v2_base(each)
-        for version_id in sorted({version.version_id for version in versions.values()})
-        for each in stored_inputs.under(version_id)
-        if not each.inputs
-    ]
     lines = stored_inputs.lines(versions)
     if stored_fault is None:
         refuse_added_wholes(definition, lines=lines)
-    rows = refused_input(bases, named, reads=services.reads, index=deps.code_index)
+    rows, checked = named_row(
+        versions, read_at=read_at, stored_inputs=stored_inputs, deps=deps, services=services
+    )
     if rows is not None:
         if progress is not None:
             progress.stop()
@@ -334,7 +351,7 @@ def build_derived(
         progress=progress,
         release=release,
         read_at=read_at,
-        rows_checked=checked_rows(named, [base.variables for base in bases]),
+        rows_checked=checked,
     )
     request = derived_request(
         definition,

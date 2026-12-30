@@ -165,11 +165,11 @@ from dfo_apis.datasets.serving.builds.staleness import (
     StaleReason,
     VersionReads,
     dataset_stale_reason,
+    held_by_one_under,
     lacks_only_newer_data,
     release_moved,
     serves_excluded_head,
-    stands_as_stated,
-    unstated_under,
+    tried_under,
 )
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck, tried_again
@@ -197,7 +197,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Statement, TriedFacts, bound_facts
+from dfo_apis.stores.database.stored_facts import Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -1064,14 +1064,13 @@ def _write_version(
 
 def finish_as_stored(store: DatasetStore, *, job: Job, version_id: str) -> Publication | None:
     """Complete `job`, the rebuild of the stored calculation `version_id` whose inputs were taken,
-    with the row as it stands, where a build would state nothing else
-    (`staleness.stands_as_stated`). `None` where the version is to be computed: that does not hold,
-    the row is gone, has expired or is one no release built, or the version is withdrawn or refused.
-    The caller checks that no file of it is missing
-    (`keeping.lost_files`).
+    with the row as it stands, where a version under it holds it (`staleness.held_by_one_under`).
+    `None` where the version is to be computed: that does not hold, the row is gone, has expired or
+    is one no release built, or the version is withdrawn or refused. The caller checks that no file
+    of it is missing (`keeping.lost_files`), and no row an operator named is under it.
 
-    A version under it that is still to be stated again makes this a try of its cautions
-    (`amounts_check`), so it waits before the next one. Otherwise its tries end."""
+    Where a rebuild of a version under it failed since `job` was queued, this one counts as a try of
+    the cautions too (`amounts_check`), and waits before the next."""
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
@@ -1083,20 +1082,16 @@ def finish_as_stored(store: DatasetStore, *, job: Job, version_id: str) -> Publi
         if row.release is None or (row.expires_at is not None and row.expires_at <= now):
             return None
         versions = VersionReads(tx, (row,))
-        if not stands_as_stated(row, versions=versions, now=now, queued=job.created_at):
+        if not held_by_one_under(row, versions=versions):
             return None
         inputs = row.inputs.values()
         if build_refusal(
             tx, job.dataset, version_id=version_id, inputs=inputs, read_at=job.claimed_at
         ):
             return None
-        statement = Statement.of(row.facts)
-        tried = (
-            tried_again(statement.cautions_tried, at=now, began=job.created_at)
-            if unstated_under(row, versions=versions)
-            else TriedFacts()
-        )
-        if tried != statement.cautions_tried:
+        if tried_under(row, versions=versions, since=job.created_at):
+            statement = Statement.of(row.facts)
+            tried = tried_again(statement.cautions_tried, at=now, began=job.created_at)
             v2_versions.restate(tx, row, replace(statement, cautions_tried=tried))
         head = versions.head(row.dataset_id)
         succeeded = complete_job(
@@ -1133,7 +1128,8 @@ def _settled_with(
 
     Where the inputs state other cautions than the stored version was made with, those that the
     build passed on take the place of the stored ones, but for those that say what one of the
-    version's own cautions here does. `built` has every one of them. The build can repeat one that
+    version's own cautions here does. `built` has each of them, but for those that the check of the
+    calculation itself covers. The build can repeat one that
     its open check would have ruled out, so no digest is recorded, and the version counts a try `at` the time, by
     which a later build corrects them (`amounts_check`)."""
     settled, now = Statement.of(stored), Statement.of(built)

@@ -302,10 +302,9 @@ def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monke
     # The batch, each level of inputs and the datasets, each in one read.
     assert sorted(reads) == ["heads", *["versions"] * len(rows)]
     reads.clear()
-    # The light rows again, a level of the inputs of the calculation at a time.
-    fixed_to = v2_jobs._checks_due([_LATEST, _OF_INPUT], store=cast(Any, _Store()))
-    assert (_LATEST in fixed_to) is due
-    assert reads == ["versions"] * (2 if kind == "under-restated" else 1)
+    # The light rows again, a level of inputs at a time.
+    assert v2_jobs._check_due(_LATEST, store=cast(Any, _Store())) is due
+    assert reads == ["versions"] * len(rows)
 
 
 @pytest.mark.parametrize("free", [0, 1])

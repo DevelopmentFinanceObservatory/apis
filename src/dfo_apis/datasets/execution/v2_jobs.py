@@ -73,7 +73,7 @@ rebuilt from its recorded window when it has expired; a withdrawn one fails the 
 `410` (`admission.job_withdrawal_problem`), and so does one withdrawn while the build reads it
 (`InputUnreadable`). A rebuild of an expired one that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. An unexpired input whose
-version is to be stated again (`_checks_due`), since its amounts are to be checked again for a double
+version is to be stated again (`_check_due`), since its amounts are to be checked again for a double
 count, an input of it states other cautions, or a version under it is to be stated again, is rebuilt
 by its id first, from its recorded inputs, which it takes by the same rule. That rebuild is a debt
 of the service: its job names no caller, no cost of the tree counts it, and an inline attempt runs
@@ -103,9 +103,9 @@ its slot. The input job's finish
 dispatches it (`dispatch.dispatch_waiters`), and its next attempt reads the input's outcome. The `recover` task's re-dispatch of a queued job stays the
 fallback. A failed input build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
 before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
-`growth` starts the named version recorded. Once it has taken the inputs, one of an unexpired version
-that has nothing of its own to state again ends with the version as it is stored, and computes
-nothing (`_ended_as_stored`).
+`growth` starts the named version recorded. Once it has taken the inputs, one
+that has nothing to state of its own version, while one under it could not be stated again, ends with
+the version as it is stored and computes nothing (`_ended_as_stored`).
 
 `tree_estimate` is the cost route 8 admits a build by, in rows and source requests: a base
 dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
@@ -157,7 +157,7 @@ from dfo_apis.datasets.admission.admission import (
     within_sync_budget,
 )
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
-from dfo_apis.datasets.analysis.builds.build import build_derived, derived_definition
+from dfo_apis.datasets.analysis.builds.build import build_derived, derived_definition, named_row
 from dfo_apis.datasets.analysis.builds.input_measures import dataset_measure
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.shared_series import SharedAmountsRefused, of_an_input
@@ -214,6 +214,7 @@ from dfo_apis.datasets.serving.builds.refused_reads import standing_refusal
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     VersionReads,
+    held_by_one_under,
     judge,
     restating_reason,
 )
@@ -1059,12 +1060,22 @@ def _derived_outcome(
         if problem is not None:
             job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
             return None
-    elif ended := _ended_as_stored(job, recorded, services=services, progress=progress):
-        return ended
 
     stored_inputs = StoredInputs(
         store=services.store, code_index=deps.code_index, definitions={job.dataset: definition}
     )
+    if recorded is not None:
+        ended = _ended_as_stored(
+            job,
+            recorded,
+            versions=versions,
+            stored_inputs=stored_inputs,
+            deps=deps,
+            services=services,
+            progress=progress,
+        )
+        if ended is not None:
+            return ended
 
     def build(stored_fault: AnalysisRefused | None = None) -> Publication:
         with phase("build"):
@@ -1143,15 +1154,29 @@ def _derived_outcome(
 
 
 def _ended_as_stored(
-    job: Job, recorded: v2_versions.Version, *, services: BuildServices, progress: JobProgress
+    job: Job,
+    recorded: v2_versions.Version,
+    *,
+    versions: Mapping[str, InputVersion],
+    stored_inputs: StoredInputs,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    progress: JobProgress,
 ) -> Publication | None:
-    """The end of `job`, a rebuild of `recorded` whose inputs were taken, with the version as it is
-    stored (`publication.finish_as_stored`), and `None` where the version is to be computed.
-
-    The rows and files tell why a rebuild was asked for, since one job serves every caller that asks
-    for the same version. One that expired, was withdrawn, was made under other rules or lost a file
-    is computed."""
+    """The end of `job`, a rebuild of `recorded` whose input `versions` were taken, with the version
+    as it is stored (`publication.finish_as_stored`), where one under it could not be stated again
+    and it has nothing to state itself. `None` where the version is to be computed, as one is that
+    lost a file or that a row an operator named refuses."""
+    with services.store.transaction() as tx:
+        if not held_by_one_under(recorded, versions=VersionReads(tx, (recorded,))):
+            return None
     if lost_files(services.store, services.reads, recorded.version_id) is not None:
+        return None
+    read_at = began_reading_at(services.store, job)
+    named, _ = named_row(
+        versions, read_at=read_at, stored_inputs=stored_inputs, deps=deps, services=services
+    )
+    if named is not None:
         return None
     # A write after the job has ended would find that another attempt took it.
     progress.stop()
@@ -1406,7 +1431,6 @@ def _recorded_versions(
     with services.store.transaction() as tx:
         rows = {name: v2_versions.get_version(tx, cv) for name, cv in recorded.inputs.items()}
     inputs = _estimated_inputs(definition, recorded)
-    due = _checks_due(recorded.inputs.values(), store=services.store)
     versions: dict[str, InputVersion] = {}
     for name, row in sorted(rows.items()):
         if row is None:
@@ -1415,7 +1439,6 @@ def _recorded_versions(
             versions[name] = _fixed_version(
                 name,
                 {**inputs[name], "dataset": row.dataset_id},
-                due=due,
                 job=job,
                 job_store=job_store,
                 deps=deps,
@@ -1443,8 +1466,6 @@ def input_versions(
     Raises:
         InputBuildFailed: An input's build failed, or a fixed input rebuilt to another `cv_`.
     """
-    fixed = [each["version"] for each in definition["inputs"].values() if not isinstance(each, str)]
-    due = _checks_due(fixed, store=services.store)
     versions: dict[str, InputVersion] = {}
     for name, value in sorted(definition["inputs"].items()):
         try:
@@ -1456,7 +1477,6 @@ def input_versions(
                 versions[name] = _fixed_version(
                     name,
                     value,
-                    due=due,
                     job=job,
                     job_store=job_store,
                     deps=deps,
@@ -1473,18 +1493,16 @@ def _expired(row: v2_versions.Version, *, now: datetime) -> bool:
     return row.expires_at is not None and row.expires_at <= now
 
 
-def _checks_due(version_ids: Collection[str], *, store: DatasetStore) -> set[str]:
-    """Those of `version_ids`, the versions that inputs of one calculation are fixed to, that are
-    stated again before the calculation reads them (`staleness.restating_reason`)."""
-    if not version_ids:
-        return set()
+def _check_due(version_id: str, *, store: DatasetStore) -> bool:
+    """Whether the version `version_id`, which an input is fixed to, is stated again before a
+    calculation reads it (`staleness.restating_reason`). Each input is asked at its turn, since the
+    rebuild of the one before can state again a version that both have under them."""
     with store.transaction() as tx:
         versions, now = VersionReads(tx, statements=True), v2_versions.database_now(tx)
-        return {
-            row.version_id
-            for row in versions.many({*version_ids})
-            if restating_reason(row, versions=versions, now=now) is not None
-        }
+        return any(
+            restating_reason(row, versions=versions, now=now) is not None
+            for row in versions.many({version_id})
+        )
 
 
 def _latest_to_read(
@@ -1561,7 +1579,6 @@ def _fixed_version(
     name: str,
     value: Mapping[str, Any],
     *,
-    due: set[str],
     job: Job,
     job_store: JobStore,
     deps: DefinitionDeps,
@@ -1569,7 +1586,7 @@ def _fixed_version(
     stop: InlineStop | None,
 ) -> InputVersion:
     """The version that the input `name` is fixed to by `value`, rebuilt first where it has expired
-    or is one of `due` (`_checks_due`). One that two inputs name leaves `due` with its rebuild."""
+    or is to be stated again (`_check_due`)."""
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
         if (problem := _input_refusal(tx, version_id, job=job)) is not None:
@@ -1588,8 +1605,7 @@ def _fixed_version(
         stop=stop,
     )
     if not expired:
-        check = version_id in due
-        due.discard(version_id)
+        check = _check_due(version_id, store=services.store)
         return _as_it_stands(row, check=check, build=build, store=services.store)
     rebuilt = build(mode=rebuild_mode(version_id), recorded=row)
     if rebuilt != version_id:

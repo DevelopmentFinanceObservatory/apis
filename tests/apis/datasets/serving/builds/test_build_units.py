@@ -595,7 +595,7 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     )
     monkeypatch.setattr(v2_jobs, "ceiling_problem", lambda _estimate: None)
     monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
-    monkeypatch.setattr(v2_jobs, "_checks_due", lambda *_, **__: set())
+    monkeypatch.setattr(v2_jobs, "_check_due", lambda *_, **__: False)
     monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
     job = SimpleNamespace(
