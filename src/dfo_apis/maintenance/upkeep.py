@@ -84,6 +84,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
+    failed_lately,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -423,7 +424,7 @@ def run_recover(
             )
     calculation_builds, calculation_builds_failed = step(
         step="build_calculations",
-        run=lambda: build_calculations(store, mapped.unbuilt, task_client=task_client),
+        run=lambda: build_calculations(store, mapped.awaited, task_client=task_client),
         fallback=(0, 0),
     )
     if jobs.failed_listings:
@@ -740,6 +741,7 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
                 datasets=store,
                 copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
                 check=check,
+                originals=check.originals,
             )
     finally:
         close_presentation_pool()
@@ -760,8 +762,8 @@ def map_components_command(
     `legacy_component_states_differently` line, and the mapped shares by what became of their
     arrangement, each that gave no layout on its own `legacy_component_without_layout` line. With
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
-    owner export included. A real run queues the first build of each dataset behind a
-    `calculation_unbuilt` id (`build_calculations`) and counts the builds on a
+    owner export included. A real run queues the build due of each dataset that a
+    live card on a calculation waits for (`build_calculations`) and counts the builds on a
     `legacy_calculation_builds` line."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
@@ -775,7 +777,7 @@ def map_components_command(
             copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
             cursor = after
             outcomes: list[Outcome] = []
-            unbuilt: set[str] = set()
+            awaited: set[str] = set()
             with LiveCardCheck(store) as check:
                 while True:
                     result = map_components(
@@ -783,12 +785,13 @@ def map_components_command(
                         datasets=store,
                         copies=copies,
                         check=check,
+                        originals=check.originals,
                         limit=limit,
                         after=cursor,
                         dry_run=dry_run,
                     )
                     outcomes.extend(result.outcomes)
-                    unbuilt |= result.unbuilt
+                    awaited |= result.awaited
                     for outcome in result.outcomes:
                         if outcome.code is not None:
                             emit(
@@ -833,15 +836,15 @@ def map_components_command(
                 stated_differences=stated_counts(outcomes),
                 layouts=layout_counts(outcomes),
             )
-            if unbuilt and not dry_run:
+            if awaited and not dry_run:
                 try:
                     with live_task_client() as task_client:
-                        builds, failed = build_calculations(store, unbuilt, task_client=task_client)
+                        builds, failed = build_calculations(store, awaited, task_client=task_client)
                 except DatasetsConfigError as exc:
                     emit(
                         "legacy_calculation_builds",
                         severity="WARNING",
-                        left=len(unbuilt),
+                        left=len(awaited),
                         error=failure_text(exc),
                     )
                 else:
@@ -854,18 +857,39 @@ def map_components_command(
     return run_over_artifacts("admin map-components", run)
 
 
+CALCULATION_RETRY = timedelta(hours=1)
+"""How long after a failed build of a dataset that live cards wait for the next one is queued."""
+
+
 def build_calculations(
-    store: DatasetStore, unbuilt: Collection[str], *, task_client: TaskClient
+    store: DatasetStore, awaited: Collection[str], *, task_client: TaskClient
 ) -> tuple[int, int]:
-    """Queue the first build of each dataset that a live card's proven calculation computes
-    (`Mapped.unbuilt`), as `enqueue_live_refresh` does, so that a later run maps the card. A dataset
-    a block refuses gets none."""
-    if not unbuilt:
+    """Queue the build that is due of each dataset that live cards on a proven calculation wait for
+    (`Mapped.awaited`), as `enqueue_live_refresh` does, so that a later run maps the card. That is
+    the first version, or the next one where the latest is stale, withdrawn or expired
+    (`staleness.judge`): the daily refresh reaches a dataset only once a live card follows it. A
+    dataset that a block refuses gets none, nor does one whose last build failed less than
+    `CALCULATION_RETRY` ago."""
+    if not awaited:
         return 0, 0
+    due: list[tuple[str, str]] = []
     with store.transaction() as tx:
-        blocked = refused_among(tx, set(unbuilt))
+        now, newest = v2_versions.database_now(tx), v2_versions.newest_activation(tx)
+        for dataset_id in sorted(set(awaited) - refused_among(tx, set(awaited))):
+            head = v2_versions.get_head(tx, dataset_id)
+            mode: str | None = "latest"
+            if head is not None and head.dataset.latest_version is not None:
+                mode = judge(tx, head, serving=None, now=now, newest=newest, by_content=False).due
+            if mode is not None and not failed_lately(
+                tx,
+                dataset=dataset_id,
+                mode=mode,
+                build_rule=V2_BUILD_RULE,
+                within=CALCULATION_RETRY,
+            ):
+                due.append((dataset_id, mode))
     return enqueue_live_refresh(
-        [(dataset_id, "latest") for dataset_id in sorted(set(unbuilt) - blocked)],
+        due,
         jobs=LiveJobStore(store=store),
         task_client=task_client,
         refusal_event="datasets_calculation_builds_left",
