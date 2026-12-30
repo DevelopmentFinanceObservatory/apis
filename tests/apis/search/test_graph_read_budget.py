@@ -88,7 +88,6 @@ def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_lay
             answer, done = _buffered(cache)
             assert answer == clean
             assert not done.degraded_leg and not done.timed_out
-            assert not done.warnings
     assert read.await_count == 2
     assert cache.stats().entries == 0
 

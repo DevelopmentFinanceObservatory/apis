@@ -1,7 +1,5 @@
-"""Fan-out: the N-variable streaming fan-out engine. Queues each variable
-leg's region events under a semaphore and a soft deadline, interleaving them
-as they arrive across the pipeline's queue, plus the deadline-bounded entity
-pre-resolution that runs ahead of the per-variable fan-out.
+"""Run one leg per part of a request, each a variable's resolution, under a semaphore and a
+soft deadline, after the deadline-bounded entity pre-resolution that runs ahead of them.
 """
 
 from __future__ import annotations
@@ -10,8 +8,8 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import AsyncGenerator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.binding.binders.base import Binder
@@ -37,7 +35,6 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import (
     await_bounded,
-    cancel_trailing_tasks,
     gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
@@ -66,10 +63,7 @@ from search.engine.entry.interpreted import (
     finished_region,
 )
 from search.engine.envelope import now_ms
-from search.engine.events import Event, HeldEvents
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
     RegionResult,
     empty_scope_result,
@@ -103,36 +97,12 @@ class LegReading:
 
 
 @dataclass(frozen=True, slots=True)
-class _RegionDone:
-    """Terminal marker: one variable leg finished with a RegionResult."""
+class FanOutResult:
+    """What a request's legs answered: one region per part in posted order, a part the soft
+    deadline cut answering `timed_out`, and whether the deadline cut any (`timed_out`)."""
 
-    index: int
-    region: RegionResult
-
-
-@dataclass(frozen=True, slots=True)
-class _TaskFailed:
-    """Terminal marker: one variable leg raised (infra error, or any error on N=1)."""
-
-    index: int
-    exc: BaseException
-
-
-@dataclass
-class _FanOutResult:
-    """Out-parameter for the async generator's final state.
-
-    The generator assigns these fields only on normal completion. `regions`
-    contains one result per input leg, including deadline backfills, which `timed_out`
-    reports. The generator cancels trailing tasks if it exits abnormally.
-    """
-
-    regions: list[RegionResult] = field(default_factory=list)
-    timed_out: bool = False
-    # Unreleased events (`HeldEvents.withheld`) from completed or cancelled legs, in leg
-    # order and then event order. The door sends all of them for a resolution and only
-    # `step` events for a catalogue answer.
-    withheld: list[Event] = field(default_factory=list)
+    regions: list[RegionResult]
+    timed_out: bool
 
 
 def _bind_phrases(
@@ -155,8 +125,8 @@ def _bind_phrases(
 class FanOutDeps:
     """The clients and caches every leg of a request reads through: the graph, entity
     resolver and admission, the model client and binder, the SDMX client, the request's
-    coverage snapshot, and the optional materialisation readers, rate tables, population
-    memo and place-options pool (`EngineOptions`)."""
+    coverage snapshot, and the optional materialisation readers and rate tables
+    (`EngineOptions`)."""
 
     identity_version: IdentityVersion
     graph: EngineGraphClient
@@ -169,8 +139,6 @@ class FanOutDeps:
     materialise_graph: GraphReader | None = None
     materialise_sdmx: MaterialiseSdmxClient | None = None
     rate_cache: RateTableCache | None = None
-    population_memo: OptionsPopulationMemo | None = None
-    place_options_pool: PlaceOptionsPool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,9 +160,7 @@ class RunPolicy:
     max_candidates: int | None = None
     pac: bool = False
     include_option_coverage: bool = False
-    stream_slot_options: bool = False
     include_observations: bool = False
-    stream_observations: bool = False
 
 
 def _leg_reading(part: InterpretedPart) -> LegReading:
@@ -240,7 +206,7 @@ def _unanswered_leg(
     )
 
 
-async def _stream_one_variable(
+async def _run_one_variable(
     part: InterpretedPart,
     i: int,
     *,
@@ -248,14 +214,10 @@ async def _stream_one_variable(
     deps: FanOutDeps,
     policy: RunPolicy,
     pre_resolved: dict[str, Resolution] | None,
-    queue: asyncio.Queue[Event | _RegionDone | _TaskFailed],
-    landed: list[RegionResult],
     sem: asyncio.Semaphore | None,
     phase: LegPhase,
-    hold: HeldEvents | None = None,
-) -> None:
-    """Run the leg of `part`, the request's part `i`, queue its events, then send one
-    terminal marker.
+) -> RegionResult:
+    """Run the leg of `part`, the request's part `i`, to its final region.
 
     Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`,
     and without it any error fails the response. `EngineInfraError` and the conversion-table
@@ -279,16 +241,9 @@ async def _stream_one_variable(
     (`asked_open_axes`); place binding drops an axis a place binds, and the part warns for
     each axis the answer drops, including each a whole population asked member by member
     opens (`RegionResult.listed_axes`, `with_dropped_open_roles`). A part that asks for donors
-    or creditors alone of a series that marks none refuses there, before any leg's sentence is
-    sent (`sentence_events.answer_events`). `pre_resolved` are the
-    leg's resolved entities, pins included. The final region is appended to `landed`
-    before its terminal marker is queued. `phase` records the step the leg is in
-    (`dfo_apis.search.runtime.budgets.leg_phase`). `hold` buffers the leg's first `frame`
-    or `shape` event and all events that follow (`HeldEvents`), released before the
-    completion marker if the final region has a matching measure and an elected measure
-    appears in its wording (`RegionResult.no_measure_matched`,
-    `RegionResult.elected_measure_unnamed`); otherwise the fan-out collects the unreleased
-    events by leg index, including from legs cancelled at the deadline.
+    or creditors alone of a series that marks none refuses there. `pre_resolved` are the
+    leg's resolved entities, pins included. `phase` records the step the leg is in
+    (`dfo_apis.search.runtime.budgets.leg_phase`).
     """
     track_leg_phase(phase)
     v = part.variable_text
@@ -323,11 +278,6 @@ async def _stream_one_variable(
         )
         variable_text = recall_text(texts(reading)[0], coded)
         return without_scope_phrases(variable_text, scope_intake) or variable_text
-
-    async def to_queue(event: Event) -> None:
-        await queue.put(event)
-
-    emit = hold.emit if hold is not None else to_queue
 
     async def _run(reading: LegReading) -> RegionResult:
         scope = reading.source_scope
@@ -379,7 +329,6 @@ async def _stream_one_variable(
             entity_surfaces=dict(part.entity_surfaces),
             entity_words=dict(part.entity_words),
             variable_index=i,
-            emit=emit,
             coverage=deps.coverage,
             door=request.door,
             scope_intake=scope_intake,
@@ -389,14 +338,10 @@ async def _stream_one_variable(
             options=EngineOptions(
                 deadline=policy.deadline,
                 include_option_coverage=policy.include_option_coverage,
-                stream_slot_options=policy.stream_slot_options,
                 include_observations=policy.include_observations,
-                stream_observations=policy.stream_observations,
                 materialise_graph=deps.materialise_graph,
                 materialise_sdmx=deps.materialise_sdmx,
                 rate_cache=deps.rate_cache,
-                population_memo=deps.population_memo,
-                place_options_pool=deps.place_options_pool,
             ),
         )
 
@@ -412,13 +357,11 @@ async def _stream_one_variable(
         # A required read has no truthful fallback, even in a multi-part answer.
         if graph_read_cut(exc):
             note_lost_read("required graph read", exc)
-            await queue.put(_TaskFailed(index=i, exc=GraphDeadlineFailure.from_cut(exc)))
-            return
+            raise GraphDeadlineFailure.from_cut(exc) from exc
         # Infrastructure and conversion-table failures refuse the request. A placeholder
         # no_data would read as real missing data.
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not policy.degrade_on_error:
-            await queue.put(_TaskFailed(index=i, exc=exc))
-            return
+            raise
         region = _unanswered_leg(part, i, reason="variable_not_resolved", degraded=True)
     else:
         answered = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
@@ -431,16 +374,7 @@ async def _stream_one_variable(
             by_giver=part.by_giver,
             by_receiver=part.by_receiver,
         )
-        if region.unmarked_givers is not None:
-            await cancel_trailing_tasks([answered])
-    region = finished_region(region, part, request=request, max_candidates=policy.max_candidates)
-    # Release the buffered events ahead of the marker when the final region's words name
-    # what it elected, so the request cannot answer as a catalogue on this part's account.
-    if hold is not None and not (region.no_measure_matched or region.elected_measure_unnamed):
-        await hold.release()
-    # Ownership attaches the instant `region` is final, ahead of the marker.
-    landed.append(region)
-    await queue.put(_RegionDone(index=i, region=region))
+    return finished_region(region, part, request=request, max_candidates=policy.max_candidates)
 
 
 def _served_qualifiers(
@@ -476,69 +410,22 @@ def _measure_words(
     return variable if code is None else without_code_words(variable, code.code)
 
 
-@dataclass(slots=True)
-class _FanOutProgress:
-    """Mutable fold state `run_parts`'s queue-draining loop
-    threads through `_handle_fanout_item`: which leg indices have landed so
-    far and the first hard failure any leg raised.
-    """
-
-    results: dict[int, RegionResult]
-    n_pending: int
-    first_failure: BaseException | None = None
-
-
-def _handle_fanout_item(
-    progress: _FanOutProgress, item: Event | _RegionDone | _TaskFailed
-) -> Event | None:
-    """Fold one queue item into `progress`, or pass an Event through
-    unchanged. `_stream_one_variable` has already appended a `_RegionDone`'s
-    region to `landed`, so this fold feeds only the terminal
-    `out.regions` assembly at the end of `run_parts`.
-    """
-    if isinstance(item, _RegionDone):
-        progress.results[item.index] = item.region
-        progress.n_pending -= 1
-        return None
-    if isinstance(item, _TaskFailed):
-        if progress.first_failure is None:
-            progress.first_failure = item.exc
-        progress.n_pending -= 1
-        return None
-    return item
-
-
 async def run_parts(
-    request: InterpretedRequest,
-    *,
-    deps: FanOutDeps,
-    policy: RunPolicy,
-    out: _FanOutResult,
-) -> AsyncGenerator[Event]:
-    """Run one leg per part of `request` and yield each leg's events as they arrive.
+    request: InterpretedRequest, *, deps: FanOutDeps, policy: RunPolicy
+) -> FanOutResult:
+    """Run one leg per part of `request` side by side and return their regions.
 
-    The deadline and caller-initiated close cancel unfinished legs. Any
-    abnormal exit also cancels and awaits every trailing task owned by landed
-    regions. Cancellation runs in two passes so a pending cancellation during
-    the awaits cannot leave later handles running. Normal completion, including
-    a soft timeout, returns live handles through `out.regions`, one per part in posted
-    order, a part the deadline cut answering `timed_out`.
+    The deadline and a cancelled caller cancel unfinished legs and await them. When a leg
+    fails, the others finish first and the earliest failure is raised.
 
     Each leg reads its part whole (`InterpretedPart`) and the request's door, query text
-    and unclaimed stretches, and its region is finished with its part before it lands
+    and unclaimed stretches, and its region is finished with its part
     (`interpreted.finished_region`): its warnings, entity words and restatement. Under
     `policy.resolve_entities_first` the names every part leaves unpinned resolve in one
     batch first, timed in `request.timing` as ``resolve_entities``, and each leg starts
     from its part's resolutions and pins. Otherwise each leg starts from its pins only.
-    When a part has table words,
-    the request's text names sources and nothing else, and each leg withholds its `frame` and
-    `shape` events until its final region shows those words name its elected measure. Once
-    every leg has finished or been cancelled at the deadline, the unreleased events go into
-    `out.withheld` (`_stream_one_variable`).
     """
     parts = request.parts
-    queue: asyncio.Queue = asyncio.Queue()
-    landed: list[RegionResult] = []
     # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
     # not one built here: dataset_resubmit.handle's identity/candidate
     # promotes draw from the SAME instance, so a mixed request's two tracks
@@ -548,12 +435,6 @@ async def run_parts(
     # this fan-out unbounded.
     sem = bounded_semaphore() if policy.use_semaphore else None
     phases = [LegPhase() for _ in parts]
-    # Keep each leg's buffered events by index so they can be collected after cancellation.
-    holds = (
-        {i: HeldEvents(queue.put) for i in range(len(parts))}
-        if any(part.table_words is not None for part in parts)
-        else {}
-    )
     resolved: list[dict[str, Resolution] | None]
     if policy.resolve_entities_first:
         t0 = now_ms()
@@ -563,93 +444,76 @@ async def run_parts(
         request.timing["resolve_entities"] = now_ms() - t0
     else:
         resolved = [dict(part.pins) or None for part in parts]
-    tasks = [
-        asyncio.create_task(
-            _stream_one_variable(
+    # Failures in the order the legs raised them.
+    failures: list[Exception] = []
+
+    async def leg(i: int, part: InterpretedPart) -> RegionResult:
+        try:
+            return await _run_one_variable(
                 part,
                 i,
                 request=request,
                 deps=deps,
                 policy=policy,
                 pre_resolved=resolved[i],
-                queue=queue,
-                landed=landed,
                 sem=sem,
                 phase=phases[i],
-                hold=holds.get(i),
             )
-        )
-        for i, part in enumerate(parts)
-    ]
+        except Exception as exc:
+            failures.append(exc)
+            raise
 
-    progress = _FanOutProgress(results={}, n_pending=len(tasks))
-    timed_out = False
-    deadline = policy.deadline
-
+    tasks = [asyncio.create_task(leg(i, part)) for i, part in enumerate(parts)]
+    timed_out = True
     try:
-        try:
-            while progress.n_pending > 0:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    timed_out = True
-                    break
-                try:
-                    item = await asyncio.wait_for(queue.get(), timeout=remaining)
-                except TimeoutError:
-                    timed_out = True
-                    break
-                ev = _handle_fanout_item(progress, item)
-                if ev is not None:
-                    yield ev
-
-            # The deadline fired with legs still pending: any leg that finished
-            # and enqueued its terminal marker in the instant the deadline fired
-            # must not be discarded because this generator was briefly slow
-            # (backpressure), so drain the queue before giving up.
-            while progress.n_pending > 0 and not queue.empty():
-                ev = _handle_fanout_item(progress, queue.get_nowait())
-                if ev is not None:
-                    yield ev
-            if timed_out:
-                _log_unfinished_legs(tasks, phases)
-        finally:
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-
-        if progress.first_failure is not None:
-            # Every leg finishes (or is cancelled above) before this fails loud,
-            # matching `asyncio.gather(return_exceptions=True)`.
-            try:
-                raise progress.first_failure
-            finally:
-                # The failure's traceback refers to this frame, which would keep the legs'
-                # states until a garbage collection.
-                progress.first_failure = item = None
-    except BaseException:
-        # `out.regions` is never assigned on this path, so these handles
-        # reach no caller. Cancelling every task and awaiting them stay two
-        # loops: this exception can be, or be shadowed by, this generator's
-        # pending cancellation, and an interleaved cancel-then-await per
-        # region gives that cancellation its first landing point inside
-        # region 0's await, leaking every later region. `task.cancel()`
-        # awaits nothing, so every task is cancelled whatever happens to the
-        # awaits.
-        await cancel_trailing_tasks(landed)
-        raise
-
-    for i, part in enumerate(parts):
-        if i not in progress.results:
-            progress.results[i] = finished_region(
-                _unanswered_leg(part, i, reason="timed_out"),
-                part,
-                request=request,
-                max_candidates=policy.max_candidates,
+        if (remaining := policy.deadline - time.monotonic()) > 0:
+            await asyncio.wait(tasks, timeout=remaining)
+            # A loop blocked past the deadline can find every leg finished. What follows runs to
+            # the same deadline, so the answer is still a timed-out one.
+            timed_out = (
+                not all(task.done() for task in tasks) or time.monotonic() >= policy.deadline
             )
-    out.regions = [progress.results[i] for i in range(len(parts))]
-    out.withheld = [event for i in sorted(holds) for event in holds[i].withheld]
-    out.timed_out = timed_out
+        if timed_out:
+            _log_unfinished_legs(tasks, phases)
+        # What a leg does while it is cancelled below changes nothing: it was cut.
+        in_time = [task.done() for task in tasks]
+        raised = failures[:1]
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        answered = await asyncio.gather(*tasks, return_exceptions=True)
+        # A failed task keeps its error, whose traceback refers to the leg's states.
+        task = None
+        tasks.clear()
+
+    if raised:
+        try:
+            raise raised[0]
+        finally:
+            # The failure's traceback refers to this frame, which would keep the legs'
+            # states until a garbage collection.
+            raised.clear()
+            failures.clear()
+            answered.clear()
+    # Late failures keep tracebacks too.
+    failures.clear()
+    answered = [region if done else None for region, done in zip(answered, in_time, strict=True)]
+
+    # A leg cancelled from inside answers as one the deadline cut.
+    timed_out = timed_out or not all(isinstance(region, RegionResult) for region in answered)
+    regions = [
+        region
+        if isinstance(region, RegionResult)
+        else finished_region(
+            _unanswered_leg(part, i, reason="timed_out"),
+            part,
+            request=request,
+            max_candidates=policy.max_candidates,
+        )
+        for i, (part, region) in enumerate(zip(parts, answered, strict=True))
+    ]
+    return FanOutResult(regions=regions, timed_out=timed_out)
 
 
 def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhase]) -> None:

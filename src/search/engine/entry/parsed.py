@@ -27,7 +27,6 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
-    ResolveResponse,
     Scope,
     ScopeSource,
     StudioRoute,
@@ -90,7 +89,6 @@ from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import (
     await_bounded,
-    cancel_trailing_tasks,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
@@ -119,11 +117,9 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
-from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.dropped_phrases import (
     narrowing_words,
@@ -133,7 +129,7 @@ from search.engine.entry.interpreted import (
     InterpretedRequest,
     ReaderContext,
 )
-from search.engine.entry.multi import _stream_combined_regions
+from search.engine.entry.multi import combined_answer_events
 from search.engine.entry.operations import read_operations
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
@@ -164,30 +160,23 @@ from search.engine.entry.question_words import question_words
 from search.engine.entry.sector_words import compared_sectors
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
-    DoneEvent,
-    DoneTelemetry,
     Event,
     InterpretationEvent,
-    LateDepartures,
     ResponseEvent,
-    StepEvent,
 )
 from search.engine.fanout import (
     FanOutDeps,
+    FanOutResult,
     RunPolicy,
-    _FanOutResult,
     run_parts,
 )
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
     read_as_catalogue,
 )
-from search.engine.region.sentence_events import answer_events
 from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
@@ -1095,8 +1084,6 @@ async def handle(
     start_ms: int,
     params: EntryParams,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
     reader: ReaderContext | None = None,
 ) -> AsyncGenerator[Event]:
@@ -1120,8 +1107,6 @@ async def handle(
             start_ms=start_ms,
             params=params,
             rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
             scope=scope,
             reader=reader,
         )
@@ -1145,9 +1130,7 @@ def _run_policy(params: EntryParams, *, several: bool) -> RunPolicy:
         max_candidates=params.max_candidates,
         pac=params.pac,
         include_option_coverage=params.include_option_coverage,
-        stream_slot_options=params.stream_option_coverage,
         include_observations=params.include_observations,
-        stream_observations=params.stream_observations,
     )
 
 
@@ -1289,8 +1272,6 @@ async def _answer(
     start_ms: int,
     params: EntryParams,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
     reader: ReaderContext | None = None,
 ) -> AsyncGenerator[Event]:
@@ -1325,30 +1306,12 @@ async def _answer(
     parts = [p for _, p in parts_with_indices]
     exclusions, scope_intakes = query_reads(inp, parts)
 
-    def hit_events(cached: ResolveResponse) -> AsyncGenerator[Event]:
-        assert scope is not None
-        return scope.hit_events(
-            cached,
-            start_ms=start_ms,
-            place_options=replayed_place_options(
-                stream=params.stream_option_coverage,
-                graph=graph,
-                sdmx=sdmx,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                pool=place_options_pool,
-                coverage=params.coverage,
-                population_memo=population_memo,
-            ),
-        )
-
     # A client's post keys layer 2 on what it posts. A reader's request has layer 1 alone.
     if scope is not None and reader is None:
         cached = await scope.lookup_parsed_input(inp, stated_scopes=scope_intakes)
         if cached is not None:
-            async with aclosing(hit_events(cached)) as hit:
-                async for ev in hit:
-                    yield ev
+            for ev in scope.hit_events(cached):
+                yield ev
             return
 
     read = await read_request(
@@ -1392,115 +1355,12 @@ async def _answer(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
     )
-    if len(legs) == 1:
-        out = _FanOutResult()
-        async with aclosing(
-            run_parts(
-                request,
-                deps=deps,
-                policy=_run_policy(params, several=False),
-                out=out,
-            )
-        ) as events:
-            async for ev in events:
-                yield ev
-        if alone is not None and len(out.regions) == 1 and read_as_catalogue(out.regions):
-            if scope is not None:
-                scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
-            async with aclosing(
-                _catalogue_answer_events(
-                    inp,
-                    parts,
-                    request,
-                    out,
-                    query=reader.query if reader is not None else "",
-                    resolver=resolver,
-                    start_ms=start_ms,
-                    params=params,
-                    scope=scope,
-                )
-            ) as events:
-                async for ev in events:
-                    yield ev
-            return
-        for ev in out.withheld:
-            yield ev
-        (region,) = out.regions
-        if scope is not None:
-            scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
-        total_usage = sum_usage(_read_usage(params), region.llm_usage)
-        response = assemble_region(
-            region,
-            query="",
-            extra_warnings=_read_warnings(params),
-            start_ms=start_ms,
-            engine_build=build_commit(),
-            max_candidates=params.max_candidates,
-            include_observations=params.include_observations,
-            include_skills=params.include_skills,
-            skills_index=params.skills_index,
-            llm_usage=total_usage,
-            echo=echo,
-        )
-        response = await listed_sources(
-            response,
-            [region],
-            identity_version=params.identity_version,
-            coverage=params.coverage,
-            deadline=params.deadline,
-            timed_out=out.timed_out,
-        )
-        for event in answer_events(response):
-            yield event
-        slot_options_warnings: list[Warning] = []
-        late_departures: list[LateDepartures] = []
-        incomplete: list[str] = []
-        async with aclosing(
-            _stream_slot_options(
-                [region],
-                identity_version=params.identity_version,
-                deadline=params.deadline,
-                warnings_out=slot_options_warnings,
-                late_departures_out=late_departures,
-                incomplete_out=incomplete,
-                response=response,
-                answered=[region],
-                coverage=params.coverage,
-            )
-        ) as events:
-            async for ev in events:
-                yield ev
-        if scope is not None:
-            scope.note_health(trailing_incomplete=bool(incomplete))
-        yield DoneEvent(
-            elapsed_ms=now_ms() - start_ms,
-            timed_out=out.timed_out,
-            degraded_leg=any_degraded(out.regions),
-            trace_id=get_trace_id(),
-            telemetry=DoneTelemetry(llm_usage=total_usage),
-            warnings=slot_options_warnings,
-            late_departures=late_departures,
-        )
-        return
-
-    out = _FanOutResult()
-    async with aclosing(
-        run_parts(
-            request,
-            deps=deps,
-            policy=_run_policy(params, several=True),
-            out=out,
-        )
-    ) as events:
-        async for ev in events:
-            yield ev
-
-    if alone is not None and len(out.regions) == len(parts) and read_as_catalogue(out.regions):
-        if scope is not None:
-            scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
+    several = len(legs) > 1
+    out = await run_parts(request, deps=deps, policy=_run_policy(params, several=several))
+    if scope is not None:
+        scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
+    if alone is not None and read_as_catalogue(out.regions):
         async with aclosing(
             _catalogue_answer_events(
                 inp,
@@ -1517,11 +1377,37 @@ async def _answer(
             async for ev in events:
                 yield ev
         return
-    for ev in out.withheld:
-        yield ev
+    if not several:
+        (region,) = out.regions
+        response = assemble_region(
+            region,
+            query="",
+            extra_warnings=_read_warnings(params),
+            start_ms=start_ms,
+            engine_build=build_commit(),
+            max_candidates=params.max_candidates,
+            include_observations=params.include_observations,
+            include_skills=params.include_skills,
+            skills_index=params.skills_index,
+            llm_usage=sum_usage(_read_usage(params), region.llm_usage),
+            echo=echo,
+        )
+        response = await listed_sources(
+            response,
+            [region],
+            identity_version=params.identity_version,
+            coverage=params.coverage,
+            deadline=params.deadline,
+            timed_out=out.timed_out,
+        )
+        for ev in _terminal_events(
+            response, timed_out=out.timed_out, degraded_leg=any_degraded(out.regions)
+        ):
+            yield ev
+        return
 
     async with aclosing(
-        _stream_combined_regions(
+        combined_answer_events(
             out.regions,
             initial_llm_usage=_read_usage(params),
             query="",
@@ -1547,9 +1433,8 @@ async def _answer(
             scope=scope,
         )
     ) as events:
-        async for event in events:
-            yield event
-    return
+        async for ev in events:
+            yield ev
 
 
 def _scope_references(
@@ -1619,7 +1504,7 @@ async def _catalogue_answer_events(
     inp: ParsedInput,
     parts: Sequence[ParsedPart],
     request: InterpretedRequest,
-    out: _FanOutResult,
+    out: FanOutResult,
     *,
     query: str,
     resolver: EntityResolver,
@@ -1633,14 +1518,8 @@ async def _catalogue_answer_events(
     (`compile_part_sources`), the place its entities confirm, its legs' usage, health and
     step timings (`_recall_timing`).
 
-    Buffered `step` events go out ahead of the answer, in order; the other buffered events
-    describe measures absent from the answer and are dropped (`_FanOutResult.withheld`). The
-    answer reads the query beyond the parts, which it notes as read
+    The answer reads the query beyond the parts, which it notes as read
     (`degraded_reads.note_words_read`)."""
-    await cancel_trailing_tasks(out.regions)
-    for ev in out.withheld:
-        if isinstance(ev, StepEvent):
-            yield ev
     note_words_read(query)
     usage = None
     for region in out.regions:
@@ -1807,7 +1686,5 @@ async def _disposition_events(
             )
         case _:
             raise AssertionError(f"not a disposition kind: {inp.target_kind!r}")
-    for ev in _terminal_events(
-        response, start_ms=start_ms, timed_out=timed_out, degraded_leg=degraded
-    ):
+    for ev in _terminal_events(response, timed_out=timed_out, degraded_leg=degraded):
         yield ev

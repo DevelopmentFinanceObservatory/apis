@@ -87,10 +87,6 @@ def _default_ttl_for_stamp(stamp: GenerationStamp) -> float:
     return stamp.max_age_s
 
 
-class AlreadyInFlight(Exception):
-    """Raised when `join_inflight=False` and another caller owns the key."""
-
-
 class WaitTimeout(TimeoutError):
     """A sync caller's wait reached its deadline before the flight ended. The flight runs on.
     A `TimeoutError` the flight itself raises, including its expiry, reaches its waiters as that
@@ -214,13 +210,11 @@ class SingleFlightCache[K, V]:
         fetch: Callable[[float], V],
         *,
         deadline: float | None = None,
-        join_inflight: bool = True,
     ) -> V:
         """Return a cached value or fetch it once in a flight. `fetch` receives the flight's
         deadline. Every caller, starter or joiner alike, waits until the earlier of the flight
         deadline, which raises the flight's `TimeoutError`, and `deadline`, which raises
-        `WaitTimeout` without stopping the flight. With `join_inflight=False`, a live hit returns
-        and an unowned miss starts a flight. An owned miss raises `AlreadyInFlight` immediately.
+        `WaitTimeout` without stopping the flight.
         """
         if not self.enabled:
             return fetch(self._direct_deadline(deadline))
@@ -236,8 +230,6 @@ class SingleFlightCache[K, V]:
             self._start_sync_flight(
                 slot.flight, lambda _keys, flight_deadline: {key: fetch(flight_deadline)}
             )
-        elif not join_inflight:
-            raise AlreadyInFlight(key)
         return self._slot_result(slot, deadline=deadline)
 
     def get_or_fetch_many(

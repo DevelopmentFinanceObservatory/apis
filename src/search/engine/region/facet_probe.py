@@ -2,7 +2,7 @@
 
 `FacetPins` has the bindings a pin is refused against. `FacetProbe` adds the statistical variables, the
 role-to-entity map and the years the options read, and travels on `RegionResult` so a
-same-shape merge and a trailing relaunch judge the merged spec over the same inputs.
+same-shape merge judges the merged spec over the same inputs.
 """
 
 from __future__ import annotations

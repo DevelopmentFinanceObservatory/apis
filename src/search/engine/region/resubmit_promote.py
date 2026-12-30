@@ -50,8 +50,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from dfo_data_tools.materialise.reads.graph import GraphReader
-    from search.engine.options.population_memo import OptionsPopulationMemo
-    from search.engine.region.place_options import PlaceOptionsPool
 
 
 def _resolve_standard_promote(
@@ -61,16 +59,12 @@ def _resolve_standard_promote(
     identity_version: IdentityVersion,
     sdmx: EngineSdmxClient,
     include_option_coverage: bool = False,
-    stream_slot_options: bool = False,
     include_observations: bool = False,
-    stream_observations: bool = False,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     deadline: float | None = None,
     full_read_deadline: float | None = None,
     rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     coverage: CoverageSnapshot,
     composite: CompositeMint | None = None,
     preview_years: frozenset[int] | None = None,
@@ -105,14 +99,10 @@ def _resolve_standard_promote(
         sdmx=sdmx,
         deadline=deadline,
         include_option_coverage=include_option_coverage,
-        stream_slot_options=stream_slot_options,
         include_observations=include_observations,
-        stream_observations=stream_observations,
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
         coverage=coverage,
         composite=composite,
         preview_years=preview_years,

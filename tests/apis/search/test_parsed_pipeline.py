@@ -29,7 +29,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
-from search.engine.core import resolve_async, resolve_events
+from search.engine.core import resolve_async
 from search.engine.entry.parsed import (
     _dedupe_parts_with_indices,
     confirm_part_pins,
@@ -676,49 +676,6 @@ class TestUnitFacetNarrowsResponseMetadata:
         assert date_range is not None
         assert date_range.start == "2018"
         assert date_range.end == "2020"
-
-
-class TestUnitBoundSentenceEventSpecIdAgreement:
-    """Both sentence events and the final Spec share one id for a bound-unit request."""
-
-    @staticmethod
-    def _stream_unit_bound() -> tuple[list[str], str]:
-        async def _body() -> tuple[list[str], str]:
-            sentence_ids: list[str] = []
-            final_id = ""
-            materialise_graph, materialise_sdmx = materialise_double_from_obs(
-                _fertility_ken_usd_obs()
-            )
-            materialise_graph._arcs = _FERTILITY_MATERIALISE_ARCS
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=ParsedInput(parts=[fertility_kenya_part(unit_text="US dollars")])
-                ),
-                identity_version="spec1",
-                graph=_graph_with_usd_unit_on_fertility_kenya(),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(),
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=RateTableCache(),
-            ):
-                if ev.kind == "sentence":
-                    sentence_ids.append(ev.spec_id)
-                elif ev.kind == "response":
-                    final_id = ev.response.parts[0].spec.spec_id
-            return sentence_ids, final_id
-
-        return asyncio.run(_body())
-
-    def test_first_and_definite_sentence_events_agree_with_the_final_spec(self):
-        sentence_ids, final_id = self._stream_unit_bound()
-        assert sentence_ids, "expected at least one sentence event"
-        assert final_id, "expected a definite response carrying a Spec"
-        assert len(set(sentence_ids)) == 1, (
-            f"every sentence event for this unit-bound variable must carry one id, "
-            f"got {sentence_ids}"
-        )
-        assert sentence_ids[0] == final_id
 
 
 class TestSourceText:

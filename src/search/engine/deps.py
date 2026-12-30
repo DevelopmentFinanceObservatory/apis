@@ -2,8 +2,8 @@
 
 `search_deps` applies the same fallbacks to lifespan and test-provided values. Routes outside the
 Search surface, such as the `/v2` search group, read the same bundle through a `SearchDepsCell`.
-`pipeline_deps` and `refresh_generation` bind the bundle for one resolve run, for the v1 resolve
-route and for those routes alike.
+`pipeline_deps` and `refresh_generation` bind the bundle for one resolve run, for the Search
+surface and for those routes alike.
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from dfo_data_tools.platform.web.state import StateSlot
 from search.catalogue.service import SearchCatalogueService
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.withheld_figures import WithdrawnReader
 
 
@@ -50,7 +49,7 @@ class SearchDepsNotSet(EngineInfraError):
 class SearchDeps:
     """Optional dependencies are absent only where consumers define the outcome: observation
     previews fail open, the options and catalogue routes return 503, the resolver builds
-    `Admission` locally, and missing caches, pools or skills index disable optimisation or
+    `Admission` locally, and missing caches or skills index disable optimisation or
     enrichment.
     """
 
@@ -67,7 +66,6 @@ class SearchDeps:
     response_cache: ResponseCache | None
     options_response_cache: OptionsResponseCache | None
     population_memo: OptionsPopulationMemo | None
-    place_options_pool: PlaceOptionsPool | None
     search_catalogue: SearchCatalogueService | None
     # Bound around each request, so an answer naming one place breaks a facet tie on each
     # facet's places across the whole variable. None leaves the tie to the unit's name.
@@ -93,7 +91,6 @@ def search_deps(
     response_cache: ResponseCache | None = None,
     options_response_cache: OptionsResponseCache | None = None,
     population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
     search_catalogue: SearchCatalogueService | None = None,
     variable_breadth: VariableBreadthReader | None = None,
     withdrawn_datasets: WithdrawnReader | None = None,
@@ -120,7 +117,6 @@ def search_deps(
         response_cache=response_cache,
         options_response_cache=options_response_cache,
         population_memo=population_memo,
-        place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
         withdrawn_datasets=withdrawn_datasets,
@@ -143,8 +139,6 @@ class PipelineDeps(TypedDict):
     materialise_graph: GraphReader | None
     materialise_sdmx: MaterialiseSdmxClient | None
     rate_cache: RateTableCache | None
-    population_memo: OptionsPopulationMemo | None
-    place_options_pool: PlaceOptionsPool | None
     shared_skills_index: SharedSkillsIndex | None
     response_cache: ResponseCache | None
     generation: GenerationProvider
@@ -165,8 +159,6 @@ def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
         "materialise_graph": deps.materialise_graph,
         "materialise_sdmx": deps.materialise_sdmx,
         "rate_cache": deps.rate_cache,
-        "population_memo": deps.population_memo,
-        "place_options_pool": deps.place_options_pool,
         "shared_skills_index": deps.skills_index,
         "response_cache": None if uncached else deps.response_cache,
         "generation": deps.generation,

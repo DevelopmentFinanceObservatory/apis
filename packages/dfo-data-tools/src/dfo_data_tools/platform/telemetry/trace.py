@@ -1,4 +1,4 @@
-"""Request trace IDs shared by diagnostics, problem bodies, SSE `done` events, and logs.
+"""Request trace IDs shared by diagnostics, problem bodies, and logs.
 
 Two `ContextVar`s include per-request IDs from app middleware to exception
 handlers, response helpers, and log records: the platform's minted trace

@@ -56,8 +56,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_caps
 from search.engine.core import ResolveRecord
-from search.engine.enrichment import _stream_slot_options
-from search.engine.events import ResponseEvent, SlotOptionsEvent
+from search.engine.events import ResponseEvent
 from search.engine.region.pipeline import (
     resolve_variable,
 )
@@ -199,7 +198,6 @@ def _resolve(
     materialise_sdmx=None,
     include_observations: bool = False,
     include_option_coverage: bool = False,
-    stream_slot_options: bool = False,
     date_request: DateRequest | None = None,
     deadline: float | None = None,
 ) -> Coroutine[Any, Any, RegionResult]:
@@ -226,7 +224,6 @@ def _resolve(
             materialise_sdmx=materialise_sdmx,
             include_observations=include_observations,
             include_option_coverage=include_option_coverage,
-            stream_slot_options=stream_slot_options,
             deadline=deadline,
         ),
     )
@@ -1650,13 +1647,11 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
 
 
 @pytest.mark.parametrize("fell_back", [False, True])
-@pytest.mark.parametrize("store", ["response", "bundle"])
 def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
-    store: str, fell_back: bool
+    fell_back: bool,
 ) -> None:
     """A member whose place read timed out and whose one place is a city has no row, so the
-    answer does not name it. A later request can, so neither the response cache nor the event
-    bundle keeps anything."""
+    answer does not name it. A later request can, so the response cache keeps nothing."""
     city = "wikidataId/Q64"
     cache = ResponseCache()
     request = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)]))
@@ -1664,7 +1659,6 @@ def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
     events = offline_events(
         request,
         llm=FixedBindLLM(),
-        stream_slot_options=store == "bundle",
         response_cache=cache,
         **_two_members(city, fell_back=fell_back),
     )
@@ -1675,26 +1669,11 @@ def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
     assert (not cache.stats().entries) is fell_back
 
 
-async def _menus(resolving: Coroutine[Any, Any, RegionResult], *, streamed: bool) -> list:
-    """The slot menus of an answer, or the events that stream them after it."""
+async def _menus(resolving: Coroutine[Any, Any, RegionResult]) -> list:
+    """The slot menus of an answer."""
     async with scoped_concurrency():
         result = await resolving
-        if not streamed:
-            return [menu for spec in result.specs for menu in spec.resolved.slot_options]
-        return [
-            event
-            async for event in _stream_slot_options(
-                [result],
-                identity_version="spec1",
-                deadline=time.monotonic() + 30,
-                warnings_out=[],
-                late_departures_out=[],
-                incomplete_out=[],
-                response=None,
-                answered=(),
-            )
-            if isinstance(event, SlotOptionsEvent)
-        ]
+        return [menu for spec in result.specs for menu in spec.resolved.slot_options]
 
 
 def _open_gender_clients(*stat_vars: str) -> dict[str, Any]:
@@ -1730,7 +1709,7 @@ def _open_gender_clients(*stat_vars: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("fell_back", [False, True])
-@pytest.mark.parametrize("door", ["counted", "probed", "streamed", "candidates", "resubmitted"])
+@pytest.mark.parametrize("door", ["counted", "probed", "candidates", "resubmitted"])
 def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     monkeypatch, door: str, fell_back: bool
 ) -> None:
@@ -1746,7 +1725,6 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     resolving = _resolve(
         llm=_CandidatesBindLLM() if door == "candidates" else OpenSlotsBindLLM("gender"),
         include_option_coverage=door in ("probed", "candidates"),
-        stream_slot_options=door == "streamed",
         **clients,
     )
     if door == "resubmitted":
@@ -1760,7 +1738,7 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
             options=EngineOptions(materialise_graph=member_graph, include_option_coverage=True),
         ).spec.resolved.slot_options
     else:
-        menus = asyncio.run(_menus(resolving, streamed=door == "streamed"))
+        menus = asyncio.run(_menus(resolving))
 
     options = [option for menu in menus for option in menu.options]
     assert {option.value.ref.ref for option in options} >= {"Male", "Female"}

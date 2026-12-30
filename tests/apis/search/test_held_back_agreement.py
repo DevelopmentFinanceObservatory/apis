@@ -55,7 +55,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.composite_answer import (
     ComponentReads,
-    CompositeRelaunch,
+    CompositePreview,
     settled_composite,
 )
 from search.engine.region.result import RegionResult
@@ -451,11 +451,9 @@ def _composite_sdmx(rows: list[_CompositeRow], request: httpx.Request) -> httpx.
 def _composite_searched(
     identity: dict, coverage: FakeCoverageService, *, path: str
 ) -> list[_Stated]:
-    """The runs Search's composite answer states on `path` ("plain", "streamed" or
-    "embedded") once its components' read plans settle (`composite_answer.settled_composite`):
+    """The runs Search's composite answer states on `path` ("plain" or "embedded") once its components' read plans settle (`composite_answer.settled_composite`):
     each component resolved as a request reading no preview resolves it, over a graph holding
-    every member and both places. A streamed answer states them as its `response` event
-    carries it, before its preview task runs."""
+    every member and both places."""
     facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     mint = CompositeMint(
         identity=BaseIdentity.model_validate(identity),
@@ -501,18 +499,17 @@ def _composite_searched(
         no_data_reason=None,
         warnings=(),
         timing_by_step={},
-        observations_relaunch=CompositeRelaunch(spec=answered, reads=reads, served=mint.served),
+        pending_preview=CompositePreview(spec=answered, reads=reads, served=mint.served),
     )
     settled = asyncio.run(
         settled_composite(
             region,
-            stream=path == "streamed",
             embed=path == "embedded",
             plans_semaphore=None,
             preview_semaphore=None,
         )
     )
-    assert (settled.observations_relaunch is not None) == (path == "streamed")
+    assert settled.pending_preview is None
     return [
         (h.kind, h.served, h.source, h.start_year, h.end_year)
         for h in settled.spec.resolved.coverage.held_back or []
