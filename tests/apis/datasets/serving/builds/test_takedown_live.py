@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
     TakedownRefused,
+    finish_search,
     reconcile_withdrawn,
     take_down,
 )
@@ -32,6 +33,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.manifests.stored_description import input_record
 from dfo_apis.datasets.versions.storage.matching_versions import Matches
 from dfo_apis.maintenance import takedown_command, takedown_reports, upkeep
+from dfo_apis.maintenance.takedown_command import OnUnread
 from dfo_apis.presentation.components.withdraw import TakedownImpact
 from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
@@ -161,7 +163,8 @@ def _copy_version(version_id: str, *, of: str = _BASE, inputs: str = "{}") -> No
 
 
 def _take_down(store, buckets, version_id: str = _BASE, **options):
-    return take_down(
+    """`take_down`, and the end of a search that found no other version."""
+    outcome = take_down(
         store,
         buckets,
         version_id=version_id,
@@ -169,6 +172,8 @@ def _take_down(store, buckets, version_id: str = _BASE, **options):
         withdrawn_by="ops",
         **options,
     )
+    finish_search(store, outcome)
+    return outcome
 
 
 def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_stale(
@@ -319,8 +324,21 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         serving: str = _COMMIT,
         components: bool = True,
         rows: Sequence[WithheldRows] = ROWS,
+        matches: int | str | None = None,
+        unread: str | OnUnread | None = None,
         **options: object,
     ) -> tuple[int, list[dict[str, object]]]:
+        """`matches`, a count, and `unread`, an action, stand for the approval of the list that a dry
+        run names now, when it has that many matches."""
+        if isinstance(matches, int) or isinstance(unread, str):
+            _, planned = run(buckets, version, replaced_by, dry_run=True, rows=rows, **options)
+            codes = next((each["approvals"] for each in planned if "approvals" in each), {})
+            if isinstance(matches, int):
+                code = codes.get("matches")
+                approves = code is not None and code.startswith(f"{matches}-")
+                matches = code if approves else f"{matches}-00000000"
+            if isinstance(unread, str):
+                unread = OnUnread(unread, codes.get("unread") or "1-00000000")
         current.clear()
         current.update(buckets)
         lines.clear()
@@ -345,6 +363,8 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             serving=serving,
             dry_run=dry_run,
             rows=rows,
+            matches=matches,
+            unread=unread,
             **options,
         )
         return status, list(lines)

@@ -19,10 +19,12 @@ other error of the bucket or the database is raised, since the search would not 
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime
+from threading import Lock
 from typing import Protocol, cast
 
 import pyarrow as pa
@@ -33,7 +35,7 @@ from dfo_apis.datasets.versions.storage.withheld_inputs import BaseVersion, stor
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import ops_proofs, v2_versions
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.withheld_rows import WithheldRows
@@ -50,6 +52,9 @@ FILE_BYTES = 32 * 1024 * 1024
 READERS = 4
 """How many files are read at once."""
 
+LARGE_FILE_BYTES = 8 * 1024 * 1024
+"""A v1 file is decoded whole, into many times its size, so one larger than this is read alone."""
+
 _IDS_PER_QUERY = 200
 
 
@@ -65,12 +70,14 @@ class Artifacts(Protocol):
 class Matches:
     """The versions with a withdrawn row, each with the first one it `found`, and those whose rows
     could not be read, each with why. `compared` is how many were read. `closed` are the v1 versions
-    revoked before that have one of the rows, or that could not be read."""
+    revoked before that have one of the rows, and `closed_unread` those revoked before whose rows
+    could not be read. Neither is public."""
 
     found: Mapping[VersionReference, WithheldRows]
     unread: Mapping[VersionReference, str]
     compared: int
-    closed: frozenset[VersionReference] = frozenset()
+    closed: frozenset[tuple[str, str]] = frozenset()
+    closed_unread: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
 
 class _Unread(Exception):
@@ -120,22 +127,26 @@ def find_matches(
 ) -> Matches:
     """The versions, none of `without`, that are neither withdrawn nor revoked and have one of
     `rows`. `index` tells which tables a declared dataset is made of (`composites.can_be_from`).
-    `shown` has each `cv_` that public content shows, with the ids that show it: an expired one is
-    read, and one with no record is `unread`. With `until`, when a block was lifted, a version that
-    was published or issued again since is left out, since its source was read after that."""
+    `shown` has each version that public content shows, with the ids that show it. An expired one is
+    read, and one with no record is `unread`. An analysis, an `ocv_`, stands for the versions it was
+    computed from. With `until`, when a block was lifted, a version whose source was read since, or
+    that was issued again since, is left out. One imported since has the time its old frame was
+    read, so it is compared."""
     skipped = set(without)
     reads = {tier: artifacts.named_objects(tier) for tier in Tier}
+
+    def wanted(each: _Stored) -> bool:
+        return each.reference not in skipped and bool(
+            of_sources(rows, source_refs_of(each.base.trace), index)
+        )
+
     with store.transaction() as tx:
+        shown = _with_inputs(tx, shown or {})
         stored = [
-            each
-            for each in (
-                *_v2_versions(tx, rows, shown or {}, until),
-                *_v1_versions(tx, rows, until),
-            )
-            if each.reference not in skipped
-            and of_sources(rows, source_refs_of(each.base.trace), index)
+            *filter(wanted, _v2_versions(tx, rows, shown, until)),
+            *filter(wanted, _v1_versions(tx, rows, until)),
         ]
-        lost = _without_record(tx, shown or {}) - {
+        lost = _without_record(tx, shown) - {
             each if isinstance(each, str) else each[1] for each in skipped
         }
 
@@ -154,15 +165,21 @@ def find_matches(
     with ThreadPoolExecutor(READERS) as readers:
         results = list(zip(stored, readers.map(compared, stored), strict=True))
     standing = [(each.reference, how) for each, how in results if not each.revoked]
+    revoked = [
+        (each.reference, how)
+        for each, how in results
+        if each.revoked and not isinstance(each.reference, str)
+    ]
     return Matches(
         found={each: how for each, how in standing if isinstance(how, WithheldRows)},
         unread={each: how for each, how in standing if isinstance(how, str)}
         | {
-            each: f"no record of it is stored, and {', '.join(sorted((shown or {})[each]))} shows it"
+            each: f"no record of it is stored, and {', '.join(sorted(shown[each]))} shows it"
             for each in sorted(lost)
         },
         compared=sum(not isinstance(how, str) for _, how in standing),
-        closed=frozenset(each.reference for each, how in results if each.revoked and how),
+        closed=frozenset(each for each, how in revoked if isinstance(how, WithheldRows)),
+        closed_unread={each: how for each, how in revoked if isinstance(how, str)},
     )
 
 
@@ -190,6 +207,9 @@ def unmatched(
     return [row for row in rows if not any(has(base, row) for base in bases)]
 
 
+_ONE_LARGE_FILE = Lock()
+
+
 def _v1_table(stored: _Stored, artifacts: Artifacts) -> pa.Table:
     """The rows of a v1 version, from the first of its files that a bucket still has."""
     why = _NO_FILE
@@ -197,11 +217,12 @@ def _v1_table(stored: _Stored, artifacts: Artifacts) -> pa.Table:
         if size > FILE_BYTES:
             why = f"its file has more than {FILE_BYTES // 1024**2} MiB"
             continue
-        try:
-            data = artifacts.get(artifact_digest=digest, tier=Tier(tier))
-        except (ArtifactNotFoundError, ArtifactIntegrityError):
-            continue
-        return stored_frame_table(data, media_type=media_type, digest=digest)
+        with _ONE_LARGE_FILE if size > LARGE_FILE_BYTES else nullcontext():
+            try:
+                data = artifacts.get(artifact_digest=digest, tier=Tier(tier))
+            except (ArtifactNotFoundError, ArtifactIntegrityError):
+                continue
+            return stored_frame_table(data, media_type=media_type, digest=digest)
     raise _Unread(why)
 
 
@@ -211,12 +232,12 @@ _NAMED_VARIABLES = "'$.resolved_stat_vars[*].ref'"
 def _may_have(trace: str, profile: str) -> str:
     """SQL for whether a version with the JSON `trace` and `profile` can have a row for one of a
     list of variables, its one parameter: the trace has one, or it does not list every variable
-    of the rows (`BaseVersion.variables`)."""
+    of the rows (`BaseVersion.variables`). A record with no trace lists none."""
     return (
-        f"(COALESCE({profile} ->> 'stat_vars_within_trace', '') <> 'true' "
+        f"COALESCE((COALESCE({profile} ->> 'stat_vars_within_trace', '') <> 'true' "
         f"OR NOT jsonb_path_exists({trace}, {_NAMED_VARIABLES}) "
         f"OR EXISTS (SELECT 1 FROM jsonb_path_query({trace}, {_NAMED_VARIABLES}) AS ref "
-        "WHERE ref #>> '{}' = ANY(%s)))"
+        "WHERE ref #>> '{}' = ANY(%s))), true)"
     )
 
 
@@ -225,6 +246,28 @@ def _forms(rows: Collection[WithheldRows]) -> list[str]:
     return [
         form for each in sorted({row.stat_var for row in rows}) for form in (each, f"dcid:{each}")
     ]
+
+
+def _with_inputs(
+    tx: Transaction, shown: Mapping[str, Collection[str]]
+) -> dict[str, Collection[str]]:
+    """`shown` with the versions that its analyses were computed from, at any depth, each with the
+    ids that show the analysis."""
+    analyses = sorted(each for each in shown if each.startswith("ocv_"))
+    if not analyses:
+        return dict(shown)
+    rows = tx.fetch_all(
+        "SELECT subject_id, content_version FROM datasets.version_record "
+        "WHERE content_version = ANY(%s) UNION SELECT subject_id, content_version "
+        "FROM datasets.frame_recipe WHERE content_version = ANY(%s)",
+        (analyses, analyses),
+    )
+    frames = {(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in rows}
+    found: dict[str, Collection[str]] = dict(shown)
+    for (_, analysis), roots in ops_proofs.recipe_roots_of(tx, frames).items():
+        for _, version in roots:
+            found[version] = {*found.get(version, ()), *shown[analysis]}
+    return found
 
 
 def _without_record(tx: Transaction, shown: Collection[str]) -> set[str]:
@@ -255,7 +298,8 @@ def _v2_versions(
     rows: Collection[WithheldRows],
     shown: Collection[str],
     until: datetime | None,
-) -> list[_Stored]:
+) -> Iterator[_Stored]:
+    """The rows of `_IDS_PER_QUERY` versions are read at a time, since a manifest can be large."""
     found = tx.fetch_all(
         "SELECT v.id FROM datasets.v2_version v WHERE "
         "(v.inputs = '{}'::jsonb OR EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i "
@@ -265,26 +309,22 @@ def _v2_versions(
         "AND (v.expires_at IS NULL OR v.expires_at > now() OR v.id = ANY(%s) OR EXISTS ("
         "SELECT 1 FROM datasets.v2_version d "
         "WHERE jsonb_path_query_array(d.inputs, '$.*') ? v.id)) "
-        f"AND NOT COALESCE(v.created_at >= %s::timestamptz OR {_issued_since('v.id')}, false) "
+        f"AND NOT COALESCE(v.read_at >= %s::timestamptz OR {_issued_since('v.id')}, false) "
         f"AND {_may_have("v.manifest -> 'trace'", "v.manifest -> 'output_profile'")} ORDER BY v.id",
         (sorted(shown), until, until, _forms(rows)),
     )
     ids = [cast(str, row["id"]) for row in found]
-    stored: list[_Stored] = []
     for start in range(0, len(ids), _IDS_PER_QUERY):
         versions = v2_versions.get_versions(tx, ids[start : start + _IDS_PER_QUERY])
-        stored += [
-            _Stored(each, v2_base(version), made=bool(version.inputs))
-            for each, version in versions.items()
-        ]
-    return stored
+        for each, version in versions.items():
+            yield _Stored(each, v2_base(version), made=bool(version.inputs))
 
 
 def _v1_versions(
     tx: Transaction, rows: Collection[WithheldRows], until: datetime | None
 ) -> list[_Stored]:
-    """A version that stands and that the map binds to a v2 one that is read is left out: the v2 one
-    has its rows, and closes it. An analysis is judged by what it was computed from when it is read
+    """A version that the map binds to a v2 one that is read is left out, a revoked one too: the v2
+    one has its rows, and closes it. An analysis is judged by what it was computed from when it is read
     (`ops_proofs.trace_frames`)."""
     found = tx.fetch_all(
         "SELECT * FROM (SELECT r.subject_id, r.content_version, r.trace, r.output_profile, "
@@ -302,11 +342,11 @@ def _v1_versions(
         "AND NOT EXISTS (SELECT 1 FROM datasets.version_record b "
         "WHERE b.subject_id = r.subject_id AND b.content_version = r.base_content_version) "
         f"AND {_may_have('r.trace', 'r.output_profile')}) r "
-        "WHERE (r.revoked OR NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map m "
+        "WHERE NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map m "
         "JOIN datasets.v2_version v ON v.id = m.new_version "
         "WHERE m.old_dataset = r.subject_id AND m.old_version = r.content_version "
         "AND (v.expires_at IS NULL OR v.expires_at > now()) "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id))) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)) "
         f"AND NOT COALESCE({_issued_since("r.subject_id || '@' || r.content_version")}, false) "
         "ORDER BY 1, 2",
         (CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE, FRAME1_MEDIA_TYPE, _forms(rows), until),

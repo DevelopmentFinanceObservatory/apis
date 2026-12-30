@@ -3,7 +3,7 @@ has one, and let their dataset build again (`datasets.serving.builds.takedown`).
 
 A takedown names a version that shows the numbers and, in `--rows`, the source rows behind them. It
 closes that version first, then searches the stored versions for the rows, and closes those it finds
-once the operator has given their count in `--matches`. An operator reads what the search found on
+once the operator has given the code of their list in `--matches`. An operator reads what the search found on
 `datasets_takedown_match` lines, with the shares that show it, before that.
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
@@ -29,11 +30,15 @@ from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
+    closing_with,
     content_version,
+    finish_search,
     lift_block,
     planned_matches,
     planned_takedown,
+    record_matches,
     take_down,
+    unrecorded,
     withdraw_matches,
 )
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
@@ -98,8 +103,41 @@ from dfo_data_tools.release.serving.service import Release, get_release_service
 
 ROW_FIELDS = ("variable", "nodes", "periods", "source")
 
-type OnUnread = Literal["withdraw", "leave"]
-"""What a takedown does with the versions whose rows cannot be compared."""
+_APPROVAL = re.compile(r"[1-9][0-9]*-[0-9a-f]{8}")
+
+
+def approval_of(names: Collection[str]) -> str:
+    """The code that approves the versions `names` and no other: their count, and a digest of them."""
+    digest = hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+    return f"{len(names)}-{digest[:8]}"
+
+
+def approval(value: str) -> str:
+    """A `--matches` value, as `approval_of` makes it."""
+    if _APPROVAL.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a code such as 3-1f2e3d4c: take it from the `command` of a dry run"
+        )
+    return value
+
+
+class OnUnread(NamedTuple):
+    """What a takedown does with the versions whose rows cannot be compared, for the list of them that
+    `approval` approves."""
+
+    action: Literal["withdraw", "leave"]
+    approval: str
+
+    def __str__(self) -> str:
+        return f"{self.action}:{self.approval}"
+
+
+def on_unread(value: str) -> OnUnread:
+    """An `--unread` value, `withdraw:CODE` or `leave:CODE`."""
+    action, _, code = value.partition(":")
+    if action not in ("withdraw", "leave"):
+        raise argparse.ArgumentTypeError(f"{value!r} is not withdraw:CODE or leave:CODE")
+    return OnUnread("withdraw" if action == "withdraw" else "leave", approval(code))
 
 
 def named_rows(value: str) -> WithheldRows:
@@ -199,8 +237,10 @@ class _RunImage:
 
 _NO_UNDO = (
     "no command brings a `cv_` version back by itself: after `admin lift-block DATASET --reissue "
-    "VERSION`, the next build that finds the same rows issues it again. Cards in shares "
-    "show it again then. A chart stays withdrawn when the takedown withdrew it, which it does with "
+    "VERSION`, the next build that finds the same rows issues it again. A lift frees some without "
+    "--reissue: what is made from the version, and each `cv_` closed for a row of it, unless all "
+    "their rows are the same. With --source-corrected the run frees those at once, and lists them in "
+    "`not_closed`. Cards in shares show a version again when it is issued again. A chart stays withdrawn when the takedown withdrew it, which it does with "
     "DFO_TAKEDOWN_COMPONENTS on"
 )
 
@@ -272,7 +312,8 @@ def lift_block_command(
     out. The failure line of a dataset with nothing to lift has these too, so the command can be
     run again after a build.
     The line is a `WARNING` when a build would make a version again that stays closed, or is still
-    refused, or when named rows stay in force. A release that cannot be read leaves `next_build`
+    refused, when named rows stay in force, or when a takedown it lifts has not finished with the
+    other versions that have its rows, which `search_unfinished` names. A release that cannot be read leaves `next_build`
     `not_known`, with the error in `release_unread`. A dataset with nothing to
     lift or free, or an id of `reissue` that no takedown of it keeps closed, writes one `datasets_maintenance_failed` line and exits 1."""
     fields: dict[str, object] = {}
@@ -328,7 +369,11 @@ def lift_block_command(
     emit(
         "datasets_block_lifted" if apply else "datasets_block_lift_planned",
         severity="WARNING"
-        if refused is not None or lifted.blocked_by or rows or made_again - set(lifted.freed)
+        if refused is not None
+        or lifted.blocked_by
+        or lifted.unfinished_searches
+        or rows
+        or made_again - set(lifted.freed)
         else "INFO",
         dataset=dataset,
         dry_run=not apply,
@@ -342,6 +387,16 @@ def lift_block_command(
         issued_again=lifted.issued_again,
         blocked_by=lifted.blocked_by,
         rows_still_withheld=rows,
+        search_unfinished=list(lifted.unfinished_searches),
+        **(
+            {
+                "search_unfinished_action": "other stored versions can still show the rows of these "
+                "takedowns, and a repeat after the lift closes none of them: finish each first with "
+                "its `admin takedown` command, which `recover` gives"
+            }
+            if lifted.unfinished_searches
+            else {}
+        ),
         **_figures_fields(lifted.figures),
         stays_closed={
             each: [f"{cause.why}: {cause.root}" for cause in causes]
@@ -445,8 +500,8 @@ def _inputs_fields(found: ops_proofs.ComputedFrom | None) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class _Run:
-    """What an operator gave a takedown of `version`. `matches` is the count of versions the search
-    may close, and `on_unread` what to do with those whose rows cannot be compared."""
+    """What an operator gave a takedown of `version`. `matches` approves the versions the search may
+    close (`approval_of`), and `on_unread` says what to do with those whose rows cannot be compared."""
 
     version: str
     reason: str
@@ -457,7 +512,7 @@ class _Run:
     source_corrected: bool
     again: bool
     accept_unnamed: int
-    matches: int | None
+    matches: str | None
     on_unread: OnUnread | None
     withdraw_live_slots: bool
     time_limit: int
@@ -480,7 +535,7 @@ class _Run:
             "again": self.again and version is None,
             "accept_unnamed": self.accept_unnamed,
             "matches": self.matches if version is None else None,
-            "unread": self.on_unread,
+            "unread": None if self.on_unread is None or version else str(self.on_unread),
             "withdraw_live_slots": self.withdraw_live_slots,
             "time_limit": None
             if self.time_limit == TAKEDOWN_TIME_LIMIT.total_seconds()
@@ -503,7 +558,7 @@ def takedown_command(
     source_corrected: bool = False,
     again: bool = False,
     accept_unnamed: int = 0,
-    matches: int | None = None,
+    matches: str | None = None,
     unread: OnUnread | None = None,
     withdraw_live_slots: bool = False,
     time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
@@ -515,8 +570,9 @@ def takedown_command(
     The first run for a version needs `rows`, and is refused when one of them matches no row of the
     version, as a mistyped id does. A repeat can leave them out, and gives others by naming them. The
     search names each version it found on a `datasets_takedown_match` line, and each it could not
-    compare on a `datasets_takedown_unread` one. It closes those it found when `matches` is their
-    count, and those it could not compare when `unread` is `withdraw`.
+    compare on a `datasets_takedown_unread` one. It closes those it found when `matches` is the code of
+    their list (`approval_of`), and those it could not compare when `unread` says so of theirs. One
+    that would close the replacement with it stays public, which its line says.
 
     With `dry_run` it writes nothing to a store and one `datasets_takedown_planned` line. A run
     writes one `datasets_version_taken_down` line, and `datasets_takedown_unfinished` after it when
@@ -566,12 +622,16 @@ def takedown_command(
         if analysis:
             return _refuse_analysis(store, run)
         artifacts = _live_artifacts(store, MaintenanceSettings())
+    except (ValidationError, EdgePurgeFailed, ValueError) as exc:
+        close_shared_pool()
+        return _refuse(version, failure_text(exc))
+    try:
         with contextlib.nullcontext() if release is None else bound_release(release):
             return _take_down(store, artifacts, run, dry_run=dry_run)
     except TakedownLockTimeout as exc:
         emit_lock_timeout(exc, task="takedown", version=version)
         return 1
-    except (TakedownRefused, ValidationError, EdgePurgeFailed, ValueError) as exc:
+    except TakedownRefused as exc:
         return _refuse(version, failure_text(exc))
     finally:
         close_shared_pool()
@@ -668,20 +728,45 @@ def _said_of_rows(bases: Iterable[BaseVersion]) -> str:
 
 class _Search(NamedTuple):
     """The versions a run may close for their rows, `closing`, among those the search `found`, and
-    what it leaves, with the steps for it."""
+    what it leaves, with the steps for it. `causes` are the v1 pairs revoked before that get this
+    takedown's cause too. `left_public` are those that would close the replacement with them.
+    `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet."""
 
     found: Matches
-    closing: Set[VersionReference]
-    not_done: Sequence[NotDone]
-    steps: Sequence[str]
+    closing: Set[VersionReference] = frozenset()
+    not_done: Sequence[NotDone] = ()
+    steps: Sequence[str] = ()
+    causes: Set[tuple[str, str]] = frozenset()
+    left_public: Set[VersionReference] = frozenset()
+    closed_unread: Set[tuple[str, str]] = frozenset()
+
+    @property
+    def unread(self) -> Set[VersionReference]:
+        return self.found.unread.keys() | self.closed_unread
+
+    @property
+    def would_close(self) -> Set[VersionReference]:
+        """What the run closes once the operator approves what it found."""
+        return (self.found.found.keys() - self.left_public) | self.closing
 
     @property
     def fields(self) -> dict[str, object]:
         return {
             "matches": len(self.found.found),
-            "versions_unread": len(self.found.unread),
+            "versions_unread": len(self.unread),
+            "approvals": {
+                "matches": _approval(self.found.found),
+                "unread": _approval(self.unread),
+            },
             "versions_compared": self.found.compared,
+            "left_public_for_replacement": sorted(map(_name, self.left_public)),
+            "matches_revoked_before": sorted(map(_name, self.found.closed)),
         }
+
+
+def _approval(references: Collection[VersionReference]) -> str | None:
+    """The code of the list `references`, `None` when it is empty."""
+    return approval_of([_name(each) for each in references]) if references else None
 
 
 def _search(
@@ -692,7 +777,7 @@ def _search(
     if not plan.rows:
         said = "no source row is named, so no other version was compared"
         step = f"add the wrong source rows with {_ROWS_EXAMPLE}"
-        return _Search(Matches({}, {}, 0), frozenset(), [NotDone(said)], [step])
+        return _Search(Matches({}, {}, 0), not_done=[NotDone(said)], steps=[step])
     not_done: list[NotDone] = []
     steps: list[str] = []
     shown: Mapping[str, Set[str]] = {}
@@ -709,9 +794,15 @@ def _search(
         plan.rows,
         index=run.index,
         shown=shown,
-        without=plan.references | {each for each in (run.replaced_by,) if each is not None},
+        without=plan.references,
         until=plan.until,
     )
+    # A revoked pair is in no public answer. It gets this takedown's cause too, so that no lift of
+    # the one that revoked it serves it again.
+    revoked = unrecorded(store, run.version, found.closed | found.closed_unread.keys())
+    causes, closed_unread = revoked & found.closed, revoked - found.closed
+    left_public = closing_with(store, {*found.found, *found.unread}, run.replaced_by)
+    unread = {**found.unread, **{each: found.closed_unread[each] for each in closed_unread}}
     for reference, rows in found.found.items():
         emit(
             "datasets_takedown_match",
@@ -719,14 +810,17 @@ def _search(
             version=run.version,
             match=_name(reference),
             rows=stated_rows([rows]),
+            **_replacement_note(run, reference, left_public),
         )
-    for reference, why in found.unread.items():
+    for reference, why in unread.items():
         emit(
             "datasets_takedown_unread",
             severity="WARNING",
             version=run.version,
             unread=_name(reference),
             why=why,
+            **({"revoked": True} if reference in closed_unread else {}),
+            **_replacement_note(run, reference, left_public),
         )
     closing: set[VersionReference] = set()
     count = len(found.found)
@@ -739,30 +833,60 @@ def _search(
             )
             steps.append(
                 "read the versions on the `datasets_takedown_match` lines, and if their rows are "
-                "wrong, repeat with --again, which blocks the dataset again"
+                "wrong, add --again to `command`, which blocks the dataset again"
             )
-        return _Search(found, closing, not_done, steps)
-    if count and run.matches == count:
-        closing |= found.found.keys()
+        return _Search(found, closing, not_done, steps, left_public=left_public)
+    code, unread_code = _approval(found.found), _approval(unread)
+    if count and run.matches == code:
+        closing |= found.found.keys() - left_public
     elif count:
-        given = "" if run.matches is None else f", and --matches gave {run.matches}"
+        given = "" if run.matches is None else ", and --matches approves another list"
         not_done.append(NotDone(f"{count} versions that hold these rows are public{given}"))
         steps.append(
             "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
-            "closes them. If one is sound, name fewer rows: its places, periods or source tell them "
-            "apart"
+            "closes them. If one is sound, name fewer rows, since its places, periods or source tell "
+            "them apart: once a run has put rows in force, add --again to --rows, which replaces them"
         )
-    if found.unread and run.on_unread == "withdraw":
-        closing |= found.unread.keys()
-    elif found.unread and run.on_unread is None:
+    if unread and run.on_unread is not None and run.on_unread.approval == unread_code:
+        if run.on_unread.action == "withdraw":
+            closing |= found.unread.keys() - left_public
+            causes |= closed_unread
+    elif unread:
+        given = "" if run.on_unread is None else ", and --unread approves another list"
         not_done.append(
-            NotDone(f"{len(found.unread)} versions could not be compared with these rows")
+            NotDone(f"{len(unread)} versions could not be compared with these rows{given}")
         )
         steps.append(
             "read the versions on the `datasets_takedown_unread` lines, then add "
-            "--unread=withdraw to close them all, or --unread=leave to leave them public"
+            f"--unread=withdraw:{unread_code} to close them all, or --unread=leave:{unread_code} to "
+            "leave them as they are"
         )
-    return _Search(found, closing, not_done, steps)
+    return _Search(
+        found,
+        closing,
+        not_done,
+        steps,
+        causes=causes,
+        left_public=left_public,
+        closed_unread=closed_unread,
+    )
+
+
+def _replacement_note(
+    run: _Run, reference: VersionReference, left_public: Set[VersionReference]
+) -> dict[str, object]:
+    """What the line of a version says when closing it would withdraw the replacement."""
+    if reference not in left_public:
+        return {}
+    said = (
+        "this is the replacement"
+        if reference == run.replaced_by
+        else f"the replacement {run.replaced_by} is made from it"
+    )
+    return {
+        "left_public": f"{said}, so the run does not close it: check its figures, and if one is "
+        "wrong, take it down by its own name"
+    }
 
 
 def _name(reference: VersionReference) -> str:
@@ -836,10 +960,7 @@ def _take_down(
     search: _Search | None = None
     try:
         search = _search(store, artifacts, run, outcome)
-        # A v1 version that was closed before gets this takedown's cause too, so that no lift of the
-        # other one serves it again. It is closed already, so it is in no count.
-        closing = search.closing | (search.found.closed if outcome.searches else frozenset())
-        planned = planned_matches(store, run.version, closing, replaced_by=run.replaced_by)
+        planned = planned_matches(store, run.version, search.closing)
         refusal = _slots_refusal(run, _slots(store, planned.versions))
         if refusal is not None:
             not_done.append(refusal)
@@ -849,12 +970,18 @@ def _take_down(
                 store,
                 buckets,
                 outcome,
-                closing,
+                search.closing,
                 reason=run.reason,
                 withdrawn_by=run.by,
                 source_corrected=run.source_corrected,
                 time_limit=run.limit,
             )
+            if outcome.searches and search.causes:
+                record_matches(
+                    store, outcome, search.causes, withdrawn_by=run.by, time_limit=run.limit
+                )
+            if not search.not_done:
+                finish_search(store, outcome)
     except Exception as exc:
         what = "closing the versions that hold" if search else "searching the versions for"
         why = failure_text(exc) if isinstance(exc, TakedownRefused) else type(exc).__name__
@@ -921,18 +1048,13 @@ def _plan(
     """Write what the run would close and what it would leave, on one `datasets_takedown_planned`
     line, and exit as it would. `matches` it would close need `--matches`, which `command` has."""
     search = _search(store, artifacts, run, plan)
-    found = planned_matches(
-        store,
-        run.version,
-        search.found.found.keys() | search.closing,
-        replaced_by=run.replaced_by,
-    )
+    found = planned_matches(store, run.version, search.would_close)
     reached = plan.references | found.references | earlier
     slots = _slots(store, _v2(reached))
     reports = _report(store, run, reached)
     refusal = _slots_refusal(run, slots)
     # A run with `again` closes them all.
-    open_ = _NotClosed({}, owed=0) if run.again else _not_closed(store, run)
+    open_ = _NotClosed({}, owed=0) if run.again else _not_closed(store, run, searched=True)
     not_done = [
         *([] if refusal is None else [refusal]),
         *search.not_done,
@@ -965,7 +1087,7 @@ def _plan(
         **reports.fields,
         not_closed=open_.states,
         next=[*search.steps, *open_.steps, *reports.shares.steps] or ["run `command`"],
-        command=run.command(matches=len(search.found.found) or run.matches),
+        command=run.command(matches=_approval(search.found.found)),
     )
     return status
 
@@ -987,16 +1109,19 @@ class _NotClosed(NamedTuple):
         if not self.owed:
             return []
         return [
-            "read each version of `not_closed`: if one is wrong, repeat with --again, which closes "
-            "them all, and if none is, leave them"
+            "read each version of `not_closed`: if one is wrong, add --again to `command`, which "
+            "closes them all, and if none is, leave them"
         ]
 
 
-def _not_closed(store: DatasetStore, run: _Run) -> _NotClosed:
+def _not_closed(store: DatasetStore, run: _Run, *, searched: bool) -> _NotClosed:
     """What the run leaves open. One that a lift freed, or that a build issued again, needs a look.
-    One that the takedown itself freed does not, since its source was corrected before."""
+    One that the takedown itself freed does not, since its source was corrected before. None does
+    after a whole search (`searched`) while the block of the root stands: a build that reads one of
+    the rows is refused, and the search names each public version that has one."""
     with store.transaction() as tx:
         ids = takedown_causes.takedown_ids(tx, run.version, ())
+        settled = searched and takedown_causes.root_blocked(tx, run.version)
     left = {
         each: it
         for each, it in ids.items()
@@ -1004,7 +1129,7 @@ def _not_closed(store: DatasetStore, run: _Run) -> _NotClosed:
     }
     return _NotClosed(
         {each: it.state for each, it in left.items()},
-        owed=sum(not it.corrected for it in left.values()),
+        owed=0 if settled else sum(not it.corrected for it in left.values()),
     )
 
 
@@ -1059,7 +1184,7 @@ def _finish(
     reports = _report(store, run, reached)
     not_done += reports.not_done
     steps += [*reports.cards.steps, *reports.shares.steps]
-    open_ = _not_closed(store, run)
+    open_ = _not_closed(store, run, searched=search is not None)
     not_done += open_.not_done
     steps += open_.steps
     status = exit_status(not_done)
@@ -1097,13 +1222,23 @@ def _finish(
             done=[*done, *reports.shares.done],
             not_done=[each.said for each in not_done],
             next=steps or ["correct the cause and repeat this command"],
-            # The repeat finds the version closed, so it is not to close it again.
-            command=run.command(
-                again=None,
-                matches=run.matches if search is None else len(search.found.found) or run.matches,
-            ),
+            command=_repeat(run, search, reached),
         )
     return status
+
+
+def _repeat(run: _Run, search: _Search | None, reached: Set[VersionReference]) -> str:
+    """The command that finishes the run, which approves what the search found and the run did not
+    close. The repeat finds the version closed, so it is not to close it `again`."""
+    if search is None:
+        return run.command(again=None)
+    given, code = run.on_unread, _approval(search.unread - reached - search.causes)
+    kept = given is not None and given.approval == _approval(search.unread)
+    return run.command(
+        again=None,
+        matches=_approval(search.found.found.keys() - reached),
+        unread=str(given._replace(approval=code)) if given and kept and code else None,
+    )
 
 
 def _settle_components(
@@ -1151,4 +1286,14 @@ def _settle_components(
     }
 
 
-__all__ = ["ROW_FIELDS", "lift_block_command", "named_rows", "rows_left", "takedown_command"]
+__all__ = [
+    "ROW_FIELDS",
+    "OnUnread",
+    "approval",
+    "approval_of",
+    "lift_block_command",
+    "named_rows",
+    "on_unread",
+    "rows_left",
+    "takedown_command",
+]

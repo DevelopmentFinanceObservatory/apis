@@ -31,8 +31,8 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
-`admin takedown VERSION --reason TEXT --serving COMMIT --rows=ROWS... [--dry-run] [--matches N]
-[--unread withdraw|leave] [--source-corrected] [--replaced-by cv_...] [--by NAME] [--again]
+`admin takedown VERSION --reason TEXT --serving COMMIT --rows=ROWS... [--dry-run] [--matches CODE]
+[--unread withdraw:CODE|leave:CODE] [--source-corrected] [--replaced-by cv_...] [--by NAME] [--again]
 [--accept-unnamed N] [--withdraw-live-slots] [--accept-other-image] [--time-limit SECONDS]` runs by
 hand (`dfo_apis.maintenance.takedown_command`, `dfo_apis.datasets.serving.builds.takedown`). A
 withdrawal is of source rows. `VERSION`, a `cv_` or a `DATASET@VERSION` of version 1, is a version
@@ -48,8 +48,16 @@ dataset. While that block stands, no build that reads one of the rows publishes,
 dataset, and it answers the `410` of `VERSION`. The run then compares the rows with every stored
 version that can have one (`versions.storage.matching_versions`), names each that does on a
 `datasets_takedown_match` line, and closes them with all that is made from them when `--matches`
-gives their count. The dry run prints the count and the command with it. One whose rows cannot be
-read is on a `datasets_takedown_unread` line, and `--unread` says whether to close or leave those.
+gives the code of their list, a count and a digest, which the dry run prints in the command. A
+search that finds another list closes none of it. One whose rows cannot be read is on a
+`datasets_takedown_unread` line, and `--unread` says whether to close or leave those, with the code
+of their list. A match that is the replacement, or that the replacement is made from, stays public,
+and `left_public` on its line says so. `matches_revoked_before` has the v1 versions with the rows
+that an earlier takedown revoked: this one becomes a cause of each too.
+
+The run records that its search began (`datasets.takedown_search`), and deletes that when nothing is
+left to decide. While the row stays, `recover` names the takedown on a
+`datasets_takedown_searches_unfinished` line, and a lift of the block warns (`search_unfinished`).
 
 The first run for a version is refused without `--rows`, and when a `--rows` matches no row of the
 version, as one with a mistyped id. A repeat can leave them out. Those it
@@ -465,9 +473,11 @@ version and any listing that failed. A rerun of `admin takedown` for that versio
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
-version withdraws it. It also names each takedown whose components are not all withdrawn, with
+version, with the wrong source rows in `--rows`, withdraws it. It also names each takedown whose components are not all withdrawn, with
 the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
-`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone.
+`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone. In the same
+way it names, on one `datasets_takedown_searches_unfinished` line, each takedown whose search for
+other versions with the rows has not ended, or whose matches nobody has approved.
 It deletes again each deleted account that still owns a component not withdrawn, or one whose
 withdrawal is not released (`accounts.finish_deletions`).
 `unfinished_takedowns` on the line below is `not checked` when the job has no Presentation
@@ -1039,8 +1049,10 @@ from dfo_apis.maintenance.reporter_verdicts import backfill_reporters_combined
 from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.takedown_command import (
+    approval,
     lift_block_command,
     named_rows,
+    on_unread,
     takedown_command,
 )
 from dfo_apis.maintenance.upkeep import (
@@ -1258,7 +1270,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=named_rows,
         metavar="variable=ID;nodes=ID+ID;periods=FIRST..LAST;source=ID",
         help="the wrong source rows, which no build may read. The first run for a version needs "
-        "them, and a repeat that gives some replaces all of them. Repeat it for each, and write "
+        "them. A repeat adds those it gives, and with --again they replace the earlier ones. Repeat it for each, and write "
         "each as one word, --rows=..., since the job refuses a word that comes twice",
     )
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
@@ -1273,7 +1285,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--again",
         action="store_true",
         help="take down a version that a lift freed or a build issued again since an earlier "
-        "takedown, and put its rows back in force; without this the run refuses one",
+        "takedown, and put its rows back in force; without this the run refuses one. With --rows, "
+        "they replace those in force",
     )
     takedown.add_argument(
         "--time-limit",
@@ -1285,14 +1298,17 @@ def build_parser() -> argparse.ArgumentParser:
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
     takedown.add_argument(
         "--matches",
-        type=_count,
-        metavar="N",
-        help="close the versions the search finds when they are N, the count of the dry run",
+        type=approval,
+        metavar="CODE",
+        help="close the versions the search finds when they are those of the dry run, whose "
+        "`command` has the CODE of their list",
     )
     takedown.add_argument(
         "--unread",
-        choices=("withdraw", "leave"),
-        help="what to do with the versions whose rows cannot be compared, once you have read them",
+        type=on_unread,
+        metavar="withdraw:CODE | leave:CODE",
+        help="what to do with the versions whose rows cannot be compared, once you have read them; "
+        "`next` has the CODE of their list",
     )
     takedown.add_argument(
         "--withdraw-live-slots",

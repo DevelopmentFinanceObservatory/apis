@@ -21,7 +21,7 @@ from google.api_core.exceptions import ServiceUnavailable
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import finish_search, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
@@ -880,13 +880,14 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
     assert [(line["event"], line["versions"], line["pairs"]) for line in reported] == [
         ("datasets_revoked_pins_unwithdrawn", [kept], [f"{_OLD}@{old}"])
     ]
-    take_down(
+    outcome = take_down(
         store,
         {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
         version_id=kept,
         reason="licence",
         withdrawn_by="test",
     )
+    finish_search(store, outcome)
     assert recover() == (0, [])
 
 

@@ -6,7 +6,7 @@ import json
 import os
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import batched
 from pathlib import Path
@@ -129,6 +129,7 @@ from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import (
     component_live,
+    takedown_searches,
     v2_versions,
     withdrawals,
 )
@@ -317,8 +318,9 @@ def run_recover(
     withdraws it.
 
     Last, it names each takedown that left components unwithdrawn (`unfinished_takedowns`) on one
-    `datasets_takedowns_unfinished` line, an `ERROR` once one is older than
-    `UNPURGED_ERROR_AFTER`. That fails no run: a deployment with component takedown off cannot
+    `datasets_takedowns_unfinished` line, and each whose search has not ended
+    (`unfinished_searches`) on one `datasets_takedown_searches_unfinished` line, an `ERROR` once one
+    is older than `UNPURGED_ERROR_AFTER`. That fails no run: a deployment with component takedown off cannot
     clear it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     artifacts = artifact_store
@@ -485,6 +487,25 @@ def run_recover(
                 "--accept-unnamed, so the run asks for it again"
             ),
         )
+    searches = step(step="unfinished_searches", run=lambda: unfinished_searches(store), fallback=[])
+    if searches:
+        emit(
+            "datasets_takedown_searches_unfinished",
+            severity="ERROR" if any(each.overdue for each in searches) else "WARNING",
+            takedowns=[
+                {
+                    "version": each.version,
+                    "since": each.since.isoformat(),
+                    "command": each.command,
+                }
+                for each in searches
+            ],
+            action=(
+                "other stored versions can still show the rows of these takedowns: run each "
+                "`command` with COMMIT replaced by the commit the apis service names in "
+                "`x-dfo-commit` now, and follow its `next` until it exits 0"
+            ),
+        )
     if unpaired:
         emit(
             "datasets_revoked_pins_unwithdrawn",
@@ -492,8 +513,8 @@ def run_recover(
             versions=sorted({pair.version_id for pair in unpaired}),
             pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in unpaired],
             action=(
-                "run `admin takedown` for each version, with the commit that serves as "
-                "--serving, so v2 withdraws the version kept from each pair v1 revoked"
+                "run `admin takedown` for each version, with the wrong source rows in --rows, which "
+                "the first takedown of a version needs, and the commit that serves as --serving, so v2 withdraws the version kept from each pair v1 revoked"
             ),
         )
     emit(
@@ -548,6 +569,44 @@ def run_recover(
         + len({pair.version_id for pair in unpaired})
         + len(failed_steps)
     )
+
+
+@dataclass(frozen=True)
+class SearchLeft:
+    """The takedown of `version` whose search for other versions with its rows has not ended `since`
+    its first run, whether that is `overdue`, and the `command` that finishes it."""
+
+    version: str
+    since: datetime
+    overdue: bool
+    command: str
+
+
+def unfinished_searches(store: DatasetStore) -> list[SearchLeft]:
+    """The takedowns that closed the version named and have not finished with the others that have
+    its rows (`takedown_searches`), as a run that was killed leaves one, or matches nobody
+    approved."""
+    with store.transaction() as tx:
+        left = takedown_searches.unfinished(tx)
+        now = withdrawals.database_clock(tx)
+    return [
+        SearchLeft(
+            version=each.root,
+            since=each.since,
+            overdue=now - each.since > UNPURGED_ERROR_AFTER,
+            command=command_line(
+                "admin",
+                "takedown",
+                each.root,
+                reason=each.reason,
+                by=each.set_by,
+                replaced_by=each.replaced_by,
+                source_corrected=each.source_corrected,
+                serving="COMMIT",
+            ),
+        )
+        for each in left
+    ]
 
 
 @dataclass(frozen=True)

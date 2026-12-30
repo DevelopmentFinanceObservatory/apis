@@ -5,6 +5,7 @@ Kenya in 2015 and 2016, and the figure of 2016 is the wrong one."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
@@ -13,7 +14,7 @@ import pytest
 
 from dfo_apis.datasets.versions.storage import matching_versions
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.maintenance import takedown_command
+from dfo_apis.maintenance import takedown_command, upkeep
 from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
@@ -102,6 +103,32 @@ def _unread(lines) -> dict[str, str]:
 def _closed(store, *names: str) -> set[str]:
     with store.transaction() as tx:
         return takedown_causes.closed(tx, names)
+
+
+def _unfinished(store) -> list[str]:
+    return [each.version for each in upkeep.unfinished_searches(store)]
+
+
+def _caused_by(store, root: str) -> set[str]:
+    rows = _sql(
+        "SELECT closed FROM datasets.takedown_cause WHERE root = %s AND freed_at IS NULL", root
+    )
+    return {closed for (closed,) in rows}
+
+
+def _bind(store, buckets, version: str | None, *, revoked: bool) -> str:
+    """Store a v1 version, bound to the v2 `version` when one is given. Return its dataset."""
+    old = register_definition(build_deps(store), window=_window(1990, 2016))
+    _store_v1(store, buckets[Tier.working], old)
+    with store.transaction() as tx:
+        if version is not None:
+            mapping = pinned_map.PinnedMapping(
+                old, _V1, _dataset_of(version), version, "rows_equal"
+            )
+            assert pinned_map.insert_pinned_mapping(tx, mapping)
+        if revoked:
+            pinned_map.revoke_pairs(tx, [(old, _V1, "earlier")])
+    return old
 
 
 def _dataset_of(version: str) -> str:
@@ -310,18 +337,127 @@ def test_a_v1_version_is_read_when_the_v2_one_it_is_bound_to_expired(
     assert _found(take_down(root, dry_run=True)[1]) == {f"{old}@{_V1}"}
 
 
-def test_the_replacement_is_no_match(store, build, take_down):
-    root, better = build().result_version, build(_window(2015, 2016)).result_version
-    assert take_down(root, better)[0] == 0
-    assert _closed(store, root, better) == {root}
-
-
-def test_a_replacement_made_from_a_match_is_refused(store, jobs, buckets, build, take_down):
+@pytest.mark.parametrize("path", ["is the match", "is made from it"])
+def test_a_match_that_would_close_the_replacement_is_named_and_left(
+    store, jobs, buckets, build, take_down, path
+):
+    """It needs the operator's approval as every match does, and the other matches close."""
     root, match = build().result_version, build(_window(2016, 2016)).result_version
-    computed = register_definition(build_deps(store), window=_window(2001, 2001))
-    _publish(store, jobs, buckets, computed, _DERIVED, inputs={"x": match})
-    status, lines = take_down(root, _DERIVED, dry_run=True)
-    assert (status, "is made from a version with these rows" in lines[-1]["error"]) == (1, True)
+    other = build(_window(2015, 2016)).result_version
+    better = match
+    if path == "is made from it":
+        better = _DERIVED
+        computed = register_definition(build_deps(store), window=_window(2001, 2001))
+        _publish(store, jobs, buckets, computed, better, inputs={"x": match})
+
+    for options in ({"dry_run": True}, {}):
+        status, lines = take_down(root, better, **options)
+        noted = {each["match"] for each in _lines(lines, "takedown_match") if "left_public" in each}
+        assert (status, _found(lines), noted) == (4, {match, other}, {match})
+    assert _closed(store, root, match, other, better) == {root}
+
+    assert take_down(root, better, matches=2)[0] == 0
+    assert _closed(store, root, match, other, better) == {root, other}
+    assert _unfinished(store) == []
+
+    # Once the match is taken down by its name, a repeat finds nothing.
+    assert take_down(match)[0] == 0
+    status, lines = take_down(root, better)
+    assert (status, _found(lines)) == (0, set())
+
+
+def test_a_revoked_pair_brings_no_public_version(store, buckets, build, take_down, lift):
+    """A v2 version was issued again and the v1 one that has its rows was not. The v2 one is closed
+    only when the operator approves it."""
+    root, public = build().result_version, build(_window(2016, 2016)).result_version
+    old = _bind(store, buckets, public, revoked=True)
+
+    for options in ({"dry_run": True}, {}):
+        status, lines = take_down(root, **options)
+        assert (status, _found(lines), _unread(lines)) == (4, {public}, {})
+    assert _closed(store, public) == set()
+
+    assert take_down(root, matches=1)[0] == 0
+    assert _closed(store, public) == {public}
+    assert f"{old}@{_V1}" in _caused_by(store, root)
+
+
+def test_a_revoked_pair_whose_file_is_gone_closes_no_sound_version(
+    store, buckets, build, take_down
+):
+    root, sound = build().result_version, build(_window(2015, 2015)).result_version
+    _bind(store, buckets, sound, revoked=True)
+    for name in buckets[Tier.working].names("sha256:"):
+        buckets[Tier.working].delete(name)
+
+    assert take_down(root)[0] == 0
+    assert _closed(store, sound) == set()
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_pair_revoked_before_gets_the_cause_alone(store, buckets, build, take_down, stored):
+    """One whose rows cannot be read is `unread`, and the operator says whether it gets it."""
+    root = build().result_version
+    old = _bind(store, buckets, None, revoked=True)
+    name = f"{old}@{_V1}"
+    if not stored:
+        for each in buckets[Tier.working].names("sha256:"):
+            buckets[Tier.working].delete(each)
+
+    status, lines = take_down(root, dry_run=True)
+    assert lines[-1]["matches_revoked_before"] == ([name] if stored else [])
+    assert (status, set(_unread(lines))) == ((0, set()) if stored else (4, {name}))
+
+    assert take_down(root, unread=None if stored else "withdraw")[0] == 0
+    assert name in _caused_by(store, root)
+    # Settled, so a repeat asks nothing.
+    status, lines = take_down(root)
+    assert (status, _unread(lines)) == (0, {})
+
+
+@pytest.mark.parametrize("named", ["base", "grouping", "v2"])
+def test_a_v1_version_closes_whole_whichever_of_its_ids_is_named(
+    store, buckets, build, take_down, named
+):
+    """Its rows, a grouping of them and the v2 version bound to it. Naming the grouping finds the
+    rows it was made from by the search."""
+    bound = build(_window(2016, 2016)).result_version
+    old = _bind(store, buckets, bound, revoked=False)
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(old, _V1_GROUPED, base=_V1))
+    base, grouping = f"{old}@{_V1}", f"{old}@{_V1_GROUPED}"
+    root = {"base": base, "grouping": grouping, "v2": bound}[named]
+
+    status, lines = take_down(root, dry_run=True)
+    assert (status, _found(lines)) == ((4, {bound}) if named == "grouping" else (0, set()))
+    assert take_down(root, matches=1 if named == "grouping" else None)[0] == 0
+    assert _closed(store, bound, base, grouping) == {bound, base, grouping}
+
+
+def test_a_v1_version_named_under_another_id_of_its_dataset_is_refused(store, buckets, take_down):
+    old = _bind(store, buckets, None, revoked=False)
+    posted = register_definition(build_deps(store), window=_window(1980, 2016))
+    _sql(
+        "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+        posted,
+        old,
+    )
+    status, lines = take_down(f"{posted}@{_V1}")
+    assert (status, "no version behind /api is recorded" in lines[-1]["error"]) == (1, True)
+
+
+def test_an_approval_covers_the_versions_shown_and_no_other(store, build, take_down):
+    """One match goes and another comes, so the count is the same."""
+    root, seen = build().result_version, build(_window(2016, 2016)).result_version
+    _, lines = take_down(root, dry_run=True)
+    code = lines[-1]["approvals"]["matches"]
+    other = build(_window(2015, 2016)).result_version
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", seen)
+
+    status, lines = take_down(root, matches=code)
+
+    assert (status, _found(lines)) == (4, {other})
+    assert _closed(store, other) == set()
+    assert "approves another list" in lines[-1]["not_done"][0]
 
 
 def test_a_repeat_after_the_source_was_corrected_leaves_what_was_built_since(
@@ -404,6 +540,176 @@ def test_a_v1_version_with_the_rows_of_two_takedowns_waits_for_both_lifts(
     assert line["issued_again"] == [name]
 
 
+def test_a_version_imported_after_a_lift_is_compared(store, buckets, build, take_down, lift):
+    """Its frame is an old one, though its row is new. A build of today is left out."""
+    root = build().result_version
+    assert take_down(root)[0] == 0
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+    since = build(_window(2015, 2016)).result_version
+    imported = build(_window(2016, 2016)).result_version
+    _sql(
+        "UPDATE datasets.v2_version SET read_at = now() - interval '1 year' WHERE id = %s", imported
+    )
+    old = _bind(store, buckets, imported, revoked=False)
+
+    status, lines = take_down(root, rows=())
+
+    assert (status, _found(lines)) == (4, {imported})
+    assert _closed(store, since, imported, f"{old}@{_V1}") == set()
+
+
+def test_a_dry_run_with_again_finds_what_the_run_finds(store, build, take_down, lift):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    assert take_down(root)[0] == 4
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+    since = build(_window(2014, 2016)).result_version
+
+    status, planned = take_down(root, rows=(), dry_run=True, again=True)
+    assert (status, _found(planned)) == (4, {match, since})
+    status, lines = take_down(root, rows=(), again=True, matches=2)
+    assert (status, _found(lines)) == (0, {match, since})
+    assert _closed(store, root, match, since) == {root, match, since}
+
+
+def test_again_after_a_lift_that_freed_a_match_ends(store, build, take_down, lift):
+    """The match is withdrawn still, and no build can issue it while the block stands."""
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    dataset = _dataset_of(match)
+    assert take_down(root, matches=1)[0] == 0
+    _, line = lift(_dataset_of(root), "--apply")
+    assert match in line["freed"]
+    assert take_down(root, rows=(), dry_run=True, again=True)[0] == 0
+    assert take_down(root, rows=(), again=True)[0] == 0
+    assert take_down(root, rows=())[0] == 0
+    refused = build(dataset=dataset)
+    assert refused.problem is not None and refused.problem["code"] == "version_withdrawn"
+    assert _closed(store, match) == {match}
+
+
+def test_a_lift_leaves_the_block_of_a_derived_version_named_itself(
+    store, jobs, buckets, build, take_down, lift
+):
+    root = build().result_version
+    computed = register_definition(build_deps(store), window=_window(2001, 2001))
+    _publish(store, jobs, buckets, computed, _DERIVED, inputs={"x": root})
+    assert take_down(root)[0] == 0
+    in_2015 = (named_rows(f"variable={_STAT_VAR};periods=2015"),)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(takedown_command, "unmatched", lambda *args, **options: [])
+        take_down(_DERIVED, rows=in_2015)
+    with store.transaction() as tx:
+        assert set(dataset_blocks.standing(tx)) == {_dataset_of(root), computed}
+
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+
+    with store.transaction() as tx:
+        assert dataset_blocks.standing(tx) == [computed]
+    refused = build(_window(2015, 2015))
+    assert refused.problem is not None and refused.problem["code"] == "version_withdrawn"
+
+
+@pytest.mark.parametrize("killed", ["before the matches close", "after they close"])
+def test_a_run_that_is_killed_is_named_until_a_repeat_ends_it(
+    store, build, take_down, lift, monkeypatch, killed
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    name = "withdraw_matches" if killed == "before the matches close" else "finish_search"
+    _, lines = take_down(root, dry_run=True)
+    code = lines[-1]["approvals"]["matches"]
+
+    def kill(*args, **options):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(takedown_command, name, kill)
+        with pytest.raises(KeyboardInterrupt):
+            take_down(root, matches=code)
+    assert _closed(store, root, match) == ({root} if name == "withdraw_matches" else {root, match})
+
+    [left] = upkeep.unfinished_searches(store)
+    assert (left.version, left.overdue) == (root, False)
+    assert f"takedown {root}" in left.command and "--serving=COMMIT" in left.command
+    _, line = lift(_dataset_of(root))
+    assert (line["search_unfinished"], line["severity"]) == ([root], "WARNING")
+
+    # The command that `recover` gives has no rows and no approval.
+    status, lines = take_down(root, rows=())
+    if name == "withdraw_matches":
+        assert (status, _found(lines), _unfinished(store)) == (4, {match}, [root])
+        assert take_down(root, rows=(), matches=1)[0] == 0
+    else:
+        assert status == 0
+    assert _closed(store, root, match) == {root, match}
+    assert _unfinished(store) == []
+
+
+def test_matches_that_nobody_approved_keep_the_search_open(store, build, take_down, lift):
+    root = build().result_version
+    build(_window(2016, 2016))
+    assert take_down(root)[0] == 4
+    _sql("UPDATE datasets.takedown_search SET since = now() - interval '2 days'")
+    [left] = upkeep.unfinished_searches(store)
+    assert left.overdue
+    # The lift warns, and `recover` is quiet from then on.
+    _, line = lift(_dataset_of(root), "--apply")
+    assert line["search_unfinished"] == [root]
+    assert _unfinished(store) == []
+
+
+def test_an_analysis_shown_brings_the_expired_version_it_was_computed_from(
+    store, build, take_down, monkeypatch
+):
+    root, expired = build().result_version, build(_window(2016, 2016)).result_version
+    analysis = ("ops_" + "a" * 16, "ocv_" + "b" * 16)
+    _sql(
+        "ALTER TABLE datasets.frame_recipe "
+        "DROP CONSTRAINT frame_recipe_subject_id_content_version_fkey"
+    )
+    _sql(
+        "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+        "replay_key, recipe, recorded_at) VALUES (%s, %s, 'h', 'k', %s::jsonb, now())",
+        *analysis,
+        json.dumps(
+            {"roots": [{"dataset": {"spec_id": _dataset_of(expired), "content_version": expired}}]}
+        ),
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+        expired,
+    )
+    assert take_down(root, dry_run=True)[0] == 0
+    monkeypatch.setattr(
+        takedown_command, "versions_shown", lambda store: {analysis[1]: {"aB3dE6gH"}}
+    )
+    status, lines = take_down(root, dry_run=True)
+    assert (status, _found(lines)) == (4, {expired})
+
+
+def test_a_version_with_no_trace_is_not_passed_over(store, build, take_down):
+    """Its record says that it lists every variable, and lists none."""
+    root, other = build().result_version, build(_window(2016, 2016)).result_version
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = (manifest - 'trace') || "
+        '\'{"output_profile": {"stat_vars_within_trace": true}}\' WHERE id = %s',
+        other,
+    )
+    assert _found(take_down(root)[1]) == {other}
+
+
+def test_an_error_after_the_withdrawal_is_not_said_to_have_written_nothing(
+    store, build, take_down, monkeypatch
+):
+    root = build().result_version
+
+    def broken(*args, **options):
+        raise ValueError("a manifest that does not parse")
+
+    monkeypatch.setattr(takedown_command, "_report", broken)
+    with pytest.raises(ValueError, match="does not parse"):
+        take_down(root)
+    assert _closed(store, root) == {root}
+
+
 def test_a_takedown_that_named_no_rows_says_that_nothing_was_compared(store, build, take_down):
     """As one from before a takedown took rows."""
     root = build().result_version
@@ -480,6 +786,20 @@ def test_rows_of_a_source_need_the_graph_release(store, build, take_down, monkey
     monkeypatch.setattr(takedown_command, "get_release_service", None)
     status, lines = take_down(root, rows=())
     assert (status, "leave the source out" in lines[-1]["error"]) == (1, True)
+
+
+def test_a_repeat_with_again_narrows_the_rows(store, build, take_down):
+    """A sound version that the wide rows found is no match of the narrow ones."""
+    root, wrong = build().result_version, build(_window(2016, 2016)).result_version
+    sound = build(_window(2015, 2015)).result_version
+    status, lines = take_down(root, rows=(named_rows(f"variable={_STAT_VAR}"),))
+    assert (status, _found(lines)) == (4, {wrong, sound})
+    assert any("add --again to --rows" in each for each in lines[-1]["next"])
+
+    status, lines = take_down(root, rows=_IN_2016, again=True, matches=1)
+
+    assert (status, _found(lines)) == (0, {wrong})
+    assert _closed(store, root, wrong, sound) == {root, wrong}
 
 
 def test_a_repeat_adds_rows_and_again_replaces_them(store, build, take_down, monkeypatch):

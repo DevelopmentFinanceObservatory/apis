@@ -498,7 +498,10 @@ def test_the_command_a_dry_run_prints_closes_what_it_planned(store, close, famil
     assert (status, planned["matches"]) == (4, 3 if path == "v2" else 1)
 
     options = _parsed(planned["command"])
-    assert (options["dry_run"], options["matches"]) == (False, planned["matches"])
+    assert (options["dry_run"], options["matches"]) == (
+        False,
+        planned["approvals"]["matches"],
+    )
     status, lines = close(**options)
 
     done = _taken(lines, dry_run=False)

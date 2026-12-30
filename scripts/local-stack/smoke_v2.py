@@ -423,7 +423,11 @@ def check_takedown(client: httpx.Client, spec: str, version: str, stat_var: str)
     plan = next((each for each in lines if each["event"] == "datasets_takedown_planned"), None)
     if plan is None:
         raise SmokeFailure(f"no plan to take {version} down: {planned.stdout[-600:]}")
-    done = takedown(f"--matches={plan['matches']}", "--unread=withdraw")
+    codes_of = plan["approvals"]
+    done = takedown(
+        *([f"--matches={codes_of['matches']}"] if codes_of["matches"] else []),
+        *([f"--unread=withdraw:{codes_of['unread']}"] if codes_of["unread"] else []),
+    )
     if done.returncode != 0:
         raise SmokeFailure(f"takedown of {version} exited {done.returncode}: {done.stderr[-600:]}")
     _, gone = call(client, "GET", f"/v2/datasets/{spec}/versions/{version}", expect=410)

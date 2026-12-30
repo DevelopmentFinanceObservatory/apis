@@ -23,7 +23,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.storage.matching_versions import Matches
 from dfo_apis.maintenance import takedown_command, takedown_reports, upkeep
 from dfo_apis.maintenance.card_descriptions import run_remint_card_descriptions
-from dfo_apis.maintenance.takedown_command import named_rows
+from dfo_apis.maintenance.takedown_command import OnUnread, named_rows
 from dfo_apis.maintenance.takedown_reports import command_line
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.selection import SelectionRejected
@@ -812,7 +812,8 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
     given |= {"serving": _COMMIT, "accept_other_image": True, "again": True}
     rows = ["variable=SV;nodes=A+B;periods=2019..;source=dc/base/WDI", "variable=SV2"]
-    given |= {"rows": rows, "matches": 3, "unread": "withdraw"}
+    given |= {"rows": rows, "matches": "3-1f2e3d4c"}
+    given |= {"unread": "leave:2-0a1b2c3d"}
     command = command_line("admin", "takedown", _INPUT, **{**given, "rows": [*rows, *rows]})
     # `gcloud run jobs execute --args` refuses a word that occurs twice.
     assert len(shlex.split(command)) == len({*shlex.split(command)})
@@ -820,6 +821,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
     assert cli.main(shlex.split(command)[1:]) == 0
     given["rows"] = [named_rows(each) for each in rows]
+    given["unread"] = OnUnread("leave", "2-0a1b2c3d")
     assert {**parsed, "rows": [*parsed["rows"]]} == {**given, "version": _INPUT, "dry_run": False}
 
 
