@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from functools import reduce
+from functools import partial, reduce
 from itertools import chain
 from threading import Lock
 from typing import TYPE_CHECKING, Literal, Protocol, final
@@ -355,6 +355,19 @@ def bound_roles_for_coverage(
     return bound
 
 
+def _by_bound_roles(
+    stat_vars: Iterable[str], role_bindings: Mapping[str, EntityFilter], *, coverage: CoverageIndex
+) -> list[tuple[BoundRoles, list[str]]]:
+    """The distinct `stat_vars` by their bound roles (`bound_roles_for_coverage`), which differ
+    where their `RoleNames` do. A variable without `RoleNames` is left out."""
+    groups: dict[frozenset[tuple[Role, frozenset[str]]], tuple[BoundRoles, list[str]]] = {}
+    for stat_var in dict.fromkeys(stat_vars):
+        bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
+        if bound is not None:
+            groups.setdefault(frozenset(bound.items()), (bound, []))[1].append(stat_var)
+    return list(groups.values())
+
+
 def facet_from_coverage_candidate(candidate: _CoverageFacetCandidate) -> Facet:
     """Maps a coverage candidate's `n_obs`, `first_year` and `last_year` to facet count and
     year-grain dates, its first observation group's end to `first_series_end`, and its years with data
@@ -453,13 +466,8 @@ def role_bearing_facet_candidates_of(
     `RoleNames`, is left out. With `include`, each facet has only the years a read opting
     in to `include` serves, and one left with none is left out
     (`CoverageIndex.filter_facet_candidates`)."""
-    groups: dict[frozenset[tuple[Role, frozenset[str]]], tuple[BoundRoles, list[str]]] = {}
-    for stat_var in dict.fromkeys(stat_vars):
-        bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
-        if bound is not None:
-            groups.setdefault(frozenset(bound.items()), (bound, []))[1].append(stat_var)
     found: dict[str, list[Facet]] = {}
-    for bound, members in groups.values():
+    for bound, members in _by_bound_roles(stat_vars, role_bindings, coverage=coverage):
         facets_by_variable = {
             variable_coverage.variable: variable_coverage.facets
             for variable_coverage in coverage.filter_facet_candidates(
@@ -557,36 +565,60 @@ def coverage_probe(*, stat_var: str, bound: BoundRoles, coverage: CoverageIndex)
     (`CoverageIndex.series_counts`), one observation group per provider and recipient pair with data
     there. A mint probes here (`probe_facets`), and a Search read plan elects each member's
     group from the same probe, so both rank the same candidates by the same counts."""
+    return _coverage_probes(stat_vars=[stat_var], bound=bound, coverage=coverage)[stat_var]
 
-    def breadth(window: RequestedWindow | None) -> SeriesCounts:
+
+def _coverage_probes(
+    *, stat_vars: Sequence[str], bound: BoundRoles, coverage: CoverageIndex
+) -> dict[str, MemberProbe]:
+    """`coverage_probe` of each of `stat_vars`, which share `bound`. One pass over the index
+    reads every member's candidates, and the first count of a window reads every member's
+    counts there. Under a source scope each count is read when asked for, since the scope and
+    the catalogue bound then decide its rows (`CoverageIndex`'s source admission)."""
+    counted: dict[tuple[int | None, int | None], dict[str, dict[str, int]]] = {}
+
+    def series_counts(stat_var: str, first: int | None, last: int | None) -> dict[str, int]:
+        if current_source_scope() is not None:
+            return coverage.series_counts(
+                variables=[stat_var], bound=bound, first_year=first, last_year=last
+            )[stat_var]
+        found = counted.get((first, last))
+        if found is None:
+            found = counted[first, last] = coverage.series_counts(
+                variables=stat_vars, bound=bound, first_year=first, last_year=last
+            )
+        return found[stat_var]
+
+    def breadth(stat_var: str, window: RequestedWindow | None) -> SeriesCounts:
         first, last = (
             (window.start_year, window.end_year)
             if window is not None and window.kind == "range"
             else (None, None)
         )
         return SeriesCounts(
-            counts=coverage.series_counts(
-                variable=stat_var, bound=bound, first_year=first, last_year=last
-            ),
+            counts=series_counts(stat_var, first, last),
             union_of=lambda ids: coverage.union_series_count(
                 variable=stat_var, facet_ids=ids, bound=bound, first_year=first, last_year=last
             ),
         )
 
-    admitted_pairs = coverage.admitted_pairs(variable=stat_var, bound=bound)
-    admission = (
-        CoverageAdmission(
-            pairs_by_facet=admitted_pairs,
-            role_names=coverage.role_names[stat_var],
+    def admission(stat_var: str) -> CoverageAdmission:
+        admitted_pairs = coverage.admitted_pairs(variable=stat_var, bound=bound)
+        if admitted_pairs is None:
+            return CoverageAdmission()
+        return CoverageAdmission(
+            pairs_by_facet=admitted_pairs, role_names=coverage.role_names[stat_var]
         )
-        if admitted_pairs is not None
-        else CoverageAdmission()
-    )
-    return MemberProbe(
-        candidates=tuple(bound_coverage_facets(stat_var=stat_var, bound=bound, coverage=coverage)),
-        admission=admission,
-        breadth=breadth,
-    )
+
+    facets = bound_coverage_facets_of(stat_vars=stat_vars, bound=bound, coverage=coverage)
+    return {
+        stat_var: MemberProbe(
+            candidates=tuple(facets[stat_var]),
+            admission=admission(stat_var),
+            breadth=partial(breadth, stat_var),
+        )
+        for stat_var in stat_vars
+    }
 
 
 def role_bearing_probe(
@@ -594,10 +626,23 @@ def role_bearing_probe(
 ) -> MemberProbe:
     """`coverage_probe` for a request's role bindings. A `StatVar` lacking `RoleNames` has no
     candidates."""
-    bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
-    if bound is None:
-        return MemberProbe(candidates=(), admission=CoverageAdmission())
-    return coverage_probe(stat_var=stat_var, bound=bound, coverage=coverage)
+    return role_bearing_probes(
+        stat_vars=[stat_var], role_bindings=role_bindings, coverage=coverage
+    )[stat_var]
+
+
+def role_bearing_probes(
+    *, stat_vars: Sequence[str], role_bindings: Mapping[str, EntityFilter], coverage: CoverageIndex
+) -> dict[str, MemberProbe]:
+    """`role_bearing_probe` of each of `stat_vars`, those with the same bound roles read
+    together (`_coverage_probes`)."""
+    probes = {
+        stat_var: MemberProbe(candidates=(), admission=CoverageAdmission())
+        for stat_var in stat_vars
+    }
+    for bound, members in _by_bound_roles(stat_vars, role_bindings, coverage=coverage):
+        probes |= _coverage_probes(stat_vars=members, bound=bound, coverage=coverage)
+    return probes
 
 
 class BreadthUnread(Enum):

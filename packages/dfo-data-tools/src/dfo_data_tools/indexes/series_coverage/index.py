@@ -608,18 +608,21 @@ class CoverageIndex:
     def series_counts(
         self,
         *,
-        variable: str,
+        variables: Sequence[str],
         bound: BoundRoles = _NO_BINDING,
         first_year: int | None = None,
         last_year: int | None = None,
-    ) -> dict[str, int]:
-        """How many observation groups for `variable` each facet has under `bound` with data inside `[first_year, last_year]`: one observation group per provider-recipient pair. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`dfo_data_tools.materialise.facets.facets.rank_candidates`)."""
+    ) -> dict[str, dict[str, int]]:
+        """How many observation groups each facet of each of `variables` has under `bound` with data inside `[first_year, last_year]`, read in one pass: one observation group per provider-recipient pair, and `{}` for a variable with none. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`dfo_data_tools.materialise.facets.facets.rank_candidates`)."""
         rows = self._filtered(
-            variables=[variable], bound=bound, first_year=first_year, last_year=last_year
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
-        counts: dict[str, int] = {}
-        for facet_id in key_values(rows[FACET_COLUMN]):
-            counts[facet_id] = counts.get(facet_id, 0) + 1
+        counts: dict[str, dict[str, int]] = {variable: {} for variable in variables}
+        for variable, facet_id in zip(
+            key_values(rows[VARIABLE_COLUMN]), key_values(rows[FACET_COLUMN]), strict=True
+        ):
+            by_facet = counts[variable]
+            by_facet[facet_id] = by_facet.get(facet_id, 0) + 1
         return counts
 
     def union_series_count(
