@@ -40,6 +40,14 @@ def _frozen_garbage() -> weakref.ref[_Node]:
 
 
 @pytest.fixture
+def _own_thresholds() -> Iterator[None]:
+    """Give the collector its thresholds back after a test that sets them."""
+    own = gc.get_threshold()
+    yield
+    gc.set_threshold(*own)
+
+
+@pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     now = [0.0]
     monkeypatch.setattr(heap, "clock", lambda: now[0])
@@ -69,14 +77,23 @@ def test_the_startup_freeze_is_off_for_any_usual_false_value(
     assert heap.heap_freeze_enabled() is enabled
 
 
-def test_the_heap_stays_frozen_until_every_freeze_is_released() -> None:
+@pytest.mark.parametrize("third", [10, 1000])
+@pytest.mark.usefixtures("_own_thresholds")
+def test_the_heap_stays_frozen_until_every_freeze_is_released(third: int) -> None:
+    """Full collections are rarer for as long, unless the process had made them rarer still,
+    and the collector's own thresholds come back."""
+    before = (*gc.get_threshold()[:2], third)
+    gc.set_threshold(*before)
     heap.freeze_heap()
     heap.freeze_heap()
 
     heap.unfreeze_heap()
     assert _heap_frozen()
+    assert gc.get_threshold()[:2] == before[:2]
+    assert gc.get_threshold()[2] == max(third, heap.YOUNGER_BEFORE_FULL)
     heap.unfreeze_heap()
     assert not _heap_frozen()
+    assert gc.get_threshold() == before
 
 
 def test_a_tick_refreezes_once_the_period_passes(clock: list[float]) -> None:
