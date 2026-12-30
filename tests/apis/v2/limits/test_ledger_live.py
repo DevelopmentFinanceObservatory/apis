@@ -736,15 +736,15 @@ def test_a_raised_accounts_keys_use_nothing_of_what_its_website_token_may_do(led
     website = V2Caller(tier=Tier.SIGNED_IN, key="account", token=True)
     raised = _keyed(daily_limit=20_000)
     published = ledger_module.daily_limit(Tier.SIGNED_IN, "answer")
-    ledger.count(raised, published, now=_NOON)
+    ledger.take(raised, published, now=_NOON)
     ledger.reserve(raised, 1_000, parts=3, now=_NOON)
-    ledger.count(website, 1, now=_NOON)
+    ledger.take(website, 1, now=_NOON)
     ledger.give_back(raised, 2, day=_NOON.date())
     assert _count(store, "account") == 1
     assert _count(store, keyed_count_key("account")) == published + 1
 
     # An account with the published limit has one count for its keys and its website token.
-    ledger.count(_keyed(), 4, now=_NOON)
+    ledger.take(_keyed(), 4, now=_NOON)
     assert _count(store, "account") == 5
 
 
@@ -752,9 +752,9 @@ def test_a_reset_clears_an_accounts_counts_of_every_class_and_keeps_spend(ledger
     raised = _keyed(daily_limit=20_000, key_daily_limit=9)
     other = V2Caller(tier=Tier.SIGNED_IN, key="other", token=True)
     for caller in (raised, _keyed(), other):
-        ledger.count(caller, 2, now=_NOON)
-        ledger.count(caller, 1, metered_class="write", now=_NOON)
-    ledger.count(raised, 1, now=_NOON - timedelta(days=1))
+        ledger.take(caller, 2, now=_NOON)
+        ledger.take(caller, 1, metered_class="write", now=_NOON)
+    ledger.take(raised, 1, now=_NOON - timedelta(days=1))
     ledger.count_call(raised, now=_NOON)
     ledger.reserve(raised, 1_000, now=_NOON)
 
