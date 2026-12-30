@@ -832,9 +832,9 @@ def _some(ids: Sequence[str]) -> str:
 def _block(
     tx: Transaction, outcome: Takedown, *, set_by: str, source_corrected: bool, again: bool
 ) -> frozenset[str]:
-    """Block the dataset of the root, for as long as its rows are in force. Return every id of a v1
-    dataset whose block is written lifted: only a build of its `/v2` dataset that begins from now
-    on lets Search show the figures again (`api_heads.REVOKED_BEHIND_API`)."""
+    """Block the dataset of the root, for as long as its rows are in force. Return every id of it for
+    a first run with `source_corrected`: only a build of its `/v2` dataset that begins from now on
+    lets Search show the figures of a v1 id again (`api_heads.REVOKED_BEHIND_API`)."""
     pair, version = _pair(outcome.root), content_version(outcome.root)
     pairs = dataset_blocks.v2_pairs(tx, [version]) if pair is None else [pair]
     names = _names_of(tx, pairs)
@@ -849,9 +849,10 @@ def _block(
     )
     outcome.names_added = dataset_blocks.add_names(tx, pairs, names)
     _read_blocks(tx, outcome)
-    if pair is None or not (source_corrected and now):
+    if not (source_corrected and now):
         return frozenset()
-    return frozenset(dataset_blocks.ids_of(tx, [pair[0]])[pair[0]])
+    ids = dataset_blocks.ids_of(tx, [dataset for dataset, _ in pairs])
+    return frozenset().union(*ids.values())
 
 
 def _read_blocks(tx: Transaction, outcome: Takedown) -> None:

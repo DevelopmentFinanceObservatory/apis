@@ -595,7 +595,7 @@ If a freed version must stay closed, or one that came back must go again, add `-
 
 ## Correct the source and lift the block
 
-A takedown blocks the dataset of the version you named, under each id it has, in `blocked_datasets` on the `datasets_version_taken_down` line. The datasets of the other versions it closed have no block, and `stale_datasets` names them. Their builds are refused only while they read a row you named. In a blocked dataset, requests that need a build answer 410 until you lift the block, and so does a build of the same content from the same source under another id, and every build that reads a row you named. If `release_unread` is on that line, the run could not read the graph release, so the block does not say what the dataset holds. Run the same command again when the API answers: `names_added` then names each dataset whose block it completed. Until then the block of a dataset that names no source can miss the one that names it. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
+A takedown blocks the dataset of the version you named, under each id it has, in `blocked_datasets` on the `datasets_version_taken_down` line. The datasets of the other versions it closed have no block, and `stale_datasets` names them. With `--source-corrected` it also names the `/v2` dataset of the version you named. Their builds are refused only while they read a row you named. In a blocked dataset, requests that need a build answer 410 until you lift the block, and so does a build of the same content from the same source under another id, and every build that reads a row you named. If `release_unread` is on that line, the run could not read the graph release, so the block does not say what the dataset holds. Run the same command again when the API answers: `names_added` then names each dataset whose block it completed. Until then the block of a dataset that names no source can miss the one that names it. If the takedown was a mistake, go to [the section above](#if-the-takedown-was-a-mistake).
 
 ### Have the source corrected
 
@@ -734,11 +734,17 @@ The lift makes the next request build. `version_withdrawn` after a lift means th
 
 When `blocked_by` is empty and a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
-When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` leaves the line once `/v2` has built its dataset after the takedown and the new version is not withdrawn. If it stays after that, read [the next section](#when-an-api-id-stays-withheld).
+When every id is built, run the lift command once more for one of them. It exits 1, since no block is left, and its line has `figures_withheld_by`. Build each id that it still names, and repeat until it is empty: only then does Search show the figures again, up to a minute later. An id of `/api` leaves the line once `/v2` has built its dataset after the lift, and the new version is not withdrawn and does not have the rows of the version you named. If it stays after that, read [the next section](#when-an-api-id-stays-withheld).
 
 ### When an `/api` id stays withheld
 
-The API has no build on `/api`, so an `/api` id waits for its dataset on `/v2`. The API's id map gives that dataset. A blocked `/api` id that is not in the map stays withheld, even when `/v2` has a sound version of the same table: no build ends it, and a change to the database by hand is no way out. Search keeps the figures hidden under every id with the same content, in every unit. The address of the `/v2` version gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
+The API has no build on `/api`, so an `/api` id waits for its dataset on `/v2`. The API's id map gives that dataset. Look for the cause in this order:
+
+- The build found the withdrawn rows again. `/v2` gives them another id, which is not withdrawn. Read the new version with `rows`. If the figure is still wrong, take that version down. If the rows were right, [free the version](#if-the-takedown-was-a-mistake) with `--reissue`.
+- The version on `/v2` is from before the lift, because the id joined the map later or the lift was made by an earlier release of the API. The next build comes within 7 days, when someone asks for the dataset.
+- The id is not in the map. It stays withheld, even when `/v2` has a sound version of the same table, until someone who maintains the API adds it with `admin load-id-map` and `/v2` builds it again.
+
+A change to the database by hand is no way out. Search keeps the figures hidden under every id with the same content, in every unit. The address of the `/v2` version gives the table, so send readers that link. Another period or set of places is another dataset, and Search shows the figures of that one.
 
 A `/v2` build can also fail for good, for example when the graph has lost the variable or the place. Read `code` and `detail` in the answer. If the graph should have it, ask a pipeline maintainer to load it again, and build the dataset when the API serves a release that has it. If it is gone for good, leave the dataset as it is.
 

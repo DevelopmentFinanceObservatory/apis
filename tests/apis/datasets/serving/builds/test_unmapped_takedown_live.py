@@ -588,6 +588,10 @@ def test_a_build_on_v2_after_the_lift_shows_the_figures_of_a_dataset_behind_api(
     assert lift(dataset, "--apply")[1]["figures_withheld_by"] == {dataset: "build"}
     assert _withheld(store) == every
     assert _stale(moved)
+    # `/v2` gives the withdrawn rows another id, which no takedown closed. A build that finds them
+    # read a source that was not corrected.
+    assert isinstance(_v2_build(store, jobs, moved, _ROWS), Published)
+    assert _withheld(store) == every
     # The build finds the same sound version as before the takedown, and observes it again.
     assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
     assert _withheld(store) == set()
@@ -601,6 +605,39 @@ def test_a_build_on_v2_after_the_lift_shows_the_figures_of_a_dataset_behind_api(
     command(buckets, _cv(moved, _CORRECTED))
     assert _withheld(store) == every
     assert lift(moved, "--apply")[1]["figures_withheld_by"].keys() == {dataset, moved}
+
+
+def test_a_later_takedown_of_another_version_of_a_dataset_behind_api_needs_a_build_after_it(
+    store, jobs, buckets, command, lift
+):
+    """The current version is closed as a match of the one named, and has no block of its own."""
+    dataset, moved = _posted(store, _OPEN), _both_totals(_OPEN)["kept"]
+    _mapped(dataset, moved)
+    _recorded(store, dataset)
+    current = mint_content_version(frame_sha256=_CUT_ROWS)
+    LiveVersionRecordWriter(store=store).record_version(
+        replace(_v1_record(dataset, current), frame_sha256=_CUT_ROWS)
+    )
+    _head(dataset, current)
+    every = _under_every_id(_OPEN).keys()
+
+    command(buckets, f"{dataset}@{_V1}")
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+        "VALUES (%s, %s, now()) ON CONFLICT DO NOTHING",
+        dataset,
+        current,
+    )
+    lift(dataset, "--apply")
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
+
+    command(buckets, f"{dataset}@{_V1}", again=True)
+    assert _withheld(store) == every
+    lift(dataset, "--apply")
+    assert _withheld(store) == every
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
 
 
 def test_a_takedown_with_the_source_corrected_asks_for_a_build_of_the_v2_dataset(
