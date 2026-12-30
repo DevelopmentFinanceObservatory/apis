@@ -2,10 +2,10 @@
 
 A step that surely counts amounts twice is refused with one of the `SharedAmountsCause`s, and one
 that may is served with the `AMOUNTS_OVERLAP` warning. Only `/v2` compares the series of a figure,
-so neither the causes nor the warning are among the `/api` catalogues. Two places or donors that
+so neither the causes nor the warning are in the Datasets catalogues (`wire`). Two places or donors that
 overlap have a warning of their own, `places_or_donors_overlap`, which `/v2` words here
-(`places_overlap_message`) and `/api` in
-`dfo_apis.datasets.wire.warnings.places_or_donors_overlap_message`.
+(`places_overlap_message`), and
+`dfo_apis.datasets.wire.warnings.places_or_donors_overlap_message` words for a stored analysis.
 
 A caution whose check could not be made opens with one clause (`_not_checked`), and says that the
 figure may count "some amounts" twice. One whose check found the overlap says "the same amounts", or

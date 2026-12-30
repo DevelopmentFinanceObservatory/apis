@@ -1,90 +1,163 @@
 ---
-description: Reference for DFO API URLs, versioning, response tracing, and errors.
+description: Reference for the DFO API's address, keys, limits, paging, caching, versioning, and errors.
 ---
 
 # API conventions
 
-These conventions apply to the Search, Datasets, and Graph APIs in this guide.
+These conventions apply to every route in this guide.
 
-## Base URL
+## Address and requests
 
-The API is served from the DFO website's address, and every route sits under `/api/v1`.
+Every route is under `/v2` on the DFO website, except the citation links under `/v`.
 
 ```text
 https://developmentfinance.org
 ```
 
-The same routes also answer at `/api` without the version. Links that the API returns in a response use that form.
+A `POST` sends JSON with `Content-Type: application/json`. A request body can be up to 64 KiB, and a member the schema doesn't list answers `400`. A web page on another site can read any `GET` route, but its `POST` requests are refused, so send those from a server.
 
-Use JSON request bodies and send `Content-Type: application/json` for requests with a body.
-
-## Versioning
-
-Datasets requests and responses use `schema_version: 1`. Search responses also include `schema_version: 1`. The Graph API has its response shapes, which `GET /api/v1/graph/json-schema` publishes.
-
-`GET /api/v1/datasets/capabilities` reports live Datasets formats, input kinds, feature flags, limits, and a capability version. Treat capability values as deployment data.
-
-When the graph does not declare a facet default, the Datasets API uses `dfo/facet-policy/most-observations` version `1` as its deployment fallback.
-
-## Discover routes and contracts
+## Routes
 
 | Route | Use |
 | --- | --- |
-| `GET /api/{search,datasets,graph}/healthz` | Check that an API is available and identify its build. |
-| `GET /api/{search,datasets,graph}/capabilities` | Read deployment capabilities and limits. |
-| `GET /api/v1/search/json-schema` | Read Search request and response schemas. |
-| `GET /api/v1/search/catalogue` | Read available data and example questions. |
-| `GET /api/v1/datasets/json-schema` | Read Datasets request and response schemas. |
-| `GET /api/v1/graph/json-schema` | Read Graph request and response schemas. |
-| `POST /api/v1/graph/nodes` | Read several graph nodes in one request. |
-| `GET /codes/{code}` | Read the registry entry for a problem code. |
-| `GET /openapi.json` | Read the OpenAPI document. |
-| `GET /docs` | Open the interactive API documentation. |
+| `POST /v2/search/resolve` | Turn a question into a dataset. |
+| `POST /v2/datasets` | Store a definition, edit a dataset, or calculate from datasets. |
+| `GET /v2/datasets/{id}` | Read a dataset's definition and its latest version. |
+| `GET /v2/datasets/{id}/options` | List the choices on one axis. |
+| `POST /v2/datasets/{id}/versions` | Get the latest version, built if needed. |
+| `GET /v2/datasets/{id}/versions` | List the stored versions. |
+| `GET /v2/datasets/{id}/versions/{version}` | Read the facts of one version. |
+| `GET /v2/datasets/{id}/versions/{version}/data` | Download a version's rows. |
+| `GET /v2/jobs/{id}` | Follow a build. |
+| `GET /v2/graph/node` | Find nodes by name, id, or kind. |
+| `GET /v2/graph/node/detail` | Read one node in full. |
+| `GET /v2/graph/node/members` | List what belongs to a node. |
+| `GET /v/{version}` | Open a version by its citation link. |
+| `GET /v2` | Read the limits and the state of the API. |
+| `GET /v2/openapi.json` | Read the OpenAPI document. |
 
-## Trace headers
+## Keys and limits
 
-Application responses include `x-dfo-trace-id`, except shared-cacheable responses. Include this identifier when reporting a problem. Search diagnostics and problem-details bodies include the same trace identifier.
+Requests work without a key and are then counted by address. A key from your account gives you the account's limits. Send it as `Authorization: Bearer <key>`. [Use an API key](../hub/build/api-keys.md) covers creating one.
 
-`x-dfo-commit` identifies the application build that answered the request. `Server-Timing` reports request timing where the response can include it.
+`GET /v2` states the limits in force. This prints those of a caller without a key.
 
-## Problem details
+```bash
+export DFO_API=https://developmentfinance.org
 
-Application-level non-2xx responses use `application/problem+json` with RFC 9457 fields and DFO extensions. A response has at least these fields:
+curl -fsS "$DFO_API/v2" | jq '.limits.anonymous | {answer, build, write, "read-heavy", file_redirects, largest_build}'
+```
 
 ```json
 {
-  "type": "/codes/request_invalid",
-  "title": "Bad Request",
-  "status": 400,
-  "detail": "Request body is invalid.",
-  "code": "request_invalid",
-  "trace_id": "...",
-  "capability_version": "...",
-  "retryable": false
+  "answer": {
+    "minute": 20,
+    "day": 1000
+  },
+  "build": {
+    "minute": 10,
+    "day": 200
+  },
+  "write": {
+    "minute": 20,
+    "day": 500
+  },
+  "read-heavy": {
+    "minute": 60,
+    "day": 3000
+  },
+  "file_redirects": {
+    "day": 1000
+  },
+  "largest_build": {
+    "rows": 300000,
+    "source_requests": 150
+  }
 }
 ```
 
-`pointer` identifies the invalid location in a request body when available. A schema refusal points at the member the caller wrote, such as `/derive/steps/0/period` for a rank step whose `period` is out of bounds. On a Presentation write or render, a `schema_invalid` pointer with a segment below `/component`, `/description` or `/provenance` names a member of the card the service minted from the request, which marks a fault on the service's side. A bare `/component`, `/description` or `/provenance`, an envelope field such as `/revision`, or `/` for the envelope's root can come from either the request or the minted card. `alternatives`, `issues`, `cause`, `constraint_id`, and ceiling details appear for the error types that define them. Branch on `code` and use `retryable` to decide whether to retry the same request.
+`answer` counts the parts of the answers to your questions. `build` counts the builds you start, so a stored version costs none. `write` counts the datasets you post. `read-heavy` counts version requests, by minute alone, and the reads that search, such as a dataset's options. `file_redirects` counts file downloads. Days run from midnight to midnight UTC.
 
-Responses generated by infrastructure outside the application can use a different body.
+A request that counts towards a limit answers with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`, which is the number of seconds until the count is full again. A request over a limit answers `429` with a `Retry-After` header.
 
-## Status codes
+## Paging
+
+A list returns up to `page_size` items, 50 by default and 500 at most. When there are more, it has a `next_page_token`. Send that back as `page_token` with the same parameters. The last page has none.
+
+## Caching
+
+Most `GET` routes return an `ETag`. Send it back in `If-None-Match`, and the route answers `304` with no body until the content changes. A version's rows never change.
+
+## Trace a request
+
+Most responses have an `x-dfo-trace-id` header, and every error has the same value as `trace_id`. Include it when you report a problem.
+
+## Errors
+
+A response that isn't `2xx` or a redirect is a problem document (RFC 9457) with the media type `application/problem+json`. This asks for a dataset that doesn't exist.
+
+```bash
+curl -sS "$DFO_API/v2/datasets/spec_00000000000000000000000000000000" | jq '{status, code, action, detail, next}'
+```
+
+```json
+{
+  "status": 404,
+  "code": "dataset_unknown",
+  "action": "fix",
+  "detail": "No dataset spec_00000000000000000000000000000000 is stored. Post its definition to store it.",
+  "next": [
+    {
+      "method": "POST",
+      "href": "/v2/datasets",
+      "body_schema": "DatasetCreateRequest"
+    }
+  ]
+}
+```
+
+Use `action` to decide what to do.
+
+| Action | Meaning |
+| --- | --- |
+| `retry` | Send the same request again, after `retry_after` seconds where it is given. |
+| `fix` | Change the request. |
+| `stop` | The request can't succeed. |
+
+`code` names the problem and `cause` narrows it. `pointer` gives the member of the body at fault, and `parameter` the query parameter or header. `next` lists requests that can follow. New codes can appear, so read one you don't know by its `action`.
+
+A question that has no data is not an error. It answers `200`, with a `refusal` that has a `code` and an `action`.
 
 | Status | Meaning |
 | --- | --- |
-| `200` | Request completed. Search can still report `candidates`, `no_data`, or `unsupported` in a part. |
-| `202` | A Datasets operation is running. Poll the URL in `operation.poll`. |
-| `400` or `422` | Request validation or a request that cannot be satisfied. Read the problem `code` and `pointer`. |
-| `404` | The requested graph node, spec, snapshot, or operation is unknown. |
-| `410` | A snapshot is revoked or none of its artefacts can be served. |
-| `500`, `502`, `503`, or `504` | The application could not complete the request. Check `retryable`. |
+| `400` | The request is malformed. |
+| `401` | The key is missing or wrong, or the build is too large for a caller without one. |
+| `403` | The caller may not do this. |
+| `404` | No route, dataset, version, job, or node has that address. |
+| `410` | The version has expired, or was withdrawn or replaced. |
+| `413` or `415` | The body is too large, or isn't sent as JSON. |
+| `422` | The request is well formed, but the data can't meet it. |
+| `429` | A limit is reached. |
+| `500`, `502`, `503`, or `504` | The API couldn't complete the request. Try again. |
 
-A Datasets `503` that reports a full instance includes `Retry-After` in seconds. Wait at least that long before you retry.
+## Versioning
 
-## Graph limits
+`GET /v2` also has a `stability` member. While it reads `preview`, `/v2` can change without notice. Once it reads `stable`, a breaking change is announced at least 180 days ahead, in the `Deprecation` and `Sunset` headers of the routes it affects and in the `deprecations` of `GET /v2`.
 
-`GET /api/v1/graph/capabilities` reports the current Graph request and identifier limits. Read it before generating large resolver or node batches.
+New optional parameters, response members, and codes can arrive at any time. Write clients that ignore a member they don't know.
+
+## OpenAPI document
+
+`GET /v2/openapi.json` describes every request and response. Routes under `/internal` serve the DFO website and refuse other callers.
+
+```bash
+curl -fsS "$DFO_API/v2/openapi.json" | jq '.components.schemas.DatasetCreateRequest.oneOf | length'
+```
+
+```text
+5
+```
 
 ## Next
 
-[How to resolve a question](resolve-a-question.md) documents Search outcomes. [How to get a dataset](get-a-dataset.md) documents asynchronous operations and snapshot retention.
+[Get started with the API](quickstart.md) runs a question through to a file.

@@ -1,7 +1,9 @@
-"""Serve `GET /api/graph/node/{dcid}/members` and `GET /api/graph/roots`.
+"""List what belongs to a node, for `GET /v2/graph/node/members`, and where a listing starts,
+for `GET /v2/graph/node?kind=`.
 
-The members route lists what belongs to a node under one `relation`, each with one owner, read
-in process:
+`read_members_page` lists a node's members under one `relation`, each with one owner, read in
+process. `/v2` names the relations `includes` (`members`, or `countries` for a region), `child`,
+`code`, `variable` and `dataset`:
 
 - `codes`: a code system's codes, from the code index (`CodeIndex.codes_by_system`), ordered by
   code. The node is the system's graph id (`CodeSystemDeclaration.enum_dcid`).
@@ -17,21 +19,21 @@ in process:
   the origin catalogue's variable table (`Catalogue.provenance_variables`). A dataset neither
   table lists variables under does not add any items, and the answer says `complete: false` with the gap
   `variables_not_indexed`. A member provenance of a declared dataset has no separate list,
-  since the code index records variables by dataset, so the door refuses it 400 at `/relation`,
+  since the code index records variables by dataset, so the read refuses it at `/relation`,
   naming the dataset whose list has its variables.
 - `members`: a group's members under a projection and an `as_of` date, from the membership
   policy, ordered by dcid.
 - `countries`: a region's countries under its policy and a projection, ordered by dcid.
 - `facets`: a variable's facets, from its facet profile as its card's availability reads them
-  (`dfo_apis.graph.reads.card_reads`), ordered by facet id, which hashes the facet's metadata. The
-  `source`, `unit` and `measurement_method` query values filter them; an empty
-  `measurement_method` selects the facets that state no method. A profile that could not be
+  (`dfo_apis.graph.reads.card_reads`), ordered by facet id, which hashes the facet's metadata.
+  `FacetFilter` filters them by source, unit and measurement method; an empty
+  method selects the facets that state none. A profile that could not be
   read lists nothing with the gap `facets_not_read`, and names not read by the deadline leave
-  the unit and method labels null with `labels_not_read`. Both answer `no-store`. A surface
-  that reads no profiles, because it has no profile cache, lists nothing with the permanent gap `facets_not_served` and answers `public`. A profile
+  the unit and method labels null with `labels_not_read`. Both gaps are transient. A surface
+  that has no profile cache lists nothing with the permanent gap `facets_not_served`. A profile
   whose default scope fell back to the countries with data includes the card's permanent gap
   `stat_var.availability.countries_only`, since each facet's `places` then counts countries
-  only. Every other relation refuses a filter at its pointer.
+  only.
 
 A membership answer includes the authority's gap (`membership_incomplete`) where it has the
 projection only in part, and `projection_not_recorded` with no items where it records none. Both
@@ -42,29 +44,24 @@ under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the
 refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
 
 The cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
-and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
+to the build the caller names (`listing_build`), and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
 when the page reaches the end of a whole list, and `total` is the list's length, `null` where
 the list is partial. `built_from` names the build of each table the list read.
 
-Refusals are 400 `request_invalid` with a pointer: `/limit` for a limit that is no whole
-number in range, `/cursor` for a cursor that does not decode or belongs to
-another walk, `/relation` for a relation a stored node lacks, `/projection` and
-`/as_of` for a parameter the relation does not take, and `/as_of` for a date asked of an
-undated membership. An absent dcid returns 404 `node_not_held` in place
-of the `/relation` refusal, as the node route does; one node read (`holds_node`) tells the two
-apart, and only a refusal makes it. The membership policy suffices to recognise a group or region
-with or without a graph node. A membership policy the surface has not published refuses 503, as does a
-`facets` request whose node's types were not read by the deadline. A failed node read refuses
-as the node route's does: 502 `upstream_error` where the graph answered 4xx, 504 `timeout` at
-the deadline, and 503 `service_unavailable` otherwise.
+Refusals are exceptions, which `dfo_apis.v2.graph` turns into problem responses.
+`ListRequestInvalid` names a pointer: `/cursor` for a cursor that does not decode or belongs to
+another walk, `/relation` for a relation a stored node lacks, and `/as_of` for a date asked of
+an undated membership. An absent dcid raises `NodeNotHeld` in place of the `/relation` refusal; one node read
+(`holds_node`) tells the two apart, and only a refusal makes it. The membership policy suffices
+to recognise a group or region with or without a graph node. A membership policy the surface has
+not published raises `MembershipUnavailable`, and a `facets` read whose node's types were not
+read by the deadline raises `NodeTypesUnread`. A failed node read raises its `GraphReadError`.
 
-`GET /api/graph/roots` names where to start: each code system with its code count, each group
-and region with its member count under the default projection, and each source with its Datasets.
+`code_roots` lists each code system with its code count, and `membership_roots` each group or
+region with its member count under the default projection.
 
-Both routes answer `public, max-age=300` with an `ETag` (`gapped_public_json`), except a page
-whose label, facet or profile read failed, which answers `no-store`. The members route must be mounted ahead of
-`GET /api/graph/node/{dcid}`, whose dcid convertor accepts slashes and would otherwise take
-`<dcid>/members` as one dcid.
+`read_members_page` returns beside the page whether a gap in it is transient, and the route then
+answers `no-store`.
 """
 
 from __future__ import annotations
@@ -128,7 +125,7 @@ logger = logging.getLogger(__name__)
 MembersRelation = Literal[
     "codes", "children", "datasets", "variables", "members", "countries", "facets"
 ]
-"""The relations the members route lists."""
+"""The relations `read_members_page` lists."""
 
 _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
     "members": "group",
@@ -168,7 +165,7 @@ class CodeItem(MemberItem):
 
 
 class MembersPage(ResponseModel):
-    """One page of `GET /api/graph/node/{dcid}/members`."""
+    """One page of a node's members under one relation."""
 
     model_config = ConfigDict(title="GraphMembersPage")
 
@@ -208,7 +205,7 @@ class RootEntry(ResponseModel):
 
 
 class Roots(ResponseModel):
-    """`GET /api/graph/roots`: where to start listing. Each list is ordered by dcid."""
+    """Where to start listing. Each list is ordered by dcid."""
 
     model_config = ConfigDict(title="GraphRoots")
 
@@ -222,7 +219,7 @@ class Roots(ResponseModel):
 
 
 class ListRequestInvalid(Exception):
-    """A list request the door refuses 400 `request_invalid` at `pointer`."""
+    """A list request refused with `request_invalid` at `pointer`."""
 
     def __init__(self, pointer: str, detail: str) -> None:
         super().__init__(detail)
@@ -230,8 +227,8 @@ class ListRequestInvalid(Exception):
 
 
 class RelationLacked(ListRequestInvalid):
-    """The node has no list of the requested relation. The door refuses it 400 at `/relation`
-    when the node exists and 404 `node_not_held` otherwise. `listed_under` names the
+    """The node has no list of the requested relation. It is refused at `/relation`
+    when the node exists, and `NodeNotHeld` replaces it otherwise. `listed_under` names the
     node with the requested list, if one exists."""
 
     def __init__(
@@ -245,14 +242,14 @@ class RelationLacked(ListRequestInvalid):
 
 class NodeTypesUnread(Exception):
     """The node's types were not read by the deadline, so the door cannot tell whether it is a
-    variable. The door refuses 503."""
+    variable. The routes answer 503."""
 
     def __init__(self, dcid: str) -> None:
         super().__init__(f"the types of {dcid!r} could not be read; retry")
 
 
 class MembershipUnavailable(Exception):
-    """The surface has not published a membership policy. The door refuses 503."""
+    """The surface has not published a membership policy. The routes answer 503."""
 
     def __init__(self) -> None:
         super().__init__("the membership policy is not loaded")
@@ -287,8 +284,8 @@ class _CatalogueLists:
 
 @functools.lru_cache(maxsize=1)
 def catalogue_lists(build_id: str) -> _CatalogueLists:
-    """The lists of the bound catalogue, built once per catalogue build from the source index,
-    to match `GET /api/graph/sources`. `build_id` keys the cache and must identify the bound catalogue."""
+    """The lists of the bound catalogue, built once per catalogue build from the source index
+    (`build_source_catalogue`). `build_id` keys the cache and must identify the bound catalogue."""
     index = build_source_catalogue(registry=load_registry(), catalogue=current_catalogue())
     sources: dict[str, str] = {}
     datasets: dict[str, dict[str, MemberItem]] = {}

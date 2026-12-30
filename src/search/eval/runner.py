@@ -5,7 +5,7 @@ retries infrastructure failures, app errors and degraded answers, and picks the 
 sample by a vote over the raw response bodies. The app's request timeout, a 504 with
 problem code ``timeout``, is an infrastructure failure that is not retried: a retry
 waits out the same deadline. ``extend_run`` adds samples to a run and
-votes again. ``fetch_schema`` reads the v1 JSON schema or the v2 OpenAPI document.
+votes again. ``fetch_schema`` reads a version 1 app's JSON schema or ``/v2/openapi.json``.
 The runner reads responses as plain dicts, so it can score an app built from another
 revision of the response models.
 """
@@ -257,7 +257,7 @@ async def run_cases(
     gate: asyncio.Semaphore | None = None,
     honour_repeat: bool = True,
 ) -> dict[str, CaseRun]:
-    """Post every case ``samples`` times to ``<url>/api/search/resolve``, and a case that
+    """Post every case ``samples`` times to ``RESOLVE_PATH`` under ``url``, and a case that
     sets ``repeat`` at least that many times unless ``honour_repeat`` is False, as when
     extending a run that already took its ``repeat``.
 

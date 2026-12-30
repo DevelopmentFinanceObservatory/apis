@@ -329,7 +329,7 @@ def _answer_sentence(wire: Mapping[str, Any]) -> str | None:
 
 def _ways_back(parts: Sequence[Mapping[str, Any]], bases: Sequence[_PartBase]) -> dict[str, str]:
     """The text of every departure that tells how to list a side's members by a member of the
-    `/api` request, with the text that names the edit the part offers for it
+    request, with the text that names the edit the part offers for it
     (`with_edit_way_back`)."""
     return {
         text: with_edit_way_back(

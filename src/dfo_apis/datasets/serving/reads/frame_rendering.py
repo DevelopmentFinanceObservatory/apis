@@ -78,11 +78,8 @@ from dfo_data_tools.materialise.vocabulary.trace import (
 )
 
 DEFINITION_ROUTE_LIVE = True
-"""Whether the definition retrieval route (`GET /api/datasets/{id}`) is
-mounted on this deployment. A bundle's reproducing call is only published
-once that route exists to serve it. `datasets_api.doors.definition`
-mounts it unconditionally, so this is `True` for every deployment that
-composes `datasets_api.app.datasets_surface`."""
+"""Whether a bundle rendered from a stored frame states a reproducing call. `True` on every
+deployment."""
 
 type RenderCitations = tuple[dict[str, CitationSource], bool]
 """The sources a render from a stored frame cites by ref, and whether the graph reads behind

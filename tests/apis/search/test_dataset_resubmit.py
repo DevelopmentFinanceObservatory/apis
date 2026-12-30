@@ -240,7 +240,7 @@ def test_n_part_envelope_composes_sentence_over_every_part():
 
 
 def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_departures():
-    """C134: a posted group naming no graph node drops from the rebuilt part's Spec, since
+    """A posted group naming no graph node drops from the rebuilt part's Spec, since
     nothing ties its label to the role's entities, and the spec sentence holds heading and
     byline tokens only, the same sentence a fresh render of the spec states."""
     group = EntityGroup(ref=None, label="South Asia's largest economy")

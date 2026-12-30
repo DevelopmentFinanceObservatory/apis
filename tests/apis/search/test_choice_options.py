@@ -144,7 +144,7 @@ def _pins(option: dict) -> list[tuple[str | None, str | None]]:
     ]
 
 
-# What a placeholder restates as a stub (C138): the outcome's own payload and the sentence
+# What a placeholder restates as a stub: the outcome's own payload and the sentence
 # rendered from it, the timing of the rebuild, and the refs of rows the region bound.
 _STUB_FIELDS = frozenset(
     {"no_data", "unsupported", "rendered_sentence", "sentence_plan", "timing_ms", "entity_refs"}
@@ -195,7 +195,7 @@ def _shared_tables_catalogue():
 
 # Each option kind's first answer: the client over a closable model, the request, and the
 # fields a rebuilt part states afresh. A choice kind rebuilt from its posted facts binds no
-# place, so it states no entity refs (C141a).
+# place, so it states no entity refs.
 
 
 def _rebuilt_as(part: dict, reason: str) -> dict:

@@ -1,148 +1,201 @@
 ---
-description: Resolve a plain-English question into an interpretable DFO spec.
+description: Turn a plain-English question into a dataset, and choose between its readings.
 ---
 
 # How to resolve a question
 
-Use `POST /api/v1/search/resolve` to turn a plain-English question into one or more candidate data specifications.
+`POST /v2/search/resolve` reads a question and names the dataset that answers it. [How to get a dataset](get-a-dataset.md) then covers the download.
 
-## Before you start
-
-Set the development API URL.
+You need `curl` and `jq`, and the address of the API.
 
 ```bash
 export DFO_API=https://developmentfinance.org
 ```
 
-## Steps
+## Ask a question
 
-1. Send a raw-text question. `GET /api/v1/search/capabilities` reports the current query and variable limits.
+A question can have up to 2,000 characters.
 
-   :::tabs
+```bash
+curl -fsS "$DFO_API/v2/search/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "ODA disbursements from Germany to Nigeria for basic health care"}' \
+  > health.json
 
-   ::tab{label="curl"}
+jq '.parts[] | {status, sentence, dataset: .dataset.id, coverage: (.coverage | {from, to, series, rows})}' health.json
+```
 
-   ```bash
-   curl -fsS -X POST "$DFO_API/api/v1/search/resolve" \
-     -H "Content-Type: application/json" \
-     -d '{"input":{"kind":"raw_text","query":"ODA disbursements from Germany to Nigeria for basic health care"}}' \
-     > resolve.json
+```json
+{
+  "status": "definite",
+  "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2025. Current US dollars · OECD Creditor Reporting System (CRS).",
+  "dataset": "spec_cbbf3182f63b82514876a277dd850bad",
+  "coverage": {
+    "from": 1995,
+    "to": 2025,
+    "series": 5,
+    "rows": 32
+  }
+}
+```
 
-   jq 'if .kind == "resolution" then
-         .parts[0] | {status, variable_text, spec_id: .spec.spec_id,
-                      sentence: .spec.resolved.rendered_sentence, warnings}
-       else
-         {kind, reason, scope}
-       end' resolve.json
-   ```
+An answer has one part for each measure the question names, up to six. "GDP and population of Kenya since 2015" has two parts, and each has a dataset.
 
-   ::tab{label="Python"}
+## Read the status
 
-   ```python
-   import json
-   import os
-   from pathlib import Path
+Each part has a `status`, and the answer has one for all its parts. All of them arrive with HTTP `200`.
 
-   import httpx
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `definite` | One reading was chosen. | Check `sentence`, then use `dataset.id`. |
+| `candidates` | The question has several readings. | Choose one from `candidates`. |
+| `no_data` | No data match the reading. | Read `refusal` and `departures`, which say why. |
+| `unsupported` | The API can't answer this part. | Read `refusal`. |
 
-   response = httpx.post(
-       f"{os.environ['DFO_API']}/api/v1/search/resolve",
-       json={
-           "input": {
-               "kind": "raw_text",
-               "query": "ODA disbursements from Germany to Nigeria for basic health care",
-           }
-       },
-       timeout=60,
-   )
-   response.raise_for_status()
-   document = response.json()
-   Path("resolve.json").write_text(json.dumps(document))
-   if document["kind"] != "resolution":
-       print(json.dumps({key: document.get(key) for key in ("kind", "reason", "scope")}, indent=2))
-       raise SystemExit
-   part = document["parts"][0]
-   summary = {
-       "status": part["status"],
-       "variable_text": part["variable_text"],
-       "warnings": part["warnings"],
-   }
-   if part["status"] == "definite":
-       spec = part["spec"]
-       summary.update(
-           {
-               "spec_id": spec["spec_id"],
-               "sentence": spec["resolved"]["rendered_sentence"],
-           }
-       )
-   print(json.dumps(summary, indent=2))
-   ```
+Two more apply to the whole answer. `mixed` means that its parts differ in status. `declined` means that the question asks for something other than data, and `refusal` says what.
 
-   :::
+A definite part can also have these members.
 
-   Check `kind` before reading `parts`. A resolution has a `parts` entry for each extracted variable. Search reports `variables_clamped` when it drops variables beyond the current limit.
+- `assumptions` are choices the API made because the question left them open.
+- `departures` are places where the reading differs from the question, such as a year with no data.
+- `warnings` are cautions about the data. Each has a `code`, a `severity`, and usually a `detail` to read.
 
-2. Branch on the answer's `kind`.
+## Choose between candidates
 
-   | Kind | Result |
-   | --- | --- |
-   | `resolution` | Data answer with `parts`. |
-   | `catalogue` | A request to describe what DFO contains, with an optional country `scope.place` and the data sources the question named in `scope.sources`. It has no `parts`. A question whose words name sources alone, and whose dataset names name no measure recall finds or the binder elects, also answers this way, streaming `step(extract)`, its `interpretation` event and each part's `step` events before `response`: "Kenya census" answers with the Kenya Census, though the binder elects population as the closest measure the data contain, and "UNHCR data" answers with UNHCR whatever indicator it elects. A place outside the dataset names asks for data at that place, so the question stays a resolution scoped to the named source: "CRS for Kenya" answers gross disbursements to Kenya from the CRS, and "Kenya census data for Nairobi" answers or refuses independently. A place inside a dataset name, as "Kenya" in "Kenya census", does not set any `scope.place`. Each part of such a question buffers its `frame` and `shape` events until it ends, then sends them unless it did not find any measure or elected one its words do not name. A part that did sends them only if the question stays a resolution, so a catalogue answer sends none. Where the question stays a resolution, each part keeps its answer. |
-   | `declined` | A question outside the available data or one that requires analysis. |
+A name can have several meanings. This question doesn't say which Congo.
 
-   Read `GET /api/v1/search/catalogue` for the available data and example questions. Pass `place=<country id>`, the country's graph identifier such as `country/NGA`, to narrow it to one country.
+```bash
+curl -fsS "$DFO_API/v2/search/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "Aid to Congo in 2022"}' \
+  > congo.json
 
-   ```bash
-   curl -fsS "$DFO_API/api/v1/search/catalogue?place=country/NGA" | jq .
-   ```
+jq '.parts[0] | {status, sentence, candidates: [.candidates[] | {reason, dataset: .dataset.id, sentence}]}' congo.json
+```
 
-3. Branch on each part's `status`.
+```json
+{
+  "status": "candidates",
+  "sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\".",
+  "candidates": [
+    {
+      "reason": "name_ambiguous",
+      "dataset": "spec_fe38419c3f3c3fbd2678ec6bc280a5f4",
+      "sentence": "Net disbursements (bilateral flows) to Democratic Republic of the Congo from official donors (DAC) for official development assistance in 2022. Current US dollars · OECD DAC2a."
+    },
+    {
+      "reason": "name_ambiguous",
+      "dataset": "spec_d9e519a0dc9d0f174d9da13511795fb8",
+      "sentence": "Net disbursements (bilateral flows) to Republic of the Congo from official donors (DAC) for official development assistance in 2022. Current US dollars · OECD DAC2a."
+    }
+  ]
+}
+```
 
-   | Status | Meaning |
-   | --- | --- |
-   | `definite` | Search selected one reading. `spec` contains its definition and result summary. |
-   | `candidates` | Search found more than one reading. `candidates.specs` is ordered by `candidates.ordering`. |
-   | `no_data` | Search did not find any data for the reading. `no_data` explains why. |
-   | `unsupported` | Search understood the question but this deployment cannot express it. `unsupported` gives the code. |
+Each candidate is a dataset you can use at once, with no second question.
 
-   These are successful request outcomes and arrive with HTTP `200`. Invalid requests use an application problem-details response.
+## Switch to another reading
 
-4. Check a definite result before using it. Read `spec.resolved.rendered_sentence`, then inspect `warnings`. For this question, check that Germany fills the provider role (`origin`), Nigeria fills the recipient role (`destination`), and basic health care is `CRSPurposeCode12220`. Open dimensions can expand the result to several indicators (measures, each with its dimensions).
+A part lists in `alternatives` what else it could serve. This prints the other measures of the health question.
 
-5. Request observation previews when you need values in the response.
+```bash
+jq -c '.parts[0].alternatives[] | select(.axis == "measure_basis") | {label, active, available}' health.json
+```
 
-   ```bash
-   curl -fsS -X POST "$DFO_API/api/v1/search/resolve" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "input":{"kind":"raw_text","query":"ODA disbursements from Germany to Nigeria for basic health care"},
-       "response_options":{"include_observations":true}
-     }' \
-     | jq 'if .kind == "resolution" then
-              .parts[0].spec.resolved.observations
-            else
-              {kind, reason, scope}
-            end'
-   ```
+```json
+{"label":"gross disbursements, current USD","active":true,"available":true}
+{"label":"net disbursements, current USD","active":false,"available":true}
+{"label":"grant equivalents, current USD","active":false,"available":true}
+{"label":"commitments, current USD","active":false,"available":true}
+```
 
-   A preview is delivered only for definite results. It can include a structured omission reason when the result exceeds the deployed preview limit or cannot be retrieved in time. Each delivered `series` has an indicator, role entities, points, and facet. Use [Get a dataset](get-a-dataset.md) for a complete downloadable result.
+An available alternative has either a `dataset`, which you can use as it is, or an `edit`. Post the `edit` to `/v2/datasets` to get its dataset.
 
-6. Read `no_data.reason` when a part has no data. When `no_data.gate` is `only_alternate_has_data`, `no_data.alternate_match` provides another interpretation for review.
+```bash
+jq '.parts[0].alternatives[] | select(.id == "measure_basis:commitments") | .edit' health.json \
+  | curl -fsS "$DFO_API/v2/datasets" -H "Content-Type: application/json" -d @- \
+  | jq '{id, latest_version}'
+```
 
-## Stream a response
+```json
+{
+  "id": "spec_d5023b6abf0cc3759acc5248998c4ddb",
+  "latest_version": null
+}
+```
 
-Send `Accept: text/event-stream` to receive a Search response as Server-Sent Events. The stream contains a `response` event, one `observations` event for each definite part that requested observations, and a terminal `done` event with the trace identifier. An observations event can report an omission reason.
+To read the sentence of any dataset, send its id as `base`.
 
-## Verify it worked
+```bash
+curl -fsS "$DFO_API/v2/search/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{"base": "spec_d5023b6abf0cc3759acc5248998c4ddb"}' \
+  | jq -r '.sentence'
+```
 
-A usable result has a `definite` part whose confirmation sentence matches the requested measure, entities, date range, source, and unit. The `spec_id` is derived from the canonical spec definition. Keep the definition with the identifier when reproducibility matters.
+```text
+Germany's ODA commitments to Nigeria for basic health care, 1993 to 2025. Current US dollars · OECD Creditor Reporting System (CRS).
+```
+
+## Send the pieces yourself
+
+If your program already knows the measure, the parties, and the years, send them as `parts`. A `node` fixes a party to one graph id, so no name is guessed. [How to look up names and codes](look-things-up.md) shows how to find one.
+
+```bash
+curl -fsS "$DFO_API/v2/search/resolve" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parts": [{
+      "text": "ODA disbursements",
+      "entities": [
+        {"text": "Germany", "role": "provider"},
+        {"text": "Congo", "node": "country/COD", "role": "recipient"}
+      ],
+      "time": "2015 to 2022",
+      "unit": "constant 2022 US dollars"
+    }]
+  }' \
+  | jq '.parts[0] | {status, sentence, dataset: .dataset.id}'
+```
+
+```json
+{
+  "status": "definite",
+  "sentence": "Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 2015 to 2022. Constant 2022 US dollars, donor prices · OECD DAC2a.",
+  "dataset": "spec_2d96a2d772d2d0405d3d03a466d65b22"
+}
+```
+
+`text` is the measure alone. `role` is `provider`, `recipient`, or `place`, and for debt also `creditor` or `debtor`. To get a `series` for every member of a role, name the role in `open_roles` and leave it out of `entities`.
+
+## Stream the answer
+
+Send `Accept: text/event-stream` to receive each part as soon as it is ready.
+
+```bash
+curl -fsSN "$DFO_API/v2/search/resolve" \
+  -H "Accept: text/event-stream" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "ODA from Germany to Kenya in 2022"}' \
+  | grep '^event:'
+```
+
+```text
+event: accepted
+event: interpretation
+event: part
+event: result
+```
+
+The `result` event has the whole answer, the same body as a request without the header. A failure after the stream has started arrives as an `error` event with the problem.
 
 ## Troubleshooting
 
-- `422 query_too_long` means `input.query` exceeds the current deployment limit. Split the request.
-- `400 request_invalid` with pointer `/response_options/skip_cache` means the request set `skip_cache` without an API key. The option bypasses the answer caches for benchmarking, and any API-key request may set it, through the website or data-mcp.
-- Use [Look up names and codes](look-things-up.md) when a place name resolves incorrectly or remains ambiguous.
+- The place is wrong or ambiguous. Look the name up, then send its id as a `node`.
+- The answer is `no_data` for a year. `departures` gives the years the data cover.
+- The question asks for a ranking, a share, or growth. Search returns the amounts behind it and lists the calculation in `steps`. [How to get a dataset](get-a-dataset.md#calculate-from-a-dataset) shows how to run it.
+- The response is not `200`. [API conventions](conventions.md#errors) explains the problem body.
 
 ## Next
 
-[How the APIs fit together](concepts.md) explains what a spec represents. [Get a dataset](get-a-dataset.md) turns a definite spec into files.
+[How to get a dataset](get-a-dataset.md) turns the dataset id into a file.

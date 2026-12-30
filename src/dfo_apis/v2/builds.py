@@ -850,8 +850,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     """Register the definition row of `dataset_id`, and return the identity version the
     registry then records for it, or `None` when nothing is promoted.
 
-    A `spec1` row registers as the v1 mint door registers a definition
-    (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
+    A `spec1` row registers through `LiveSpecRegistry.register_definition`. Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
     (`store_definition`). A version 2 row is read by
     its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an

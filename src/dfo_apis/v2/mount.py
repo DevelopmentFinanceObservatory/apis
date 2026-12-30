@@ -1,10 +1,10 @@
 """Mount the `/v2` route groups on the composed app.
 
 `/v2` is a separate FastAPI app with the `/v2` problem handlers (`dfo_apis.v2.problems`), so a
-`/v2` failure answers with a `/v2` problem and never with v1's envelope. `mount_v2` routes
+`/v2` failure answers with a `/v2` problem. `mount_v2` routes
 every HTTP request whose path is `/v2` or under it to that app from the innermost layer of the
 composed app's middleware, so the platform's outer layers (the build commit in `x-dfo-commit`,
-HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and enters the
+HSTS, CORS, compression and the request log) run on `/v2`, and enters the
 `/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
 `308` (`known.install_moved_handler`).
 

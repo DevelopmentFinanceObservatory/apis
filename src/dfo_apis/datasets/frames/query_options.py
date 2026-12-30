@@ -1,4 +1,4 @@
-"""Parses the closed dotted-query namespace for `GET /api/datasets/{id}` into `MintOptions`.
+"""Parses the closed dotted-query namespace of a rendering into `MintOptions`.
 The encoder uses the same namespace in reverse. Unknown or repeated keys fail here. `MintOptions`
 validates recognised values as body requests. `groupby.by` and `columns` use comma-separated lists
 whose grammars exclude commas from entries. `groupby.levels` is a comma-separated list of
@@ -162,7 +162,7 @@ def _parse_levels(value: str) -> dict[str, int]:
 
 
 def encode_query_options(options: MintOptions) -> dict[str, str]:
-    """Encodes applied options as the flat query map accepted by `GET /api/datasets/{id}`.
+    """Encodes applied options as the flat query map `parse_query_options` accepts.
     `format` and `bundle` are always present. Other keys appear only when set, and
     `without_party_totals` only when true, the spelling a `party_totals` request decodes to.
     `columns` and `groupby.by` are comma-joined, and their closed grammars exclude commas from

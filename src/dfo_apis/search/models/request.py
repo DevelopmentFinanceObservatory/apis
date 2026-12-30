@@ -1729,11 +1729,9 @@ class ResolveOptions(StrictModel):
             "when true (the default is false), the request neither reads nor writes the "
             "answer caches: the response cache and the "
             "LLM memo, so it reads, recalls and binds as a first-time query does. The "
-            "graph, SDMX, rate-table and options client caches still serve it. Any "
-            "vouched user: "
-            "caller (an API-key request to POST /api/search/resolve) may set it; "
-            "any other caller is refused request_invalid (400) with pointer "
-            "/response_options/skip_cache."
+            "graph, SDMX, rate-table and options client caches still serve it. "
+            "POST /v2/search/resolve takes it from first-party callers and refuses any "
+            "other caller forbidden (403) with pointer /skip_cache."
         ),
     )
 

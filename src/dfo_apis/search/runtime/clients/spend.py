@@ -3,8 +3,8 @@ they are sent.
 
 Every request that can call a model runs under a scope set in `SPEND_SCOPE` at its entry.
 The scope is a `SpendScope` that makes its reservations, which the `/v2` answer route sets
-(`dfo_apis.v2.limits.spend`). The other is `UNMETERED`, which the v1 Search routes, the eval harness, the
-catalogue job and the scripts set (`unmetered`). The variable has no default, so a model call
+(`dfo_apis.v2.limits.spend`). The other is `UNMETERED`, which the Search surface's own request scope, the
+eval harness, the catalogue job and the scripts set (`unmetered`). The variable has no default, so a model call
 made outside both raises `NoSpendScope` before it is sent. A path that loses the context
 cannot call a model for free.
 

@@ -123,8 +123,7 @@ _DESCRIPTION_READ_SHARE = 1 / 3
 """The description label read (`described_labels`) stops at whichever comes first: the
 load's deadline, `_DESCRIPTION_READ_SECONDS` after it starts, or `_DESCRIPTION_READ_SHARE` of
 the load's time left when it starts. On the default 30 s load budget (29 s after the grace)
-that is 9.7 s. The Datasets description door bounds the same label read, with its source
-reads, at 10 s (`datasets_api.doors.description._GRAPH_READ_SECONDS`). A join of two
+that is 9.7 s. A join of two
 64-member sums sends three serial rounds: its 128 refs in three chunk POSTs at once, one
 group retry of the refs answered empty, and one round of at most `DESCRIPTION_PROBE_SLOTS`
 probes, which leaves about 3 s a round on a cold graph. The anchor, World Development

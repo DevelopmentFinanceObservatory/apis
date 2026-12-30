@@ -309,7 +309,7 @@ def _build_candidates_region(
 def check_candidates_ceiling(entry: ResubmitCandidatesEntry, *, index: int) -> None:
     """Raise `request_invalid` when posted candidates exceed the deployment cap.
 
-    The deployment advertises the cap via GET `/capabilities`. This config-only
+    The cap is `SEARCH_MAX_CANDIDATES`. This config-only
     check runs before tasks, so static errors precede resolution failures.
     """
     if len(entry.candidates) > settings().max_candidates:

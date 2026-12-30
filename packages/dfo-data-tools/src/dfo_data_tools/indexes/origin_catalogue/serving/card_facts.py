@@ -2,7 +2,7 @@
 facts the page and a citation's documentation show, and the graph rules that
 derive them.
 
-A card describes one entry of `GET /api/graph/sources`: a Dataset, or a
+A card describes one entry of the origin catalogue's source list: a Dataset, or a
 provenance with no parent Dataset (an orphan), which stands for itself. The
 catalogue job computes each entry's `CardFacts` at build time, and
 `dfo_data_tools.materialise.reads.provenance_doc` computes the same members of the documentation

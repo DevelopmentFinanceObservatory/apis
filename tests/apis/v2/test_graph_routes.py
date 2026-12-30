@@ -622,6 +622,18 @@ def test_indicator_detail_uses_the_coverage_index_for_each_published_aid_role(gr
         assert result.json()["coverage"] == {"place": place, "years": expected, "complete": True}
 
 
+def test_indicator_detail_links_each_source_to_its_v2_documentation(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(f"{_PATH}/detail", params={"id": GDP})
+    assert result.status_code == 200, result.text
+    assert "/api/" not in result.text
+    coverage = result.json()["coverage"]
+    for entry in [coverage["default"], *coverage["sources"]]:
+        source = entry["source"]
+        assert dict(parse_qsl(urlsplit(source["documentation"]).query)) == {"id": source["ref"]}
+        assert source["documentation"].startswith(f"{_PATH}/detail?")
+
+
 def test_indicator_detail_does_not_cache_empty_coverage_after_a_un_refusal(graph_client) -> None:
     client, _, _ = graph_client
     result = client.get(f"{_PATH}/detail", params={"id": UN_VARIABLE, "place": "country/KEN"})

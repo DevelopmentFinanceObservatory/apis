@@ -35,14 +35,14 @@ The answer says what the question was read as.
   "parts": [
     {
       "status": "definite",
-      "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
-      "dataset": "spec_5b0eb34175d95a52039ced27f24de73c"
+      "sentence": "Germany's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+      "dataset": "spec_d837cdb9191156ec09cd2f69bd9e00a1"
     }
   ]
 }
 ```
 
-Read `sentence` before you use the data, because it names the measure, the parties, the years, the unit, and the source. `definite` means the question had one reading. `candidates` means it had several, which the part lists so that you can choose one. `no_data` and `unsupported` mean there are no data for it.
+Read `sentence` before you use the data, because it names the measure, the parties, the years, the unit, and the source. `definite` means the question had one reading. `candidates` means it had several, which the part lists so that you can choose one. `no_data` means that no data match the question, and `unsupported` that the API can't answer it. [How to resolve a question](resolve-a-question.md) covers each one.
 
 ## Download the data
 
@@ -54,8 +54,17 @@ curl -fsSL "$DFO_API/v2/datasets/$dataset/versions?format=csv" \
   -d '{}' \
   -o data.csv
 
-head -n 5 data.csv
+cut -d, -f2-6 data.csv
 ```
+
+Germany's net disbursements to Kenya in 2022 were 75.0 million US dollars.
+
+```text
+financingProvider,financingRecipient,time_period,value,unit
+country/DEU,country/KEN,2022,74954346.0,CurrencyUSD
+```
+
+The remaining columns name each code, the source, and the method.
 
 `-L` follows the redirects to the file. Leave out `-X POST`, which would make `curl` repeat the `POST` at each redirect. `format` is `csv`, `parquet`, or `xlsx`.
 
@@ -71,10 +80,21 @@ curl -fsS "$DFO_API/v2/datasets/$dataset/versions" \
   -d '{}' \
   > version.json
 
-jq '{id, built_at, retention, cite_as, warnings}' version.json
+jq '{id, built_at, retention, expires_at, cite_as, warnings}' version.json
 ```
 
-`id` names these exact data, and `cite_as` is the link to cite. `retention` says how long the version is kept. Read `warnings` before you publish. For example, `not_refreshed` means that newer data could not be read or are withheld, so the numbers are the last ones stored.
+```json
+{
+  "id": "cv_277f6bbf261f9a85e62847390b2f48e6",
+  "built_at": "2026-12-30T22:05:48Z",
+  "retention": "temporary",
+  "expires_at": "2027-01-29T22:05:48Z",
+  "cite_as": "https://developmentfinance.org/v/cv_277f6bbf261f9a85e62847390b2f48e6",
+  "warnings": null
+}
+```
+
+`id` names these exact data, and `cite_as` is the link to cite. `retention` says how long the version is kept, and `expires_at` when a `temporary` one goes. Read `warnings` before you publish. For example, `not_refreshed` means that newer data could not be read or are withheld, so the numbers are the last ones stored.
 
 ## Use Python instead
 
@@ -113,6 +133,11 @@ for row in list(csv.DictReader(response.text.splitlines()))[:5]:
 uv run --with httpx python quickstart.py
 ```
 
+```text
+Germany's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Current US dollars · OECD DAC2a.
+2022 74954346.0 Current US dollars
+```
+
 ## Next
 
-[How the APIs fit together](concepts.md) explains datasets, versions, indicators, and rows.
+[How the API fits together](concepts.md) explains datasets, versions, indicators, and rows. [How to get a dataset](get-a-dataset.md) covers other units and years, long builds, and rankings.

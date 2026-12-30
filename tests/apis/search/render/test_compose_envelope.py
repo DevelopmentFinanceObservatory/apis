@@ -384,7 +384,7 @@ def test_folded_part_excluded_from_composition_single_definite_carries_true_inde
 def test_fold_before_a_later_contributing_part_keeps_its_true_index():
     """A fold that precedes another, distinct contributing part must not
     shift that later part's part_index: part_index is a position in
-    ResolveResponse.parts, and a folded part stays in parts (C51a)."""
+    ResolveResponse.parts, and a folded part stays in parts."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     folded = _folded(_spec(slots=[_what_slot("Total population")]))
     gdp = _definite(_spec(slots=[_what_slot("Nominal GDP")]))
@@ -578,7 +578,7 @@ def _aid_part(what_text: str, donor: tuple[str, str], where: Slot) -> DefinitePa
 
 
 def test_binding_ref_divergence_prevents_hoist():
-    """Different slot keys keep identical place text inline (C130)."""
+    """Different slot keys keep identical place text inline."""
     health = _aid_part(
         "Health ODA", ("country/USA", "USA"), _where_place_slot("country/ETH", "Ethiopia")
     )
@@ -606,7 +606,7 @@ def test_connective_divergence_prevents_hoist():
 
 
 def test_all_empty_placeholder_binding_ref_divergence_prevents_hoist():
-    """Different empty-slot references remain separate and editable (C130)."""
+    """Different empty-slot references remain separate and editable."""
     a = _definite(_spec(slots=[_what_slot("Total population"), _unbound_when_slot()]))
     b = _definite(
         _spec(
@@ -810,7 +810,7 @@ def test_differing_bylines_compose_one_sentence_per_part():
 
 def test_disagreeing_range_windows_compose_one_sentence_per_part():
     """A period span opens with a comma, so spans that differ would read as list items
-    inside the join; each part keeps its own sentence (C131)."""
+    inside the join; each part keeps its own sentence."""
     where = _where_place_slot("country/BRA", "Brazil")
     population = _definite(
         _spec(
@@ -929,7 +929,7 @@ def test_null_variable_text_in_attribution_set_falls_back_to_per_part():
 
 
 def test_asked_qualifier_does_not_hoist_across_unresolved_sibling():
-    """A bound where slot stays in its part when a sibling has no data (C130)."""
+    """A bound where slot stays in its part when a sibling has no data."""
     population = _definite(
         _spec(slots=[_what_slot("Total population"), _where_place_slot("country/BRA", "Brazil")])
     )

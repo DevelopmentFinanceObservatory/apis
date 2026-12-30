@@ -1,6 +1,6 @@
-"""What a run answers with where `/api` and `/v2` differ, as one `AnswerProfile`.
+"""What a run answers with where runs differ, as one `AnswerProfile`.
 
-`/api` sets nothing and answers with the defaults. `/v2`'s routes state a profile around
+A run that states no profile answers with the defaults. `/v2`'s routes state a profile around
 their engine run (`answering`), and the threads and tasks that copy the run's context read
 it (`current`). Both response caches key every field that is not its default, with the
 identity version issued (`key_members`), so an answer under one never serves another.
@@ -18,7 +18,7 @@ from dfo_apis.stores.specs.issued import IdentityVersion
 
 @dataclass(frozen=True, kw_only=True)
 class AnswerProfile:
-    """How one run's answers differ from `/api`'s. Every default is `/api`'s."""
+    """How one run's answers differ from the engine's defaults."""
 
     party_totals_left_out: bool = False
     """Fresh answers are read without party totals, as `/v2` mints every definition with an
@@ -50,7 +50,7 @@ class AnswerProfile:
 
 
 API = AnswerProfile()
-"""`/api`'s profile."""
+"""The default profile."""
 V2 = AnswerProfile(
     party_totals_left_out=True,
     unshown_left_out=True,
@@ -78,7 +78,7 @@ def current() -> AnswerProfile:
 
 def key_members(profile: AnswerProfile, identity_version: IdentityVersion) -> dict[str, object]:
     """What a cache key states of the answers under `profile` issued at `identity_version`: each field that is not its default, under its
-    name, and the version where it is 2. A `/api` run adds none."""
+    name, and the version where it is 2. A run at version 1 under the default profile adds none."""
     members: dict[str, object] = {
         field.name: value
         for field in fields(profile)

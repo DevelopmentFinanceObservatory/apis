@@ -481,7 +481,7 @@ def with_room(
 
 type Permit = Callable[[Price], AbstractContextManager[object]]
 """What holds a run's ledger reservation of the price it is given while it reads, computes
-and stores (`doors.analysis.analysis_permit`); `nullcontext` where no ledger bounds it."""
+and stores (`analysis.runner.runtime.analysis_permit`); `nullcontext` where no ledger bounds it."""
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -532,7 +532,7 @@ def rekeys_stat_vars(
     """Return true when `by` leaves out `stat_var` and the frame decodes a declared-summable
     axis: the groupby reads one `stat_var` keyed by the axes `by` keeps, summing those it
     leaves out. With every such axis kept it sums nothing, each kept tuple with one `StatVar`,
-    and still reads the frame keyed by them (conformance C118)."""
+    and still reads the frame keyed by them."""
     return STAT_VAR_COLUMN not in by and bool(
         declared_axes_present(decoded_code_systems=decoded_code_systems, declarations=declarations)
     )

@@ -2434,14 +2434,14 @@ _NO_UNDO = (
 )
 
 _REASON_IS_PUBLIC = (
-    "`/api` quotes the reason to anyone who asks for a v1 id of a version withdrawn, so write "
-    "nothing in it that must stay internal"
+    "the reason stays on record with each version withdrawn, and a refusal of the version can "
+    "quote it, so write nothing in it that must stay internal"
 )
 
 _FIGURES_HIDDEN = (
-    "Search shows no figure of the datasets in figures_hidden_until_built, on /api or on /v2, until "
-    "a build of each has published a version that is not withdrawn. Nothing starts that build: "
-    'send POST /api/datasets with {"input": {"kind": "spec_id", "spec_id": "<the id>"}} for each'
+    "Search shows no figure of the datasets in figures_hidden_until_built. Their versions are behind "
+    "/api, which builds nothing, so they stay hidden. POST /v2/datasets/<the id>/versions with {} "
+    "builds the /v2 version of the same table, which readers can open"
 )
 
 _BLOCK_LIMITS = (

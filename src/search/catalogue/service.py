@@ -1,4 +1,4 @@
-"""Loads the published search catalogue for `GET /api/search/catalogue` and
+"""Loads the published search catalogue for `GET /internal/search/catalogue` and
 keeps it current, as `dfo_data_tools.indexes.origin_catalogue.serving.service` does for the origin
 catalogue.
 

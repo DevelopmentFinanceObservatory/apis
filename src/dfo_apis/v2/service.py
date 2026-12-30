@@ -4,7 +4,7 @@ and the first-party catalogue operation.
 The service document names the graph release the process serves, when its id has the
 contract's release grammar, the formats and request caps the contract publishes, and the limits
 per tier this process applies (`limits.ledger.tier_limits`). The question cap is Search's
-`max_query_chars`, the cap v1 enforces. The other caps have no setting yet and are the contract's
+`max_query_chars`. The other caps have no setting yet and are the contract's
 starting values (`x-input-bounds`). `limits` also carries the response caps a client sizes
 against: the parts of an answer (`answer_parts`), the series of one version facts body
 (`series_page`) and the scope option id grammar (`scope_option_id`). `deprecations` lists each

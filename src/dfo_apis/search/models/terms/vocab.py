@@ -18,7 +18,7 @@ def require_schema_version_int(value: object) -> object:
 
 # ---------------------------------------------------------------------------
 # After GA, changes to these v1 contract values require a major version bump.
-# Before GA, approved breaking migrations may update v1 (conformance C3/C124).
+# Before GA, approved breaking migrations may update v1.
 # ---------------------------------------------------------------------------
 StatusLiteral = Literal["definite", "candidates", "no_data", "unsupported"]
 DeclinedReason = Literal["out_of_scope", "requires_analysis"]

@@ -61,11 +61,10 @@ MintInput = Annotated[SpecIdInput | StatVarSetInput, Field(discriminator="kind")
 
 
 class DefinitionOptionsRequest(BaseModel):
-    """Body of `POST /api/datasets/{id}/options`. It carries the canonical `definition` a search
-    response gives for `id`, so the options route answers for an id no mint has registered.
+    """A request for a definition's options. It carries the canonical `definition` a search
+    response gives, so it can name an id nothing has registered.
 
-    The route admits and registers the definition as a `spec_id` mint registers its sidecar.
-    `definition.spec_id` must equal the path id, and the identity must hash to it.
+    `definition.spec_id` must equal the id asked about, and the identity must hash to it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -78,12 +77,11 @@ class DefinitionOptionsRequest(BaseModel):
 
 
 class DefinitionMembersRequest(BaseModel):
-    """Body of `POST /api/datasets/{id}/members`. It may carry the canonical `definition` a
-    search response gives for `id`, so the route answers before any mint registers it.
+    """A request for a definition's members. It may carry the canonical `definition` a search
+    response gives, so it can name an id nothing has registered.
 
-    A registered id needs no `definition`. A supplied one is admitted as a mint admits a
-    `spec_id` sidecar: `definition.spec_id` must equal the path id, and the identity must hash
-    to it. Nothing is written.
+    A registered id needs no `definition`. In a supplied one, `definition.spec_id` must equal the
+    id asked about, and the identity must hash to it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -96,7 +94,7 @@ class DefinitionMembersRequest(BaseModel):
 
 
 class MintRequest(BaseModel):
-    """Body of `POST /api/datasets`: one `input` and the render `options`."""
+    """A mint request: one `input` and the render `options`."""
 
     model_config = ConfigDict(extra="forbid")
 

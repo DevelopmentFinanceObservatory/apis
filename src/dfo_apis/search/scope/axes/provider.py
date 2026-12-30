@@ -695,10 +695,10 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
     """`identity`, served as it reads: a composite a provider option binds asking for the
     latest year is read over the year `inclusive_reach` elects among those its lines cover, a
     one-year range, since its lines can elect different latest years and the Datasets mint
-    refuses such a composite's `latest` window. On `/v2` a composite of one line, as the
+    refuses such a composite's `latest` window. At identity version 2 a composite of one line, as the
     bilateral destinations of DAC2a's total ODA (`BILATERAL_SOURCES`), keeps its `latest`
-    window (`edits.follows_latest_year`), and each build elects its year. The mint `/api`
-    names refuses that window too, so there it is read over the latest year it serves. Any
+    window (`edits.follows_latest_year`), and each build elects its year. At identity version 1
+    the mint refuses that window too, so it is read over the latest year it serves. Any
     other identity, or one whose tables elect no year, is `identity` itself.
 
     A part's base keeps its `latest` window, so an option that removes the composite
