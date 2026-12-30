@@ -1,5 +1,7 @@
 """Graph routes through the composed app, using the existing Graph readers and test release."""
 
+import base64
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
@@ -475,9 +477,16 @@ def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
     continued = client.get(_PATH, params={"kind": "group", "page_token": first["next_page_token"]})
     assert continued.status_code == 200
     assert first["items"][0] not in continued.json()["items"]
-    invalid = client.get(_PATH, params={"kind": "place", "page_token": first["next_page_token"]})
-    assert invalid.status_code == 400
-    assert invalid.json()["parameter"] == "page_token"
+    token = first["next_page_token"]
+    position = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+    unstorable = [
+        base64.urlsafe_b64encode(json.dumps({**position, "d": text}).encode()).decode().rstrip("=")
+        for text in ("\ud800", "\x00")
+    ]
+    for kind, bad in (("place", token), *(("group", each) for each in unstorable)):
+        invalid = client.get(_PATH, params={"kind": kind, "page_token": bad})
+        assert invalid.status_code == 400
+        assert invalid.json()["parameter"] == "page_token"
 
 
 def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -> None:
