@@ -18,29 +18,33 @@ a mark lifts a refusal whichever of the two commits first.
 A refusal states the rules it was judged by: those of the check of amounts, which a correction of
 the checks raises (`SHARED_AMOUNTS_RULES`), those by which a build makes rows
 (`stored_facts.BUILD_RULES`), and what the declared tables have for the series of its inputs
-(`series_prices.declared_digest`). Any other correction that could
+(`series_prices.declared_digest`). It states too which cautions the inputs had, since an input that
+says of itself that it counts amounts twice is refused (`input_cautions.certain_fault`), and a later
+build of equal rows can take that caution from it. Any other correction that could
 change the judgment, such as one of a definition the checks read from the graph between two
 releases, needs `admin mark-stale`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
+from dfo_apis.datasets.serving.operations.amounts_check import states_others
 from dfo_apis.datasets.shared_amounts import certain_cause
 from dfo_apis.stores.database.stored_facts import BUILD_RULES
-from dfo_apis.stores.database.v2_versions import Dataset
+from dfo_apis.stores.database.v2_versions import Dataset, Version
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
     """The `problem` a build failed with, and what it read: the version of each of its `inputs`, or
     `None` for the one input that was refused itself, and the `activation` of its release. `read_at` is
-    when it began to read, by the database's clock."""
+    when it began to read, by the database's clock, and `input_cautions` are the digests of the cautions
+    it read of the inputs (`amounts_check.cautions_read`)."""
 
     problem: Mapping[str, object]
     inputs: Mapping[str, str | None]
@@ -49,6 +53,7 @@ class Refusal:
     rules: int = SHARED_AMOUNTS_RULES
     build_rules: int = BUILD_RULES
     declared: str = ""
+    input_cautions: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def of(cls, dataset: Dataset) -> Refusal | None:
@@ -63,6 +68,7 @@ class Refusal:
             rules=stored["rules"],
             build_rules=stored.get("build_rules", 0),
             declared=stored.get("declared", ""),
+            input_cautions=stored.get("input_cautions", {}),
         )
 
     @property
@@ -75,21 +81,31 @@ class Refusal:
             "rules": self.rules,
             "build_rules": self.build_rules,
             "declared": self.declared,
+            "input_cautions": dict(self.input_cautions),
         }
 
     @property
     def cause(self) -> str:
         return certain_cause(self.problem) or ""
 
-    def stands(self, dataset: Dataset, *, activation: int | None, declared: str) -> bool:
+    def stands(
+        self,
+        dataset: Dataset,
+        *,
+        activation: int | None,
+        declared: str,
+        read: Collection[Version],
+    ) -> bool:
         """Whether a build of `dataset` under the release of `activation`, today's rules and what is
-        `declared` for the series of its inputs would judge the same inputs alike: that release is
-        no later than the one of the refused build, and the dataset was not marked stale since that
-        build began to read. A release with no activation, or none known, counts as the same."""
+        `declared` for the series of its inputs would judge the same inputs alike: the rows `read` of
+        those state the cautions that the refused build read, that release is no later than the one
+        of that build, and the dataset was not marked stale since it began to read. A release with
+        no activation, or none known, counts as the same."""
         return (
             self.rules == SHARED_AMOUNTS_RULES
             and self.build_rules == BUILD_RULES
             and self.declared == declared
+            and not states_others(read, than=self.input_cautions)
             and (dataset.stale_at is None or dataset.stale_at <= self.read_at)
             and (activation is None or self.activation is None or activation <= self.activation)
         )

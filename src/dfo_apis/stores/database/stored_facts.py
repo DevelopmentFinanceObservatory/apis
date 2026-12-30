@@ -270,8 +270,9 @@ class BuildFacts(_Member):
     - `findings`: what each of the version's `warnings` states, in their order. It is empty where
       the code of each tells its kind, as of a base version (`cautions_of`).
     - `input_cautions`: the digest of the cautions that each input version stated when the build
-      read them (`cautions_digest`), by its id, without an input that stated none. A head is stale
-      once an input states others (`builds.staleness`).
+      read them (`cautions_digest`), by its id, without an input that stated none. `None` where it
+      is not recorded. Once an input states others, the version is to be stated again
+      (`amounts_check.inputs_restated`).
     """
 
     rules: int = 0
@@ -283,7 +284,7 @@ class BuildFacts(_Member):
     years_reported: Mapping[str, YearsReported] = {}
     left_out: tuple[LeftOutFacts, ...] = ()
     findings: tuple[FindingFacts, ...] = ()
-    input_cautions: Mapping[str, str] = {}
+    input_cautions: Mapping[str, str] | None = None
 
     @property
     def written_by(self) -> dict[str, str]:
@@ -385,11 +386,15 @@ def cautions_of(facts: Mapping[str, object]) -> list[Caution]:
 def cautions_digest(facts: Mapping[str, object]) -> str:
     """The digest of what a calculation takes from the cautions of an input with the stored `facts`:
     each warning, its sentence included, with its finding, in any order. It is empty where the input
-    states none but `LABELS_UNREAD`."""
+    states none but `LABELS_UNREAD`. It is of the stored JSON, so a member that this instance does
+    not know counts too."""
+    build = cast("Mapping[str, object]", _in_format(facts).get(BUILD, {}))
+    warnings = cast("Sequence[Mapping[str, Any]]", facts.get("warnings") or ())
+    findings = cast("Sequence[object]", build.get("findings") or [None] * len(warnings))
     stated = sorted(
-        json.dumps([each.warning, each.finding.document], sort_keys=True)
-        for each in cautions_of(facts)
-        if each.warning["code"] != LABELS_UNREAD
+        json.dumps(each, sort_keys=True)
+        for each in zip(warnings, findings, strict=True)
+        if each[0]["code"] != LABELS_UNREAD
     )
     return hashlib.sha256(json.dumps(stated).encode()).hexdigest() if stated else ""
 
@@ -412,7 +417,7 @@ class Statement:
     cautions: Sequence[Caution] = ()
     rules: int = 0
     check: CheckFacts | None = None
-    input_cautions: Mapping[str, str] = field(default_factory=dict)
+    input_cautions: Mapping[str, str] | None = None
     one_year_members: Mapping[str, object] = field(default_factory=dict)
 
     @classmethod

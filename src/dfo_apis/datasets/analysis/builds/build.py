@@ -182,7 +182,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck, cautions_read
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -196,7 +196,6 @@ from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
     BuildFacts,
     Caution,
-    cautions_digest,
     findings_of,
 )
 from dfo_apis.stores.database.v2_versions import (
@@ -969,11 +968,7 @@ class DerivedBuild:
                 years_reported=source.years_reported,
                 left_out=source.left_out,
                 findings=findings_of(stated),
-                input_cautions={
-                    each: digest
-                    for each in self.input_ids
-                    if (digest := cautions_digest(source.version(each).facts))
-                },
+                input_cautions=cautions_read(map(source.version, self.input_ids)),
             ),
         )
 

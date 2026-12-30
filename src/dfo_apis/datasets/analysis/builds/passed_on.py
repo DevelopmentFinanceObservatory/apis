@@ -31,13 +31,9 @@ from dfo_apis.datasets.serving.builds.facts import (
     SERIES_WITHOUT_DATA,
     YEARS_WITHOUT_DATA,
 )
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own, lacks_codes
 from dfo_apis.datasets.serving.builds.wrong_figures import FIGURES_DIFFER
 from dfo_apis.datasets.shared_amounts import AMOUNTS_OVERLAP
-from dfo_apis.datasets.wire.warnings import (
-    PLACES_OR_DONORS_OVERLAP,
-    REPORTERS_COMBINED,
-    REPORTERS_SUMMED,
-)
 from dfo_apis.stores.database.stored_facts import LABELS_UNREAD, Caution, FindingFacts
 
 type Warned = Mapping[str, Any]
@@ -154,18 +150,14 @@ def passed_on(
             entry, names, detail=detail, noun=noun, sides=sides, stated=stated, paired=paired
         )
         merged.setdefault((key, text), (entry, finding, []))[-1].extend(names)
-    codes = {each.warning["code"] for each in own} | {entry["code"] for entry, _ in found.values()}
-    repeated = {what for each in own if (what := _what(each.warning)) is not None}
-    return [
+    passed = [
         Caution(
             {**entry, "detail": text, "inputs": sorted(set(names))},
             finding.model_copy(update={"passed_on": True}),
         )
         for (_, text), (entry, finding, names) in merged.items()
-        if _what(entry) not in repeated
-        # A value that adds reporters says already that the rows have several.
-        and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
     ]
+    return beside_own(passed, own)
 
 
 def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:
@@ -270,11 +262,6 @@ def _holds(
     return last is None or params.get("step") != last["as"] or reads_others(last)
 
 
-def lacks_codes(caution: Warned) -> bool:
-    """Whether `caution` says that a sum lacks codes (`absent_codes`)."""
-    return caution.get("params", {}).get("reasons") == [CODES_WITHOUT_DATA]
-
-
 def _by_party(
     steps: Sequence[Mapping[str, Any]], *, lines: Lines, several: Collection[str]
 ) -> bool:
@@ -290,25 +277,6 @@ def _by_party(
 def reads_others(step: Mapping[str, Any]) -> bool:
     """Whether a row of `step` depends on the rows of other members."""
     return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
-
-
-def _what(warning: Warned) -> tuple[str, str] | None:
-    """What `warning` is about, where a calculation and its input can state one and the same: that a
-    value adds reporters, counts two places twice, mixes two measures, or lacks a code. Any other
-    names steps of one definition."""
-    match warning["code"]:
-        case code if code == REPORTERS_SUMMED:
-            return code, ""
-        case code if code in (AMOUNTS_OVERLAP, PLACES_OR_DONORS_OVERLAP):
-            # The two that overlap are the same in another year and under another name. A check that
-            # could not be made names none, and each is stated with the input it is of. One series
-            # pair can have a fault in the figures, the years and the share.
-            params = warning.get("params", {})
-            members = sorted({each["id"] for each in params.get("members", ())})
-            return (code, json.dumps([params.get("check"), members])) if members else None
-        case code if code == MEASURES_MIXED or lacks_codes(warning):
-            return code, json.dumps(warning.get("params"), sort_keys=True)
-    return None
 
 
 def _without_inputs(params: Mapping[str, Any]) -> dict[str, Any]:

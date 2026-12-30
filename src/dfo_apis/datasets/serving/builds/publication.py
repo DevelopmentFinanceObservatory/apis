@@ -156,6 +156,7 @@ from dfo_apis.datasets.serving.builds.admission import (
 )
 from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.refused_reads import RefusedRead
+from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -190,7 +191,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Caution, Statement, bound_facts
+from dfo_apis.stores.database.stored_facts import Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -566,7 +567,7 @@ def _publish(
             and head.dataset.latest_version == built.version_id
             and AmountsCheck.of(built.facts).tries
         ):
-            # The wait for the next check of its amounts starts again (`staleness.check_due`).
+            # The wait for the next check of its amounts starts again (`staleness.restating_reason`).
             v2_versions.keep_head(tx, dataset_id=built.dataset_id)
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
@@ -1062,21 +1063,26 @@ def _leaves_settled(built: BuiltVersion, row: v2_versions.Version) -> bool:
 def _settled_with(stored: Mapping[str, object], built: Mapping[str, object]) -> Statement:
     """What the `stored` facts state, with the `rules` of the `built` ones, their cautions of figures
     listed as wrong and those that their inputs pass on. Those come from the declared list and the rows
-    of the inputs, which a build that left the rest open read too. The members of one year are those
+    of the inputs, which a build that left the rest open read too, and a caution that the settled ones
+    state is not repeated as passed on. The members of one year are those
     of the `built` facts where they know them, or where the stored ones say nothing of them."""
     settled, now = Statement.of(stored), Statement.of(built)
-
-    def read_too(caution: Caution) -> bool:
-        return caution.finding.passed_on or caution.finding.kind == FIGURES_DIFFER
-
+    own = [
+        each
+        for each in settled.cautions
+        if not each.finding.passed_on and each.finding.kind != FIGURES_DIFFER
+    ]
+    own += [
+        each
+        for each in now.cautions
+        if not each.finding.passed_on and each.finding.kind == FIGURES_DIFFER
+    ]
+    passed_on = [each for each in now.cautions if each.finding.passed_on]
     known = any(value is not None for value in now.one_year_members.values())
     members = now if known or not settled.one_year_members else settled
     return replace(
         settled,
-        cautions=[
-            *(each for each in settled.cautions if not read_too(each)),
-            *filter(read_too, now.cautions),
-        ],
+        cautions=[*own, *beside_own(passed_on, own)],
         rules=now.rules,
         input_cautions=now.input_cautions,
         one_year_members=members.one_year_members,

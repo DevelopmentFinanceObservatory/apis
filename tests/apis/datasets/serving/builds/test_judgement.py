@@ -14,6 +14,7 @@ from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.builds import admission, staleness
 from dfo_apis.datasets.serving.builds.refusals import Refusal
+from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -113,19 +114,19 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
             "serves, queues check",
             "refused",
             "refused, queues check",
-            "builds",
+            "serves, queues check",
         ),
-        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused", "builds"),
-        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check", "latest"),
+        "worker": ("reads", "builds", "builds", "builds", "checks", "refused", "refused", "checks"),
+        "upkeep": ("-", "latest", "latest", "latest", "check", "-", "check", "check"),
     },
     "kept": {
         "route": ("serves",) * 8,
-        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks", "reads"),
+        "worker": ("reads", "reads", "reads", "reads", "checks", "reads", "checks", "checks"),
         "upkeep": ("-",) * 8,
     },
     "blocked": {
-        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone", "gone"),
-        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone", "gone"),
+        "route": ("serves", "gone", "gone", "serves", "serves", "gone", "gone", "serves"),
+        "worker": ("reads", "gone", "gone", "reads", "checks", "gone", "gone", "checks"),
         "upkeep": ("-",) * 8,
     },
     "withdrawn": {
@@ -245,6 +246,47 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
         else {None: "reads", "latest": "builds"}.get(mode, "checks"),
         "upkeep": _NAMES[due[0][1]] if due else "-",
     } == {caller: does[at] for caller, does in _STATES[state].items()}
+
+
+@pytest.mark.parametrize(
+    ("kind", "as_input", "kept"),
+    [("fresh", False, False), ("input-restated", True, True), ("left-open", False, True)],
+)
+def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(
+    monkeypatch, kind, as_input, kept
+):
+    """As an input that a calculation is fixed to, and as one that a card, a share or a citation
+    keeps. One whose check was left open is read as it stands."""
+    dataset, version = _stored(kind)
+    if kind == "left-open":
+        failed = AmountsCheck(rules=SHARED_AMOUNTS_RULES, tries=1, tried_at=_READ)
+        build = BuildFacts(check=failed.stated, input_cautions={})
+        version = replace(version, facts=facts_of(build=build))
+    dataset = replace(dataset, latest_version=_TAKEN_DOWN)
+    rows = {_LATEST: version, _OF_INPUT: _version(_INPUT, _OF_INPUT, facts=facts_of())}
+    reads: list[str] = []
+
+    def heads(_tx: object, ids: Any) -> dict[str, Head]:
+        reads.append("heads")
+        return {each: Head(dataset, _SOURCES) for each in ids}
+
+    def versions(_tx: object, ids: Any) -> dict[str, Version]:
+        reads.append("versions")
+        return {each: rows[each] for each in ids}
+
+    monkeypatch.setattr(v2_versions, "get_dataset", lambda _tx, _id: dataset)
+    monkeypatch.setattr(v2_versions, "get_heads", heads)
+    monkeypatch.setattr(v2_versions, "get_versions", versions)
+    monkeypatch.setattr(v2_versions, "database_now", lambda _tx: _NOW)
+    monkeypatch.setattr(v2_versions, "kept_checks", lambda _tx, *, rules: [_LATEST])
+    monkeypatch.setattr(upkeep, "refused_among", lambda _tx, _ids: set())
+
+    due = upkeep.pinned_checks_due(cast(Any, _Store()))
+
+    assert due == ([(_DATASET, f"rebuild:{_LATEST}")] if kept else [])
+    # The batch, its inputs and its datasets, each in one read.
+    assert sorted(reads) == ["heads", "versions", "versions"]
+    assert v2_jobs._check_due(cast(Any, None), version, follows=False, now=_NOW) is as_input
 
 
 @pytest.mark.parametrize("free", [0, 1])
