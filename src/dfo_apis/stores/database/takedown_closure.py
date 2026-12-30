@@ -279,8 +279,8 @@ class _Stored:
         self, datasets: Iterable[str] = (), tokens: Iterable[str] = (), versions: Iterable[str] = ()
     ) -> bool:
         """Read every version of `datasets`, each v2 one of `versions`, and every one that has one
-        of `tokens`, a v1 one with the rest of its dataset. A v2 one with no digest is read each
-        time, since its id alone says what its rows are. Return whether there was one to look for."""
+        of `tokens`, a v1 one with the rest of its dataset. Return whether there was one to look
+        for."""
         looked_for = {(token, self.digests.get(token)) for token in tokens}
         asked = {*datasets, *versions, *looked_for} - self._asked
         self._asked |= asked
@@ -314,7 +314,6 @@ class _Stored:
                 v.manifest #> '{{trace,facets}}', v.manifest #> '{{trace,components}}'
             FROM datasets.v2_version v
             WHERE dataset_id = ANY(%s) OR id = ANY(%s) OR facts ->> 'rows_sha256' = ANY(%s)
-                OR facts ->> 'rows_sha256' IS NULL
             """,
             (named, minted, digests, digests, named, ids, digests),
         ):

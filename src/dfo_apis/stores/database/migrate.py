@@ -373,6 +373,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1041_daily_count_call.sql"): RollbackApproval(
         "c054cf0f9de894e4d0b9bcc706f9abde757c5bd629d700b842b82964c2e2871a"
     ),
+    # A check that every version states the digest of its rows. The prior image writes the digest
+    # with each version and keeps it in every later write, and it reads the same rows.
+    (_BOOKKEEPING_TABLE, "1043_v2_version_rows_digest_required.sql"): RollbackApproval(
+        "d060af5385aded9df2a564897e480f8eca4b87ad6039ec9ca6c5540d57ee931e"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

@@ -222,7 +222,6 @@ from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
-    note_lost_read,
     note_words_read,
     recording_degraded_reads,
 )
@@ -231,7 +230,6 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMOutputRefused,
     RoleSignatureError,
-    graph_read_cut,
 )
 from dfo_apis.search.scope.axes.basis import entry_measure
 from dfo_apis.search.scope.axes.sector import concept_grouping
@@ -462,8 +460,6 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         logger.warning(
             "denominator read failed; the quantity read lists no denominator", exc_info=True
         )
-        if graph_read_cut(exc):
-            note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
         # The traceback refers to this frame, and so to the state.
         state.denominator_read_failure = exc.with_traceback(None)
