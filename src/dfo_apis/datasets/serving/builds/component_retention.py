@@ -601,7 +601,7 @@ def awaited_moves(
     component pass can move (`moving_components`) and whose pass job has not failed since the
     withdrawal. The job may not be queued yet: a takedown queues it after it withdraws. Nothing is
     written."""
-    moving = moving_components(tx, component_ids, versions=versions, job="plan").moving
+    moving = moving_components(tx, component_ids, versions=versions, job="plan")
     if not moving:
         return set()
     withdrawn_at = {

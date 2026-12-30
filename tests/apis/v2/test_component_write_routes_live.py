@@ -3698,7 +3698,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
 
     shown = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     with monkeypatch.context() as patch:
-        patch.setattr(component_render, "version_price_basis", lambda _version: None)
+        patch.setattr(component_render, "version_units", lambda _version: None)
         patch.setattr(component_render, "priced_unit", lambda *_, **__: None)
         payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     frame = {"version": version, "dataset": rig.dataset}

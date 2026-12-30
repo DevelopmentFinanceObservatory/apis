@@ -248,7 +248,7 @@ def _root_frames(body: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
 
 
 def rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
-    """The `over_ceiling` refusal of a frame of `count` rows, more than `ceiling`."""
+    """The `too_many_rows` refusal of a frame of `count` rows, more than `ceiling`."""
     detail = (
         f"published frame has {count} rows, exceeding the sync materialisation ceiling of "
         f"{ceiling} rows"

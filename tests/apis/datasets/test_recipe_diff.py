@@ -83,7 +83,8 @@ from dfo_apis.maintenance.recipes.upgrades import (
     stored_recipe_pairs,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,
@@ -434,6 +435,10 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     [
         pytest.param(MintBackpressure(), "unavailable", id="backpressure"),
         pytest.param(DatasetsStoreUnavailable("store down"), "unavailable", id="store-down"),
+        pytest.param(GraphDeadlineExceededError("late"), "unavailable", id="deadline"),
+        pytest.param(
+            SnapshotRevoked(id=AID, content_version=AID_V1, reason=None), "differs", id="revoked"
+        ),
         pytest.param(
             CapacityOverCeiling("past the cap", ceiling_kind="bytes", count=2, cap=1),
             "over_job_budget",

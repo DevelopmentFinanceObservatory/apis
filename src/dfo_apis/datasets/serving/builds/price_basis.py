@@ -2,8 +2,8 @@
 
 The build of a base version works it out from the definition and the trace (`native_prices`), and
 that of a calculation from what its inputs state (`frame_facts`). Both store it
-(`stored_amounts`), so every reader that names the units reads it from the version's own row
-(`version_prices`).
+(`stored_amounts`), so a calculation over the version, a card that states its units and the label
+of a unit that the build stored no words for read it from the version's own row (`version_prices`).
 """
 
 from __future__ import annotations

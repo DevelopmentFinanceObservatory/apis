@@ -122,12 +122,12 @@ from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.runtime.delivery import Delivery, delivery_measures, log_delivery
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     dataset_stale_reason,
     not_refreshed,
 )
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import (
     file_restart_at,
@@ -1009,7 +1009,7 @@ def _frame_view(
                 query=query,
                 datasets=runtime.store,
                 enrichment=runtime.enrichment,
-                price_basis=version_price_basis(version),
+                units=version_units(version),
             )
     except ObjectMissing:
         raise _expired(version, what="frame") from None

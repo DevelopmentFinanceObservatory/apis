@@ -457,7 +457,7 @@ def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, calle
     with admitting_as(caller), pytest.raises(CapacityOverCeiling) as refused:
         priced(ledger)
 
-    assert refused.value.code == "over_ceiling"
+    assert refused.value.code == "too_many_rows"
 
     assert sum(ledger.held_by_class().values()) == 0
 

@@ -211,7 +211,7 @@ def _at_current_prices(monkeypatch):
 def _restamp(*version_ids: str) -> None:
     """Store with each base version the amounts of the series that its manifest names and the digest
     of what is declared for them, as its build does, where a test gives it the manifest of another
-    series."""
+    series. It has no words for its units, since those of its build are of the first series."""
     for version_id in version_ids:
         [(dataset_id, manifest)] = _sql(
             "SELECT dataset_id, manifest FROM datasets.v2_version WHERE id = %s", version_id
@@ -224,7 +224,7 @@ def _restamp(*version_ids: str) -> None:
         )
         _sql(
             "UPDATE datasets.v2_version SET facts = jsonb_set(jsonb_set(facts, '{build,amounts}', "
-            "%s::jsonb), '{build,declared}', to_jsonb(%s::text)) WHERE id = %s",
+            "%s::jsonb), '{build,declared}', to_jsonb(%s::text)) #- '{build,units}' WHERE id = %s",
             json.dumps(price_basis.stored_amounts(known).document),
             series_prices.declared_digest(names_read(manifest)),
             version_id,
@@ -6573,6 +6573,8 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         assert set(view["labels"].values()) == expected
         by_unit = {(row["unit"], row["stat_var_label"]) for row in payload["rows"]}
         assert ("Percent", "Share of gross disbursements") in by_unit
+        # The graph has no name for `Percent` here, so its word is not settled.
+        assert {each["label"] for each in facts["build"]["units"]} == {"Ratio"}
         # The two sides of the quotient are in one unit, whose prices only its data state.
         assert {row["unit_label"] for row in payload["rows"]} == {"Percent", "Ratio"}
         assert {each["unit"] for each in created.json()["series"]} == {"Percent", "Ratio"}

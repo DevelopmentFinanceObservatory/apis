@@ -241,6 +241,7 @@ from dfo_apis.datasets.serving.reads.served_definition import (
     resolve_served_definition,
 )
 from dfo_apis.datasets.shared_amounts import STORED_FAULTS, certain_cause
+from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.named import NamedReads
@@ -261,7 +262,6 @@ from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.telemetry import timings
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
 logger = logging.getLogger(__name__)
@@ -427,11 +427,10 @@ class JobRunner(Protocol):
 
 
 def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
-    """The problem body a job stores for a classified refusal: its v1 status, code and detail,
+    """The problem body a job stores for a classified refusal: its status, code and detail,
     with action `retry` for a retryable refusal and `fix` otherwise, and the cause code, the
     pointer and the `Retry-After` seconds where the refusal has them. The `/v2` routes render
-    it under its v2 code (`dfo_apis.v2.codes.stored_problem`), as they render the synchronous
-    refusal."""
+    it (`dfo_apis.v2.codes.stored_problem`) as they render the synchronous refusal."""
     problem: dict[str, object] = {
         "status": spec.status,
         "code": spec.code,
@@ -869,9 +868,8 @@ def _run_build(
 
 def source_down(exc: Exception) -> bool:
     """Whether `exc` says that a source a build reads failed or did not answer in time."""
-    with bound_registry_endpoint("datasets.mint"):
-        spec = classify_definition_exception(exc)
-    return spec is not None and spec.code in ("upstream_error", "timeout")
+    spec = classify_definition_exception(exc)
+    return spec is not None and spec.code in ("upstream_error", "deadline_exceeded")
 
 
 def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
@@ -2155,15 +2153,15 @@ def step_refused_problem(
     at_one_date: Collection[str] = (),
 ) -> dict[str, object]:
     """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
-    code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
-    code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
-    `definition`, the `lines` of its inputs and the `labels` of what it names
-    (`step_refusals.step_refusal_detail`), with the inputs whose amounts are `at_one_date`. Where
-    the definition says how to divide the totals of a ratio whose years a step adds, `next` stores
-    the definition that does (`step_refusals.ratio_of_totals`). A step whose period ends before it
-    starts (`PeriodReversed`) is stored as the v2 problem it answers, with a cause of its own and
-    the step and its years as `params`. A sum that leaves out every member (`none_left`) has the
-    code of a step that reads no rows. A build meets no other invalid argument."""
+    code is the cause of a `derive_step_invalid`, or gives the code of a size ceiling
+    (`derive_step_problem`). Its detail is in the words of `definition`, the `lines` of its
+    inputs and the `labels` of what it names (`step_refusals.step_refusal_detail`), with the
+    inputs whose amounts are `at_one_date`. Where the definition says how to divide the totals
+    of a ratio whose years a step adds, `next` stores the definition that does
+    (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
+    (`PeriodReversed`) has a cause of its own and the step and its years as `params`. A sum that
+    leaves out every member (`none_left`) has the cause of a step that reads no rows. A build
+    meets no other invalid argument."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2183,11 +2181,9 @@ def step_refused_problem(
         **(
             _period_reversed(refused, definition)
             if isinstance(refused, PeriodReversed)
-            else {
-                "code": (
-                    RefusalCode.STAT_VAR_UNRESOLVED if none_left(refused) else refused.code
-                ).value
-            }
+            else derive_step_problem(
+                (RefusalCode.STAT_VAR_UNRESOLVED if none_left(refused) else refused.code).value
+            )
         ),
         "action": "fix",
         "detail": detail if settled is None else f"{detail} The request in next divides the sums.",
@@ -2220,8 +2216,7 @@ def _is_refusal(exc: Exception) -> bool:
     if isinstance(exc, DefinitionNotBuildable):
         return True
     try:
-        with bound_registry_endpoint("datasets.mint"):
-            spec = classify_definition_exception(exc)
+        spec = classify_definition_exception(exc)
     except Exception:
         logger.exception("Datasets: classifying the failure %r raised", exc)
         return False
@@ -2244,8 +2239,7 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
         )
         return
     try:
-        with bound_registry_endpoint("datasets.mint"):
-            spec = classify_definition_exception(exc)
+        spec = classify_definition_exception(exc)
     except Exception:
         logger.exception("Datasets job %r: classifying its failure %r raised", job.id, exc)
         spec = None

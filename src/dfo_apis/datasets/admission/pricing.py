@@ -7,7 +7,7 @@ holder will have at its peak, and the `PriceKind` that names the holder on the g
 version's recorded rows, a location's recorded size, the verbs of a tree) before the holder
 reads any frame byte, and each figure below was measured on Linux arm64 with the image's
 allocator settings (`MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` at 131072). A price
-that passes the cap of its caller's class refuses `over_ceiling` before any reservation, as a
+that passes the cap of its caller's class refuses `too_many_rows` before any reservation, as a
 `ledger.CapacityOverCeiling`, the type every capacity refusal takes, so no holder asks the
 ledger above a cap (`ledger.AskAboveCap`). A background caller is limited to the
 outside class's cap here, and one whose price fits that cap but not its declines at the

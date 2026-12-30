@@ -178,7 +178,7 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
     # The refusal is member A's alone: same code, and `detail` names A's own
     # stat_var, regardless of how many of B's requests the pool issued in
     # the meantime.
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "was not measured" in excinfo.value.detail
     assert STAT_VAR_A in excinfo.value.detail

@@ -1512,7 +1512,7 @@ def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
         at_one_date=at_one_date,
     )
     assert problem is not None
-    assert (problem.code, problem.cause) == ("derive_step_invalid", stored["code"])
+    assert (problem.code, problem.cause) == (stored["code"], stored["cause"])
     assert problem.detail == stored["detail"].removesuffix(" The request in next divides the sums.")
     return stored
 
@@ -1539,7 +1539,8 @@ def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
 def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps, totals):
     problem = _refused_sum(steps)
 
-    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem["code"] == "derive_step_invalid"
+    assert problem["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     (request,) = problem["next"]
     settled = request["body"]["derive"]
     assert settled["inputs"].keys() == {"a", "b"}
@@ -1570,7 +1571,8 @@ def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps,
 def test_a_ratio_chosen_among_others_is_refused_with_no_request(steps):
     problem = _refused_sum([_PART, *steps])
 
-    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem["code"] == "derive_step_invalid"
+    assert problem["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     assert "next" not in problem
 
 
@@ -1679,7 +1681,8 @@ def test_ratios_of_different_wholes_are_refused_with_no_request_that_gives_other
 
     stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
 
-    assert problem.cause == stored["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem.code == stored["code"] == "derive_step_invalid"
+    assert problem.cause == stored["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     assert problem.detail == stored["detail"]
     assert problem.next_requests is None and "next" not in stored
 

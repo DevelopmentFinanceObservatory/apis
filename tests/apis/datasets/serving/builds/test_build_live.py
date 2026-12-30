@@ -1226,7 +1226,7 @@ def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs,
 
     assert final.status == "failed"
     assert final.problem is not None
-    assert (final.problem["status"], final.problem["code"]) == (404, "spec_not_found")
+    assert (final.problem["status"], final.problem["code"]) == (404, "dataset_unknown")
     assert objects.names() == []
 
 
@@ -1512,6 +1512,11 @@ def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     # The release's id is a digest of the fixtures it is made from, so any change of theirs moves it.
     facts = dict(version.facts)
     assert facts.pop("release") == current_release().release_id
+    build = dict(facts["build"])
+    [units] = build.pop("units")
+    assert units.pop("stat_var") in ("FlowMember", "MalariaGrantDisbursements")
+    assert units == {"unit": "USD", "label": "US dollars"}
+    facts["build"] = build
     digest = json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(digest).hexdigest(), objects.sha256(version.files["csv"].object_name)
 
@@ -1621,7 +1626,7 @@ def test_a_party_totals_cut_past_the_ledger_is_refused_before_it_reserves(
     final = jobs.get(job.id)
     assert final is not None and final.status == status
     if status == "failed":
-        assert final.problem is not None and final.problem["code"] == "over_ceiling"
+        assert final.problem is not None and final.problem["code"] == "too_many_rows"
         assert not objects.root.exists() or not any(objects.root.rglob("*.*"))
     assert sum(deps.materialise_ledger.held_by_class().values()) == 0
 

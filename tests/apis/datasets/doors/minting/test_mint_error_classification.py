@@ -9,6 +9,7 @@ import logging
 import pytest
 from dfo_frame_grammar import FrameError
 
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.wire.codes.materialise import (
     InvalidRoleRef,
     RoleIncompatible,
@@ -76,15 +77,15 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
         assert spec.code == "upstream_error"
         assert spec.retryable is True
 
-    def test_graph_deadline_exceeded_maps_to_timeout_not_upstream_error(self):
+    def test_graph_deadline_exceeded_maps_to_deadline_exceeded_not_upstream_error(self):
         """The deadline subclass maps to 504 before the general graph-read 502 arm."""
         exc = GraphDeadlineExceededError("the graph read exceeded its absolute caller deadline")
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
         assert spec.status == 504
-        assert spec.code == "timeout"
+        assert spec.code == "deadline_exceeded"
         assert spec.retryable is True
 
     def test_sdmx_read_failure_maps_to_upstream_error(self):
@@ -272,12 +273,14 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
         absent = [f"AbsentStatVar{i}" for i in range(3)]
         exc = MembersNotHeldError(stat_vars=list(reversed(absent)))
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
-        assert spec.status == 500
-        assert spec.code == "members_not_held"
+        assert spec.status == 422
+        assert spec.code == "member_not_resolvable"
         assert spec.retryable is False
+        assert spec.log == f"Refusal members_not_held: {exc}"
+        assert (spec.log_level, spec.log_traceback) == (logging.ERROR, True)
         assert [issue.member for issue in spec.issues or ()] == absent
 
     def test_a_dataset_disagreement_is_a_server_fault_whose_detail_names_the_dataset(self):
@@ -351,14 +354,14 @@ class TestFormatSizeRefusalsAreNonRetryable:
         assert spec.retryable is False
         assert spec.detail == "17000 columns exceeds Excel's 16384-column limit"
 
-    def test_parquet_size_bound_maps_to_parquet_size_bound_422(self):
+    def test_parquet_size_bound_maps_to_too_many_rows_422(self):
         exc = ParquetSizeBoundError("parquet output exceeds its 1000-byte size bound")
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
         assert spec.status == 422
-        assert spec.code == "parquet_size_bound"
+        assert spec.code == "too_many_rows"
         assert spec.retryable is False
         assert spec.detail == "parquet output exceeds its 1000-byte size bound"
 
