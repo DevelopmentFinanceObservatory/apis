@@ -29,9 +29,6 @@ import search.engine.region.related_read as related_read
 import tests.apis.search.test_cited_sources as cited_sources
 import tests.apis.search.test_parsed_pipeline as parsed
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -66,6 +63,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,

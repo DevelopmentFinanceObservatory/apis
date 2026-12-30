@@ -27,9 +27,6 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
@@ -57,6 +54,7 @@ from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests._covering_array import Grid, uncovered
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

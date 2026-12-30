@@ -181,8 +181,8 @@ _CHILD_TYPES: dict[str, str] = {
 def _date_request_from_window(window: RequestedWindow | None) -> DateRequest | None:
     """The target's requested_window, re-expressed as the DateRequest
     option coverage plans with. Mirrors region/resubmit_request.py's
-    private _date_request_for_resubmit, which this module cannot reuse
-    directly (it reads a resubmit identity). The options door derives its
+    posted_date_request, which this module cannot reuse directly (it
+    reads an identity's window). The options door derives its
     window from the posted identity in options/resolve.py, which folds the
     requested-window/latest sentinel down to one value before the surface
     half sees it.

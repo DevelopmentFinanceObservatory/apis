@@ -6,11 +6,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.shape import shape_draft_from
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -29,6 +25,7 @@ from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,

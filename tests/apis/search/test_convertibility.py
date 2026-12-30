@@ -16,9 +16,6 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityFacetValueRequest,
@@ -56,6 +53,7 @@ from search.engine.region.convertibility import (
 )
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._base_identity import make_identity, subject_entity

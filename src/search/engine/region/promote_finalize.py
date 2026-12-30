@@ -144,7 +144,6 @@ def _bound_unit_refusal(
     )
     if reason is not None:
         return _no_data_region(
-            state.variable_text,
             reason,
             warnings=state.refusal_warnings(),
             elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -160,7 +159,6 @@ def _bound_unit_refusal(
     if not isinstance(exc, RateCoverageGapError):
         raise unit_refusal_input_error(exc) from exc
     return _no_data_region(
-        state.variable_text,
         "rate_coverage_gap",
         warnings=state.refusal_warnings(),
         elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -283,7 +281,6 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
     # the observation group the plan serves runs, as an unpinned window answer's does.
     if state.narrowed_plan is not None and serves_nothing(state.narrowed_plan):
         return _no_data_region(
-            state.variable_text,
             "no_observations",
             warnings=state.refusal_warnings(),
             elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -326,7 +323,7 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
         )
 
     return RegionResult(
-        variable_text=state.variable_text,
+        variable_text=None,
         status="definite",
         specs=(spec,),
         no_data_reason=None,

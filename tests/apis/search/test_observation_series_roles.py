@@ -17,9 +17,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_PROBE_FAILED,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
@@ -37,6 +34,7 @@ from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

@@ -59,12 +59,7 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     query_phrases_read,
 )
-from dfo_apis.search.models.request import (
-    Operation,
-    ParsedEntity,
-    ParsedPart,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -134,6 +129,7 @@ from search.engine.region.promote_state import _PromoteState
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable

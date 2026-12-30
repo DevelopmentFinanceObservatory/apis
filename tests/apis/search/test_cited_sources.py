@@ -18,9 +18,6 @@ import pytest
 import search.engine.region.candidate_grounding as candidate_grounding
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -42,6 +39,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_parsed_pipeline as parsed
 from tests.apis.search.support._binders import elected_reply

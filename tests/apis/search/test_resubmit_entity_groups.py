@@ -8,11 +8,7 @@ import asyncio
 import logging
 
 import pytest
-from pydantic import ValidationError
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
@@ -27,7 +23,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -302,20 +298,6 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
 
 
 CONFIRMED = {"observationAbout": EntityGroup(ref=NODE, label="Northern Triangle")}
-
-
-def test_the_payload_refuses_a_group_on_no_entity_role():
-    """A group's key is one of the three entity role keys, so any other name fails
-    validation."""
-    document = {
-        "identity": group_identity(TRIANGLE)[1].model_dump(mode="json", exclude_none=True),
-        "entity_groups": {"creditor": {"label": "Paris Club"}},
-    }
-
-    with pytest.raises(ValidationError) as exc_info:
-        ResubmitIdentityPayload.model_validate(document)
-
-    assert {error["loc"][0] for error in exc_info.value.errors()} == {"entity_groups"}
 
 
 _AFRICA_MEMBERS = ("country/KEN", "country/NGA")

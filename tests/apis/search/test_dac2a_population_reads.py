@@ -22,9 +22,6 @@ from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
@@ -46,6 +43,7 @@ from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
 from search.engine.region import composite_answer
 from search.engine.region.observations.bulk_pair_reads import _bound_key
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM

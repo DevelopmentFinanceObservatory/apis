@@ -13,9 +13,6 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
@@ -26,6 +23,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (

@@ -53,7 +53,6 @@ from dfo_apis.search.families.places.place import default_place_scope_message
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -70,6 +69,7 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
@@ -708,19 +708,19 @@ def _record_door(monkeypatch: pytest.MonkeyPatch, modules: Sequence[Any]) -> _Do
     record = _DoorRecord()
     lock = threading.Lock()
     for module in modules:
-        if hasattr(module, "_observation_entities"):
-            real_entities = module._observation_entities
+        if hasattr(module, "answer_observation_entities"):
+            real_entities = module.answer_observation_entities
 
             @functools.wraps(real_entities)
-            def entities(shape, *, _real=real_entities, **kwargs):
-                built, warning = _real(shape, **kwargs)
+            def entities(shape, *args, _real=real_entities):
+                built, warning = _real(shape, *args)
                 with lock:
                     seen = record.observation_entities.setdefault(_shape_key(shape), [])
                     if built not in seen:
                         seen.append(built)
                 return built, warning
 
-            monkeypatch.setattr(module, "_observation_entities", entities)
+            monkeypatch.setattr(module, "answer_observation_entities", entities)
         if hasattr(module, "bulk_scope_for"):
             real_bulk = module.bulk_scope_for
 

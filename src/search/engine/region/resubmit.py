@@ -6,17 +6,16 @@ which elects the identity's members and rebuilds the shape from their arcs.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.identity_edit import (
     check_described_arm,
-    check_not_composite,
     open_within,
     validate_edited_identity,
 )
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -35,6 +34,7 @@ from dfo_data_tools.materialise.conversion.member_conversion import request_conv
 from dfo_data_tools.materialise.reads import place_scope
 from search.engine.region.resubmit_promote import _resolve_standard_promote
 from search.engine.region.resubmit_request import (
+    ResubmitIdentityPayload,
     pinned_provenance_scope,
     plan_scoped_reads,
     posted_definition_plan,
@@ -108,7 +108,7 @@ def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPaylo
     minted_as = (
         inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity
     )
-    return inp.model_copy(update={"identity": read, "minted_as": minted_as})
+    return dataclasses.replace(inp, identity=read, minted_as=minted_as)
 
 
 def resolve_spec_resubmit(
@@ -145,8 +145,9 @@ def resolve_spec_resubmit(
     Spec is minted as the posted definition (`ResubmitIdentityPayload.minted_as`). A family the
     working taxonomy does not state raises `requested_option_unavailable` (422).
 
-    Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
-    raise `request_invalid` (400). Missing graph
+    A caller posts a composite's table identity (`identity_edit.composite_table_identity`),
+    never the composite itself, which no table publishes. A pinned `StatVar` identity raises
+    `request_invalid` (400). Missing graph
     nodes produce `no_data`, except absent observationAbout role refs, which
     raise `invalid_role_ref` (422). An identity binding more places than a Spec permits
     raises `request_invalid` (400) in validation. Origin refs require a role-bearing shape.
@@ -167,7 +168,6 @@ def resolve_spec_resubmit(
     inp = _member_query_payload(inp)
     plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
-    check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
     _options = options if options is not None else EngineOptions()
     # Built before the identity's provenance pin narrows the catalogue.
     mint = (
@@ -183,7 +183,7 @@ def resolve_spec_resubmit(
     )
     opened, _ = open_within(inp.identity, inp.populations)
     if opened is not inp.identity:
-        inp = inp.model_copy(update={"identity": opened})
+        inp = dataclasses.replace(inp, identity=opened)
 
     # `_phase_materialise` checks origins after rebuilding the shape.
     # Role-bearing shapes bind origins on their origin axis. Standard shapes raise
@@ -215,6 +215,7 @@ def resolve_spec_resubmit(
                 rate_cache=_options.rate_cache,
                 coverage=coverage,
                 composite=mint,
+                definition_plan=plan,
                 preview_years=_options.preview_years,
             )
     except EngineInputError as exc:

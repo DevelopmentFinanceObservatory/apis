@@ -8,15 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotValue,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,

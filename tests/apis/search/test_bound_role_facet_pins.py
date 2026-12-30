@@ -13,9 +13,6 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
@@ -26,6 +23,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
@@ -212,16 +210,16 @@ def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
     """The bound-pin check reads each member's lifetime candidates, and their candidates in
     the answer's years only where a method or unit pin is judged on them, so a source pin
     alone, as on every source-menu click, reads the coverage index once."""
-    import search.engine.region.promote_ground as promote_ground
+    import search.engine.region.promote_materialise as promote_materialise
 
-    read = promote_ground.role_bearing_facet_candidates_of
+    read = promote_materialise.role_bearing_facet_candidates_of
     first_years: list[int | None] = []
 
     def counted(**kwargs):
         first_years.append(kwargs.get("first_year"))
         return read(**kwargs)
 
-    monkeypatch.setattr(promote_ground, "role_bearing_facet_candidates_of", counted)
+    monkeypatch.setattr(promote_materialise, "role_bearing_facet_candidates_of", counted)
     result = _resubmit(facets, window={"kind": "range", "start_year": 2020, "end_year": 2021})
 
     assert result.status == "definite", result.no_data_reason

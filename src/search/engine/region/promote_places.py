@@ -172,9 +172,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
         )
         state.warnings.extend(place.warnings)
         if resolved_entities is None:
-            return _no_data_region(
-                state.variable_text, "role_incompatible", warnings=tuple(state.warnings)
-            )
+            return _no_data_region("role_incompatible", warnings=tuple(state.warnings))
         state.place = place
         return None
     finally:

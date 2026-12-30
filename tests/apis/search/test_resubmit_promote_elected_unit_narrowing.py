@@ -27,9 +27,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     YearsWithData,
 )
@@ -52,6 +49,7 @@ from search.engine.region import promote_ground
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
@@ -371,13 +369,13 @@ def _obs_entities_warns() -> Iterator[None]:
 
     The real role-to-entity map is kept, so only the warning is added, as for an unplaced
     role."""
-    real = promote_ground._observation_entities
+    real = promote_ground.answer_observation_entities
 
-    def _observation_entities(*args, **kwargs):
-        entities, _ = real(*args, **kwargs)
+    def _answer_entities(*args):
+        entities, _ = real(*args)
         return entities, _OBS_ENTITIES_WARNING
 
-    with patch.object(promote_ground, "_observation_entities", _observation_entities):
+    with patch.object(promote_ground, "answer_observation_entities", _answer_entities):
         yield
 
 

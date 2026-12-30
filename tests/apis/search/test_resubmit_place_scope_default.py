@@ -16,7 +16,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.render.parts.assumptions import assumptions_for
@@ -26,6 +25,7 @@ from dfo_data_tools.materialise.reads import default_presence
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

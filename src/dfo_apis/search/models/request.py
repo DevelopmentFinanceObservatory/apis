@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 
 from pydantic import (
     Field,
-    InstanceOf,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -14,11 +13,8 @@ from pydantic import (
 
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
-    EntityRoleKey,
     OperationAxis,
     OperationVerb,
     QuantityForm,
@@ -26,7 +22,6 @@ from dfo_apis.search.models.terms.vocab import (
     SourcePolarity,
     require_schema_version_int,
 )
-from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 
 # ---------------------------------------------------------------------------
 # Request root: two input arms, discriminated on kind
@@ -935,86 +930,6 @@ class ParsedInput(StrictModel):
             if entry.provenance != "carried":
                 raise ValueError(f"carried_entries[{i}] has provenance {entry.provenance!r}")
         return entries
-
-
-class ResubmitIdentityPayload(StrictModel):
-    """One identity to re-materialise.
-
-    Not a request input: the engine builds it, for a described dataset
-    (`entry.dataset_resubmit`) and for a merged answer's observation preview, and
-    resolves it.
-
-    `identity` is the complete definition. The engine derives the
-    identity's StatVar members itself: from the packaged code index when it decides
-    the identity, else from the graph walk the Datasets mint runs.
-
-    `entity_groups` names, by entity role key, the group a role's entities were asked for as.
-    The engine keeps a group the graph confirms for the identity's entities on that role
-    (`resubmit_request.resubmit_named_groups`).
-
-    `populations` maps each `entities` key of `identity` that binds a population in place
-    of names a caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`) to that
-    population. The resolver reads such a role as open within the population's members
-    (`region.resubmit.resolve_spec_resubmit`). Only the engine sets it, from a composite's
-    table or component identity, so it stays out of every dump.
-
-    `composite` is the composite identity whose table identity `identity` is
-    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), when the part answers as that composite. The
-    resolver mints its Spec as the composite (`spec_build.build_spec` with a
-    `scope.composite.CompositeMint`). Only the engine sets it, so it stays out of every
-    dump.
-
-    `minted_as` is the identity the Spec is minted as when it is not `identity` itself: an
-    identity version 2 definition, whose member query (`legacy_read_identity`) is
-    `identity`, or a described stored definition (`entry.describe.DescribeEntry`).
-    The resolver mints its Spec under it and its spec_id, and refuses an answer whose member
-    query differs from it (`promote_ground.minted_answer`). Only the engine sets it, so it
-    stays out of every dump.
-
-    `stored` marks a described dataset (`entry.describe.DescribeEntry`), whose id
-    names every year of its window (`promote_ground.keeps_every_year`), a composite included.
-    Only the engine sets it, so it stays out of every dump.
-    """
-
-    identity: WireIdentity = Field(description=("the complete identity"))
-    entity_groups: dict[EntityRoleKey, EntityGroup] | None = Field(
-        default=None,
-        description=(
-            "the named group each role's entities were asked for as, keyed by entity role "
-            "key. A group is kept when it names a dcid and the graph's members "
-            "of that node are exactly the identity's entities on the role; any other group, "
-            "including one on a role the identity binds no entity on, is dropped"
-        ),
-    )
-    populations: dict[str, InstanceOf[RolePopulation]] = Field(
-        default_factory=dict,
-        exclude=True,
-        description=(
-            "the identity's entities keys that bind a population, each read as open within "
-            "the population's members; set by the engine alone"
-        ),
-    )
-    composite: WireIdentity | None = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "the composite identity whose table identity `identity` is, which the answer "
-            "is minted as; set by the engine alone"
-        ),
-    )
-    minted_as: WireIdentity | None = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "the identity the answer is minted as, whose member query `identity` is; "
-            "set by the engine alone"
-        ),
-    )
-    stored: bool = Field(
-        default=False,
-        exclude=True,
-        description="whether the identity is a stored dataset's; set by the engine alone",
-    )
 
 
 class WholeRequest(StrictModel):

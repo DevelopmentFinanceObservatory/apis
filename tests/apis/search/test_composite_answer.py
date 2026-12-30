@@ -28,7 +28,6 @@ from dfo_apis.search.models.request import (
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -104,6 +103,7 @@ from search.engine.region.composite_answer import (
     read_composite_preview,
 )
 from search.engine.region.observations.dispatch import PreviewRead
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.search.scope import test_basis as basis

@@ -66,9 +66,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     HeldBack,
 )
@@ -136,6 +133,7 @@ from search.engine.region.observations.dispatch import (
     _attach_observations,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
 )

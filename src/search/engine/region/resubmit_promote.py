@@ -15,7 +15,6 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.families.values.bound_values import RoleClassWalks
 from dfo_apis.search.families.values.walked_members import ResubmitWalk
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -40,13 +39,18 @@ from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
 from search.engine.region.related_read import settle_pending_related
 from search.engine.region.requirements import with_requirement_departures
-from search.engine.region.resubmit_request import emptied_unit_refusal, identity_unit_held_reads
+from search.engine.region.resubmit_request import (
+    ResubmitIdentityPayload,
+    emptied_unit_refusal,
+    identity_unit_held_reads,
+)
 from search.engine.region.result import RegionResult, with_departure_facts
 
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.stores.specs.definition_plan import DefinitionPlan
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -67,6 +71,7 @@ def _resolve_standard_promote(
     rate_cache: RateTableCache | None = None,
     coverage: CoverageSnapshot,
     composite: CompositeMint | None = None,
+    definition_plan: DefinitionPlan | None = None,
     preview_years: frozenset[int] | None = None,
 ) -> RegionResult:
     """Resolve a resubmit from the identity alone, its Spec minted as `composite` where one
@@ -105,6 +110,7 @@ def _resolve_standard_promote(
         rate_cache=rate_cache,
         coverage=coverage,
         composite=composite,
+        definition_plan=definition_plan,
         preview_years=preview_years,
         role_class_walks=(
             RoleClassWalks(
@@ -206,8 +212,7 @@ def _walk_spec_id(definition: BaseIdentity) -> str | None:
 # `role_signature_incompatible`, or the `scope_too_broad` part. Shape building can
 # return `role_signature_incompatible`, `variable_not_resolved` or `scope_too_broad`.
 # Binding reads no graph data. The place phase returns `role_incompatible`.
-# Materialisation returns the draft's no-data reason or `variable_not_resolved`, and
-# raises `open_role_unavailable` for an open role of the identity its answer does not serve.
+# Materialisation returns the draft's no-data reason, and raises `open_role_unavailable` for an open role of the identity its answer does not serve.
 # Grounding returns
 # `qualifier_not_bound` for a posted value the answer unbound, `no_observations`
 # (`NO_MEMBER_HAS_DATA_AT_PLACE`) or `no_matching_slice`

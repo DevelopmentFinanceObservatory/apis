@@ -279,9 +279,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         prop_label_map = state.graph.node_labels_batch(label_dcids) if label_dcids else {}
         prop_labels = {p: prop_label_map.get(p, p) for p in constraint_props}
 
-        sv_arc_facts = state.sv_arc_facts = {
-            sv: state.resolved_arcs[sv] for sv in state.resolved_stat_var_dcids
-        }
+        sv_arc_facts = {sv: state.resolved_arcs[sv] for sv in state.resolved_stat_var_dcids}
 
         # A five-tuple omits observationProperties, so the role class is elected separately.
         query = identity_query(state.inp.identity)
@@ -289,9 +287,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         try:
             roles = group_roles(sv_arc_facts)
         except RoleSignatureError:
-            return _no_data_region(
-                state.variable_text, "role_signature_incompatible", warnings=tuple(warnings)
-            )
+            return _no_data_region("role_signature_incompatible", warnings=tuple(warnings))
 
         # Label a shape as derive does: an index shape by its family's rows, any other by
         # its family (`walked_family_label`), the representative's name first among the
@@ -363,17 +359,11 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                 deadline=state.deadline,
             )
         except RoleSignatureError:
-            return _no_data_region(
-                state.variable_text, "role_signature_incompatible", warnings=tuple(warnings)
-            )
+            return _no_data_region("role_signature_incompatible", warnings=tuple(warnings))
         except FamilyNotResolvableError:
-            return _no_data_region(
-                state.variable_text, "variable_not_resolved", warnings=tuple(warnings)
-            )
+            return _no_data_region("variable_not_resolved", warnings=tuple(warnings))
         except MembershipTooBroadError as exc:
-            return _scope_too_broad_region(
-                state.variable_text, state.inp.identity, str(exc), warnings=tuple(warnings)
-            )
+            return _scope_too_broad_region(state.inp.identity, str(exc), warnings=tuple(warnings))
         if not served.authority.settled:
             warnings.append(membership_unverified_warning())
         state.shape_draft = served.value

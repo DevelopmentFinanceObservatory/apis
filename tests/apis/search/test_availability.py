@@ -17,11 +17,7 @@ from dfo_apis.search.families.series.reading_coverage import observed_years
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -42,6 +38,7 @@ from search.engine.region.availability import (
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fail_open_deadline import (

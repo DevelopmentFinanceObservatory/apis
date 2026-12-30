@@ -63,9 +63,6 @@ from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
     stated_members,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingValue,
 )
@@ -106,6 +103,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from search.engine.options.population import options_population
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

@@ -873,13 +873,13 @@ class _ObservationEntities:
         self.reads: list[Any] = []
         self._lock = threading.Lock()
 
-    def wrap(self, module: Any) -> Callable[..., Any]:
-        real = module._observation_entities
+    def wrap(self, module: Any, function: str) -> Callable[..., Any]:
+        real = getattr(module, function)
         name = module.__name__.rsplit(".", 1)[-1]
 
         @functools.wraps(real)
-        def recorded(shape, **kwargs):
-            entities, warning = real(shape, **kwargs)
+        def recorded(*args, **kwargs):
+            entities, warning = real(*args, **kwargs)
             with self._lock:
                 self.reads.append([name, plain(entities)])
             return entities, warning
@@ -1258,8 +1258,12 @@ def test_first_answer_matches_its_snapshot(scenario_id, monkeypatch, search_sett
             ):
                 monkeypatch.setattr(owner, name, log.wrap(owner, name, method))
     reads = _ObservationEntities()
-    for module in (phase_answer, candidate_grounding, phase_place_materialise):
-        monkeypatch.setattr(module, "_observation_entities", reads.wrap(module))
+    for module, name in (
+        (phase_answer, "answer_observation_entities"),
+        (candidate_grounding, "answer_observation_entities"),
+        (phase_place_materialise, "_observation_entities"),
+    ):
+        monkeypatch.setattr(module, name, reads.wrap(module, name))
     pools = [_JoinedPool(getattr(module, name)) for module, name in EXECUTORS]
     for (module, name), pool in zip(EXECUTORS, pools, strict=True):
         monkeypatch.setattr(module, name, pool)

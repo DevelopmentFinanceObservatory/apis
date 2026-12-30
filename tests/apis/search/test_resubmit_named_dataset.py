@@ -13,9 +13,6 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.families.values.measure_families import observed_measure_family
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -43,6 +40,7 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.region import promote_ground
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

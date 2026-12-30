@@ -25,7 +25,6 @@ import pytest
 from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.measure_families import log_refused_election
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
@@ -40,6 +39,7 @@ from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS, Fiv
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.region import promote_shape
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._axis_doubles import (

@@ -43,7 +43,6 @@ from collections.abc import AsyncGenerator
 
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.models.parts.envelope import QueryEcho
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -74,6 +73,7 @@ from search.engine.region.composite_answer import (
     settled_composite,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
@@ -264,7 +264,6 @@ async def handle(
         answered = dataclasses.replace(
             region,
             timing_by_step={**region.timing_by_step, **steps},
-            variable_text=None,
             earliest_index=0,
             scope_choices=promoted.scope if definite else None,
             posted_identity=True,

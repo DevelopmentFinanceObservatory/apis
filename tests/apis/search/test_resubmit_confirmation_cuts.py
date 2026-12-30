@@ -7,15 +7,12 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

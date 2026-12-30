@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     GraphRef,
@@ -24,6 +21,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
@@ -69,36 +67,11 @@ _PURPOSE_SLOT = _value_slot(
 
 
 # ---------------------------------------------------------------------------
-# ResubmitIdentityPayload contract: the identity alone
+# BaseIdentity contract
 # ---------------------------------------------------------------------------
 
 
-class TestResubmitIdentityPayloadFields:
-    @pytest.mark.parametrize(
-        "field", ["base_spec_id", "base_identity", "removed", "resolved_stat_var_dcids"]
-    )
-    def test_a_removed_field_is_refused(self, field):
-        """The identity alone defines a resubmit; a posted base or member list is refused."""
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            ResubmitIdentityPayload.model_validate(
-                {"identity": make_identity(shape_for("s")).model_dump(), field: None}
-            )
-
-    def test_legacy_flat_definition_fields_are_rejected(self):
-        """The edited definition is accepted only through nested identity."""
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError):
-            ResubmitIdentityPayload.model_validate(
-                {
-                    "identity": make_identity(shape_for("s")).model_dump(),
-                    "shape": shape_for("s"),
-                    "slots": [],
-                }
-            )
-
+class TestBaseIdentityFields:
     def test_base_identity_extra_field_forbidden(self):
         """BaseIdentity is a closed schema, same as every other request-side model."""
         from pydantic import ValidationError

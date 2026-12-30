@@ -25,9 +25,6 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.resolved_facts import (
     RelatedMeasure,
 )
@@ -64,6 +61,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.core import resolve_async
 from search.engine.region import related_read
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

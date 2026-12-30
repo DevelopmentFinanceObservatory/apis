@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
 
@@ -31,8 +29,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit_request import (
-    _date_request_for_resubmit,
     _requested_window_from_identity,
+    posted_date_request,
 )
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
@@ -315,9 +313,8 @@ def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
     its opt-in stands as posted, so Search answers under the posted spec_id, as a stored
     identity does once its partial year completes; the run is stated, not served."""
     posted = IdentityWindowRange(start_year=2010, end_year=2015, include=["partial"])
-    inp = SimpleNamespace(identity=SimpleNamespace(requested_window=posted))
 
-    spec = _spec(_answer(_PARTIAL, _date_request_for_resubmit(cast(Any, inp))))
+    spec = _spec(_answer(_PARTIAL, posted_date_request(posted)))
 
     assert spec.definition.identity.requested_window == posted
     assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
@@ -523,9 +520,9 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 ):
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
     from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.engine.region.resubmit_request import ResubmitIdentityPayload
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
     from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
     from tests.apis.search.support._harness import walk_options

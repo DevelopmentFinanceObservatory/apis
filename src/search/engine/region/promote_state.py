@@ -28,9 +28,6 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     Coverage,
     Headline,
@@ -45,18 +42,9 @@ from dfo_apis.search.models.terms.entity import (
     Entity,
 )
 from dfo_apis.search.models.terms.grammar import (
-    ProvenanceRef,
-    Shape,
     Slot,
 )
-from dfo_apis.search.models.terms.statvar import (
-    StatVar,
-)
-from dfo_apis.search.models.terms.vocab import (
-    FacetBasis,
-)
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.reading.words.unit_text import RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -77,6 +65,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.place_context import PlaceContext
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import FacetAxisFilter
 from search.engine.spec_build import RoleAxisFactInput
 
@@ -114,10 +103,11 @@ class _PromoteState:
     # The years the preview reads rows in (`fetch._build_observations`), None for the years
     # its read plan elected under. A composite's component read sets the years it serves.
     preview_years: frozenset[int] | None = None
+    # The definition plan of the posted definition (`resubmit_request.posted_definition_plan`),
+    # whose datasets limit `facet_filter`'s provenance axis. None for a spec1 read.
+    definition_plan: DefinitionPlan | None = None
 
     # --- (b) evolving state ----------------------------------------------------
-    # Initial display text. The shape phase assigns the verified slug.
-    variable_text: str = ""
     # The members the identity elects (`promote_reread._elected_members`).
     stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
     # Constraint properties forced by a named-family election. Empty for any other election
@@ -175,8 +165,6 @@ class _PromoteState:
     warnings: list[Warning] = dataclasses.field(default_factory=list)
     # First resolved member, anchoring standard_bindings_from_arcs.
     rep_sv: str = ""
-    # Resolved-member arcs used by shape reconstruction.
-    sv_arc_facts: dict[str, dict] = dataclasses.field(default_factory=dict)
     # Reconstructed from the shared five-tuple and resolved members' arcs.
     shape_draft: ShapeDraft = dataclasses.field(default=cast(ShapeDraft, None))
     # Posted where-set members (destination or observationAbout), read from identity.entities.
@@ -213,9 +201,6 @@ class _PromoteState:
     timing: dict[str, int] = dataclasses.field(default_factory=dict)
     # The posted source-axis constraint's ref dcid(s) (slot or facets.provenance).
     source_dcids: list[str] = dataclasses.field(default_factory=list)
-    # The definition plan of the posted definition (`resubmit_request.payload_definition_plan`),
-    # whose datasets limit `facet_filter`'s provenance axis. None for a spec1 read.
-    definition_plan: DefinitionPlan | None = None
     # _build_observations' facet_filter, built from source_dcids, identity.facets and
     # definition_plan.
     facet_filter: Mapping[str, FacetAxisFilter] | None = None
@@ -243,13 +228,6 @@ class _PromoteState:
     # _phase_ground_build's facet-narrowing step and by its final
     # facet_refusal gates.
     elected_units: Mapping[str, frozenset[str]] | None = None
-    # Grounded Slot objects from _ground_answer's unpack, later rebound by
-    # bind_when_slot and _rebind_source_slot.
-    slots: list[Slot] = dataclasses.field(default_factory=list)
-    # The resolved data-source refs from the same _ground_answer unpack.
-    source_refs: list[ProvenanceRef] = dataclasses.field(default_factory=list)
-    # The same unpack's label batch, which `facets.answer_facets` reads.
-    labels: dict[str, str] = dataclasses.field(default_factory=dict)
     # _ground_answer's warnings, kept separate from `warnings` until the
     # definite return stamps them with spec.spec_id.
     ground_warnings: list[Warning] = dataclasses.field(default_factory=list)
@@ -257,18 +235,6 @@ class _PromoteState:
     # its warning's key. The resolved region contains them (`resubmit_promote`), and a part
     # keeps one while it keeps the warning.
     departure_facts: dict[WarningKey, DepartureFact] = dataclasses.field(default_factory=dict)
-    # Property dcids among `slots`' constraint slots that no resolved
-    # `StatVar` asserts, recomputed from resolved_arcs.
-    inapplicable_slots: list[str] = dataclasses.field(default_factory=list)
-    # Same arc-based source as inapplicable_slots, reporting the
-    # present-but-unresolved state directly.
-    unresolved_slots: list[str] = dataclasses.field(default_factory=list)
-    # The grounded Shape model built from shape_draft and _ground_answer's
-    # grounded five-tuple/slot refs. Same not-yet-run placeholder rationale
-    # as ft above.
-    shape_model: Shape = dataclasses.field(default=cast(Shape, None))
-    # The grounded `StatVar` objects built from sv_refs and resolved_arcs.
-    stat_vars: list[StatVar] = dataclasses.field(default_factory=list)
     # Entity objects assembled from _ground_answer's grounded entity data.
     entities: list[Entity] = dataclasses.field(default_factory=list)
     # The role -> entity-dcid-list map to probe for observation points.
@@ -304,11 +270,6 @@ class _PromoteState:
     served_members: tuple[MemberFacts, ...] = ()
     # Open role axes feed both Spec and entity-option construction from one derivation.
     role_axis_facts: tuple[RoleAxisFactInput, ...] = ()
-    # Facet axes bound_facet_axes(slots, identity.facets) confirms as bound.
-    bound_facet_axes: dict[str, FacetBasis] = dataclasses.field(default_factory=dict)
-    # The IdentityUnitRequest basis derived from identity.facets, when a unit
-    # request is bound.
-    unit_request_basis: dict[str, RequestBasis] | None = None
     # decide_spec_unit's per-stat_var selection map for a bound
     # request-form unit (region/convertibility.py), kept so _phase_finalize
     # can pass it straight to the answer's PreviewRead

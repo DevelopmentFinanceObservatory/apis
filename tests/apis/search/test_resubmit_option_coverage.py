@@ -7,14 +7,12 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResolveOptions,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ResolveOptions
 from search.engine.core import resolve_events
 from search.engine.entry.describe import DescribeRequest
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     make_identity,

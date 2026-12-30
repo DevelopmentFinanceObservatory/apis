@@ -36,13 +36,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.request import (
-    ParsedInput,
-    ParsedPart,
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, RawTextInput, ResolveRequest
 from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
@@ -88,7 +82,7 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region import trailing as trailing_module
 from search.engine.region.place_roles import group_request_names, query_role_axes
 from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.resubmit_request import ResubmitIdentityPayload, resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
 from tests.apis.search.support._alternate_replay import bound_slots

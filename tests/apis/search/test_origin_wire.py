@@ -23,9 +23,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     WITHHELD_BY_REGISTRY,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,
     omitted_observations,
@@ -83,7 +80,7 @@ from search.engine.core import _with_stale_catalogue_warning
 from search.engine.events import ResponseEvent
 from search.engine.region import resubmit, withheld
 from search.engine.region.facets import _resolved_facets
-from search.engine.region.resubmit_request import _rebind_source_slot
+from search.engine.region.resubmit_request import ResubmitIdentityPayload, _rebind_source_slot
 from search.engine.region.result import RegionResult
 from search.engine.region.un_system import (
     NO_LABELS,

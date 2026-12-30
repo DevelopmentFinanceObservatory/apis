@@ -357,15 +357,16 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
 
 def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
     """Both candidate shapes depend on the second provider. Each filter keeps both origins."""
-    captured: list[list[str] | None] = []
-    real_observation_entities = candidate_grounding_module._observation_entities
+    captured: list[list[str]] = []
+    real_observation_entities = candidate_grounding_module.answer_observation_entities
 
-    def _record_observation_entities(*args, **kwargs):
-        captured.append(kwargs.get("origin_dcids"))
-        return real_observation_entities(*args, **kwargs)
+    def _record_observation_entities(*args):
+        entities, warning = real_observation_entities(*args)
+        captured.append(entities["creditor"])
+        return entities, warning
 
     monkeypatch.setattr(
-        candidate_grounding_module, "_observation_entities", _record_observation_entities
+        candidate_grounding_module, "answer_observation_entities", _record_observation_entities
     )
     alt_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     alt_arcs["measuredProperty"] = {"nodes": [{"dcid": "amountAlt"}]}

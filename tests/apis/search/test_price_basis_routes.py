@@ -16,9 +16,6 @@ import search.engine.spec_build as spec_build_module
 import tests.apis.search.test_resubmit_promote_elected_unit_narrowing as narrowing
 from dfo_apis.search.binding.price_bases import served_prices
 from dfo_apis.search.families.values.measure_families import MeasurePartition
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.resolved_facts import (
     PriceBasisRoute,
 )
@@ -33,6 +30,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasurePartitionLabel,
     MeasureValueRow,
 )
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.test_resubmit_promote_elected_unit_narrowing import (

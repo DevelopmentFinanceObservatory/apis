@@ -9,7 +9,6 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -26,6 +25,7 @@ from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewRead
 from search.engine.region.promote_state import _PromoteState
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
@@ -158,7 +158,7 @@ def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_s
     monkeypatch.setattr(phase_answer, "_gate_carve_out", lambda *_args: False)
     monkeypatch.setattr(
         phase_answer,
-        "_answer_observation_entities",
+        "answer_observation_entities",
         lambda *_args: ({"financingRecipient": [KEN], "financingProvider": [DONOR]}, None),
     )
 

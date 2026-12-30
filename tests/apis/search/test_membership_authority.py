@@ -36,7 +36,6 @@ from dfo_apis.search.families.values.walked_members import (
     ResubmitWalk,
 )
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -67,6 +66,7 @@ from search.engine.region.place_context import PlaceContext
 from search.engine.region.place_roles import PlaceRoles
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions, served_stat_vars
 from search.engine.response_cache_keys import is_storable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage

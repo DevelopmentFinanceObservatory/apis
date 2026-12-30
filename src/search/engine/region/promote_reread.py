@@ -63,7 +63,7 @@ def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str]
     )
     members, _index_sourced = shape_member_facts(shape, query)
     if not members:
-        return _no_data_region(state.variable_text, "no_matching_slice")
+        return _no_data_region("no_matching_slice")
     return list(members)
 
 
@@ -96,7 +96,7 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
             query,
         )
         if election is None:
-            return _no_data_region(state.variable_text)
+            return _no_data_region()
         # The election chooses a value for each slot the identity leaves unbound. The
         # members are the index family of the identity with those values bound, so they
         # equal the mint's family for the Spec stated with them. The elected partition's
@@ -117,13 +117,13 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     try:
         walked = state.role_class_walks.family(query, (), deadline=state.deadline)
     except RoleSignatureError:
-        return _no_data_region(state.variable_text, "role_signature_incompatible")
+        return _no_data_region("role_signature_incompatible")
     except FamilyNotResolvableError:
-        return _no_data_region(state.variable_text, "variable_not_resolved")
+        return _no_data_region("variable_not_resolved")
     except MembershipTooBroadError as exc:
-        return _scope_too_broad_region(state.variable_text, state.inp.identity, str(exc))
+        return _scope_too_broad_region(state.inp.identity, str(exc))
     if walked.value is None:
-        return _no_data_region(state.variable_text, "no_matching_slice")
+        return _no_data_region("no_matching_slice")
     group = walked.value.group
     if group.full_read and walked.value.bound is not None:
         state.deadline = walked.value.bound
@@ -152,8 +152,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
     refusal. Members whose arcs the graph does not contain drop under a
     `members_absent_from_graph` warning naming them, and `no_data` returns if none
     remain. Mixed five-tuples raise `request_invalid`. A regenerated shape mismatch
-    raises `shape_mismatch` (422). The shape slug supplies `variable_text`, and errors
-    propagate unchanged.
+    raises `shape_mismatch` (422). Errors propagate unchanged.
 
     Timing splits in two disjoint steps: `walk` times `_elected_members`, and
     `reread_arcs` times the rest of the phase (arc batch, five-tuple check, shape
@@ -175,7 +174,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
             state.warnings.append(_members_absent_warning(absent))
         state.stat_var_dcids = [sv for sv in state.stat_var_dcids if arcs_map.get(sv) is not None]
         if not state.stat_var_dcids:
-            return _no_data_region(state.variable_text, warnings=tuple(state.warnings))
+            return _no_data_region(warnings=tuple(state.warnings))
         # Every remaining member has confirmed arcs.
         confirmed_arcs: dict[str, dict] = {sv: a for sv, a in arcs_map.items() if a is not None}
         state.confirmed_arcs = confirmed_arcs
@@ -204,7 +203,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
         classes = [member_group_class(dcid, ft, arcs) for dcid, arcs in confirmed_arcs.items()]
         families = {family.properties if family else None for _role_bearing, family in classes}
         state.index_family = classes[0][1] if len(families) == 1 else None
-        regenerated_shape_id = state.regenerated_shape_id = group_shape_id(
+        state.regenerated_shape_id = group_shape_id(
             ft,
             role_bearing=any(role_bearing for role_bearing, _family in classes),
             family=state.index_family,
@@ -226,9 +225,6 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
                 status=422,
                 pointer="/input/identity/shape",
             )
-        # Respell variable_text from the re-read draft's display slug,
-        # superseding the fallback rendering _phase_validate set.
-        state.variable_text = regenerated_shape_id
         state.posted_slots = _identity_slots_to_wire(state.inp.identity.slots, confirmed_arcs)
         return None
     finally:

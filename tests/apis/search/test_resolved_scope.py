@@ -10,9 +10,6 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageExact,
@@ -27,6 +24,7 @@ from search.engine.region.pipeline import (
 from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
 )

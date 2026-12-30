@@ -18,7 +18,6 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.search.models.options import OptionsRequest
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
@@ -35,7 +34,7 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import options_definition_plan
+from search.engine.region.resubmit_request import ResubmitIdentityPayload, options_definition_plan
 from tests.apis.search.support._base_identity import GDP_SHAPE
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue

@@ -859,8 +859,8 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.engine.region.resubmit_request import ResubmitIdentityPayload
     from tests.apis.search.support._base_identity import make_identity, subject_entity
     from tests.apis.search.support._builders import binding_set_slot, value_slot
 
@@ -1955,8 +1955,8 @@ class TestFamilyTotalAbsentWarning:
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.resubmit import resolve_spec_resubmit
+        from search.engine.region.resubmit_request import ResubmitIdentityPayload
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 
@@ -2008,9 +2008,9 @@ class TestFamilyTotalAbsentWarning:
         import asyncio
 
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from search.engine.region.pipeline import resolve_variable
         from search.engine.region.resubmit import resolve_spec_resubmit
+        from search.engine.region.resubmit_request import ResubmitIdentityPayload
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 

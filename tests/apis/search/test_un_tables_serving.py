@@ -1251,8 +1251,8 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     it reads its slots as posted, so it serves the same five quintiles under the same
     spec_id. The slot it leaves open counts as named, as the first answer's phrase named
     it, so neither states that the family has no total."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.engine.region.resubmit_request import ResubmitIdentityPayload
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
     result = resolve_by_wealth_quintile(graph)
@@ -1317,8 +1317,8 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
     mortality by sex" states over the same series: no `family_total_absent` warning and no
     `closest_match` departure, though the lone-breakdown first answer, which named none,
     states both."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.engine.region.resubmit_request import ResubmitIdentityPayload
 
     if answer == "lone_breakdown":
         result, graph = _resolve_one_breakdown(bind_catalogue)

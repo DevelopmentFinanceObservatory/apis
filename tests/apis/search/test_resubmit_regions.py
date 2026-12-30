@@ -5,11 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.request import (
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ResolveOptions, ResolveRequest
 from dfo_apis.search.models.response import (
     ResolveResponse,
 )
@@ -24,6 +20,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine import core
 from search.engine.region import resubmit as resubmit_module
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import is_region_storable

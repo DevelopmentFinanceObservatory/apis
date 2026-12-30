@@ -142,7 +142,7 @@ def _binding_admits(
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return _admits(axis, binding, facet)
     if isinstance(binding, IdentityFacetValueRequest):
-        # ResubmitIdentityPayload's model validator already refuses the
+        # BaseIdentity's validator already refuses the
         # request form anywhere but the unit axis, so axis == "unit" here
         # always -- asserted rather than silently testing facet.unit under
         # whichever axis this call happened to be on.

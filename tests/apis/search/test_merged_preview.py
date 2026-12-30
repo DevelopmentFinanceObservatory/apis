@@ -24,10 +24,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
 )
-from dfo_apis.search.models.request import (
-    ResolveOptions,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ResolveOptions
 from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
@@ -58,6 +55,7 @@ from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import composite_answer
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.observations import dispatch
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

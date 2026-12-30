@@ -13,11 +13,9 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import standard_bindings_from_arcs
+from search.engine.region.grounding import reject_reversed_window
 from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit_request import (
-    _date_request_for_resubmit,
-    _reject_reversed_resubmit_window,
-)
+from search.engine.region.resubmit_request import posted_date_request
 from search.engine.region.unrealisable import disclose_posted_values, drop_posted_values
 
 
@@ -175,7 +173,8 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # identity.requested_window == "latest" re-resolves to the current
         # latest year.
-        date_request = state.date_request = _date_request_for_resubmit(state.inp)
-        _reject_reversed_resubmit_window(state.inp, date_request)
+        state.date_request = posted_date_request(state.inp.identity.requested_window)
+        if state.date_request is not None:
+            reject_reversed_window(state.date_request.window)
     finally:
         state.timing["bind"] = now_ms() - t0

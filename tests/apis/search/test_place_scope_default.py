@@ -28,12 +28,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import (
-    ParsedInput,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
@@ -61,6 +56,7 @@ from search.engine.region.pipeline import (
     resolve_variable,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.result import (
     RegionResult,
     stating_lost_reads,

@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

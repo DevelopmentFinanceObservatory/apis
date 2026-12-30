@@ -10,9 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -26,6 +23,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from search.engine.region.arcs import inapplicable_slots_from_arcs
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,

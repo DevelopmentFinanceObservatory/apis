@@ -6,15 +6,13 @@ Fictional flow IDs isolate role handling; the standard-shape case uses the recor
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 
 import pytest
 
 from dfo_apis.search.families.identity_edit import refuse_over_place_bound
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
@@ -29,6 +27,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
@@ -453,12 +452,12 @@ def test_origin_dcids_against_a_standard_shape_raises_role_incompatible():
 
 def test_a_reversed_requested_window_refuses_before_the_role_check():
     """A reversed requested window answers `request_invalid` at identity
-    validation, ahead of the origin ref's `role_incompatible`. The payload model
+    validation, ahead of the origin ref's `role_incompatible`. `IdentityWindowRange`
     rejects a reversed range, so the test builds one without validation."""
     inp = _standard_shape_with_origin_inp()
     reversed_window = IdentityWindowRange.model_construct(start_year=2018, end_year=2015)
-    inp = inp.model_copy(
-        update={"identity": inp.identity.model_copy(update={"requested_window": reversed_window})}
+    inp = dataclasses.replace(
+        inp, identity=inp.identity.model_copy(update={"requested_window": reversed_window})
     )
     with pytest.raises(EngineInputError) as exc_info:
         resolve_spec_resubmit(
@@ -948,13 +947,10 @@ def test_place_bound_counts_a_repeated_ref_once():
     refuse_over_place_bound(duplicate_heavy.identity.entities)
 
 
-def test_origin_role_is_nested_in_the_public_request_schema():
-    properties = ResubmitIdentityPayload.model_json_schema()["properties"]
+def test_origin_role_is_nested_in_the_identity_schema():
+    properties = BaseIdentity.model_json_schema()["properties"]
     assert "origin_dcids" not in properties
-    assert properties["identity"]["$ref"] == "#/$defs/BaseIdentity"
-    entities_schema = ResubmitIdentityPayload.model_json_schema()["$defs"]["BaseIdentity"][
-        "properties"
-    ]["entities"]
+    entities_schema = properties["entities"]
     assert entities_schema["additionalProperties"]["items"]["type"] == "string"
 
 

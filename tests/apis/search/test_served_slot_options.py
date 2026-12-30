@@ -20,9 +20,6 @@ from dfo_apis.search.families.values.measure_election import (
     ServedRows,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.options import (
     SlotOption,
     SlotOptions,
@@ -68,6 +65,7 @@ from search.engine.region.option_coverage import (
     count_slot_options,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput

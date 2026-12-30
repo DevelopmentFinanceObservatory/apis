@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -24,6 +23,7 @@ from search.engine.region.candidates import _Candidate
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.facets import FilteredAnswer
 from search.engine.region.promote_state import _PromoteState
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_currency_unmapped_omitted_gate import fresh_state
 

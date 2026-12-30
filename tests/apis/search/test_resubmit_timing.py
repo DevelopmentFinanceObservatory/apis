@@ -9,12 +9,7 @@ import itertools
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from search.engine.region import (
     phase_timing,
@@ -34,6 +29,7 @@ from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
 from search.engine.region.resubmit_promote import _PROMOTE_PHASES
+from search.engine.region.resubmit_request import ResubmitIdentityPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
