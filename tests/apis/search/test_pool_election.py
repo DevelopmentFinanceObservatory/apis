@@ -705,7 +705,7 @@ def test_a_un_pass_whose_bind_the_schema_refuses_keeps_our_refusal_unwarned() ->
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
     assert _named(llm, _UN) == [False, True]
-    assert "degenerate_binding_detected" not in _codes(result)
+    assert _codes(result) == ["membership_unverified"]
 
 
 def test_a_un_fallback_answers_where_the_bound_member_of_ours_reads_zero() -> None:

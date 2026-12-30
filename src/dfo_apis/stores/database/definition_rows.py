@@ -10,7 +10,7 @@ whose hash is its key: at identity version 2 the public form `/v2` reads. A writ
 stored payload that differs, so a row stored in another form is repaired the next time an answer
 names its dataset. `repair_definition_rows` rewrites an identity version 2 row whose canonical
 form hashes to its key to that form and deletes the rows that define no dataset. The daily delete
-of unused definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows
+of unused definitions removes expired rows (`delete_expired_rows`) and the dataset rows
 of unused definitions. A `/v2` read route serves a dataset from its row on a registry miss and
 writes nothing (`dfo_apis.v2.known.known_definition`). A request that needs a registry row promotes
 it (`dfo_apis.v2.builds.stored_dataset`). Route 4 writes the row of every dataset id an event names
@@ -263,17 +263,19 @@ def derived_definitions(tx: Transaction, *, after: str, limit: int) -> list[tupl
     ]
 
 
-def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:
-    """Delete up to `limit` definition rows past their `expires_at`, the earliest first, and
-    return how many. Rows another transaction has locked are left for the next call."""
+def delete_expired_rows(tx: Transaction, *, limit: int) -> int:
+    """Delete up to `limit` rows of `datasets.memo` past their `expires_at`, the earliest first,
+    and return how many. The kind is not checked, so rows of another kind, such as the answers an
+    earlier build kept, go too. Rows another transaction has locked are left for the next
+    call."""
     rows = tx.fetch_all(
         """
         DELETE FROM datasets.memo WHERE key_hash IN (
             SELECT key_hash FROM datasets.memo
-             WHERE kind = %s AND expires_at <= now()
+             WHERE expires_at <= now()
              ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED
         ) RETURNING 1
         """,
-        (KIND, limit),
+        (limit,),
     )
     return len(rows)
