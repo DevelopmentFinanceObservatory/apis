@@ -93,7 +93,7 @@ from dfo_apis.search.scope.axes.basis import (
     with_deflation_basis,
 )
 from dfo_apis.search.scope.edits import apply_binding
-from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
+from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
@@ -114,7 +114,7 @@ from tests.apis.search.support._binders import (
     MenuRecordingBinder,
     elected_reply,
 )
-from tests.apis.search.support._described import describe_request, edited_scope
+from tests.apis.search.support._described import describe_request, edited_scope, scope_facts
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -2192,12 +2192,9 @@ def test_an_excluded_source_withholds_the_headline_of_recent_years():
     headline composite, on either side of 2018 as across it."""
     base = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
     assert base is not None
-    coverage = search_core.get_coverage_service().snapshot()
     for name, window in _WINDOWS.items():
         cut = base.base.identity.model_copy(update={"requested_window": window})
-        facts = part_scope_facts(
-            cut, coverage, identity_version="spec1", excluded=frozenset({_DAC1})
-        )
+        facts = scope_facts(cut, excluded={_DAC1})
         table = basis_rule(cut, None, facts)
         assert table is not None
         held = table.option(table.held)

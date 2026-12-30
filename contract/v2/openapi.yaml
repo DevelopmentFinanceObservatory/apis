@@ -1724,7 +1724,7 @@ paths:
                         type: object
                         description: What the link stored for the part. Any object is accepted and none of it is read.
                         additionalProperties: true
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type]
+      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type]
       responses:
         "200":
           description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
@@ -1745,13 +1745,11 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
-        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
-        "410": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -7284,31 +7282,19 @@ components:
       - slots
       - requested_window
       title: BaseIdentity
-      description: 'The spec1 identity-core projection document for one Spec: exactly what
+      description: 'The identity version 1 definition of one dataset: exactly what is hashed to
 
-        gets hashed to produce its spec_id, serialised once and echoed back
-
-        verbatim -- never re-derived by a second, parallel implementation.
+        produce its spec_id, serialised once and returned verbatim.
 
 
-        Every Spec carries one, on `Spec.definition.identity` (see
+        Directional entities are directly in `entities.origin` and `entities.destination`. StatVar
 
-        `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec''s own
-
-        `definition.identity` byte-for-byte as its edited `identity`. Directional
-
-        entities live directly in `identity.entities.origin` and
-
-        `identity.entities.destination`. StatVar members are graph state, derived from the
-
-        identity, and no member here.
+        members are derived from the definition, which has no member for them.
 
 
-        The document is hashed whole. `"spec_"` plus the first 32 hex digits of
+        The document is hashed whole. `"spec_"` plus the first 32 hex digits of the SHA-256 of its
 
-        the SHA-256 of its RFC 8785 serialisation, with null members omitted, is
-
-        the Spec''s spec_id.'
+        RFC 8785 serialisation, with null members omitted, is the spec_id.'
     DefinitionV1_HeldKind:
       type: string
       enum:

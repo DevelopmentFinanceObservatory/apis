@@ -701,22 +701,16 @@ def _registry_named_group(
     )
 
 
-def _note_confirmation_loss(
-    name: str, dcids: list[str], exc: BaseException, *, cut_members: set[str] | None = None
-) -> None:
+def _note_confirmation_loss(name: str, dcids: list[str], exc: BaseException) -> None:
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
     note_lost_read(name, exc)
     if graph_read_cut(exc):
         note_degraded_read(name)
-        if cut_members is not None:
-            cut_members.update(dcids)
 
 
 @contextmanager
-def _confirmation_read(
-    name: str, dcids: list[str], *, cut_members: set[str] | None = None
-) -> Generator[None]:
+def _confirmation_read(name: str, dcids: list[str]) -> Generator[None]:
     """Keep the optional metadata budget, but report a transport cut that drops membership."""
     with fail_open_reads(
         name,
@@ -729,7 +723,7 @@ def _confirmation_read(
         except GraphDeadlineExceededError as exc:
             if not graph_read_cut(exc):
                 raise
-            _note_confirmation_loss(name, dcids, exc, cut_members=cut_members)
+            _note_confirmation_loss(name, dcids, exc)
 
 
 def resubmit_named_groups(

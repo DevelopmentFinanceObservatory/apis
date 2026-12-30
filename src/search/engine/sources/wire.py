@@ -84,8 +84,8 @@ class PartReading:
     `origin` is the answer its rows mint from, None for a part that lists none. `excluded` are
     the provenances the part's source mentions exclude that a composite reads as a component
     table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`). `publishers`
-    are those a definite part's region's Spec lists, then those its answer's Spec lists, which
-    differ where a same-shape merge built the answer (`_publishers`)."""
+    are those a definite part's answer Spec lists (`_publishers`), the merged Spec where a
+    same-shape merge built the answer."""
 
     origin: PartOrigin | None
     excluded: frozenset[str] = frozenset()
@@ -144,13 +144,10 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     and what its request specified (`asked.part_asked`), so an open role the refusal filled
     reads as filled (`mint._asked_open_roles`). None for every other part and for a definite
     one that states no `asked`."""
-    publishers = (
-        (*_publishers(region.spec), *_publishers(part.spec))
-        if isinstance(part, DefinitePart)
-        else ()
-    )
     return PartReading(
-        origin=_origin(region, part), excluded=_excluded(region, part), publishers=publishers
+        origin=_origin(region, part),
+        excluded=_excluded(region, part),
+        publishers=_publishers(part.spec) if isinstance(part, DefinitePart) else (),
     )
 
 

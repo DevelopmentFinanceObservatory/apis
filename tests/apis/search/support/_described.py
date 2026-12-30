@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from typing import Any
 from unittest.mock import patch
 
+from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.request import ResolveOptions, WholeRequest
 from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.scope import Entry, PartScope
@@ -18,7 +19,7 @@ from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord
-from dfo_apis.search.scope.stored_scope import part_scope_facts
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -46,6 +47,29 @@ def described(
     return part
 
 
+def scope_facts(
+    identity: BaseIdentity,
+    *,
+    groups: dict[str, EntityGroup] | None = None,
+    excluded: Collection[str] = (),
+    identity_version: IdentityVersion = "spec1",
+    coverage: CoverageSnapshot | None = None,
+) -> ScopeFacts:
+    """The facts a scope of a fresh part answering `identity` is built over, with the part's
+    `groups` and `excluded` sources. `coverage` defaults to the process's snapshot."""
+    dataset = identity_dataset(identity)
+    return ScopeFacts(
+        identity_version=identity_version,
+        index=get_index(),
+        coverage=coverage or core.get_coverage_service().snapshot(),
+        part=PartFacts(
+            entity_groups=groups or {},
+            datasets=() if dataset is None else (dataset,),
+            excluded=frozenset(excluded),
+        ),
+    )
+
+
 def edited_scope(
     base: BaseIdentity,
     entries: Sequence[Entry] = (),
@@ -61,12 +85,12 @@ def edited_scope(
     process's snapshot."""
     basis = identity_basis_record(base, get_index(), entries)
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = part_scope_facts(
+    facts = scope_facts(
         base,
-        coverage or core.get_coverage_service().snapshot(),
-        identity_version=identity_version,
         groups=groups,
-        excluded=frozenset(excluded),
+        excluded=excluded,
+        identity_version=identity_version,
+        coverage=coverage,
     )
     part = build_part_scope(base=base, entries=entries, records=records, facts=facts)
     if whole is None or isinstance(part, Refusal):

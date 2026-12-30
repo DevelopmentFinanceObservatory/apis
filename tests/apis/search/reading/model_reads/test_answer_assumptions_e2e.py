@@ -20,6 +20,9 @@ from dfo_apis.search.models.parts.assumption import (
 )
 from dfo_apis.search.models.request import (
     Operation,
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
@@ -37,6 +40,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from search.engine.assemble import build_candidates_part
+from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._described import described
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._reading import entity, target
@@ -73,8 +77,6 @@ _ASSUMED_ODA = Assumption(
 )
 _ASSUMED_ROLES = [Assumption(kind="open_role", binding_ref="origin:", text="every provider")]
 _ASSUMED_CLAUSE = " Assumed: official development assistance; every provider."
-# A parametrize row's echo that is the first answer's own list.
-_FIRST = "first"
 
 
 def _raw_text_answer(query: str, place: dict) -> ResolveResponse:
@@ -194,21 +196,26 @@ def test_a_misspelt_place_is_assumed_read_as_the_entity(
     assert response.rendered_sentence.endswith(f" Assumed: {clause}.")
 
 
-class _PsiFlowBindLLM(OpenFlowAndSectorBindLLM):
-    """Bind fixes the flow to private sector instruments for "psi flows" and leaves it open
-    for every other phrase."""
+class _NamedFlowBindLLM(OpenFlowAndSectorBindLLM):
+    """Bind fixes the flow of the variable `phrase` to `flow` and leaves it open for every
+    other phrase."""
+
+    def __init__(self, reading: dict, *, phrase: str, flow: str) -> None:
+        super().__init__(reading)
+        self._phrase_bound, self._flow = phrase, flow
 
     async def generate_structured(self, *, prompt, system, schema):
         result, usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
         )
-        if schema.__name__ == "_UniversalBindOutput" and "Variable phrase: psi flows" in prompt:
+        bound = f"Variable phrase: {self._phrase_bound}"
+        if schema.__name__ == "_UniversalBindOutput" and bound in prompt:
             result.bindings = [
                 SlotBindingDraft(
                     axis="how",
                     property_dcid="crsTypeOfFlow",
                     kind="value",
-                    value_dcids=["CRSTypeOfFlow60"],
+                    value_dcids=[self._flow],
                 ),
                 SlotBindingDraft(axis="how", property_dcid="crsPurpose", kind="unbound"),
             ]
@@ -229,8 +236,10 @@ def _merged_answer() -> ResolveResponse:
             response_options=ResolveOptions(),
         ),
         graph=_graph_with_psi(_MERGED_DETECT),
-        llm=_PsiFlowBindLLM(
-            target(measures=["aid flows", "psi flows"], entities=[entity("Kenya")])
+        llm=_NamedFlowBindLLM(
+            target(measures=["aid flows", "psi flows"], entities=[entity("Kenya")]),
+            phrase="psi flows",
+            flow="CRSTypeOfFlow60",
         ),
         sdmx=EMPTY_SDMX,
     )
@@ -325,6 +334,64 @@ def test_an_edit_that_changes_the_defaulted_slot_states_no_default():
     assert [item.kind for item in part.assumptions if item.kind == "declared_default"] == []
 
 
+def _graph_with_ghana() -> FakeGraph:
+    """The fixture graph with the fixture's series also held at Ghana, recalled for "aid flows"
+    and "oda flows"."""
+    return FakeGraph(
+        nodes={**E2E_NODES, "country/GHA": {"label": "Ghana", "type": "Country"}},
+        detect={
+            phrase: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}
+            for phrase in ("aid flows", "oda flows")
+        },
+        resolve={"Kenya": "country/KEN", "Ghana": "country/GHA"},
+        obs={
+            **E2E_OBS,
+            **{key.replace("country/KEN", "country/GHA"): value for key, value in E2E_OBS.items()},
+        },
+    )
+
+
+def test_a_folded_part_states_only_its_own_assumptions():
+    """Aid to Kenya and the top 5 donors of ODA to Ghana fold into one Spec. The first leaves
+    the flow and the providers open, the second asks for both. The clause names both items
+    under the first part alone, and no token claims them for the second."""
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="aid flows",
+                        entities=[ParsedEntity(text="Kenya", role_text="to")],
+                    ),
+                    ParsedPart(
+                        variable_text="oda flows",
+                        entities=[ParsedEntity(text="Ghana", role_text="to")],
+                        operations=[Operation(verb="rank", phrase="top 5 donors", over="origin")],
+                    ),
+                ]
+            ),
+            response_options=ResolveOptions(),
+        ),
+        graph=_graph_with_ghana(),
+        llm=_NamedFlowBindLLM(reading(), phrase="oda flows", flow="CRSTypeOfFlow10"),
+        sdmx=EMPTY_SDMX,
+    )
+    first, second = response.parts
+    assert isinstance(first, DefinitePart)
+    assert isinstance(second, DefinitePart)
+    assert first.spec.spec_id == second.spec.spec_id
+    assert "binding_folded" in [warning.code for warning in second.warnings]
+    stated = [_ASSUMED_ODA, *_ASSUMED_ROLES]
+    assert [first.assumptions, second.assumptions] == [stated, []]
+    assert response.sentence_plan is not None
+    items = {item.text for item in stated}
+    assert [
+        token.part_index
+        for token in response.sentence_plan
+        if token.segment == "assumption" and token.text in items
+    ] == [0, 0]
+
+
 # A loan disbursement series outside the code index. Its `financialFlowType` puts it in the
 # debt lending family, whose open origin reads "every creditor" where the aid series reads
 # "every provider".
@@ -332,23 +399,26 @@ _LOAN_SV_DCID = "TESTFIXTURE/AnswerAssumptionsE2E/LoanDisbursement"
 _ASSUMED_LOAN_ROLES = [Assumption(kind="open_role", binding_ref="origin:", text="every creditor")]
 
 
+_LOAN_NODE = {
+    "label": "test loan disbursements",
+    "type": "StatisticalVariable",
+    "arcs": {
+        "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+        "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},
+        "measuredProperty": {"nodes": [{"dcid": "amount"}]},
+        "statType": {"nodes": [{"dcid": "measuredValue"}]},
+        "constraintProperties": {"nodes": [{"dcid": "financialFlowType"}]},
+        "financialFlowType": {"nodes": [{"dcid": "Disbursement"}]},
+    },
+}
+
+
 def _graph_with_loans() -> FakeGraph:
     """The fixture graph with the loan series beside the aid one, both held at Kenya."""
     return FakeGraph(
         nodes={
             **E2E_NODES,
-            _LOAN_SV_DCID: {
-                "label": "test loan disbursements",
-                "type": "StatisticalVariable",
-                "arcs": {
-                    "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
-                    "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},
-                    "measuredProperty": {"nodes": [{"dcid": "amount"}]},
-                    "statType": {"nodes": [{"dcid": "measuredValue"}]},
-                    "constraintProperties": {"nodes": [{"dcid": "financialFlowType"}]},
-                    "financialFlowType": {"nodes": [{"dcid": "Disbursement"}]},
-                },
-            },
+            _LOAN_SV_DCID: _LOAN_NODE,
             "Disbursement": {"label": "disbursement"},
         },
         detect={"loans": {"svs": [_LOAN_SV_DCID], "cosine_scores": [0.9]}},
@@ -420,3 +490,69 @@ def test_a_candidates_part_states_the_roles_its_readings_share():
     part = _candidates([identity, _bound(identity, "crsTypeOfFinance", "CRSTypeOfFinance110")], [])
     assert list(part.reading_assumptions.values()) == [_ASSUMED_ROLES, _ASSUMED_ROLES]
     assert part.assumptions == _ASSUMED_ROLES
+
+
+_MEDIAN_SV_DCID = "TESTFIXTURE/AnswerAssumptionsE2E/MedianFlow"
+
+
+def _graph_with_median(*, lending: bool) -> FakeGraph:
+    """The fixture graph with a median flow beside the loan series, both recalled for "loans" and
+    held at Kenya: a loan disbursement where `lending`, else a flow of no stated type, whose
+    heading names no creditor."""
+    arcs = {**_LOAN_NODE["arcs"], "statType": {"nodes": [{"dcid": "medianValue"}]}}
+    if not lending:
+        del arcs["financialFlowType"]
+        arcs["constraintProperties"] = {"nodes": []}
+    return FakeGraph(
+        nodes={
+            **E2E_NODES,
+            _LOAN_SV_DCID: _LOAN_NODE,
+            _MEDIAN_SV_DCID: {**_LOAN_NODE, "label": "test median flows", "arcs": arcs},
+            "Disbursement": {"label": "disbursement"},
+        },
+        detect={"loans": {"svs": [_LOAN_SV_DCID, _MEDIAN_SV_DCID], "cosine_scores": [0.9, 0.89]}},
+        resolve={"Kenya": "country/KEN"},
+        obs={
+            f"{dcid}|country/KEN": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}]
+            for dcid in (_LOAN_SV_DCID, _MEDIAN_SV_DCID)
+        },
+    )
+
+
+class _BothReadingsLLM(ScriptedLLM):
+    """Bind elects the second shape of the menu and nominates the first."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema.__name__ == "_UniversalBindOutput":
+            return elected_reply(1, also_plausible=[0]), None
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize(
+    ("lending", "shared"),
+    [
+        pytest.param(True, _ASSUMED_LOAN_ROLES, id="readings-share-the-creditors"),
+        pytest.param(False, [], id="readings-share-no-item"),
+    ],
+)
+def test_a_candidates_answer_s_sentence_states_what_its_readings_share(
+    lending: bool, shared: list[Assumption]
+):
+    """ "loans to Kenya" answers two readings, one of which always reads every creditor. The
+    sentence closes with the assumptions both readings make, and with no clause where they
+    share none."""
+    response = offline_resolve(
+        make_request("loans to Kenya"),
+        graph=_graph_with_median(lending=lending),
+        llm=_BothReadingsLLM(target(measures=["loans"], entities=[entity("Kenya")])),
+        sdmx=EMPTY_SDMX,
+    )
+    (part,) = response.parts
+    assert isinstance(part, CandidatesPart)
+    assert part.assumptions == shared
+    assert list(part.reading_assumptions.values()) == [shared, _ASSUMED_LOAN_ROLES]
+    assert response.rendered_sentence is not None
+    if shared:
+        assert response.rendered_sentence.endswith(" Assumed: every creditor.")
+    else:
+        assert "Assumed:" not in response.rendered_sentence

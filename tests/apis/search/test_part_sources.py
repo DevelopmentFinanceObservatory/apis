@@ -47,6 +47,7 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.spec.spec_id import (
     identity_spec_id,
 )
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
@@ -619,6 +620,49 @@ def test_a_part_alone_lists_the_publishers_of_its_own_spec(monkeypatch: pytest.M
         (weo["ref"], "same_series", False),
     ]
     assert [(row.key, row.kind) for row in debt.sources] == [(IATI, "equivalent")]
+
+
+def test_a_merged_part_lists_the_publishers_of_the_merged_answer_alone(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A merged part's rows follow the merged Spec's provenance options, in that Spec's order.
+    A publisher the part's own answer lists and the merged one withholds adds no row. Every row
+    has the part's own identity."""
+
+    def options(*names: str) -> list[dict[str, Any]]:
+        refs = [{"ref": f"dataset/{name}", "label": f"Publisher {name}"} for name in names]
+        values = [{"value": {"ref": ref, "value_kind": "source"}} for ref in refs]
+        return [{"axis": "provenance", "options": values, "truncated": False, "source": "observed"}]
+
+    own = _spec("s-own", "own", facet_options=options("A", "B", "C"))
+    merged = _spec("s-merged", "merged", facet_options=options("C", "A"))
+    monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
+    (part,) = _parts(_definite_payload("GDP", merged))
+    assert isinstance(part, DefinitePart)
+
+    reading = wire_module.part_reading(_region(part, own), part)
+    (listed,) = _with_sources([part], [own])
+
+    own_identity = Spec.model_validate(own).definition.identity
+    assert part.asked is not None
+    assert reading == wire_module.PartReading(
+        origin=PartOrigin(
+            identity=own_identity,
+            entity_groups=None,
+            assumptions=part.assumptions,
+            asked=part.asked,
+        ),
+        excluded=frozenset(),
+        publishers=(
+            GraphRef(ref="dataset/C", label="Publisher C"),
+            GraphRef(ref="dataset/A", label="Publisher A"),
+        ),
+    )
+    assert [row.key for row in listed.sources] == ["dataset/C", "dataset/A"]
+    for row in listed.sources:
+        assert row.identity == own_identity.model_copy(
+            update={"facets": {"provenance": IdentityBindingValue(ref=row.key)}}
+        )
 
 
 def test_an_answer_with_option_coverage_lists_its_same_series_rows(

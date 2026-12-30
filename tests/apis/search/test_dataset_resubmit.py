@@ -40,6 +40,11 @@ from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve, walk_options
 from tests.apis.search.support._merged import answered_together
+from tests.apis.search.test_parts_shape import (
+    MIDDLE_FAILS_QUERY,
+    MIDDLE_FAILS_VARIABLES,
+    llm_with_reading,
+)
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph, fixture_provenance_names
@@ -87,17 +92,21 @@ def gdp_identity(entity_dcid: str) -> BaseIdentity:
 
 
 def test_a_mixed_answer_composes_one_sentence_over_every_part():
-    """A definite part and a candidates part state one sentence, each token under its part."""
+    """A definite part, a part with no data and a candidates part state one sentence, each
+    token under its part."""
     result = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
+        make_request(MIDDLE_FAILS_QUERY),
+        llm=KeyedBindReplyLLM(
+            BIRTH_RATE_CANDIDATES,
+            delegate=llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"]),
+        ),
     )
 
     assert result.status == "mixed"
-    assert [p.status for p in result.parts] == ["definite", "candidates"]
+    assert [p.status for p in result.parts] == ["definite", "no_data", "candidates"]
     assert result.rendered_sentence
     assert result.sentence_plan
-    assert {0, 1} <= {t.part_index for t in result.sentence_plan}
+    assert {0, 1, 2} <= {t.part_index for t in result.sentence_plan}
 
 
 def test_a_resubmit_drops_a_label_only_group():
