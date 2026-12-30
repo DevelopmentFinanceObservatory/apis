@@ -932,16 +932,28 @@ class _Mapper:
 
     def slot_source(self, old_slot: str, revision: int, frame: Frame | None) -> _Source:
         """The slot, without its current component when `revision` replaces a withdrawn one, and
-        `off_page` when its component is on no page."""
+        `off_page` when its component is on no page.
+
+        Raises:
+            MappingDeferred: As `followed`, and `version_unavailable` where the withdrawn component
+                is of a move that stopped before it stored the page, and v1 has not refreshed the
+                card yet. A page stored with it would show a closed chart for good.
+        """
         source = self.source(old_slot, kind="slot")
         if (
             source.current is not None
             and source.current["authority"] == "v1"
             and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
             and (revision > source.mapped_revision or not self.page_has(old_slot, revision))
-            and (frame is None or self.available({self.followed(frame).version_id}))
         ):
-            return replace(source, current=None, replaces=source.mapped_id)
+            if frame is None or self.available({self.followed(frame).version_id}):
+                return replace(source, current=None, replaces=source.mapped_id)
+            if not self.page_has(old_slot, source.mapped_revision):
+                raise MappingDeferred(
+                    "version_unavailable",
+                    f"slot {old_slot.split(':', 1)[1]} was withdrawn before its page was stored, "
+                    f"and v1 shows it on {'/'.join(frame)}, which cannot be kept",
+                )
         if (
             source.current is not None
             and source.current["authority"] == "v1"
@@ -957,7 +969,7 @@ class _Mapper:
 
     def on_page(self, slot: _Source) -> bool:
         """Whether any revision of the share's page shows the slot's component with the card it
-        has now, and the slot has held that card since. Slots and pages take the share's revision
+        has now, and the slot has kept that card since. Slots and pages take the share's revision
         numbers. Between two live revisions the page shows the saved cards, and the slot stays on
         the earlier one."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
@@ -1566,6 +1578,8 @@ class _Mapper:
                     drawn,
                     # A replacement can draw the version that the withdrawn component was made on.
                     *([source.replaces] if source.replaces else []),
+                    # A slot can be replaced between two runs that store the same page revision.
+                    *([[item.id for item in items]] if items else []),
                 ],
                 separators=(",", ":"),
             ),

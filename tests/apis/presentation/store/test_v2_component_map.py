@@ -1750,6 +1750,28 @@ def _stopping_at_the_page(monkeypatch):
         yield
 
 
+@contextmanager
+def _stopping_inside_the_write(monkeypatch, kind):
+    """Runs that stop once they have opened the write of a share's page or slot (`kind`), which
+    stays pending."""
+    commit_batch = write_module._commit_batch
+
+    def stop(presentation, batch_id, *args):
+        with presentation.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT request->'legacy'->>'kind' AS kind FROM presentation.component_write "
+                "WHERE batch_id = %s",
+                (batch_id,),
+            )
+        if row["kind"] == kind:
+            raise RuntimeError(f"the run stopped inside the write of the {kind}")
+        return commit_batch(presentation, batch_id, *args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(write_module, "_commit_batch", stop)
+        yield
+
+
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
@@ -1830,8 +1852,9 @@ def test_a_slot_that_an_interrupted_move_left_is_compared_again(
 @pg
 @pytest.mark.parametrize("moved", [False, True], ids=["first-move", "moved-page"])
 @pytest.mark.parametrize("calculated", [True, False], ids=["calculation", "dataset"])
+@pytest.mark.parametrize("opened", [False, True], ids=["before-the-page", "inside-the-page"])
 def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
-    presentation, store, copies, monkeypatch, calculated, moved
+    presentation, store, copies, monkeypatch, opened, calculated, moved
 ):
     if calculated:
         saved, served = _calculation(store, "1"), _calculation(store, "2")
@@ -1845,7 +1868,11 @@ def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
     if moved:
         assert _map(presentation, store, copies, after="cmp_z").deferred == 0
         _share(presentation, "liveOneA", revision=2, **shared)
-    with _stopping_at_the_page(monkeypatch):
+    with (
+        _stopping_inside_the_write(monkeypatch, "share")
+        if opened
+        else _stopping_at_the_page(monkeypatch)
+    ):
         assert _map(presentation, store, copies, after="cmp_z").deferred == 1
     stopped = mapping.mapped_component_id(presentation, "liveOneA:1")
     assert stopped
@@ -1858,6 +1885,10 @@ def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
         cause=f"takedown:{_OTHER}",
         by="operator",
     )
+    # Until v1 refreshes the card, a page stored now would keep the withdrawn slot.
+    [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
+    code = "calculation_unbuilt" if calculated else "version_unavailable"
+    assert (waiting.result, waiting.code) == ("deferred", code)
     _serve(presentation, "liveOneA", served)
     if calculated:
         _latest(store, _DERIVED)
@@ -1924,21 +1955,7 @@ def test_a_pending_slot_write_of_a_stopped_run_is_not_stored_for_a_later_drawing
 ):
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
-    commit_batch = write_module._commit_batch
-
-    def stop_before_the_slot(presentation, batch_id, *args):
-        with presentation.transaction() as tx:
-            row = tx.fetch_one(
-                "SELECT request->'legacy'->>'kind' AS kind FROM presentation.component_write "
-                "WHERE batch_id = %s",
-                (batch_id,),
-            )
-        if row["kind"] == "slot":
-            raise RuntimeError("the run stopped before the slot")
-        return commit_batch(presentation, batch_id, *args)
-
-    with monkeypatch.context() as patched:
-        patched.setattr(write_module, "_commit_batch", stop_before_the_slot)
+    with _stopping_inside_the_write(monkeypatch, "slot"):
         assert _map(presentation, store, copies, after="cmp_z").deferred == 1
     with presentation.transaction() as tx:
         left = tx.fetch_all(
