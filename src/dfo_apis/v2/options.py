@@ -76,7 +76,9 @@ While the listed dataset is withdrawn itself, no option has any, `currency` and 
 none, and `warnings` has `observations_withdrawn`. The route still answers `200`, as route 6 does
 for that dataset. When the withdrawals cannot be read, the page is the same with
 `withdrawal_check_failed`, and is `partial` and `no-store`. The `ETag` is of the body sent, so a
-withdrawal that changes the page changes it.
+withdrawal that changes the page changes it. A dataset that can have a source row an operator
+named as wrong is left out as a withdrawn one is
+(`search.engine.withheld_previews.can_have_one`).
 
 The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
@@ -146,6 +148,7 @@ from search.engine.role_options import role_options
 from search.engine.withheld_figures import (
     Content,
     OptionAxis,
+    Rows,
     WithheldOptions,
     log_failure,
     states_figures,
@@ -227,13 +230,15 @@ def options_router(
                 # compared with the canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
                 withdrawn = frozenset() if datasets is None else await datasets.current()
+                rows = frozenset() if datasets is None else datasets.rows()
                 shown = slice(offset, offset + page_size)
-                listing, withdrawn = await _with_its_spec(listing, shown, withdrawn)
+                listing, withdrawn = await _with_its_spec(listing, shown, withdrawn, rows)
                 listing, held = await blocking(
                     _withheld,
                     listing,
                     shown,
                     withdrawn=withdrawn,
+                    rows=rows,
                     dataset_id=dataset_id,
                 )
                 items, clear, unchecked = await blocking(
@@ -317,12 +322,13 @@ class RoleListing:
 
 
 async def _with_its_spec(
-    listing: RoleListing, page: slice, withdrawn: frozenset[str] | None
+    listing: RoleListing, page: slice, withdrawn: frozenset[str] | None, rows: Rows
 ) -> tuple[RoleListing, frozenset[str] | None]:
     """`listing` with the content of the Spec `RoleListing.described` gives, and the datasets to
-    withhold. The dataset is described only while some dataset is withdrawn and the page states a
-    figure. A dataset that cannot be described leaves the page without figures (None)."""
-    if not withdrawn or listing.described is None:
+    withhold. The dataset is described only while some dataset or source row is withdrawn and the
+    page states a figure. A dataset that cannot be described leaves the page without figures
+    (None)."""
+    if withdrawn is None or not (withdrawn or rows) or listing.described is None:
         return listing, withdrawn
     if not any(states_figures(option) for option in listing.options[page]):
         return listing, withdrawn
@@ -337,10 +343,16 @@ async def _with_its_spec(
 
 
 def _withheld(
-    listing: RoleListing, page: slice, *, withdrawn: frozenset[str] | None, dataset_id: str
+    listing: RoleListing,
+    page: slice,
+    *,
+    withdrawn: frozenset[str] | None,
+    rows: Rows,
+    dataset_id: str,
 ) -> tuple[RoleListing, WithheldOptions]:
-    """`listing` and the options of its `page`, without the figures of a dataset of `withdrawn`,
-    or of any when it is None (`withhold_options`)."""
+    """`listing` and the options of its `page`, without the figures of a dataset of `withdrawn` or
+    of one that can have a row of `rows`, or of any when `withdrawn` is None
+    (`withhold_options`)."""
     shown = listing.options[page]
     if not shown or listing.content is None or not (listing.axis or listing.own_years):
         return listing, WithheldOptions(list(shown))
@@ -349,6 +361,7 @@ def _withheld(
         listing.axis,
         content=listing.content,
         withdrawn=withdrawn,
+        rows=rows,
         dataset_id=dataset_id,
     )
     if listing.axis:
