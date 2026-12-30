@@ -130,7 +130,6 @@
 !packages/client-contract/src/dfo_client_contract/rules/operation-outputs.json
 !packages/client-contract/src/dfo_client_contract/rules/output-comparison.json
 !packages/client-contract/src/dfo_client_contract/rules/output-digest.json
-!packages/client-contract/src/dfo_client_contract/rules/publication.json
 !packages/client-contract/src/dfo_client_contract/rules/reading-order.json
 !packages/client-contract/src/dfo_client_contract/rules/role-keys.json
 !packages/client-contract/src/dfo_client_contract/rules/rules.schema.json

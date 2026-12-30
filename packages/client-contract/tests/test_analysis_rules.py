@@ -1,4 +1,4 @@
-"""Replay the analysis and publication rule vectors through a reference
+"""Replay the analysis rule vectors through a reference
 implementation of each rule.
 
 The rules are stated in `dfo_client_contract/rules/README.md`. DFO applies
@@ -256,107 +256,6 @@ def operation_output(vector: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _slots(cards: list[str], held: list[str | None]) -> list[str | None]:
-    count = max(len(cards), len(held))
-    return [cards[i] if i < len(cards) else None for i in range(count)]
-
-
-# The request body's limit on cards, checked before anything about the share.
-_REQUEST_MAX_CARDS = 24
-
-
-def _card_count_fits(kind: str, cards: list[str]) -> bool:
-    return kind != "card" or len(cards) == 1
-
-
-def _kind(step: dict[str, Any]) -> str:
-    # A creation without a kind is a card share for one card and a canvas for more.
-    # A tokenless import with several cards is a canvas whatever kind it names.
-    several = len(step["cards"]) > 1
-    if step.get("tokenless", False) and several:
-        return "canvas"
-    return step.get("kind", "canvas" if several else "card")
-
-
-def _check_token(share: dict[str, Any], step: dict[str, Any]) -> None:
-    token = step.get("write_token")
-    if token is None:
-        raise RuleError("write_token_required")
-    if token != "held" or not share["has_token"]:
-        raise RuleError("write_token_invalid")
-
-
-def _state(share: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "kind": share["kind"],
-        "latest": share["latest"],
-        "slots": [
-            {"slot": number, "card": card}
-            for number, card in enumerate(share["slots"], start=1)
-        ],
-    }
-
-
-def publish(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    shares: dict[str, dict[str, Any]] = {}
-    taken_down: set[str] = set()
-    outcomes: list[dict[str, Any]] = []
-    for step in steps:
-        op = step["op"]
-        tokenless = op == "share" and step.get("tokenless", False)
-        if not tokenless and len(step.get("cards", [])) > _REQUEST_MAX_CARDS:
-            outcomes.append({"error": "request_invalid"})
-            continue
-        if op == "share":
-            kind = _kind(step)
-            if not tokenless and not _card_count_fits(kind, step["cards"]):
-                outcomes.append({"error": "request_invalid"})
-                continue
-            taken_down.discard(step["share"])
-            share = shares[step["share"]] = {
-                "kind": kind,
-                "latest": step["latest"],
-                "has_token": not tokenless,
-                "slots": _slots(step["cards"], []),
-            }
-            outcomes.append({"share": _state(share)})
-            continue
-        share = shares.get(step["share"])
-        if share is None:
-            # A share taken down answers a repeated delete by its token's holder.
-            if (
-                op == "unshare"
-                and step["share"] in taken_down
-                and step.get("write_token") == "held"
-            ):
-                outcomes.append({"removed": True})
-            else:
-                outcomes.append({"error": "not_found"})
-            continue
-        try:
-            if op in ("replace", "unshare"):
-                _check_token(share, step)
-            if op == "replace":
-                if not share["latest"]:
-                    raise RuleError("share_not_replaceable")
-                # A live card share replaced with several cards becomes a canvas.
-                if share["kind"] == "card" and len(step["cards"]) > 1:
-                    share["kind"] = "canvas"
-                if not _card_count_fits(share["kind"], step["cards"]):
-                    raise RuleError("request_invalid")
-                share["slots"] = _slots(step["cards"], share["slots"])
-            if op == "unshare":
-                del shares[step["share"]]
-                taken_down.add(step["share"])
-                outcomes.append({"removed": True})
-                continue
-        except RuleError as error:
-            outcomes.append({"error": error.code})
-            continue
-        outcomes.append({"share": _state(share)})
-    return outcomes
-
-
 def _rows(rows: list[dict[str, Any]]) -> list[str]:
     return sorted(jcs(row) for row in rows)
 
@@ -390,8 +289,3 @@ def test_operation_outputs(vector: dict[str, Any]) -> None:
         assert excinfo.value.code == vector["error"]
         return
     assert _rows(operation_output(vector)) == _rows(vector["rows"])
-
-
-@pytest.mark.parametrize("vector", _vectors("publication"), ids=_ids("publication"))
-def test_publication(vector: dict[str, Any]) -> None:
-    assert publish(vector["steps"]) == vector["outcomes"]

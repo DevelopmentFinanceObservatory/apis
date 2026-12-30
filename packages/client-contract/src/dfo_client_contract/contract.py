@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 # The rules under `rules/`, each a file of vectors named after the rule: the
-# client rules, then the analysis and publication rules DFO applies.
+# client rules, then the analysis rules DFO applies.
 RULES = (
     "key-format",
     "credentials-path",
@@ -24,7 +24,6 @@ RULES = (
     "output-digest",
     "output-comparison",
     "operation-outputs",
-    "publication",
 )
 
 
