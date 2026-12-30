@@ -292,6 +292,7 @@ GUEST_QUEUE_FULL: Mapping[str, object] = {
     "detail": f"{CALLER_QUEUE_FULL['detail']} Builds asked for from the same network without "
     "signing in count together.",
 }
+_QUEUE_CAPS = (BACKLOG_FULL, GUEST_BACKLOG_FULL, CALLER_QUEUE_FULL, GUEST_QUEUE_FULL)
 # The problem of a job failed at a cap of its own caller (`CALLER_QUEUE_FULL`,
 # `GUEST_QUEUE_FULL`, `GUEST_BACKLOG_FULL`) as any other caller reads it (`problem_for`): a retry
 # by another caller inserts a build of its own.
@@ -1830,12 +1831,15 @@ def failed_lately(
     longest: timedelta,
 ) -> bool:
     """Whether the last build of the key failed, less than `within` ago. Each earlier failure in a
-    row doubles the time, up to `longest`."""
+    row doubles the time, up to `longest`. A job that a queue cap stopped says nothing about the
+    build and is not counted."""
     row = tx.fetch_one(
         """
         WITH build AS (
             SELECT state, created_at, updated_at FROM datasets.operation
             WHERE dataset = %s AND fingerprint = %s
+                AND (state <> 'failed' OR problem IS NULL
+                    OR NOT problem::jsonb = ANY(%s::text[]::jsonb[]))
         )
         SELECT count(*) AS failures, extract(epoch FROM now() - max(updated_at)) AS age FROM build
         WHERE created_at > coalesce(
@@ -1844,6 +1848,7 @@ def failed_lately(
         (
             dataset,
             job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
+            [json.dumps(dict(cap)) for cap in _QUEUE_CAPS],
         ),
     )
     failures = cast(int, row["failures"]) if row else 0

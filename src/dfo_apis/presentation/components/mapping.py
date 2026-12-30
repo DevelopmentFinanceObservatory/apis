@@ -950,13 +950,26 @@ class _Mapper:
         return source
 
     def on_page(self, slot: _Source) -> bool:
-        """Whether any revision of the share's page shows the component of its slot. Between two
-        live revisions the page shows the saved cards, and the slot stays on the earlier one."""
+        """Whether any revision of the share's page shows the slot's component with the card it
+        holds now. Slots and pages take the share's revision numbers. Between two live revisions the page shows the saved cards, and the slot stays on
+        the earlier one."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
-                "SELECT 1 FROM presentation.v2_component_map m "
-                "JOIN presentation.v2_page_item i ON i.page_id = m.comp_id "
-                "WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s LIMIT 1",
+                """
+                SELECT 1 FROM presentation.v2_component_map m
+                JOIN presentation.v2_page_item i ON i.page_id = m.comp_id
+                JOIN presentation.v2_component c ON c.id = i.item_id
+                JOIN presentation.v2_component_revision held
+                  ON held.component_id = c.id AND held.revision = c.current_revision
+                JOIN presentation.v2_component_revision shown
+                  ON shown.component_id = c.id AND shown.revision = (
+                      SELECT max(r.revision) FROM presentation.v2_component_revision r
+                      WHERE r.component_id = c.id AND r.revision <= i.page_revision)
+                WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s
+                  AND shown.editing_state->'legacy_component_id' = held.editing_state->'legacy_component_id'
+                  AND shown.editing_state->'legacy_revision' = held.editing_state->'legacy_revision'
+                LIMIT 1
+                """,
                 (slot.old_id.split(":", 1)[0], slot.mapped_id),
             )
         return row is not None
@@ -1535,6 +1548,8 @@ class _Mapper:
                     base_seq,
                     source.owner,
                     source.deleted_at.isoformat() if source.deleted_at else None,
+                    # A run that stopped can leave a pending write that draws an earlier version.
+                    drawn,
                 ],
                 separators=(",", ":"),
             ),

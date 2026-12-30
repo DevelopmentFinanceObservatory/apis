@@ -21,7 +21,7 @@ from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import GUEST_QUEUE_FULL, LiveJobStore
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -480,6 +480,10 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
         )
         assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     _sql("UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'")
+    # Builds that a queue cap stopped are no failures of the build.
+    caps = "UPDATE datasets.operation SET problem = %s"
+    _sql(caps + ", updated_at = now()", json.dumps(dict(GUEST_QUEUE_FULL)))
+    assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     # A full queue leaves the build to a later run, and the run reports no failure.
     with monkeypatch.context() as patched:
         patched.setattr(LiveJobStore, "create_or_join", _full)
