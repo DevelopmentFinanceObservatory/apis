@@ -36,6 +36,7 @@ _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _EVENTS = {"accept": "text/event-stream"}
 
 
+@pytest.mark.usefixtures("_related_reads_inline")
 def test_a_cached_answer_and_a_resubmitted_part_serve_the_version_they_were_issued_at_alone() -> (
     None
 ):
