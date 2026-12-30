@@ -35,8 +35,7 @@ def contract_dir() -> Path:
     """The installed contract directory.
 
     Resolves through `importlib.resources`, so it works from a repo checkout
-    and from an installed wheel. A scenario's binary body file is in its
-    `scenarios/` directory.
+    and from an installed wheel.
     """
     return Path(str(resources.files("dfo_client_contract")))
 
@@ -50,26 +49,6 @@ def _records(directory: str) -> list[dict[str, Any]]:
     if not paths:
         raise RuntimeError(f"no records found under dfo_client_contract/{directory}")
     return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
-
-
-def openapi() -> dict[str, Any]:
-    """`served/openapi.json`: the composed dfo-apis app's OpenAPI document."""
-    return _load("served/openapi.json")
-
-
-def served_source() -> dict[str, Any]:
-    """`served/SOURCE.json`: the dfo-apis commit `openapi()` was captured from."""
-    return _load("served/SOURCE.json")
-
-
-def strict_fields() -> dict[str, Any]:
-    """`strict-fields.json`: the response members the clients act on."""
-    return _load("strict-fields.json")
-
-
-def strict_fields_schema() -> dict[str, Any]:
-    """`strict-fields.schema.json`: the shape of `strict-fields.json`."""
-    return _load("strict-fields.schema.json")
 
 
 def actions() -> dict[str, Any]:
@@ -122,11 +101,6 @@ def warning_codes_schema() -> dict[str, Any]:
     return _load("warning-codes.schema.json")
 
 
-def scenario_schema() -> dict[str, Any]:
-    """`scenario.schema.json`: the shape of one scenario record."""
-    return _load("scenario.schema.json")
-
-
 def dataset_ref_schema() -> dict[str, Any]:
     """`dataset-ref.schema.json`: the frozen DatasetRef format."""
     return _load("dataset-ref.schema.json")
@@ -151,15 +125,6 @@ def provenance_schema() -> dict[str, Any]:
 def rules_schema() -> dict[str, Any]:
     """`rules/rules.schema.json`: the shape of every rule file."""
     return _load("rules/rules.schema.json")
-
-
-def scenarios() -> list[dict[str, Any]]:
-    """Every scenario record, sorted by file name.
-
-    Raises:
-        RuntimeError: No scenario record is installed.
-    """
-    return _records("scenarios")
 
 
 def ref_examples() -> list[dict[str, Any]]:

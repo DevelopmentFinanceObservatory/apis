@@ -129,7 +129,7 @@
             ]
           },
           "kind": {
-            "$ref": "scenario.schema.json#/$defs/gap_kind"
+            "$ref": "actions.schema.json#/$defs/gap_kind"
           },
           "message": {
             "type": "string"

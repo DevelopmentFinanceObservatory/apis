@@ -250,6 +250,61 @@
       "env": {},
       "source": "argument",
       "url": "https://developmentfinance.org/api/v1.%2e"
+    },
+    {
+      "name": "v2-argument-wins",
+      "base_url": "https://arg.example.org/v2",
+      "env": {
+        "DFO_BASE_URL": "https://env.example.org/v2"
+      },
+      "source": "argument",
+      "url": "https://arg.example.org/v2"
+    },
+    {
+      "name": "v2-environment-beats-default",
+      "env": {
+        "DFO_BASE_URL": "https://env.example.org/v2"
+      },
+      "source": "environment",
+      "url": "https://env.example.org/v2"
+    },
+    {
+      "name": "v2-loopback-http-is-valid",
+      "base_url": "http://127.0.0.1:8083/v2",
+      "env": {},
+      "source": "argument",
+      "url": "http://127.0.0.1:8083/v2"
+    },
+    {
+      "name": "v2-trailing-slash-is-dropped",
+      "base_url": "https://developmentfinance.org/v2/",
+      "env": {},
+      "source": "argument",
+      "url": "https://developmentfinance.org/v2"
+    },
+    {
+      "name": "v2-relative-argument-raises",
+      "base_url": "/v2",
+      "env": {},
+      "error": {
+        "reason": "base_url_invalid"
+      }
+    },
+    {
+      "name": "v2-query-raises",
+      "base_url": "https://developmentfinance.org/v2?key=1",
+      "env": {},
+      "error": {
+        "reason": "base_url_invalid"
+      }
+    },
+    {
+      "name": "v2-dot-segment-raises",
+      "base_url": "https://developmentfinance.org/v2/../api",
+      "env": {},
+      "error": {
+        "reason": "base_url_invalid"
+      }
     }
   ]
 }

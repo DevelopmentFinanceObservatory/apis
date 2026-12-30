@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-repeated-spec-id-rejected",
   "description": "Each member holds a distinct spec_id, an ops_ id included.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

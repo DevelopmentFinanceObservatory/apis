@@ -31,7 +31,7 @@
             "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
           },
           "class": {
-            "description": "The error class the client raises, one the scenario schema names, or by_status for the class a refusal's HTTP status maps to.",
+            "description": "The error class the client raises, one error_class names, or by_status for the class a refusal's HTTP status maps to.",
             "type": "string",
             "pattern": "^([A-Z][A-Za-z]*|by_status)$"
           },
@@ -56,6 +56,31 @@
           }
         }
       }
+    }
+  },
+  "$defs": {
+    "error_class": {
+      "description": "The error and warning classes a client has.",
+      "enum": [
+        "InvalidRequestError",
+        "NotFoundError",
+        "IncompleteAnswerError",
+        "DeclinedError",
+        "VersionUnavailableError",
+        "VersionNotPinnedError",
+        "AuthenticationError",
+        "PermissionDeniedError",
+        "RateLimitError",
+        "QuotaExceededError",
+        "ServerError",
+        "ContractError",
+        "SearchWarning",
+        "DataWarning",
+        "NetworkError",
+        "DfoTimeoutError",
+        "FormatError",
+        "BundleError"
+      ]
     }
   }
 }
