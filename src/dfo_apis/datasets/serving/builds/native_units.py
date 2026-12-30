@@ -1,13 +1,13 @@
-"""What a `unit` cell of a /v2 version states, for the label of its rows and for its cards."""
+"""What a `unit` cell of a /v2 version states of its money. `unit_composer` words it."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Final
 
 from dfo_frame_grammar.grammar import (
+    STAT_VAR_REF_PREFIX,
     ComposedUnit,
     StatVarPart,
     UnitCell,
@@ -17,9 +17,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_currency, unit_label
-from dfo_data_tools.description.records.card_facts import UnitWords
-from dfo_data_tools.description.text.steps_text import singular_label
+from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     SeriesCurrency,
     declared_amount,
@@ -27,6 +25,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
 from dfo_data_tools.indexes.unit_words import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power
 from dfo_data_tools.materialise.output.projection import PriceBasis, UnitParts, split_unit
+from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 
 _DOLLARS: Final = "USDollar"
 
@@ -44,7 +43,21 @@ RATIO: Final = "Ratio"
 """The words for the unit of an amount of money divided by one in the same unit."""
 
 PER: Final = " per "
-"""What stands between the two sides in the label of a quotient (`quotient_label`)."""
+"""What stands between the two sides in the label of a quotient (`unit_composer.quotient_words`)."""
+
+_PREFIXED_STAT_VAR = f'"stat_var":"{STAT_VAR_REF_PREFIX}'
+
+
+def served_unit_text(cell: UnitCell | None) -> str | None:
+    """The text a served file and a JSON row give a `unit` cell: a unit ref as it is, and a
+    converted or composed unit as its JCS (`unit_cell_text`), with the `stat_var` of a composed
+    unit's side the bare dcid. The JCS has no whitespace and escapes every quote inside a string,
+    so `"stat_var":"dcid:` occurs only where a `stat_var` member starts."""
+    if cell is None:
+        return None
+    if isinstance(cell, str):
+        return cell
+    return unit_cell_text(cell).replace(_PREFIXED_STAT_VAR, '"stat_var":"')
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,14 +109,11 @@ def native_parts(cell: object, basis: NativeBasis | None) -> UnitParts | None:
     return replace(parts, base_year=basis.base_year)
 
 
-def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> str | None:
-    """The label of one `unit` cell that is no quotient, as v1's long download names it
-    (`unit_label`), with what `basis` says of it. `name` is the graph name of its node."""
-    parts = native_parts(cell, basis)
-    if parts is None:
-        return None
+def declared_label(parts: UnitParts) -> str | None:
+    """The words for an amount in a declared currency that has no code (`_NOUNS`), with its prices.
+    `None` for any other unit."""
     if (noun := _NOUNS.get(parts.unit)) is None:
-        return unit_label(parts, name)
+        return None
     prices = parts.price_basis
     stated = None if prices is None else price_basis.PriceBasis(prices, parts.base_year)
     text = price_basis.price_basis_phrase(stated, currency_noun=noun)
@@ -113,13 +123,13 @@ def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> s
 def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | str | None:
     """`cell` as a card states it: money in a currency with a code as a unit request does,
     `{currency, prices}` with the `base_year` of constant prices where it is known, a declared
-    currency that has none in words (`native_label`), a quotient of money in one unit as `RATIO`, and
-    any other with each side that is in another unit than it names (`_restated`) as that one. `None` for a cell that is stated as it is: no money, money whose prices are not known or are
+    currency that has none in words (`declared_label`), a quotient of money in one unit as `RATIO`, and
+    any other with each side that is in another unit than it names (`restated`) as that one. `None` for a cell that is stated as it is: no money, money whose prices are not known or are
     chained, which a unit request cannot state, a converted unit, and any other quotient."""
     if isinstance(cell, ComposedUnit):
         if is_ratio(cell, basis):
             return RATIO
-        numerator, denominator = (_restated(side, basis) for side in _sides(cell))
+        numerator, denominator = (restated(side, basis) for side in sides_of(cell))
         if numerator is None and denominator is None:
             return None
         return {
@@ -131,8 +141,8 @@ def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | 
     parts = native_parts(cell, basis)
     if parts is None:
         return None
-    if parts.unit in _NOUNS:
-        return native_label(cell, basis, None)
+    if (label := declared_label(parts)) is not None:
+        return label
     if parts.currency is None or parts.price_basis is None or parts.chained:
         return None
     stated: dict[str, object] = {"currency": parts.currency, "prices": parts.price_basis}
@@ -141,66 +151,12 @@ def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | 
     return stated
 
 
-def unit_words(
-    cell: UnitCell | None,
-    basis: NativeBasis | None,
-    name_of: Callable[[str], str | None],
-    *,
-    quotient_prices: PriceBasis | None,
-) -> UnitWords | None:
-    """The words that a row has for its `unit` cell, as v1's long download names it
-    (`native_label`): a currency by its price basis and noun, with the base year its series is
-    declared at, any other native unit by its graph name, which `name_of` gives. A quotient has
-    those of `quotient_words`, else the prices that both its sides are at, where a native side is
-    at `quotient_prices`. `None` for any other composed unit, whose cell states both sides."""
-    if isinstance(cell, ComposedUnit):
-        if (words := quotient_words(cell, basis, name_of)) is not None:
-            return words
-        label = composed_prices_label(cell, native_prices=quotient_prices)
-    else:
-        label = native_label(cell, basis, name_of(cell) if isinstance(cell, str) else None)
-    return UnitWords(label) if label else None
-
-
-def quotient_label(
-    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
-) -> str | None:
-    """The label of `quotient_words`."""
-    words = quotient_words(cell, basis, name_of)
-    return None if words is None else words.label
-
-
-def quotient_words(
-    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
-) -> UnitWords | None:
-    """The words of a quotient that names its units otherwise than its cell does: `RATIO`, or
-    "Current PPP international dollars per person" where a side is in another unit than it names
-    (`_restated`), with `name_of` the graph's name of a node. `None` for any other."""
-    if is_ratio(cell, basis):
-        return UnitWords(RATIO, ratio=True)
-    if not any(_restated(side, basis) for side in _sides(cell)):
-        return None
-
-    def words(side: UnitPart) -> str:
-        if isinstance(side, StatVarPart):
-            ref = bare_dcid(side.stat_var)
-            return name_of(ref) or ref
-        if isinstance(side, UnitRequest):
-            return native_label(side, basis, None) or side.currency
-        ref = bare_dcid(side)
-        name = name_of(ref)
-        return native_label(ref, basis, name) or name or ref
-
-    numerator, denominator = map(words, _sides(cell))
-    denominator = singular_label(denominator)
-    return UnitWords(f"{numerator}{PER}{denominator}", sides=(numerator, denominator))
-
-
-def _sides(cell: ComposedUnit) -> tuple[UnitPart, UnitPart]:
+def sides_of(cell: ComposedUnit) -> tuple[UnitPart, UnitPart]:
+    """The numerator and the denominator of a quotient."""
     return cell.numerator, cell.denominator
 
 
-def _restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | str | None:
+def restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | str | None:
     """What a side of a quotient is in (`stated_unit`) where it names another unit: an amount in a
     declared currency that has no code, or a unit that no conversion made. `None` for any other."""
     if isinstance(side, StatVarPart):
@@ -220,7 +176,7 @@ def names_another_unit(cell: object, basis: NativeBasis | None) -> bool:
     if isinstance(cell, StatVarPart):
         return False
     if isinstance(cell, ComposedUnit):
-        return any(names_another_unit(side, basis) for side in _sides(cell))
+        return any(names_another_unit(side, basis) for side in sides_of(cell))
     if isinstance(cell, str):
         cell = bare_dcid(cell)
     named, known = native_parts(cell, None), native_parts(cell, basis)
@@ -291,12 +247,12 @@ __all__ = [
     "PER",
     "RATIO",
     "NativeBasis",
+    "declared_label",
     "is_ratio",
     "names_another_unit",
-    "native_label",
     "native_parts",
-    "quotient_label",
-    "quotient_words",
+    "restated",
+    "served_unit_text",
+    "sides_of",
     "stated_unit",
-    "unit_words",
 ]

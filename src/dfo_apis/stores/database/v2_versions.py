@@ -1800,15 +1800,17 @@ def insert_withdrawal(
 
 def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
     """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows,
-    the first, latest, lowest and highest value of each series, the sentence, and the names a
-    calculation gave its variables, which state the titles of the datasets under it, and drop the
-    stored description whole (`put_description`). The version rows stay in the store, and a read
-    answers `410` before it opens the facts."""
+    the first, latest, lowest and highest value of each series, the sentence, the names a
+    calculation gave its variables, which state the titles of the datasets under it, and the words
+    for its units, and drop the stored description whole (`put_description`). The version rows stay
+    in the store, and a read answers `410` before it opens the facts."""
     tx.execute(
         "UPDATE datasets.v2_version SET "
-        f"facts = (facts - '{{preview,series,sentence}}'::text[]) #- '{{{BUILD},names}}', "
+        f"facts = (facts - '{{preview,series,sentence}}'::text[]) "
+        f"#- '{{{BUILD},names}}' #- '{{{BUILD},units}}', "
         "description = NULL WHERE id = ANY(%s) "
-        "AND (facts ?| '{preview,series,sentence}'::text[] OR description IS NOT NULL)",
+        "AND (facts ?| '{preview,series,sentence}'::text[] "
+        f"OR facts -> '{BUILD}' ? 'units' OR description IS NOT NULL)",
         (list(version_ids),),
     )
 

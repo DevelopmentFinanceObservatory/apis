@@ -448,7 +448,7 @@ def render_and_store(
     Decode, selection, and enrichment stream one chunk at a time. Enrichment warnings merge into
     one count per column. Groupby folds across chunks. Pivot folds to bounded output. No-op groupby
     also streams, so wide results can exceed 1,000,000 rows. The raw-fetch guard allows 1.5 times
-    the coverage estimate. A groupby that sums the frame refuses `over_ceiling` (`rows`) when the
+    the coverage estimate. A groupby that sums the frame refuses `too_many_rows` (`rows`) when the
     frame has more than `groupby_fold_max_rows` rows, since its fold contains codes for every
     row. The refusal comes before the fold whenever the frame's rows are known first
     (`known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the

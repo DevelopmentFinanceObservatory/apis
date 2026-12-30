@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import pathlib
 
-from dfo_apis.contract import warning_codes
+from dfo_apis.contract import code_rules, warning_codes
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE, SHARED_PLATFORM_CODES
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
@@ -31,8 +31,9 @@ _MATERIALISE_DEPENDENCIES = (
 )
 
 # The union contains this surface's refusals, shared platform codes, warnings, materialise codes
-# that can appear in its manifests, and the warnings that the `/v2` contract declares, which the
-# findings of a calculation's build state (`analysis.builds.findings`).
+# that can appear in its manifests, the problem codes that the `/v2` contract declares, which a
+# build refuses with, and its warnings, which the findings of a calculation's build state
+# (`analysis.builds.findings`).
 _SERVED_DATASETS_CODES: frozenset[str] = (
     frozenset(DATASETS_CODE_CATALOGUE)
     | SHARED_PLATFORM_CODES
@@ -41,6 +42,7 @@ _SERVED_DATASETS_CODES: frozenset[str] = (
     | frozenset(BUNDLE_CODE_CATALOGUE)
     | frozenset(RESHAPE_CODE_CATALOGUE)
     | warning_codes()
+    | frozenset(code_rules())
 )
 
 

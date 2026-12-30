@@ -634,7 +634,7 @@ def test_uncovered_requests_one_over_the_cap_refuses_over_ceiling():
         sync_estimate(
             requests, index=_INDEX, member_concurrency=_SETTINGS.mint_member_max_concurrency
         )
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.status == 422
     assert excinfo.value.ceiling_kind == "member_cardinality"
     assert excinfo.value.count == UNCOVERED_MEMBER_CAP + 1

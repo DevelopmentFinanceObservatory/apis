@@ -68,14 +68,14 @@ class _Failure(NamedTuple):
 _FAILURES = (
     _Failure(
         (GraphDeadlineExceededError,),
-        "timeout",
+        "deadline_exceeded",
         "the request's deadline expired during the graph facet probe; retry",
         retryable=True,
     ),
     # A walk out of time says nothing about the size of the set.
     _Failure(
         (MemberReadDeadline,),
-        "timeout",
+        "deadline_exceeded",
         "{exc}; the member count past it is unknown, not zero; retry",
         retryable=True,
     ),
@@ -140,12 +140,12 @@ _FAILURES = (
 
 
 def _sdmx_cap_exceeded(exc: SdmxCapExceededError) -> ProblemSpec:
-    # A read past a caller's cap is a size refusal, as the raw-fetch guard's `over_ceiling` is.
+    # A read past a caller's cap is a size refusal, as the raw-fetch guard's `OverCeilingError` is.
     detail = (
         f"the SDMX read was aborted after {exc.observed} {exc.cap_kind}, past its cap of "
         f"{exc.cap} {exc.cap_kind}"
     )
-    spec = _Failure((), "over_ceiling", detail, retryable=False).classify(exc)
+    spec = _Failure((), "too_many_rows", detail, retryable=False).classify(exc)
     return spec._replace(ceiling_kind=exc.cap_kind, count=exc.observed, cap=exc.cap)
 
 

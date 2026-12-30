@@ -441,7 +441,7 @@ def test_subject_only_request_with_no_bound_entity_over_the_row_ceiling_refuses_
             ceiling=1,
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
 
 
 def test_subject_only_request_past_the_availability_cap_mints_its_countries_and_says_so():
@@ -742,7 +742,7 @@ def test_over_ceiling_raises_with_real_coverage_named_in_detail():
         )
 
     assert isinstance(excinfo.value, OverCeilingError)
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "2" in excinfo.value.detail
     assert "1" in excinfo.value.detail
@@ -809,7 +809,7 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
         )
 
     assert isinstance(excinfo.value, OverCeilingError)
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert f"raw fetch guard of {raw_guard} rows" in excinfo.value.detail
     assert "was not measured" in excinfo.value.detail
@@ -845,7 +845,7 @@ def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
             coverage=coverage,
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "was not measured" in excinfo.value.detail
     assert stream.chunks_yielded < stream.total_chunks
