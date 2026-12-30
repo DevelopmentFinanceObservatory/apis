@@ -22,6 +22,10 @@ picker. Any other dataset's slot menus take reads of the graph that last seconds
 without coverage leaves them out, and the first constraint slot opened after it costs a second
 describe.
 
+Requests that ask for the same entry at once share one describe: the first runs it, and the
+others wait for it and read the entry it kept (`DescribedParts.run_or_join`). When it keeps none,
+each of them runs its own.
+
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
 composite datasets limit the engine's reads
@@ -36,7 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -148,6 +152,7 @@ class DescribedParts:
             maxsize=maxsize, ttu=ttu_from_stamp_key
         )
         self._lock = threading.Lock()
+        self._running: dict[_Key, asyncio.Event] = {}
 
     def lookup(
         self,
@@ -192,6 +197,25 @@ class DescribedParts:
         )
         with self._lock:
             self._entries[key] = described
+
+    async def run_or_join(
+        self, key: _Key, run: Callable[[], Awaitable[DescribedPart]]
+    ) -> DescribedPart:
+        """The part `run` describes and keeps under `key`. While another request on this event
+        loop runs the describe of `key`, this one waits for it and answers with the entry it
+        kept. When that run kept none, because it failed, was cancelled or was cut, this request
+        calls its own `run`. The wait has no bound of its own: the caller's deadline ends it."""
+        if (running := self._running.get(key)) is not None:
+            await running.wait()
+            with self._lock:
+                kept = self._entries.get(key)
+            return kept if kept is not None else await run()
+        done = self._running[key] = asyncio.Event()
+        try:
+            return await run()
+        finally:
+            del self._running[key]
+            done.set()
 
     def clear(self) -> None:
         with self._lock:
@@ -256,29 +280,39 @@ async def described_part(
         identity = describe_entry(stored).identity
         # The index counts these slot options, so one describe serves every picker.
         coverage = coverage or (not answer and index_decides_membership(identity))
-        resolution = await describe_resolution(
-            stored,
-            context=deps,
-            option_coverage=coverage,
-            answer=answer,
-            budget=budget,
-        )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
-    cut = _cut(resolution)
-    described = DescribedPart(
-        dataset_id=dataset_id,
-        resolution=resolution,
-        coverage=coverage,
-        answer=answer,
-        cut=cut,
-        definition=definition,
-        identity=identity,
-        cut_menus=_cut_menus(resolution) if cut else None,
-    )
-    if not skip_cache:
-        parts.keep(stamp, stored, described, release=release)
-    return described
+
+    async def run() -> DescribedPart:
+        try:
+            resolution = await describe_resolution(
+                stored,
+                context=deps,
+                option_coverage=coverage,
+                answer=answer,
+                budget=budget,
+            )
+        except (NotDescribable, IdentityError, EngineInputError) as exc:
+            raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+        cut = _cut(resolution)
+        described = DescribedPart(
+            dataset_id=dataset_id,
+            resolution=resolution,
+            coverage=coverage,
+            answer=answer,
+            cut=cut,
+            definition=definition,
+            identity=identity,
+            cut_menus=_cut_menus(resolution) if cut else None,
+        )
+        if not skip_cache:
+            parts.keep(stamp, stored, described, release=release)
+        return described
+
+    if skip_cache:
+        return await run()
+    key = (stamp, release, stored.spec_id, stored.identity_digest, coverage, answer)
+    return await parts.run_or_join(key, run)
 
 
 @dataclass(frozen=True, slots=True)

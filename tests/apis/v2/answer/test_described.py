@@ -49,33 +49,39 @@ class _Parts(described.DescribedParts):
         super().keep(*args, **kwargs)
 
 
-@pytest.mark.parametrize(
-    ("skip_cache", "calls"), [(False, ["lookup", "keep"]), (True, [])], ids=["cached", "skip"]
-)
-def test_skip_cache_neither_reads_nor_writes_the_described_parts(
-    monkeypatch: pytest.MonkeyPatch, skip_cache: bool, calls: list[str]
-) -> None:
+def _describing(monkeypatch: pytest.MonkeyPatch, describe: Any, *, cut: bool = False) -> Any:
+    """The dependencies of a describe `describe` stands in for, of the one stored dataset."""
     stored = SimpleNamespace(spec_id="ds1", identity_digest="d1", identity={})
-    resolution = SimpleNamespace(parts=[object()])
-
-    async def describe(*_: Any, **__: Any) -> Any:
-        return resolution
-
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
     monkeypatch.setattr(described, "base_definition", lambda _stored: None)
     monkeypatch.setattr(described, "describe_entry", lambda _stored: SimpleNamespace(identity=None))
     monkeypatch.setattr(described, "index_decides_membership", lambda _identity: False)
     monkeypatch.setattr(described, "describe_resolution", describe)
-    monkeypatch.setattr(described, "_cut", lambda _resolution: False)
-    deps = SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
+    monkeypatch.setattr(described, "_cut", lambda _resolution: cut)
+    monkeypatch.setattr(described, "_cut_menus", lambda _resolution: None)
+    return SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
+
+
+@pytest.mark.parametrize(
+    ("skip_cache", "calls"), [(False, ["lookup", "keep"]), (True, [])], ids=["cached", "skip"]
+)
+def test_skip_cache_neither_reads_nor_writes_the_described_parts(
+    monkeypatch: pytest.MonkeyPatch, skip_cache: bool, calls: list[str]
+) -> None:
+    resolution = SimpleNamespace(parts=[object()])
+
+    async def describe(*_: Any, **__: Any) -> Any:
+        return resolution
+
+    deps = _describing(monkeypatch, describe)
     parts = _Parts()
 
     part = asyncio.run(
         described.described_part(
             "ds1",
             coverage=False,
-            deps=cast(Any, deps),
+            deps=deps,
             store=cast(Any, None),
             skip_cache=skip_cache,
             parts=parts,
@@ -84,6 +90,56 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
     assert part.resolution is resolution
     assert parts.calls == calls
+
+
+@pytest.mark.parametrize(
+    ("first", "describes"),
+    [("kept", 1), ("cut", 2), ("cancelled", 2), ("skip_cache", 2)],
+)
+def test_asks_at_once_share_one_describe_when_it_is_kept(
+    monkeypatch: pytest.MonkeyPatch, first: str, describes: int
+) -> None:
+    async def ask_at_once() -> tuple[int, list[Any]]:
+        started, finish, runs = asyncio.Event(), asyncio.Event(), 0
+
+        async def describe(*_: Any, **__: Any) -> Any:
+            nonlocal runs
+            runs += 1
+            started.set()
+            await finish.wait()
+            return SimpleNamespace(parts=[object()])
+
+        deps = _describing(monkeypatch, describe, cut=first == "cut")
+        parts = described.DescribedParts()
+
+        def ask() -> asyncio.Task[Any]:
+            return asyncio.create_task(
+                described.described_part(
+                    "ds1",
+                    coverage=False,
+                    deps=deps,
+                    store=cast(Any, None),
+                    skip_cache=first == "skip_cache",
+                    parts=parts,
+                )
+            )
+
+        asks = [ask()]
+        await started.wait()
+        asks.append(ask())
+        await asyncio.sleep(0.05)
+        if first == "cancelled":
+            asks[0].cancel()
+        finish.set()
+        async with asyncio.timeout(5):
+            answers = await asyncio.gather(*asks, return_exceptions=True)
+        assert not parts._running
+        return runs, answers
+
+    runs, answers = asyncio.run(ask_at_once())
+
+    assert runs == describes
+    assert [isinstance(a, described.DescribedPart) for a in answers] == [first != "cancelled", True]
 
 
 def _fell_back_definite() -> Resolution:
