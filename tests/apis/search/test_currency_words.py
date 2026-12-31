@@ -242,6 +242,45 @@ def test_a_year_beside_a_currency_is_its_base_year_or_the_year_of_the_data(
     assert found.unit.currency == "THB"
 
 
+_2022_AS_BASE = {"currency": "USD", "prices": "constant", "base_year": 2022}
+_AT_2015 = {"prices": "constant", "base_year": 2015}
+
+
+@pytest.mark.parametrize(
+    ("words", "unit", "start", "read"),
+    [
+        # A year of the data that a reader wrote as the base year of the currency beside it.
+        ("in 2022 in US dollars", _2022_AS_BASE, None, (None, None, "2022")),
+        ("en 2022 en dollars américains", _2022_AS_BASE, None, (None, None, "2022")),
+        ("en 2022 en dólares", _2022_AS_BASE, None, (None, None, "2022")),
+        ("in 2022 in constant dollars", _2022_AS_BASE, None, ("constant", None, "2022")),
+        ("in 2022 dollars", _2022_AS_BASE, None, ("constant", 2022, None)),
+        # Two years that a reader wrote for each other, or of which it lost one.
+        ("in 2022 at 2015 prices", _2022_AS_BASE, 2015, ("constant", 2015, "2022")),
+        ("in 2022 in 2015 prices", _2022_AS_BASE, None, ("constant", 2015, "2022")),
+        ("in 2022 in 2015 prices", _AT_2015, None, ("constant", 2015, "2022")),
+        (
+            "en 2022 en dollars constants de 2015",
+            _2022_AS_BASE,
+            2015,
+            ("constant", 2015, "2022"),
+        ),
+        # A base year is no year of the data, and a reading that is right stays.
+        ("in constant prices of 2015", _AT_2015, 2015, ("constant", 2015, None)),
+        ("2022 a precios constantes de 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
+        ("2022 in konstanten Preisen von 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
+    ],
+)
+def test_each_year_is_the_base_of_the_prices_or_a_year_of_the_data(
+    words, unit, start, read
+) -> None:
+    dates = [{"kind": "point", "start": str(start), "end": str(start)}] if start else None
+    [found] = _parts(f"GDP of Kenya {words}", _gdp("Kenya", unit) | {"dates": dates})
+    year = found.dates[0].start if found.dates else None
+    prices, base_year = found.unit.prices, found.unit.base_year
+    assert (prices, base_year, year and str(year)) == read
+
+
 def test_constant_local_currency_keeps_both() -> None:
     [read] = _units(
         "GDP of Kenya in constant local currency", _gdp("Kenya", {"prices": "constant"})

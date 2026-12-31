@@ -266,7 +266,9 @@ def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
     # The years with data are those of the facets the window elected, read over every date
     # with no opt-in, so no projected year counts.
     assert _years_with_data(spec) == stated
-    modelled = [f for f in spec_departure_facts(spec, operations=()) if f.code == "modelled_values"]
+    facts = spec_departure_facts(spec, operations=())
+    assert "year_unavailable" not in {fact.code for fact in facts}
+    modelled = [fact for fact in facts if fact.code == "modelled_values"]
     assert modelled == [
         DepartureFact(
             code="modelled_values",

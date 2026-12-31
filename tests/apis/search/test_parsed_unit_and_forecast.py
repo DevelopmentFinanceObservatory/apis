@@ -18,11 +18,16 @@ from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveRequest,
 )
+from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.reading.words.posted_unit import unit_text
+from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.entry.operations import with_forecast
 from search.engine.entry.parsed import interpret_parts
+from search.engine.region.result import RegionResult
+from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._reading import reader_of
 from tests.apis.search.test_raw_text_parser_service import _ok, _ReadingLLM, _serve
@@ -273,34 +278,85 @@ def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
 
 @pytest.mark.parametrize("reader", ["parser", "fallback"])
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
-def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
-    monkeypatch, body, target, reader
-) -> None:
+def test_a_future_year_is_read_before_the_forecast_to_it(monkeypatch, body, target, reader) -> None:
     """Read on the parser contract, by the parser service or its Gemini fallback, a future
-    year leaves the window and becomes a forecast to it, which the part echoes. Posted by a
-    client, the same year is the window the part fetches."""
+    year is the window the part fetches first, and the forecast to it is kept for where no
+    source projects it, over the years with data. Posted by a client, the year is the window
+    alone."""
     (read,) = _fan_out_inputs(monkeypatch, body, reader=reader).parts
-    assert read.date_request is None
-    forecasts = [op for op in read.operations if op.verb == "forecast"]
+    (posted,) = _fan_out_inputs(monkeypatch, body).parts
+    for part in (read, posted):
+        assert part.date_request is not None
+        window = part.date_request.window
+        assert (window.start_year, window.end_year) == (target, target)
+        assert not any(op.verb == "forecast" for op in part.operations)
+    assert posted.unprojected is None
+
+    fallback = with_forecast(read)
+    assert fallback.date_request is None
+    forecasts = [op for op in fallback.operations if op.verb == "forecast"]
     assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
 
-    (posted,) = _fan_out_inputs(monkeypatch, body).parts
-    assert posted.date_request is not None
-    window = posted.date_request.window
-    assert (window.start_year, window.end_year) == (target, target)
-    assert not any(op.verb == "forecast" for op in posted.operations)
+
+@pytest.mark.parametrize("projected", [True, False])
+def test_a_future_year_falls_back_to_the_years_with_data_where_none_projects_it(
+    monkeypatch, projected
+) -> None:
+    """ "gross capital formation Zambia in 2035": the answer from the first attempt stands where a
+    source projects 2035. Where none does, the part is read again over every year, and the answer
+    and its restatement state the forecast."""
+    body, target = _FORECASTS["dq-weo-019"]
+    windows: list[tuple[int | None, int | None] | None] = []
+
+    async def resolve_variable(variable_text, *, date_request, **kwargs):
+        window = date_request and date_request.window
+        windows.append(window and (window.start_year, window.end_year))
+        found = window is None or projected
+        return RegionResult(
+            variable_text=variable_text,
+            status="definite" if found else "no_data",
+            specs=(make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/ZMB"),)
+            if found
+            else (),
+            no_data_reason=None if found else "no_observations",
+            warnings=(),
+            timing_by_step={},
+        )
+
+    monkeypatch.setattr(fanout, "resolve_variable", resolve_variable)
+    _serve(monkeypatch, _ok(_target_of(body)))
+    response = asyncio.run(
+        resolve_async(
+            ResolveRequest(input=RawTextInput(query=body["raw_query"])),
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(),
+        )
+    )
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    assert part.restatement is not None
+    years = [date.start for date in part.restatement.dates or ()]
+    targets = [op.target_year for op in part.operations]
+    if projected:
+        assert (windows, years, targets) == ([(target, target)], [target], [])
+    else:
+        assert (windows, years, targets) == ([(target, target), None], [], [target])
+    assert part.restatement.operations == part.operations
 
 
 @pytest.mark.parametrize(
-    ("part", "window", "operations"),
+    ("part", "window", "operations", "unprojected"),
     [
         (
             {"dates": [{"kind": "point", "start": 2020}, {"kind": "point", "start": 2030}]},
-            (2020, 2020),
-            [Operation(verb="forecast", phrase="2030", target_year=2030)],
+            (2020, 2030),
+            [],
+            2030,
         ),
-        ({"dates": [{"kind": "range", "start": 2020, "end": 2030}]}, (2020, 2030), []),
-        ({"dates": [{"kind": "point", "start": 2026}]}, (2026, 2026), []),
+        ({"dates": [{"kind": "range", "start": 2020, "end": 2030}]}, (2020, 2030), [], None),
+        ({"dates": [{"kind": "point", "start": 2026}]}, (2026, 2026), [], None),
         (
             {
                 "dates": [{"kind": "point", "start": 2030}],
@@ -308,6 +364,7 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
             },
             (2030, 2030),
             [Operation(verb="forecast", phrase="projected", target_year=2040)],
+            None,
         ),
         (
             {
@@ -316,12 +373,9 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
             },
             None,
             [Operation(verb="forecast", phrase="projected", target_year=2040)],
-        ),
-        (
-            {"time_text": "2035"},
             None,
-            [Operation(verb="forecast", phrase="2035", target_year=2035)],
         ),
+        ({"time_text": "2035"}, (2035, 2035), [], 2035),
     ],
     ids=[
         "past-beside-future",
@@ -332,7 +386,9 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
         "text",
     ],
 )
-def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations) -> None:
+def test_only_a_wholly_future_date_asks_for_a_forecast(
+    part, window, operations, unprojected
+) -> None:
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates, less a date naming its own target year, which the
     forecast projects to (`InterpretedPart`'s dates invariant)."""
@@ -344,6 +400,8 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
     assert list(reading.operations) == operations
+    asked = reading.unprojected
+    assert (None if asked is None else asked.target_year) == unprojected
 
 
 @pytest.mark.parametrize(
@@ -365,16 +423,14 @@ def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, w
     ("parser_query", "measure", "unit"),
     [
         (None, "GDP", "constant prices"),
-        ("GDP in constant prices", "real GDP", None),
+        ("GDP in constant prices", "GDP", "constant prices"),
         ("real GDP", "real GDP", None),
     ],
     ids=["client", "reader", "reader-real-in-measure"],
 )
 def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, unit) -> None:
-    """A reader's unit stating constant prices alone reads as the price basis "real" names,
-    with no unit to complete to the tables' base year, and its restatement states that
-    reading, so a client's repost asks for the published constant series. A client's post
-    keeps its unit request, which completes to that year."""
+    """Constant prices alone are a unit request, which completes to the tables' base year,
+    unless a reader's measure says "real" already: that names the published constant series."""
     posted = ParsedPart(
         variable_text="real GDP" if parser_query == "real GDP" else "GDP",
         unit=ParsedUnit(prices="constant"),

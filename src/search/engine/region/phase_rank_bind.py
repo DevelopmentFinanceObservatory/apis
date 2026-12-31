@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -4863,7 +4864,9 @@ def _coverage_reading(
     which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``. A
     word that names a sector (`_sector_words`) is read by a code, or by the names of the
     members the read served, alone: the binder can rate "environment" as stated by all aid.
-    On a part that posts a purpose code, the code reads the names of `SECTOR_CHOICES`."""
+    On a part that posts a purpose code, the code reads the names of `SECTOR_CHOICES`. A sum
+    of money (`_states_a_sum`) is ``"unread"`` unless a reader reads it: the binder can rate
+    "$2.15 a day" as stated by the international poverty line, which is another sum."""
     index = get_index()
     variable = state.variable
     shape = state.shape_draft
@@ -4962,13 +4965,18 @@ def _coverage_reading(
             )
             continue
         # A word beside no code naming a measure value the answer does not include, or a
-        # sector, is unread whatever the binder would rate it. Any other is unread only on the
+        # sector, is unread whatever the binder would rate it, and so is a sum of money the
+        # served names do not state, since only an equal sum means the same. Any other is unread only on the
         # binder's rating, on a shape with a named member. Each stretch of unread words is one
         # record.
         unread: list[tuple[int, int]] = []
         for position in range(run.first, run.last + 1):
             sector = fold_word(tokens[position].text) in sectors
-            if position not in measure_values and not sector:
+            if (
+                position not in measure_values
+                and not sector
+                and not _states_a_sum(tokens, position)
+            ):
                 if measure_words is None:
                     continue
                 rating = ratings.get(tokens[position].text.casefold())
@@ -5005,6 +5013,16 @@ def _coverage_reading(
     return _CoverageReading(
         [*unsupported, *records],
         tuple((tokens[position].text, verdicts[position]) for position in sorted(verdicts)),
+    )
+
+
+def _states_a_sum(tokens: Sequence[Token], position: int) -> bool:
+    """Whether the token at `position` is a number after a currency sign: "2.15" in "poverty
+    at $2.15 a day"."""
+    return (
+        position > 0
+        and tokens[position].text.replace(".", "").isdecimal()
+        and unicodedata.category(tokens[position - 1].text[-1]) == "Sc"
     )
 
 

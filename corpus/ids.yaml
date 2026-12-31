@@ -121,8 +121,6 @@
   why: 2030 is inside the 2032 projection horizon, and the ByCreditor twin projects IMF debt service for Kenya through 2032.
   tier: core
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  # Known failure: search says the data ends in 2025 and serves every year.
-  known_failure: {issue: 739, checks: [request]}
   expect:
     definite:
       measure: {family: ids.debt_service}

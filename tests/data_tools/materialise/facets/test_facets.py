@@ -1214,6 +1214,40 @@ def test_window_selects_the_recorded_or_estimated_facet_by_overlap(
     assert selection.default_policy_version == DEPLOYMENT_FACET_POLICY_VERSION
 
 
+_IDS = "provenance/WorldBankInternationalDebtStatistics"
+_REPORTED = replace(
+    _RECORDED, provenance_id=_IDS, obs_count=6, earliest_date="2020", latest_date="2025"
+)
+_PROJECTED = replace(
+    _ESTIMATED, provenance_id=_IDS, obs_count=6, earliest_date="2026", latest_date="2031"
+)
+
+
+@pytest.mark.parametrize("years", [(2025, 2027), (2024, 2029), (2023, 2031)])
+@pytest.mark.parametrize("include", [frozenset(), frozenset({"projected"})])
+def test_a_projection_the_window_does_not_opt_in_to_is_not_elected(years, include):
+    """A window with more projected years than reported ones elects the reported facet unless it
+    opts in to projections, since its read would hold back every projected row."""
+    window = replace(_range(*years), include=include)
+    selection = select_facet(
+        "measurementMethod",
+        FacetBinding(state="unbound"),
+        candidates=[_REPORTED, _PROJECTED],
+        graph=FakeGraphReader(),
+        stat_var=_STAT_VAR,
+        window=window,
+        policies=declared_default_policies(
+            {"measurementMethod": FacetBinding(state="unbound")},
+            graph=FakeGraphReader(),
+            stat_var=_STAT_VAR,
+        ),
+    )
+
+    assert overlaps_window(_PROJECTED, window=window) is bool(include)
+    if not include:
+        assert selection.dispatch_facet_id == _REPORTED.facet_id
+
+
 def test_window_selection_reasons_describe_the_narrowed_pool():
     """Without a window the two facets disagree on method. A 2027 window leaves one."""
     unwindowed = select_facet(
