@@ -3900,6 +3900,7 @@ components:
                     {
                       "code": "loose_match",
                       "severity": "info",
+                      "detail": "The question matches Nominal gross domestic product per capita only loosely. Check it is the one meant.",
                       "params": {
                         "label": "Nominal gross domestic product per capita"
                       }
