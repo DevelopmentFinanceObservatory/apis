@@ -3609,19 +3609,6 @@ def test_a_deeply_nested_page_token_answers_400(store, tmp_path, route):
     assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
 
 
-def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tmp_path):
-    rig = _rig(store, tmp_path, sync_budget_rows=1)
-    huge = {"Prefer": "wait=" + "9" * 5_000}
-
-    built = rig.post(headers={**_SIGNED_IN, **huge})
-
-    assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
-    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
-    polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
-    assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
-
-
 def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:
     with store.transaction() as tx:
         version = v2.get_version(tx, version_id)

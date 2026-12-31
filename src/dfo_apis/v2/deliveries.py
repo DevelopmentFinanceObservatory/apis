@@ -1,6 +1,6 @@
 """The `datasets.delivery` line of each `/v2` route that serves a dataset (`runtime.delivery`).
 
-A route fills a `Delivery` from the version it has read (`record_version`) and logs it under its
+A route fills a `Delivery` from the version it has read (`note_version`) and logs it under its
 door as it answers (`delivered`). `VERSION_REQUEST` is the door of a caller that asked for a version
 and got one, from the version request itself or from the read of the job that built it. It is the
 one line that every such caller writes, since a client that has the version's rows reads no more. A
@@ -22,7 +22,7 @@ CALCULATION_REQUEST = "calculation_request"
 calculations out."""
 
 
-def record_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
+def note_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
     """Fill `event` with the counts `version` recorded, and with `measures` its statistical
     variables."""
     event.content_version = version.version_id
@@ -49,7 +49,7 @@ def delivered(response: Response, *, door: str, event: Delivery) -> Response:
 def version_requested(version: Version) -> None:
     """Log the line of a caller that asked for a version and is told of `version`."""
     event = Delivery(spec_id=version.dataset_id, rows_served=0)
-    record_version(event, version, measures=True)
+    note_version(event, version, measures=True)
     log_delivery(CALCULATION_REQUEST if version.inputs else VERSION_REQUEST, event)
 
 
@@ -57,6 +57,6 @@ __all__ = [
     "CALCULATION_REQUEST",
     "VERSION_REQUEST",
     "delivered",
-    "record_version",
+    "note_version",
     "version_requested",
 ]

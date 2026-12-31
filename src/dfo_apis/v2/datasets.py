@@ -150,7 +150,7 @@ from dfo_apis.v2.builds import (
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
-from dfo_apis.v2.deliveries import delivered, record_version, version_requested
+from dfo_apis.v2.deliveries import delivered, note_version, version_requested
 from dfo_apis.v2.frame_timing import frame_timing
 from dfo_apis.v2.jobs import (
     job_body,
@@ -624,7 +624,7 @@ def datasets_router(
             request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,)
         )
         event = Delivery(spec_id=found.dataset_id, rows_served=0)
-        record_version(event, found, measures=True)
+        note_version(event, found, measures=True)
         return delivered(response, door="snapshot", event=event)
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -674,7 +674,7 @@ def datasets_router(
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
         )
         event = Delivery(spec_id=found.dataset_id)
-        record_version(event, found)
+        note_version(event, found)
         # Each file has every row of its version.
         event.rows_served = event.rows_available
         return delivered(response, door="file_selector", event=event)
@@ -890,7 +890,7 @@ def dataset_body(
     if latest is not None and (variables := variable_count(latest)) is not None:
         body["variables"] = variables
     if latest is not None and delivery is not None:
-        record_version(delivery, latest, measures=True)
+        note_version(delivery, latest, measures=True)
     if head is None or latest is None:
         body["latest_version"] = None
     else:
@@ -1119,7 +1119,7 @@ def _json_rows(
         )
     response = cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
     event = Delivery(spec_id=version.dataset_id, rows_served=len(rows))
-    record_version(event, version)
+    note_version(event, version)
     event.rows_available = total
     return delivered(response, door="observations", event=event)
 

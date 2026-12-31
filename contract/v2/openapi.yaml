@@ -7150,6 +7150,7 @@ components:
             type: integer
           - const: all
             type: string
+          description: Lines that tie with the last one are kept above it.
           title: Limit
         period:
           anyOf:

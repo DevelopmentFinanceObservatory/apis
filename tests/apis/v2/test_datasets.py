@@ -102,7 +102,7 @@ def _prefer(value: str) -> Request:
         ("respond-async, wait=7", 7),
     ],
 )
-def test_a_wait_of_four_digits_is_read_and_capped(value: str, wait: int) -> None:
+def test_a_wait_is_read_and_capped(value: str, wait: int) -> None:
     assert prefer_wait(_prefer(value), default=25) == wait
 
 
