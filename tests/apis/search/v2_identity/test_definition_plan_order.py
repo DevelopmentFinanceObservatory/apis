@@ -121,7 +121,6 @@ def test_compute_options_reads_under_the_plan_its_caller_passes(monkeypatch):
         yield
 
     monkeypatch.setattr(surface, "plan_scoped_reads", spy)
-    monkeypatch.setattr(surface, "options_definition_plan", _unexpected)
     monkeypatch.setattr(surface, "_directional_options_set", lambda *_a, **_k: None)
     request = SimpleNamespace(identity=identity, for_=SimpleNamespace(role="origin"))
     surface.compute_options(
@@ -133,10 +132,6 @@ def test_compute_options_reads_under_the_plan_its_caller_passes(monkeypatch):
         plan=plan,
     )
     assert scoped == [plan]
-
-
-def _unexpected(*_args: object, **_kwargs: object) -> None:
-    raise AssertionError("compute_options reads the plan its caller passes")
 
 
 _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)

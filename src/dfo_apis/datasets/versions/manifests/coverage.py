@@ -108,8 +108,8 @@ class LatestServedFacts(Protocol):
 class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
     members of `dfo_data_tools.materialise.run.request.MaterialisationResult` other than its frame and its statistics
-    file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
-    mint retains once its frame is stored and freed."""
+    file's bytes. A `MaterialisationResult` is one, and so is `builds.facts.LabelledResult`, which
+    has its labels read and no frame."""
 
     @property
     def content_version(self) -> str: ...
@@ -699,8 +699,7 @@ def year_coverage(
     the materialisation was in hand, and the `held_back` runs of `judged`, its judged record
     (`judged_record`), each absent when not stated. A mint whose catalogue judged nothing
     (`judged` None) states the runs its read found (`held_back_coverage`), projected runs
-    included, which do not need any catalogue. A version already on record keeps its stored runs over
-    these (`serve._base_record`)."""
+    included, which do not need any catalogue."""
     members = dict(members)
     runs = held_back_coverage(result, requests=requests) if judged is None else judged.held_back
     if runs:

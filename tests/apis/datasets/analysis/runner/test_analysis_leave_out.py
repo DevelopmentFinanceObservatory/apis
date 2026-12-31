@@ -14,7 +14,6 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
-    run_analysis,
     run_prepared,
     stored_answer,
 )
@@ -30,6 +29,7 @@ from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, PartyCla
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._description_doubles import read_record
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 

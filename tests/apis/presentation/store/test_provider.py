@@ -62,10 +62,8 @@ def test_two_borrows_require_two_closes_before_the_pool_actually_closes():
     assert rebuilt is not first
 
 
-def _create(store: LivePresentationStore) -> None:
-    with store.begin_write(
-        component_id=store.allocate_component_id(), is_create=True, composition_id=None
-    ) as ctx:
+def _write(store: LivePresentationStore) -> None:
+    with store.begin_write(component_id="cmp_x") as ctx:
         ctx.append(
             record=RevisionRecord(
                 component_id=ctx.component_id,
@@ -83,7 +81,7 @@ def _create(store: LivePresentationStore) -> None:
 @pytest.mark.parametrize(
     "dead_from",
     [
-        pytest.param("INSERT INTO presentation.component ", id="prepare_write"),
+        pytest.param("SELECT composition_id FROM presentation.component ", id="prepare_write"),
         pytest.param("INSERT INTO presentation.component_revision", id="append"),
     ],
 )
@@ -94,11 +92,19 @@ def test_a_write_after_a_dead_connection_dials_a_new_one(monkeypatch, dead_from)
     dead = RecordingConnection()
     healthy = RecordingConnection()
 
+    def _answer(conn, sql):
+        """Hold the one component `cmp_x`, in no composition and with no revision."""
+        found = sql.startswith("SELECT composition_id FROM presentation.component ")
+        conn.description = [("composition_id",)] if found else []
+        conn.fetchall_result = [(None,)] if found else []
+
     def _die(sql, _params):
         if sql.startswith(dead_from):
             raise pg8000.exceptions.InterfaceError("network error")
+        _answer(dead, sql)
 
     dead.on_execute = _die
+    healthy.on_execute = lambda sql, _params: _answer(healthy, sql)
     dialled = iter([dead, healthy])
     monkeypatch.setattr(
         PresentationStoreSettings,
@@ -110,8 +116,8 @@ def test_a_write_after_a_dead_connection_dials_a_new_one(monkeypatch, dead_from)
     )
 
     with pytest.raises(PresentationStoreUnavailable):
-        _create(store)
-    _create(store)
+        _write(store)
+    _write(store)
 
     assert dead.closed
     assert healthy.commits == 1

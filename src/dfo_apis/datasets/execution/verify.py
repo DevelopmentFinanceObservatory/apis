@@ -1,4 +1,4 @@
-"""Read-only verification of posted analysis recipes and exact stored dataset versions."""
+"""Read-only verification of exact stored dataset versions."""
 
 from __future__ import annotations
 
@@ -69,17 +69,10 @@ def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationChar
     return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
 
 
-def verify_request(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
-) -> Verification:
-    """Replay a posted v1 verification with no stored writes, latest roots or ledger waits."""
-    with admitting_as(CallerClass.outside), refusing_materialise_waits():
-        return _verify_request(deps=deps, current=current, body=body, trace_id=trace_id)
-
-
 def _verify_request(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> Verification:
+    """Replay an archived analysis with no stored writes or latest roots."""
     return verify_analysis(
         body,
         source=LiveRootSource(deps=deps, recipes=current.recipe_store),

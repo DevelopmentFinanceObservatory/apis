@@ -116,7 +116,7 @@ request naming those versions, so the two share one stored answer and one frame,
 rolling literal must be the latest period, as a request naming those versions must. All
 three read their roots through one `RootSource`.
 
-A run (`run_analysis`) resolves every root first, so a root still building answers
+A run (`prepare_analysis`, then `run_prepared`) resolves every root first, so a root still building answers
 `AnalysisPending` with every rebuild it waits on submitted. It then has one ledger reservation
 while it reads the root frames, evaluates the tree (`dfo_analysis_engine.run.evaluate`), takes the
 output digest (`dfo_apis.datasets.analysis.recipes.output_digest`) and stores the frame as its canonical frame and its

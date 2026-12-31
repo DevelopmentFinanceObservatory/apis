@@ -1,16 +1,12 @@
-"""A mint holds a ledger reservation only while it builds or renders, and waits on the graph
+"""A publish holds a ledger reservation only while it works on a frame, and waits on the graph
 holding nothing else.
 
-`serve.serve_definition` builds under the build charge (`serve.build_version`), then describes
-and records the version holding nothing, and the rendering a call asks for renders from the
-stored frame under a reservation of its own (`current.head_rendering`). These tests read the
-ledger at every graph read and every inventory write across the mints that take each path, and
-check what a build hands on once its slot exits.
+These tests read the ledger at every graph read and every inventory write of a publish, and
+check what a publish and an analysis run hand on once their slot exits.
 """
 
 from __future__ import annotations
 
-import ast
 import collections.abc
 import contextvars
 import dataclasses
@@ -20,7 +16,6 @@ import typing
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import pyarrow as pa
 import pytest
@@ -33,8 +28,9 @@ from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.analysis.runner import computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.render import renditions
+from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.serving.reads import persisted_responses, serve
+from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.manifests.description_record import PublishedFrameFacts
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
@@ -57,9 +53,6 @@ from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._inventory_doubles import _deferred_batch, _InventoryRecordingArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.versions.manifests.test_description_record_writers import _summing_steps
-
-# `serve` and the deps and response helpers it imports from `persisted_responses`.
-_SERVE_FILES = (Path(serve.__file__), Path(persisted_responses.__file__))
 
 # Every `FakeMintGraphReader` method that reads the graph. Materialisation's probes and fetch
 # planning, the describe stage's citation and origin reads, and every label read go through one
@@ -236,54 +229,14 @@ def _held_types(annotation: object, *, seen: set[object]) -> set[type]:
 
 
 def test_a_built_version_holds_no_frame():
-    """`serve.BuiltVersion` names no type that holds a frame's rows, in any field or any field
-    of the dataclasses its fields name, while `MaterialisationResult`, which it replaces after
-    the build, does."""
-    built = _held_types(serve.BuiltVersion, seen=set())
+    """`publication.BuiltVersion` names no type that holds a frame's rows, in any field or any
+    field of the dataclasses its fields name, while `MaterialisationResult`, which it is built
+    from, does."""
+    built = _held_types(publication.BuiltVersion, seen=set())
     result = _held_types(MaterialisationResult, seen=set())
 
     assert Frame in result
-    assert set(_FRAME_HOLDERS) & (built - {serve.BuiltVersion}) == set()
-
-
-def test_serve_imports_nothing_from_the_ledger_at_run_time():
-    """`serve` reaches the ledger only through `admission.bounded_materialise_slot`: it names
-    `ledger.ByteLedger` for type checking alone, and never calls into the ledger."""
-    modules = [ast.parse(path.read_text()) for path in _SERVE_FILES]
-    type_checking = [
-        node
-        for module in modules
-        for node in ast.walk(module)
-        if isinstance(node, ast.If)
-        and isinstance(node.test, ast.Name)
-        and node.test.id == "TYPE_CHECKING"
-    ]
-    for_types = {
-        id(child) for block in type_checking for stmt in block.body for child in ast.walk(stmt)
-    }
-    ledger_imports = [
-        node
-        for module in modules
-        for node in ast.walk(module)
-        if (
-            isinstance(node, ast.ImportFrom)
-            and (
-                node.module == "dfo_apis.datasets.admission.ledger"
-                or (
-                    node.module == "dfo_apis.datasets.admission"
-                    and any(a.name == "ledger" for a in node.names)
-                )
-            )
-        )
-        or (
-            isinstance(node, ast.Import)
-            and any(alias.name == "dfo_apis.datasets.admission.ledger" for alias in node.names)
-        )
-    ]
-    run_time = [node.lineno for node in ledger_imports if id(node) not in for_types]
-
-    assert ledger_imports, "serve names the ledger's type for its deps"
-    assert run_time == []
+    assert set(_FRAME_HOLDERS) & (built - {publication.BuiltVersion}) == set()
 
 
 def _publish_scenario(

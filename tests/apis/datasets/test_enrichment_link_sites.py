@@ -39,9 +39,6 @@ _EXEMPT: dict[Site, str] = {
         "render_and_store_canonical_frame",
         "ArtifactRecord",
     ): ("links the canonical frame, which has no party-kind cell"),
-    ("dfo_apis/datasets/serving/builds/stored_v2.py", "_location", "rendering_key"): (
-        "names a v2 version's stored file, whose enrichment is frozen when the version is built"
-    ),
     ("dfo_apis/presentation/frames/locate.py", "v2_location", "rendering_key"): (
         "keys a v2 version's canonical frame, which has no party-kind cell"
     ),

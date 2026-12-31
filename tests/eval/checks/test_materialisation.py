@@ -2,34 +2,36 @@
 
 from __future__ import annotations
 
-import copy
 import functools
-from typing import Literal
+from collections.abc import Sequence
+from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
-from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
-from search.eval.checks.materialisation import _clipped
+from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, Verdict
 from search.eval.gate import Observation, Outcome, judge
-from tests.conftest import base_response, minimal_spec
 from tests.eval.checks.conftest import (
+    failing_members,
     make_case,
-    no_members_door,
     panel,
-    refusing_members_door,
-    response_schema,
-    schema_listing_members,
+    panel_context,
+    refusing_members,
 )
-from tests.eval.conftest import RaisingGraphClient, StubGraphClient, make_worked_example_response
+from tests.eval.conftest import RaisingGraphClient, StubGraphClient
 
 PASS, FAIL, NA, U = Verdict.PASS, Verdict.FAIL, Verdict.NA, Verdict.UNVERIFIABLE
 DEFINITE = make_case({"definite": {}})
+
+
+type Answer = tuple[dict[str, Any], dict[str, Any], Sequence[str]]
+"""An answer, the definition of the dataset its parts name, and the StatVars that serves."""
 
 
 class Coverage:
@@ -42,39 +44,15 @@ class Coverage:
         return self.snapshots()
 
 
-# The key a test Spec lists the StatVars its members door names under (`_members_of`).
-_SERVED = "served_by_members_door"
-
-
-def _members_of(resp: dict):
-    """A members door answering each Spec of `resp` with the StatVars it lists under
-    `_SERVED`."""
-
-    def members(spec_id: str, definition: dict) -> list[str]:
-        (spec,) = (
-            part["spec"] for part in resp["parts"] if part.get("spec", {}).get("spec_id") == spec_id
-        )
-        return list(spec[_SERVED])
-
-    return members
-
-
-def check(
-    resp: dict, *, graph=None, coverage=None, case=DEFINITE, side: Literal["head", "base"] = "head"
-) -> Result:
-    ctx = ScoreContext(
-        schema=WireSchema.from_document({"response": response_schema()}),
+def check(answer: Answer, *, graph=None, coverage=None, case=DEFINITE, members=None) -> Result:
+    body, definition, stat_vars = answer
+    ctx = panel_context(
         graph=graph if graph is not None else StubGraphClient(),
         coverage=Coverage(coverage) if coverage is not None else None,
-        side=side,
-        members=_members_of(resp),
+        datasets=lambda key: {"id": key, "kind": "base", "definition": definition},
+        members=members or (lambda key, definition: list(stat_vars)),
     )
-    return CHECKS["materialisation"](case, resp, ctx)
-
-
-def reason_of(result: Result) -> str:
-    """The reason an n/a result names after its part prefix."""
-    return result.detail.split(": ")[1]
+    return CHECKS["materialisation"](case, body, ctx)
 
 
 def test_materialisation_is_the_one_modal_only_check():
@@ -90,23 +68,7 @@ def test_materialisation_is_the_one_modal_only_check():
     ],
 )
 def test_materialisation_skips_candidates(case, verdict):
-    spec1 = minimal_spec("s1")
-    spec2 = minimal_spec("s2")
-    resp = base_response(
-        status="candidates",
-        parts=[
-            {
-                "status": "candidates",
-                "candidates": {
-                    "ordering": "broadest_first",
-                    "max_candidates": 5,
-                    "specs": [spec1, spec2],
-                    "truncated": False,
-                },
-            }
-        ],
-    )
-    assert check(resp, case=case).verdict == verdict
+    assert check((panel("weo-034"), {}, ()), case=case).verdict == verdict
 
 
 @pytest.mark.parametrize(
@@ -123,28 +85,9 @@ def test_materialisation_is_unreached_where_a_definite_or_mixed_block_goes_unpai
     expect, verdict, parts
 ):
     """crs-013 returns one no-data part."""
-    result = check(panel("crs-013"), case=make_case(expect))
+    result = check((panel("crs-013"), {}, ()), case=make_case(expect))
     assert result.verdict == verdict
     assert (set(result.parts) if result.parts is not None else None) == parts
-
-
-def test_materialisation_breadth_pass():
-    ev = check(make_worked_example_response())
-    assert ev.verdict == PASS, ev.detail
-
-
-def test_materialisation_breadth_zero_count():
-    resp = make_worked_example_response()
-    resp["parts"][0]["spec"]["resolved"]["coverage"]["dimensions"][0]["count"] = 0
-    ev = check(resp)
-    assert ev.verdict == FAIL
-    assert "count<=0" in ev.detail
-
-
-def test_materialisation_breadth_no_data():
-    resp = make_worked_example_response()
-    resp["parts"][0]["spec"]["resolved"]["coverage"]["has_data"] = False
-    assert check(resp).verdict == FAIL
 
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
@@ -178,34 +121,45 @@ def _exact_response(
     count: int,
     *,
     facets: dict | None = None,
-    window: dict | None = None,
+    window: tuple[int, int] = (1900, 2100),
     requested: dict | None = None,
     stat_vars: tuple[str, ...] = ("sv1",),
     entities: tuple[str, ...] = ("country/ETH",),
-):
-    """A definite answer stating `count` observations of `facets` (World Development
-    Indicators on the provenance axis by default) for `stat_vars` at `entities`."""
-    spec = copy.deepcopy(minimal_spec("s1"))
-    spec["resolved"]["coverage"] = {
-        "kind": "exact",
-        "has_data": True,
-        "observation_count": count,
-        **({"window": window} if window else {}),
+) -> Answer:
+    """A definite answer stating `count` rows inside `window` for `stat_vars` at `entities`,
+    whose dataset binds `facets` (World Development Indicators by default)."""
+    definition = {
+        "identity_version": 2,
+        "roles": {"place": list(entities)},
+        "facets": {"provenance": _WDI} if facets is None else facets,
+        **({"window": requested} if requested else {}),
     }
-    spec["resolved"]["facets"] = (
-        {"provenance": {"basis": "fallback", "ref": _WDI}} if facets is None else facets
-    )
-    spec["resolved"]["stat_vars"] = {"member_count": len(stat_vars)}
-    spec[_SERVED] = stat_vars
-    spec["resolved"]["entities"] = [
-        {"ref": entity, "label": entity, "role": "observationAbout"} for entity in entities
-    ]
-    if requested is not None:
-        spec["definition"]["identity"]["requested_window"] = requested
-    return base_response(status="definite", parts=[{"status": "definite", "spec": spec}])
+    return _answer(count, window, served=len(stat_vars)), definition, stat_vars
 
 
-def _score(resp, facets: dict[tuple[str, str], list[Facet]]) -> Result:
+def _answer(
+    count: int, window: tuple[int, int], *, served: int, release: str | None = None
+) -> dict[str, Any]:
+    part = {
+        "status": "definite",
+        "dataset": {"id": "spec_counted"},
+        "members": {"served": served},
+        "coverage": {
+            "kind": "exact",
+            "from": window[0],
+            "to": window[1],
+            "rows": count,
+            "rows_exact": True,
+        },
+    }
+    return {
+        "release": release or current_release().release_id,
+        "status": "definite",
+        "parts": [part],
+    }
+
+
+def _score(resp: Answer, facets: dict[tuple[str, str], list[Facet]]) -> Result:
     return check(resp, graph=StubGraphClient(facets=facets))
 
 
@@ -226,22 +180,6 @@ def test_materialisation_exact_counts_the_stated_source_alone():
     assert "observed=10," in ev.detail
 
 
-def test_materialisation_exact_counts_the_stat_vars_an_app_lists_on_its_wire():
-    """An app with no members door is counted over the StatVars its own wire lists."""
-    resp = _exact_response(10)
-    resp["parts"][0]["spec"]["resolved"]["stat_vars"]["items"] = [{"ref": "sv1"}]
-    ctx = ScoreContext(
-        schema=schema_listing_members(),
-        graph=StubGraphClient(facets=_TWO_SOURCES),
-        members=no_members_door,
-    )
-
-    ev = CHECKS["materialisation"](DEFINITE, resp, ctx)
-
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=10," in ev.detail
-
-
 def test_materialisation_exact_fails_an_answer_counting_every_source():
     ev = _score(_exact_response(20), _TWO_SOURCES)
     assert ev.verdict == FAIL
@@ -256,7 +194,7 @@ def test_materialisation_exact_counts_the_other_source_when_stated():
             _facet("f-un", range(2010, 2020), provenance=_UN),
         ]
     }
-    stated = {"provenance": {"basis": "fallback", "ref": _UN}}
+    stated = {"provenance": _UN}
     assert _score(_exact_response(10, facets=stated), facets).verdict == PASS
     assert _score(_exact_response(20, facets=stated), facets).verdict == FAIL
 
@@ -274,7 +212,7 @@ def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
             _facet("f-wdi", range(1990, 2020)),
         ]
     }
-    stated = {"provenance": {"basis": "fallback", "ref": LEDGER}}
+    stated = {"provenance": LEDGER}
 
     with bound_ledger_index():
         assert _score(_exact_response(20, facets=stated), facets).verdict == PASS
@@ -282,9 +220,10 @@ def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
 
 
 @pytest.mark.unbound_release
-def test_materialisation_exact_with_no_release_bound_is_infra():
-    ev = _score(_exact_response(10), _TWO_SOURCES)
-    assert (ev.verdict, ev.infra) == (U, True)
+def test_materialisation_exact_with_no_release_bound_is_unverifiable():
+    answer = _answer(10, (1900, 2100), served=1, release="a" * 64)
+    ev = _score((answer, {"roles": {"place": ["country/ETH"]}}, ("sv1",)), _TWO_SOURCES)
+    assert ev.verdict == U
 
 
 def test_materialisation_exact_counts_overlapping_dates_of_one_group_once():
@@ -321,7 +260,7 @@ def test_materialisation_exact_counts_one_observation_period_of_a_group():
 
 
 def test_materialisation_exact_counts_inside_the_window():
-    window = {"start_year": 2015, "end_year": 2017}
+    window = (2015, 2017)
     ev = _score(_exact_response(3, window=window), _TWO_SOURCES)
     assert ev.verdict == PASS, ev.detail
     assert "observed=3," in ev.detail
@@ -329,8 +268,7 @@ def test_materialisation_exact_counts_inside_the_window():
 
 
 def test_materialisation_exact_matches_method_and_unit():
-    """A stated method and unit select the facets carrying both, and an axis the answer
-    omits selects the facets declaring no value on it."""
+    """A bound method and unit select the facets carrying both."""
     facets = {
         _ETH: [
             _facet("f-usd", range(2000, 2012), method="Estimate", unit="USD"),
@@ -338,17 +276,10 @@ def test_materialisation_exact_matches_method_and_unit():
             _facet("f-bare", range(2000, 2007)),
         ]
     }
-    stated = {
-        "provenance": {"basis": "fallback", "ref": _WDI},
-        "measurementMethod": {"basis": "fallback", "ref": "Estimate"},
-        "unit": {"basis": "bound", "ref": "USD"},
-    }
+    stated = {"provenance": _WDI, "measurement_method": "Estimate", "unit": "USD"}
     ev = _score(_exact_response(12, facets=stated), facets)
     assert ev.verdict == PASS, ev.detail
     assert "observed=12," in ev.detail
-    ev = _score(_exact_response(7), facets)
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=7," in ev.detail
 
 
 def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_is_absent():
@@ -372,7 +303,6 @@ def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_i
     [
         pytest.param(("sv1",), (2022, 2023), 1, id="ethiopia-ends-before-the-statvar"),
         pytest.param(("sv1", "sv2"), (2022, 2023), 1, id="one-period-across-statvars"),
-        pytest.param(("sv1",), (2022, 2022), 0, id="window-leaves-out-the-latest-period"),
     ],
 )
 def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_period(
@@ -380,7 +310,7 @@ def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_
 ):
     """Under `latest` the read serves the newest stated period across its StatVars, one
     point from each series reaching it: sv1 reaches 2023 at Kenya alone, so sv2, which
-    reaches 2022 at Ethiopia, serves nothing."""
+    reaches 2022 at both, serves nothing."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2024)),
@@ -388,12 +318,12 @@ def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_
         ],
         _ETH: [_facet("f-wdi", range(2000, 2023))],
         ("sv2", "country/ETH"): [_facet("f-wdi", range(2000, 2023))],
+        ("sv2", "country/KEN"): [_facet("f-wdi", range(2000, 2023))],
     }
     entities = ("country/KEN", "country/ETH")
-    start, end = window
     resp = _exact_response(
         observed,
-        window={"start_year": start, "end_year": end},
+        window=window,
         requested={"kind": "latest"},
         stat_vars=stat_vars,
         entities=entities,
@@ -403,14 +333,21 @@ def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_
     assert f"observed={observed}," in ev.detail
 
 
+def test_materialisation_exact_latest_counts_nothing_outside_the_window():
+    """The latest period is 2023, which a window ending in 2022 leaves out."""
+    resp = _exact_response(2, window=(2022, 2022), requested={"kind": "latest"})
+    ev = _score(resp, {_ETH: [_facet("f-wdi", range(2000, 2024))]})
+    assert ev.verdict == FAIL
+    assert "count mismatch: observed=0, expected=2" in ev.detail
+
+
 def test_materialisation_exact_range_counts_every_date_in_the_window():
     """The same window read as a range holds Kenya's two dates and Ethiopia's one."""
     facets = {
         _KEN: [_facet("f-wdi", range(2000, 2024))],
         _ETH: [_facet("f-wdi", range(2000, 2023))],
     }
-    window = {"start_year": 2022, "end_year": 2023}
-    resp = _exact_response(3, window=window, entities=("country/KEN", "country/ETH"))
+    resp = _exact_response(3, window=(2022, 2023), entities=("country/KEN", "country/ETH"))
     ev = _score(resp, facets)
     assert ev.verdict == PASS, ev.detail
     assert "observed=3," in ev.detail
@@ -437,10 +374,7 @@ def test_materialisation_exact_counts_the_estimates_continuing_a_series(
             _facet("f-est", range(2020, 2031), provenance=estimates, method="Estimated"),
         ]
     }
-    start, end = window
-    resp = _exact_response(
-        observed, window={"start_year": start, "end_year": end}, entities=("country/KEN",)
-    )
+    resp = _exact_response(observed, window=window, entities=("country/KEN",))
     ev = _score(resp, facets)
     assert ev.verdict == PASS, ev.detail
     assert f"observed={observed}," in ev.detail
@@ -461,8 +395,8 @@ def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_se
     }
     resp = _exact_response(
         13,
-        facets={"provenance": {"basis": "fallback", "ref": LEDGER}},
-        window={"start_year": 2015, "end_year": 2027},
+        facets={"provenance": LEDGER},
+        window=(2015, 2027),
         entities=("country/KEN",),
     )
 
@@ -473,11 +407,12 @@ def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_se
     assert "observed=13," in ev.detail
 
 
-_PER_SERIES = {"provenance": {"basis": "fallback", "selection": "per_series"}}
+_PER_SERIES: dict[str, str] = {}
+"""The facets of a definition that binds no axis, so each series is read from its own source."""
 
 
 def test_materialisation_exact_per_series_axis_admits_either_group():
-    """An axis stated `per_series` names no value, so a series holding two groups serves
+    """A definition binding no axis admits every facet, so a series holding two groups serves
     either group's count and nothing between them."""
     facets = {
         _ETH: [
@@ -531,34 +466,6 @@ def test_materialisation_exact_per_series_applies_the_tolerance_around_each_tota
     assert "count mismatch: observed=60, expected=64, tolerance=3.2" in ev.detail
 
 
-def test_materialisation_exact_unit_request_admits_every_native_unit():
-    """A unit bound through the request form states the currency it converts to, which no
-    native facet need carry."""
-    stated = {
-        "provenance": {"basis": "fallback", "ref": _WDI},
-        "unit": {"basis": "bound", "ref": "CurrencyUSD", "request_basis": {"currency": "bound"}},
-    }
-    facets = {_ETH: [_facet("f-lcu", range(2000, 2025), unit="CurrencyETB")]}
-    ev = _score(_exact_response(25, facets=stated), facets)
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=25," in ev.detail
-
-
-def test_materialisation_exact_incomplete_dates_count_each_facets_observations():
-    facet = Facet(
-        obs_count=30,
-        earliest_date="1990",
-        latest_date="2019",
-        facet_id="f-wdi",
-        provenance_id=_WDI,
-        dates=("2018", "2019"),
-        dates_complete=False,
-    )
-    ev = _score(_exact_response(30), {_ETH: [facet]})
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=30," in ev.detail
-
-
 def test_materialisation_exact_within_tolerance():
     ev = _score(_exact_response(100), {_ETH: [_facet("f-wdi", range(1900, 1998))]})
     assert ev.verdict == PASS, ev.detail
@@ -577,179 +484,21 @@ def test_materialisation_exact_stated_source_absent_from_the_graph_fails():
     assert "count mismatch: observed=0, expected=10" in ev.detail
 
 
-def test_materialisation_exact_graph_returns_no_facets_is_unchecked():
-    """No facet at any place leaves the count unverified and scores no `materialisation`, so a
-    golden whose baseline scores it reports `not_scored`."""
+def test_materialisation_exact_graph_returns_no_facets_is_unverifiable():
     ev = _score(_exact_response(100), {})
-    assert (ev.verdict, reason_of(ev)) == (NA, "no_records")
+    assert ev.verdict == U
+    assert "incomplete observation facets" in ev.detail
 
 
-@pytest.mark.parametrize(
-    ("stat_vars", "entities"),
-    [
-        pytest.param(("sv1", "sv1"), ("country/ETH",), id="stat-var-twice"),
-        pytest.param(("sv1",), ("country/ETH", "country/ETH"), id="entity-twice"),
-    ],
-)
-def test_materialisation_exact_counts_a_repeated_ref_once(
-    stat_vars: tuple[str, ...], entities: tuple[str, ...]
-):
-    ev = _score(_exact_response(10, stat_vars=stat_vars, entities=entities), _TWO_SOURCES)
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=10," in ev.detail
-
-
-def _with_series(resp: dict, places: tuple[str, ...]) -> dict:
-    """`resp` carrying an observation series for sv1 at each of `places`."""
-    resp["parts"][0]["spec"]["resolved"]["observations"] = {
-        "series": [
-            {
-                "stat_var": {"ref": "sv1"},
-                "entities": [{"role": "observationAbout", "ref": place}],
-                "points": [],
-                "total_obs": 0,
-            }
-            for place in places
-        ],
-        "total_obs": 0,
-        "truncated": False,
-    }
-    return resp
-
-
-@pytest.mark.parametrize(
-    ("warning", "observed"),
-    [
-        pytest.param(None, 10, id="complete-preview-narrows-to-its-series"),
-        pytest.param("observations_probe_failed", 20, id="probe-failed"),
-        pytest.param("observations_timed_out", 20, id="timed-out"),
-    ],
-)
-def test_materialisation_partial_preview_counts_every_planned_place(
-    warning: str | None, observed: int
-):
-    """A preview that delivered Ethiopia's series alone after Kenya's read failed leaves the
-    stated count over both places, so the eval reads both."""
-    facets = {
-        _ETH: [_facet("f-wdi", range(2010, 2020))],
-        _KEN: [_facet("f-wdi", range(2010, 2020))],
-    }
-    resp = _with_series(
-        _exact_response(observed, entities=("country/ETH", "country/KEN")), ("country/ETH",)
-    )
-    if warning is not None:
-        resp["parts"][0]["warnings"] = [{"code": warning, "severity": "warn", "message": "1"}]
-    ev = _score(resp, facets)
-    assert ev.verdict == PASS, ev.detail
-    assert f"observed={observed}," in ev.detail
-
-
-def test_materialisation_region_counts_at_the_places_its_series_serve():
-    """A region answer names the region alone among its entities, and its member places in
-    its observation series, where the graph is read."""
-    facets = {
-        _ETH: [_facet("f-wdi", range(2010, 2020))],
-        _KEN: [_facet("f-wdi", range(2015, 2020))],
-    }
-    resp = _with_series(_exact_response(15, entities=("africa",)), ("country/ETH", "country/KEN"))
-    ev = _score(resp, facets)
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=15," in ev.detail
-    unserved = _score(_exact_response(15, entities=("africa",)), facets)
-    assert (unserved.verdict, reason_of(unserved)) == (NA, "no_records")
-
-
-def test_materialisation_region_partial_preview_is_unchecked():
-    """A region answer whose preview lost Kenya's series names Ethiopia alone on the wire, so
-    its planned places are unknown and the region node, which holds an aggregate, is not
-    read."""
-    facets = {
-        _ETH: [_facet("f-wdi", range(2010, 2020))],
-        _KEN: [_facet("f-wdi", range(2015, 2020))],
-        ("sv1", "africa"): [_facet("f-wdi", range(2010, 2020))],
-    }
-    resp = _with_series(_exact_response(15, entities=("africa",)), ("country/ETH",))
-    resp["parts"][0]["warnings"] = [
-        {"code": "observations_probe_failed", "severity": "warn", "message": "1"}
-    ]
-    ev = _score(resp, facets)
-    assert (ev.verdict, reason_of(ev)) == (NA, "partial_preview")
-
-
-def test_materialisation_place_less_answer_counts_over_its_scope_members():
-    """An answer naming no place resolves no entity and lists the places its read serves in
-    its defaulted scope, where the graph is read."""
-    facets = {
-        _ETH: [_facet("f-wdi", range(2010, 2020))],
-        _KEN: [_facet("f-wdi", range(2015, 2020))],
-    }
-    resp = _exact_response(15, entities=())
-    resp["parts"][0]["spec"]["resolved"]["scope"] = {
-        "axis": "observationAbout",
-        "members": [
-            {"ref": place, "role": "observationAbout"} for place in ("country/ETH", "country/KEN")
-        ],
-    }
-    ev = _score(resp, facets)
-    assert ev.verdict == PASS, ev.detail
-    assert "observed=15," in ev.detail
-
-
-def _two_converted_parts(warnings_at: str) -> dict:
-    """Two definite parts, s1 and s2, each converting to euros, with a
-    `currency_unmapped_omitted` warning concerning s1 placed at `warnings_at`."""
-    stated = {
-        "provenance": {"basis": "fallback", "ref": _WDI},
-        "unit": {"basis": "bound", "ref": "CurrencyEUR", "request_basis": {"currency": "bound"}},
-    }
-    first = _exact_response(25, facets=stated)
-    second = copy.deepcopy(first["parts"][0])
-    second["spec"]["spec_id"] = second["spec"]["definition"]["spec_id"] = "s2"
-    first["parts"].append(second)
-    warning = {"code": "currency_unmapped_omitted", "severity": "warn", "message": "1 entities"}
-    if warnings_at == "first-part":
-        first["parts"][0]["warnings"] = [warning]
-    elif warnings_at == "envelope":
-        first["diagnostics"]["warnings"] = [{**warning, "spec_id": "s1"}]
-    else:
-        first["parts"][1]["warnings"] = [{**warning, "spec_id": "s1"}]
-    return first
-
-
-@pytest.mark.parametrize("warnings_at", ["first-part", "envelope", "other-part-naming-s1"])
-def test_materialisation_omission_warning_concerns_its_own_part_alone(warnings_at: str):
-    """One part's conversion leaving rows out leaves its own count unverified, and the
-    other part of the conjunction is still counted."""
-    graph = StubGraphClient(facets={_ETH: [_facet("f-lcu", range(2000, 2025), unit="CurrencyETB")]})
-    resp = _two_converted_parts(warnings_at)
+def test_materialisation_scores_each_part_of_a_conjunction():
+    resp = _exact_response(10)
+    body = resp[0]
+    miscounted = {**body["parts"][0]["coverage"], "rows": 99}
+    body["parts"].append({**body["parts"][0], "coverage": miscounted})
     two_parts = make_case({"parts": [{"definite": {}}, {"definite": {}}]})
-    resp["parts"][0]["spec"]["resolved"]["coverage"]["observation_count"] = 99
-    assert check(resp, graph=graph, case=two_parts).verdict == PASS
-    resp["parts"][1]["spec"]["resolved"]["coverage"]["observation_count"] = 99
-    ev = check(resp, graph=graph, case=two_parts)
+    ev = check(resp, graph=StubGraphClient(facets=_TWO_SOURCES), case=two_parts)
     assert ev.verdict == FAIL
     assert ev.detail.startswith("parts[1]")
-
-
-def test_materialisation_answer_naming_no_place_is_unchecked():
-    """With no entity, series place or scope member there is nowhere to read."""
-    ev = _score(_exact_response(15, entities=()), _TWO_SOURCES)
-    assert (ev.verdict, reason_of(ev)) == (NA, "no_places")
-
-
-def test_materialisation_converted_answer_leaving_rows_out_is_unchecked():
-    """A conversion that leaves rows out lowers the stated count by rows the eval cannot
-    name."""
-    stated = {
-        "provenance": {"basis": "fallback", "ref": _WDI},
-        "unit": {"basis": "bound", "ref": "CurrencyEUR", "request_basis": {"currency": "bound"}},
-    }
-    resp = _exact_response(5, facets=stated)
-    resp["parts"][0]["warnings"] = [
-        {"code": "currency_unmapped_omitted", "severity": "warn", "message": "1 entities"}
-    ]
-    ev = _score(resp, {_ETH: [_facet("f-lcu", range(2000, 2025), unit="CurrencyETB")]})
-    assert (ev.verdict, reason_of(ev)) == (NA, "conversion_omitted")
 
 
 _IDS = "dc/base/WorldBankInternationalDebtStatistics"
@@ -757,7 +506,6 @@ _IDS_SV = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal"
 _IDS_FACET = "ids-facet"
 # The IDS provenance whose `Estimated` rows are projections (`materialise/data/method_status.json`).
 _IDS_PROJECTING = "provenance/WorldBankInternationalDebtStatistics"
-_COVERAGE_STAMP = "coverage-stamp"
 
 
 _IDS_ROWS = (
@@ -767,7 +515,7 @@ _IDS_ROWS = (
 
 
 def _ids_coverage(
-    stamp: str = _COVERAGE_STAMP,
+    stamp: str | None = None,
     rows=_IDS_ROWS,
     methods=None,
     provenance: str = _IDS,
@@ -777,7 +525,7 @@ def _ids_coverage(
     to 2024 (42 observations, as the dev coverage build records them), and France's, 2009 to
     2024, or the `rows` given, each facet of `methods` under its measurement method and
     stating the observation period P1Y, every facet from `provenance` and every StatVar
-    naming its donor and recipient roles `roles`."""
+    naming its donor and recipient roles `roles`. The stamp defaults to the bound release."""
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.schema import (
         CoverageManifest,
@@ -787,6 +535,7 @@ def _ids_coverage(
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from tests.data_tools.indexes.series_coverage.support import coverage_table
 
+    stamp = stamp or current_release().release_id
     table, horizon = coverage_table(list(rows))
     index = CoverageIndex(
         table,
@@ -810,29 +559,25 @@ def _ids_coverage(
 
 def _role_response(
     count: int,
-    entities: tuple[tuple[str, str], ...],
+    roles: dict[str, list[str]],
     *,
-    stamp=_COVERAGE_STAMP,
     stat_vars: tuple[str, ...] = (_IDS_SV,),
-    window: dict | None = None,
+    window: tuple[int, int] = (1900, 2100),
     requested: dict | None = None,
-):
-    resp = _exact_response(
-        count,
-        facets={"provenance": {"basis": "fallback", "ref": _IDS}},
-        stat_vars=stat_vars,
-        window=window,
-        requested=requested,
-    )
-    resolved = resp["parts"][0]["spec"]["resolved"]
-    resolved["entities"] = [{"ref": ref, "role": role} for ref, role in entities]
-    resolved["coverage_stamp"] = stamp
-    return resp
+    provenance: str = _IDS,
+) -> Answer:
+    definition = {
+        "identity_version": 2,
+        "roles": roles,
+        "facets": {"provenance": provenance},
+        **({"window": requested} if requested else {}),
+    }
+    return _answer(count, window, served=len(stat_vars)), definition, stat_vars
 
 
-_KEN_DEBTOR = ("country/KEN", "destination")
-_CHN_CREDITOR = ("country/CHN", "origin")
-# Read as observationAbout, Kenya's own total and China's would add to 58.
+_KEN_DEBTOR = {"recipient": ["country/KEN"]}
+_CHN_CREDITOR = {"provider": ["country/CHN"]}
+# Read as places, Kenya's own total and China's would add to 58.
 _IDS_GRAPH = {
     (_IDS_SV, "country/KEN"): [_facet("f-ids", range(2009, 2025), provenance=_IDS)],
     (_IDS_SV, "country/CHN"): [_facet("f-ids", range(1983, 2025), provenance=_IDS)],
@@ -840,18 +585,18 @@ _IDS_GRAPH = {
 
 
 @pytest.mark.parametrize(
-    ("entities", "count", "verdict"),
+    ("roles", "count", "verdict"),
     [
-        pytest.param((_KEN_DEBTOR, _CHN_CREDITOR), 42, PASS, id="ids-debt-to-china-kenya"),
-        pytest.param((_KEN_DEBTOR, _CHN_CREDITOR), 58, FAIL, id="both-roles-read-as-places"),
-        pytest.param((_KEN_DEBTOR,), 58, PASS, id="open-origin-one-series-per-creditor"),
+        pytest.param(_KEN_DEBTOR | _CHN_CREDITOR, 42, PASS, id="ids-debt-to-china-kenya"),
+        pytest.param(_KEN_DEBTOR | _CHN_CREDITOR, 58, FAIL, id="both-roles-read-as-places"),
+        pytest.param(_KEN_DEBTOR, 58, PASS, id="open-origin-one-series-per-creditor"),
     ],
 )
 def test_materialisation_role_bearing_counts_each_bound_role_tuple(
-    entities: tuple[tuple[str, str], ...], count: int, verdict: Verdict
+    roles: dict[str, list[str]], count: int, verdict: Verdict
 ):
     graph = StubGraphClient(facets=_IDS_GRAPH)
-    ev = check(_role_response(count, entities), graph=graph, coverage=_ids_coverage)
+    ev = check(_role_response(count, roles), graph=graph, coverage=_ids_coverage)
     assert ev.verdict == verdict, ev.detail
 
 
@@ -880,9 +625,9 @@ def test_materialisation_role_bearing_latest_counts_the_tuples_reaching_their_st
     )
     resp = _role_response(
         observed,
-        (_KEN_DEBTOR,),
+        _KEN_DEBTOR,
         stat_vars=stat_vars,
-        window={"start_year": 2020, "end_year": 2024},
+        window=(2020, 2024),
         requested={"kind": "latest"},
     )
     ev = check(resp, coverage=functools.partial(_ids_coverage, rows=rows))
@@ -911,8 +656,8 @@ def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elect
     assert coverage().index.elected_family_year(selections=[SeriesSelection(variables=[_IDS_SV])])
     resp = _role_response(
         count,
-        (_KEN_DEBTOR,),
-        window={"start_year": year, "end_year": year},
+        _KEN_DEBTOR,
+        window=(year, year),
         requested={"kind": "latest"},
     )
     ev = check(resp, coverage=coverage)
@@ -944,21 +689,19 @@ def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
     """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
     2015 to 2026 serves eight reported years and the four estimated years after them. Where
     the provenance declares `Estimated` a projection (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`),
-    the estimated years count only under a requested window that opts in to projected years,
-    an opt-in coverage states on the identity alone."""
+    the estimated years count only under a requested window that opts in to projected years."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(2010, 2023)),
         (_IDS_SV, "ids-estimated", "country/CHN", "country/KEN", range(2020, 2031)),
     )
-    start, end = window
     resp = _role_response(
         observed,
-        (_KEN_DEBTOR, _CHN_CREDITOR),
-        window={"start_year": start, "end_year": end},
-        requested={"kind": "range", "start_year": start, "end_year": end}
+        _KEN_DEBTOR | _CHN_CREDITOR,
+        window=window,
+        requested={"kind": "range", "from": window[0], "to": window[1]}
         | ({"include": include} if include else {}),
+        provenance=provenance,
     )
-    resp["parts"][0]["spec"]["resolved"]["facets"]["provenance"]["ref"] = provenance
     coverage = functools.partial(
         _ids_coverage,
         rows=rows,
@@ -970,47 +713,29 @@ def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
     assert f"observed={observed}," in ev.detail
 
 
-@pytest.mark.parametrize(("side", "verdict"), [("base", U), ("head", NA)])
-def test_materialisation_role_bearing_answer_from_another_coverage_stamp(
-    side: Literal["head", "base"], verdict: Verdict
-):
-    resp = _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR))
-    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"), side=side)
-    assert (ev.verdict, reason_of(ev)) == (verdict, "coverage_stamp_mismatch")
+def test_materialisation_role_bearing_answer_from_another_release():
+    resp = _role_response(42, _KEN_DEBTOR | _CHN_CREDITOR)
+    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"))
+    assert ev.verdict == U
+    assert "coverage stamp differs" in ev.detail
 
 
 @pytest.mark.parametrize(
-    ("head_count", "head_stamp", "base_stamp", "outcome"),
+    ("base_stamp", "outcome"),
     [
-        pytest.param(
-            30,
-            _COVERAGE_STAMP,
-            "older-stamp",
-            Outcome.UNVERIFIABLE_AT_BASE,
-            id="base-on-another-stamp",
-        ),
-        pytest.param(
-            30, _COVERAGE_STAMP, _COVERAGE_STAMP, Outcome.REGRESSION, id="base-on-the-read-stamp"
-        ),
-        pytest.param(42, "newer-stamp", _COVERAGE_STAMP, Outcome.PASS, id="head-on-another-stamp"),
+        pytest.param("older-stamp", Outcome.UNVERIFIABLE_AT_BASE, id="base-on-another-stamp"),
+        pytest.param(None, Outcome.REGRESSION, id="base-on-the-read-stamp"),
     ],
 )
 def test_gate_reads_a_base_count_on_another_coverage_stamp_as_unverifiable(
-    head_count: int, head_stamp: str, base_stamp: str, outcome: Outcome
+    base_stamp: str | None, outcome: Outcome
 ):
     """A head miscounting China's claims on Kenya regresses from a base whose count the
-    check confirmed, and is unverifiable at base when the base answered from a coverage
-    build the check cannot read. A head minted on another coverage build is n/a, so it
-    never reads as a regression."""
-    entities = (_KEN_DEBTOR, _CHN_CREDITOR)
-    head = check(
-        _role_response(head_count, entities, stamp=head_stamp),
-        coverage=_ids_coverage,
-        side="head",
-    )
-    base = check(
-        _role_response(42, entities, stamp=base_stamp), coverage=_ids_coverage, side="base"
-    )
+    check confirmed, and is unverifiable at base when the check cannot read the base's
+    coverage build."""
+    roles = _KEN_DEBTOR | _CHN_CREDITOR
+    head = check(_role_response(30, roles), coverage=_ids_coverage)
+    base = check(_role_response(42, roles), coverage=functools.partial(_ids_coverage, base_stamp))
 
     def observed(result: Result) -> Observation:
         return Observation(verdict=result.verdict, parts=result.parts)
@@ -1035,70 +760,38 @@ _HEADLINE_ROWS = (
 )
 
 
-def _headline_response(count: int, *, shape: dict | None = None) -> dict:
-    """dq-crs-003's answer, "aid from Japan": Japan's ODA on the OECD headline composite,
-    stating `count` observations over 1960 to 2025 and served by both DAC1 StatVars."""
-    resp = _role_response(
-        count,
-        (("country/JPN", "origin"),),
-        stat_vars=(_ODA_NET, _ODA_GE),
-        window={"start_year": 1960, "end_year": 2025},
+def headline_definition() -> dict[str, Any]:
+    """dq-crs-003's dataset, "aid from Japan": Japan's ODA on the OECD headline composite."""
+    return _composite_definition(
+        _HEADLINE,
+        aid_type=("dac1AidType", "DAC1AidType1010"),
+        netting="Net",
+        entities={"origin": ["country/JPN"]},
+        requested_window={"kind": "all"},
     )
-    spec = resp["parts"][0]["spec"]
-    spec["resolved"]["facets"] = {"provenance": {"basis": "bound", "ref": _HEADLINE}}
-    spec["definition"]["identity"] = {
-        "identity_version": "spec1",
-        "shape": shape
-        or {
-            "kind": "statvar_schema",
-            "population_type": "FinancialFlow",
-            "measured_property": "amount",
-            "stat_type": "measuredValue",
-            "measurement_qualifier": "Nominal",
-        },
-        "slots": [
-            {"property": "dac1AidType", "binding": {"state": "value", "ref": "DAC1AidType1010"}},
-            {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
-            {"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}},
-        ],
-        "entities": {"origin": ["country/JPN"]},
-        "requested_window": {"kind": "all"},
-        "facets": {"provenance": {"state": "value", "ref": _HEADLINE}},
-    }
-    return resp
 
 
-@pytest.mark.parametrize(
-    ("response", "verdict", "detail"),
-    [
-        pytest.param(_headline_response(66), PASS, "observed=66,", id="net-to-2017-ge-from-2018"),
-        pytest.param(
-            _headline_response(74), FAIL, "observed=66,", id="each-component-in-its-years-alone"
-        ),
-        pytest.param(
-            _headline_response(66, shape={"kind": "stat_var", "stat_var": _ODA_NET}),
-            NA,
-            "composite_not_servable",
-            id="components-not-derivable",
-        ),
-    ],
-)
-def test_materialisation_composite_counts_its_components(
-    response: dict, verdict: Verdict, detail: str
-):
-    """No series carries the headline composite's provenance. Its net component counts
-    Japan's 58 years to 2017 and its grant-equivalent component the 8 from 2018, each under
-    DAC1's provenance; the 8 net years from 2018 are no component's."""
-    coverage = functools.partial(
-        _ids_coverage,
-        rows=_HEADLINE_ROWS,
-        methods={"dac1": None},
-        provenance=_DAC1,
-        roles=("financingProvider", None),
+def _composite_definition(
+    provenance: str, *, aid_type: tuple[str, str], netting: str, **identity: Any
+) -> dict[str, Any]:
+    bound = [aid_type, ("financialFlowType", "Disbursement"), ("nettingBasis", netting)]
+    return public_definition(
+        {
+            "identity_version": 2,
+            "shape": {
+                "kind": "statvar_schema",
+                "population_type": "FinancialFlow",
+                "measured_property": "amount",
+                "stat_type": "measuredValue",
+                "measurement_qualifier": "Nominal",
+            },
+            "slots": [
+                {"property": slot, "binding": {"state": "value", "ref": ref}} for slot, ref in bound
+            ],
+            "facets": {"provenance": {"state": "value", "ref": provenance}},
+            **identity,
+        }
     )
-    ev = check(response, coverage=coverage)
-    assert ev.verdict == verdict, ev.detail
-    assert detail in ev.detail
 
 
 _DAC2A = "provenance/OECDDAC2A"
@@ -1119,97 +812,30 @@ _DAC2A_ROWS = tuple(
 )
 
 
-def _bilateral_response(count: int) -> dict:
-    """France's total ODA on the DAC2a bilateral composite to an open destination, stating
-    `count` observations over 2019 to 2021."""
-    resp = _role_response(
-        count,
-        (("country/FRA", "origin"),),
-        stat_vars=(_DAC2A_GROSS_ODA,),
-        window={"start_year": 2019, "end_year": 2021},
+def bilateral_definition() -> dict[str, Any]:
+    """France's total ODA on the DAC2a bilateral composite to an open destination, 2019 to
+    2021."""
+    return _composite_definition(
+        _DAC2A_BILATERAL,
+        aid_type=("dac2aAidType", "DAC2aAidType206"),
+        netting="Gross",
+        entities={"origin": ["country/FRA"]},
+        open_roles=["destination"],
+        requested_window={"kind": "range", "start_year": 2019, "end_year": 2021},
     )
-    spec = resp["parts"][0]["spec"]
-    spec["resolved"]["facets"] = {"provenance": {"basis": "bound", "ref": _DAC2A_BILATERAL}}
-    spec["definition"]["identity"] = {
-        "identity_version": "spec1",
-        "shape": {
-            "kind": "statvar_schema",
-            "population_type": "FinancialFlow",
-            "measured_property": "amount",
-            "stat_type": "measuredValue",
-            "measurement_qualifier": "Nominal",
-        },
-        "slots": [
-            {"property": "dac2aAidType", "binding": {"state": "value", "ref": "DAC2aAidType206"}},
-            {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
-            {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}},
-        ],
-        "entities": {"origin": ["country/FRA"]},
-        "open_roles": ["destination"],
-        "requested_window": {"kind": "range", "start_year": 2019, "end_year": 2021},
-        "facets": {"provenance": {"state": "value", "ref": _DAC2A_BILATERAL}},
-    }
-    return resp
-
-
-@pytest.mark.parametrize(
-    ("count", "verdict"),
-    [
-        pytest.param(3, PASS, id="the-bilateral-destination-alone"),
-        pytest.param(9, FAIL, id="agency-and-spanning-rows-are-outside-the-population"),
-    ],
-)
-def test_materialisation_composite_counts_an_open_role_within_its_population(
-    count: int, verdict: Verdict
-):
-    """The bilateral composite reads an open destination within its population, as Search
-    does, so of France's three recipients only Ethiopia's three years count: the European
-    Commission and DACAllRecipients are no member of the bilateral population."""
-    coverage = functools.partial(
-        _ids_coverage,
-        rows=_DAC2A_ROWS,
-        methods={"dac2a": None},
-        provenance=_DAC2A,
-        roles=("financingProvider", "financingRecipient"),
-    )
-    ev = check(_bilateral_response(count), coverage=coverage)
-    assert ev.verdict == verdict, ev.detail
-    assert "observed=3," in ev.detail
-
-
-@pytest.mark.parametrize(
-    ("window", "include"),
-    [
-        pytest.param(None, ["projected"], id="no-coverage-window-takes-the-requested-opt-in"),
-        pytest.param(
-            TimeWindow(start_year=2015, end_year=2026),
-            None,
-            id="a-coverage-window-keeps-its-own-opt-in",
-        ),
-    ],
-)
-def test_composite_component_window_keeps_the_requested_opt_in(
-    window: TimeWindow | None, include: list[str] | None
-):
-    """A component's window clipped from its range carries the request's opt-in to projected
-    years, from the coverage window when there is one and from the requested window when
-    there is none."""
-    requested = {"kind": "range", "start_year": 2019, "end_year": 2021, "include": ["projected"]}
-    clipped = _clipped(window, requested)
-    assert clipped is not None
-    assert (clipped.start_year, clipped.end_year, clipped.include) == (2019, 2021, include)
 
 
 @pytest.mark.parametrize("include", [["forecast"], "projected"])
-def test_materialisation_unknown_requested_include_is_na(include: object):
-    """A requested window opting in to a kind no read holds back is n/a naming the value."""
+def test_materialisation_unknown_requested_include_is_unverifiable(include: object):
+    """A requested window opting in to a kind no read holds back is unverifiable, naming the
+    value."""
     resp = _exact_response(
         10,
-        window={"start_year": 2010, "end_year": 2019},
-        requested={"kind": "range", "start_year": 2010, "end_year": 2019, "include": include},
+        window=(2010, 2019),
+        requested={"kind": "range", "from": 2010, "to": 2019, "include": include},
     )
     ev = _score(resp, {_ETH: [_facet("f-wdi", range(2010, 2020))]})
-    assert (ev.verdict, reason_of(ev)) == (NA, "unknown_window_include")
+    assert ev.verdict == U
     assert repr(include) in ev.detail
 
 
@@ -1227,13 +853,13 @@ def _buggy_coverage():
         pytest.param(
             None,
             None,
-            _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR)),
+            _role_response(42, _KEN_DEBTOR | _CHN_CREDITOR),
             id="role-bearing-without-coverage",
         ),
         pytest.param(
             None,
             _failing_coverage,
-            _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR)),
+            _role_response(42, _KEN_DEBTOR | _CHN_CREDITOR),
             id="coverage-error",
         ),
         pytest.param(RaisingGraphClient(), None, _exact_response(100), id="graph-error"),
@@ -1252,7 +878,7 @@ def test_materialisation_read_failures_are_infra(graph, coverage, response):
         pytest.param(
             None,
             _buggy_coverage,
-            _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR)),
+            _role_response(42, _KEN_DEBTOR | _CHN_CREDITOR),
             id="coverage",
         ),
         pytest.param(
@@ -1269,8 +895,8 @@ def test_materialisation_lets_an_error_that_is_no_read_failure_propagate(graph, 
 @pytest.mark.parametrize(
     ("door", "verdict", "infra", "named"),
     [
-        (no_members_door, U, True, "HTTPStatusError: 404"),
-        (refusing_members_door, FAIL, False, "member_not_resolvable"),
+        (failing_members, U, True, "HTTPStatusError: 404"),
+        (refusing_members, FAIL, False, "member_not_resolvable"),
     ],
     ids=["failed_read", "refused_definition"],
 )
@@ -1280,13 +906,7 @@ def test_materialisation_exact_scores_the_members_door_failure(
     """An exact count reads the served StatVars from the members door. A failed read is
     infrastructure, and a door refusing the definition fails the answer. Each names what
     the door answered."""
-    ctx = ScoreContext(
-        schema=WireSchema.from_document({"response": response_schema()}),
-        graph=StubGraphClient(facets=_TWO_SOURCES),
-        members=door,
-    )
-
-    ev = CHECKS["materialisation"](DEFINITE, _exact_response(10), ctx)
+    ev = check(_exact_response(10), graph=StubGraphClient(facets=_TWO_SOURCES), members=door)
 
     assert (ev.verdict, ev.infra) == (verdict, infra), ev.detail
     assert named in ev.detail
@@ -1306,22 +926,13 @@ def test_materialisation_graph_infra_error_names_the_http_status():
     assert "GraphInfraError: Graph returned HTTP 500" in ev.detail
 
 
-def _bare_response(has_data: bool):
-    spec = copy.deepcopy(minimal_spec("s1"))
-    spec["resolved"]["coverage"] = {"kind": "bare", "has_data": has_data}
-    return base_response(status="definite", parts=[{"status": "definite", "spec": spec}])
-
-
-@pytest.mark.parametrize(("has_data", "verdict"), [(True, PASS), (False, FAIL)])
-def test_materialisation_bare(has_data: bool, verdict: Verdict):
-    assert check(_bare_response(has_data)).verdict == verdict
-
-
 def test_materialisation_reads_the_coverage_snapshot_served_when_each_answer_is_scored():
-    """A coverage view published between two answers is read by the eval as the engine
-    reads it, and each answer is checked against the snapshot carrying its own stamp."""
-    served = iter([_ids_coverage("before-publish"), _ids_coverage("after-publish")])
-    for stamp in ("before-publish", "after-publish"):
-        resp = _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR), stamp=stamp)
-        ev = check(resp, coverage=lambda: next(served))
-        assert ev.verdict == PASS, ev.detail
+    """A coverage view published between two answers is read by the next answer alone."""
+    served = iter([_ids_coverage(), _ids_coverage("after-publish")])
+    verdicts = [
+        check(
+            _role_response(42, _KEN_DEBTOR | _CHN_CREDITOR), coverage=lambda: next(served)
+        ).verdict
+        for _ in range(2)
+    ]
+    assert verdicts == [PASS, U]

@@ -90,6 +90,7 @@ from tests.apis.v2.test_component_write_routes_live import (
 )
 from tests.apis.v2.test_components_routes import _client
 from tests.apis.v2.token_support import install_signer
+from tests.stored_shares import store_next_revision
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -1036,7 +1037,9 @@ def test_a_page_read_leaves_out_the_rows_of_its_share_and_decides_the_same(prese
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentation, store, copies):
+def test_a_later_v1_revision_is_reconciled_before_handoff_and_delete_is_fenced(
+    presentation, store, copies
+):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
     assert _map(presentation, store, copies).deferred == 0
@@ -1050,10 +1053,9 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert alias.status_code == 308, alias.text
     assert alias.headers["cache-control"] == "no-store"
     assert alias.headers["location"] == f"/v2/components/{first}?expand=items&revision=1"
-    legacy = LiveShareStore(store=presentation)
-    legacy.replace_share(
+    store_next_revision(
+        LiveShareStore(store=presentation),
         share_id="oldOneAb",
-        revision=1,
         cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
         renderings={},
     )
@@ -1096,7 +1098,7 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert client.get(page).json()["share_code"] == "oldOneAb"
     assert client.get(old + "?revision=4", follow_redirects=False).status_code == 404
     with pytest.raises(EditConflict, match=first):
-        legacy.delete_share(share_id="oldOneAb")
+        LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
 
 
 @pytest.mark.live
@@ -1418,7 +1420,7 @@ def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(
         legacy.read_revision(component_id=_CARD, revision=1)
     with (
         pytest.raises(refusal),
-        legacy.begin_write(component_id=_CARD, is_create=False, composition_id=None),
+        legacy.begin_write(component_id=_CARD),
     ):
         pytest.fail("the withdrawn legacy card accepted a write")
 
@@ -3037,9 +3039,9 @@ def test_legacy_delete_withdraws_stale_page_and_live_slot_before_the_mapper(
     assert client.get(old, follow_redirects=False).status_code == 308
 
     # A legacy edit makes the projection stale without removing either public id.
-    LiveShareStore(store=presentation).replace_share(
+    store_next_revision(
+        LiveShareStore(store=presentation),
         share_id=legacy_id,
-        revision=1,
         cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
         renderings={},
     )

@@ -1,7 +1,7 @@
 """`dset_` plus 16 SHA-256 hex digits over canonical JSON. This token is
 stored in durable version records, so it has no environment override.
 
-The hash covers four inputs:
+The hash covers three inputs:
 
 1. The capability document, excluding `capability_version` (self-reference),
    `build` (redeploys can change it without changing behaviour), and the
@@ -11,11 +11,7 @@ The hash covers four inputs:
    affects the token.
 2. Rendered refusal bodies for every code. The first exemplar fills every
    optional field, so rendering and catalogue wording changes are detected.
-3. The schema-endpoint payload, with `description` and `title` annotations
-   removed from each schema by `strip_schema_annotations`. Field names, types,
-   `enum`, `const` and `default` values affect the token; annotation prose
-   does not.
-4. The warning catalogue, sorted by code, including each title, detail,
+3. The warning catalogue, sorted by code, including each title, detail,
    and severity.
 
 Each input is injectable for perturbation tests. Behaviour changes outside
@@ -31,13 +27,11 @@ from collections.abc import Mapping
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.wire.schema import build_schema_document
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration, IndexStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.web.version import refusal_body_exemplars
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
-from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
 # Exclude the self-referential token and deployment build from the hash.
 EXEMPLAR_CAPABILITY_VERSION = "dset_exemplar_placeholder"
@@ -81,7 +75,6 @@ def compute_datasets_capability_version(
     *,
     capability_document: Mapping[str, object] | None = None,
     code_catalogue: CodeCatalogue = DATASETS_CODE_CATALOGUE,
-    schema_document: Mapping[str, object] | None = None,
     warning_catalogue: Mapping[str, tuple[str, str, str]] = DATASETS_WARNING_CATALOGUE,
 ) -> str:
     """Deterministic `capability_version` token for this surface
@@ -97,17 +90,12 @@ def compute_datasets_capability_version(
             declarations=EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(site=_EXEMPLAR_SITE),
         ).model_dump(mode="json")
-    if schema_document is None:
-        schema_document = build_schema_document()
 
     payload = {
         "capability_document": _pin_deployment_identity_fields(capability_document),
         "refusal_body_exemplars": refusal_body_exemplars(
             code_catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION, status=422
         ),
-        "schema_document": {
-            name: strip_schema_annotations(entry) for name, entry in schema_document.items()
-        },
         "warning_catalogue": {
             code: list(entry) for code, entry in sorted(warning_catalogue.items())
         },

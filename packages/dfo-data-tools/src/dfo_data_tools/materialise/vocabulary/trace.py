@@ -294,12 +294,12 @@ class ManifestTrace:
     # `to_dict()` when empty.
     origin_gaps: tuple[dict[str, object], ...] = ()
     # The places the origin reads found the answer has no data at, attached by
-    # `dfo_apis.datasets.serving.reads.serve` (`dfo_apis.datasets.versions.manifests.origin.OriginGap.as_trace_entry`): `code`
+    # `dfo_apis.datasets.serving.builds.facts` (`dfo_apis.datasets.versions.manifests.origin.OriginGap.as_trace_entry`): `code`
     # (`withheld_by_registry` or `un_system_unavailable`), `variable` and `provenances` for a
     # registry withholding, and `entities`. Omitted from `to_dict()` when empty.
     party_totals_left_out: tuple[dict[str, object], ...] = ()
     # The group totals `options.without_party_totals` left out of a version's frame, attached by
-    # `dfo_apis.datasets.serving.reads.serve` (`dfo_apis.datasets.frames.party_totals.PartyTotalsCut.trace_entries`): one
+    # `dfo_apis.datasets.serving.builds.build` (`dfo_apis.datasets.frames.party_totals.PartyTotalsCut.trace_entries`): one
     # `role`, `provenance` (null for rows with none), its `entities` in dcid order and, where
     # they stayed in some cells, `kept_in`, each a `series` and its `time_periods`, per open
     # party role, provenance that lost rows and set of kept cells. Omitted from `to_dict()` when

@@ -8,7 +8,6 @@ from typing import Any
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.runner import computing
-from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisResult,
@@ -26,6 +25,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets.analysis.runner.test_analysis_reporters_summed import (
     _SUMMED as LEDGER_SUM,
 )

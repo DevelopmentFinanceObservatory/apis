@@ -68,7 +68,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field
@@ -76,7 +76,6 @@ from typing import NamedTuple
 
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
 from dfo_apis.graph.operations.members import (
-    ListRequestInvalid,
     catalogue_lists,
 )
 from dfo_apis.graph.wire import cursor
@@ -88,7 +87,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.served_variables import (
     ORIGIN_GROUPS,
-    OriginGroup,
     VariableRow,
     variable_rows,
 )
@@ -113,15 +111,6 @@ class VariablesNotServed(Exception):
         super().__init__("this deployment holds no origin catalogue to list StatVars from")
 
 
-class FilterNotHeld(Exception):
-    """A `source` or `dataset` filter names nothing the catalogue lists. It is refused 404
-    `not_found` at `pointer`."""
-
-    def __init__(self, pointer: str, dcid: str) -> None:
-        super().__init__(f"the origin catalogue lists no {pointer.lstrip('/')} {dcid!r}")
-        self.pointer = pointer
-
-
 class ListingKey(NamedTuple):
     """What the rows depend on: the catalogue build, the bound release (its DFO arcs label the
     DFO variables), the coverage build, the code index and the UN switch."""
@@ -133,40 +122,18 @@ class ListingKey(NamedTuple):
     un_system_enabled: bool
 
 
-type _Filters = tuple[OriginGroup | None, str | None, str | None]
-
-
-class _Selection(NamedTuple):
-    """The rows one filter tuple keeps, in dcid order, the page's gaps, and whether the rows are
-    the whole list the filters name."""
-
-    rows: tuple[VariableRow, ...]
-    gaps: tuple[str, ...]
-    whole: bool = True
-
-
 @dataclass(slots=True)
 class Variables:
-    """Every served `StatVar`'s row in dcid order, the rows of each origin group, dataset and
-    source, the gaps of the unfiltered list (every filtered page includes them), the origin
-    groups the deployment serves (every page and the table name them), the sources the source
-    index lists, every Dataset ref `dataset` accepts (`refs`, a superset of the refs the rows
-    name), each source-index entry that is no ref mapped to the declared dataset listing its
-    variables, the Parquet table of every row and the sha256 hex of its identity bytes, and the
-    filtered lists specified most recently."""
+    """Every served `StatVar`'s row in dcid order, the list's gaps, each source-index entry that
+    is no Dataset ref mapped to the declared dataset listing its variables, the Parquet table of
+    every row and the sha256 hex of its identity bytes, and the rows of the places asked for most
+    recently."""
 
     rows: tuple[VariableRow, ...]
-    by_group: dict[OriginGroup, tuple[VariableRow, ...]]
-    by_dataset: dict[str, tuple[VariableRow, ...]]
-    by_source: dict[str, tuple[VariableRow, ...]]
     gaps: tuple[str, ...]
-    origins_served: tuple[OriginGroup, ...]
-    sources: frozenset[str]
-    refs: frozenset[str]
     split_entries: Mapping[str, str]
     table: FrozenBody
     digest: str
-    selections: OrderedDict[_Filters, _Selection] = field(default_factory=OrderedDict)
     place_selections: OrderedDict[str, tuple[VariableRow, ...]] = field(default_factory=OrderedDict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -201,45 +168,6 @@ class Variables:
             while len(self.place_selections) > SELECTIONS_KEPT:
                 self.place_selections.popitem(last=False)
         return rows
-
-    def select(self, filters: _Filters) -> _Selection:
-        """The rows `filters` keep and their gaps, kept for the next page of the same walk.
-        Blocks on a scan of up to every row, so callers run it off the event loop."""
-        with self.lock:
-            if (found := self.selections.get(filters)) is not None:
-                self.selections.move_to_end(filters)
-                return found
-        selection = self._scan(filters)
-        with self.lock:
-            self.selections[filters] = selection
-            self.selections.move_to_end(filters)
-            while len(self.selections) > SELECTIONS_KEPT:
-                self.selections.popitem(last=False)
-        return selection
-
-    def _scan(self, filters: _Filters) -> _Selection:
-        """Start from the smallest group a filter names and keep the rows the others match."""
-        origin, source, dataset = filters
-        groups = [
-            (rows, name)
-            for rows, name in (
-                (self.by_dataset.get(dataset, ()) if dataset is not None else None, "dataset"),
-                (self.by_source.get(source, ()) if source is not None else None, "source"),
-                (self.by_group[origin] if origin is not None else None, "origin"),
-            )
-            if rows is not None
-        ]
-        if not groups:
-            rows, start = self.rows, None
-        else:
-            rows, start = min(groups, key=lambda group: len(group[0]))
-        if origin is not None and start != "origin":
-            rows = tuple(row for row in rows if origin in row.origins)
-        if source is not None and start != "source":
-            rows = tuple(row for row in rows if source in row.sources)
-        if dataset is not None and start != "dataset":
-            rows = tuple(row for row in rows if dataset in row.datasets)
-        return _Selection(rows=rows, gaps=self.gaps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,7 +212,7 @@ def bind_variables(served: ServedCoverage) -> _Bound:
 
 
 def build(bound: _Bound) -> Variables:
-    """The rows, groups and table of the builds `bound` names. Runs on a worker thread in the
+    """The rows and table of the builds `bound` names. Runs on a worker thread in the
     request's context, so the source index lists read the catalogue the request binds."""
     started = time.monotonic()
     catalogue = bound.catalogue
@@ -323,7 +251,6 @@ def build(bound: _Bound) -> Variables:
         built_from=bound.built_from,
         gaps=gaps,
         origins_served=origins_served,
-        # The refs the filters accept, from the sets in `Variables`.
         sources_held=sources,
         datasets_held=refs,
     )
@@ -343,49 +270,10 @@ def build(bound: _Bound) -> Variables:
         len(body),
         len(table.gzip) if table.gzip is not None else len(body),
     )
-    return _group(
-        built.rows,
-        gaps=gaps,
-        origins_served=origins_served,
-        sources=sources,
-        refs=refs,
-        split_entries=built.split_entries,
-        table=table,
-        digest=digest,
-    )
-
-
-def _group(
-    rows: tuple[VariableRow, ...],
-    *,
-    gaps: tuple[str, ...],
-    origins_served: tuple[OriginGroup, ...],
-    sources: frozenset[str],
-    refs: frozenset[str],
-    split_entries: Mapping[str, str],
-    table: FrozenBody,
-    digest: str,
-) -> Variables:
-    by_group: dict[OriginGroup, list[VariableRow]] = {group: [] for group in ORIGIN_GROUPS}
-    by_dataset: dict[str, list[VariableRow]] = defaultdict(list)
-    by_source: dict[str, list[VariableRow]] = defaultdict(list)
-    for row in rows:
-        for group in row.origins:
-            by_group[group].append(row)
-        for dataset in row.datasets:
-            by_dataset[dataset].append(row)
-        for source in row.sources:
-            by_source[source].append(row)
     return Variables(
-        rows=rows,
-        by_group={group: tuple(rows) for group, rows in by_group.items()},
-        by_dataset={dataset: tuple(rows) for dataset, rows in by_dataset.items()},
-        by_source={source: tuple(rows) for source, rows in by_source.items()},
+        rows=built.rows,
         gaps=gaps,
-        origins_served=origins_served,
-        sources=sources,
-        refs=refs,
-        split_entries=split_entries,
+        split_entries=built.split_entries,
         table=table,
         digest=digest,
     )
@@ -488,7 +376,7 @@ async def variables_of(bound: _Bound) -> Variables:
 
 
 def publish_variables() -> tuple[bytes, Mapping[str, str]]:
-    """The public Parquet payload and the filter refusals it omits."""
+    """The Parquet table and the split source-index entries it omits."""
     from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
     variables = build(bind_variables(get_coverage_service()))
@@ -506,7 +394,7 @@ class PreparedVariables:
 
 
 def decode_variables(body: bytes, split_entries: Mapping[str, str]) -> PreparedVariables:
-    """Decode and group the published table before draining Datasets requests."""
+    """Decode the published table before draining Datasets requests."""
     import json
 
     import pyarrow as pa
@@ -531,12 +419,9 @@ def decode_variables(body: bytes, split_entries: Mapping[str, str]) -> PreparedV
         for item in batch.to_pylist()
     )
     digest = hashlib.sha256(body).hexdigest()
-    variables = _group(
-        rows,
+    variables = Variables(
+        rows=rows,
         gaps=tuple(json.loads(metadata[b"gaps"])),
-        origins_served=tuple(json.loads(metadata[b"origins_served"])),
-        sources=frozenset(json.loads(metadata[b"sources_held"])),
-        refs=frozenset(json.loads(metadata[b"datasets_held"])),
         split_entries=split_entries,
         table=freeze_public_body(
             body, media_type=TABLE_MEDIA_TYPE, cache_control=_TABLE_CACHE, etag=f'W/"{digest}"'
@@ -570,26 +455,6 @@ async def warm_variables(coverage: ServedCoverage) -> None:
         logger.info("Graph variables warm-up built in %.2f s", time.monotonic() - started)
 
 
-def _origin(value: str | None) -> OriginGroup | None:
-    if value is None:
-        return None
-    for group in ORIGIN_GROUPS:
-        if value == group:
-            return group
-    raise ListRequestInvalid("/origin", f"origin must be one of {', '.join(ORIGIN_GROUPS)}")
-
-
-def _position(token: str | None, binding: cursor.Binding) -> cursor.Position | None:
-    """The position the cursor `token` names under `binding`. Refuses at `/cursor` a cursor that
-    does not decode or was issued under other filters or another listing."""
-    if token is None:
-        return None
-    try:
-        return cursor.decode(token, binding)
-    except cursor.CursorInvalid as exc:
-        raise ListRequestInvalid("/cursor", str(exc)) from None
-
-
 def variable_page(
     rows: tuple[VariableRow, ...],
     binding: cursor.Binding,
@@ -606,11 +471,3 @@ def variable_page(
         last = page[-1].ref
         next_cursor = cursor.encode(binding, cursor.Position(key=last, dcid=last))
     return page, next_cursor
-
-
-def variables_failure(
-    exc: BaseException,
-) -> ListRequestInvalid | FilterNotHeld | VariablesNotServed | None:
-    if isinstance(exc, ListRequestInvalid | FilterNotHeld | VariablesNotServed):
-        return exc
-    return None

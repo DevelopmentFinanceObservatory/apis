@@ -2,8 +2,8 @@
 `GET /v2/graph/node/members`.
 
 A cursor has the last item's sort key and dcid, and a digest of the walk it belongs to. The
-digest covers the node, the relation, the projection, the `as_of` date and the order, the filter
-values for a list that filters its items, and the listing for a list served from one build. The
+digest covers the node, the relation, the projection, the `as_of` date and the order,
+and the listing for a list served from one build. The
 routes bind the build or table digest they read as the listing, so a cursor refuses under another
 build. A kind listing binds its path as the node. The digest also covers `ORDER_REVISION`, the
 revision of the relations' sort keys, so a cursor issued under another revision refuses where it
@@ -40,18 +40,15 @@ class CursorInvalid(ValueError):
 @dataclass(frozen=True, slots=True)
 class Binding:
     """What a cursor is bound to. `projection` and `as_of` are `None` where the relation takes
-    neither; `order` names the sort key (`code`, `dcid` or `facet_id`). `filters` has each
-    named filter and its value, a `None` value being a filter for no value, and is `None` where
-    the relation does not take any filters, which leaves the digest as it was without them. `listing`
-    names the build a list was served from, and is `None` where a cursor outlives builds,
-    which likewise leaves the digest as it was."""
+    neither; `order` names the sort key (`code` or `dcid`). `listing` names the build a list was
+    served from, and is `None` where a cursor outlives builds, which leaves the digest as it was
+    without one."""
 
     node: str
     relation: str
     projection: str | None
     as_of: date | None
     order: str
-    filters: tuple[tuple[str, str | None], ...] | None = None
     listing: str | None = None
 
     def digest(self) -> str:
@@ -63,8 +60,6 @@ class Binding:
             self.as_of.isoformat() if self.as_of is not None else None,
             self.order,
         ]
-        if self.filters is not None:
-            fields.append([list(pair) for pair in self.filters])
         if self.listing is not None:
             fields.append({"listing": self.listing})
         encoded = json.dumps(fields, separators=(",", ":")).encode()

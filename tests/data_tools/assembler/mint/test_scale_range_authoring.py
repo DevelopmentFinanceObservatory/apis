@@ -8,9 +8,9 @@ import pytest
 from dfo_data_tools.assembler.core.errors import ConstraintViolation
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.validate import component_registry
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._pipeline_support import bar_chart_intent, malaria_intent
+from tests.stored_components import create_component
 
 
 def _non_positive_frame():
@@ -34,10 +34,8 @@ def _non_positive_frame():
 
 
 def _write(intent, *, frame_store, revision_store, release_registry):
-    return write_component(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,

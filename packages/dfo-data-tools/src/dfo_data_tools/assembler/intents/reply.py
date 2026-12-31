@@ -84,22 +84,16 @@ class WriteReply:
     # `dfo_data_tools.assembler.intents.rolling.period_fields` of the stored intent and the minted component, the
     # members a component read of this revision states.
     period: PeriodFields
-    # Set only on the create that minted them. Revises and no-ops include `None`.
-    write_token: str | None = None
-    composition_write_token: str | None = None
     # The stored intent's `frame_ref`, the pair the revision draws, `None` for a card that
-    # draws no frame. A create that named a dataset id alone stores the pair it resolved to.
+    # draws no frame.
     frame_ref: Mapping[str, object] | None = None
 
 
 def build_changed_fields(
-    *, current_intent: Mapping[str, object] | None, patch: Mapping[str, object]
+    *, current_intent: Mapping[str, object], patch: Mapping[str, object]
 ) -> tuple[ChangedField, ...]:
     """Returns patch fields with prior and new scalar values. Composite values are withheld
-    with `disclosed=False`. The merger rejects create-only keys. Creates return
-    an empty tuple."""
-    if current_intent is None:
-        return ()
+    with `disclosed=False`. The merger rejects create-only keys."""
     fields = []
     for field, new_value in patch.items():
         prior_value = current_intent.get(field)
@@ -119,8 +113,6 @@ def build_reply(
     resolved_payload: Mapping[str, object],
     series_coordinates: Sequence[Mapping[str, object]] | None,
     formatter_profile: Mapping[str, object],
-    write_token: str | None = None,
-    composition_write_token: str | None = None,
 ) -> WriteReply:
     component_id = cast(str, resolved_payload["component_id"])
     revision = cast(int, resolved_payload["revision"])
@@ -147,8 +139,6 @@ def build_reply(
         fact_summary=fact_summary,
         resolved_payload=resolved_payload,
         period=period_fields(intent=stored_intent, component=component),
-        write_token=write_token,
-        composition_write_token=composition_write_token,
         frame_ref=cast("Mapping[str, object] | None", stored_intent.get("frame_ref")),
     )
 
