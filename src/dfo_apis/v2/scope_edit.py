@@ -2,7 +2,7 @@
 `options` applied.
 
 An option id is one declared option of a scope rule (`dfo_apis.search.scope.vocabulary`),
-such as `provider:inclusive`, `measure_basis:gross` or `sector:120+130`.
+such as `flow_scope:inclusive`, `measure_basis:gross` or `sector:120+130`.
 `options_definition` compiles the base's stored scope with those options switched on
 (`stored_scope.StoredScope.compile`). Every axis the options do not
 name keeps the option the base has unless that option conflicts with a switched one, and
@@ -18,12 +18,12 @@ its identity version 2 import edit to one dataset.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_spec_kit.identity import IdentityError
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
-from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, OptionId, PartScope
+from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import StoredScope
@@ -32,16 +32,16 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_names import PUBLIC_OPTION_ID_PATTERN, engine_option, public_option
 
 MAX_OPTIONS = 6
 """Options one edit names: at most one per scope axis."""
 
-_OPTION_ID = TypeAdapter(OptionId)
-"""The check `Entry.option_id` applies, its pattern and its length bound."""
+_OPTION_ID = TypeAdapter(Annotated[str, Field(pattern=PUBLIC_OPTION_ID_PATTERN, max_length=128)])
 
 
 def checked_options(options: object) -> list[str]:
-    """`options` as posted: a list of 1 to `MAX_OPTIONS` option ids.
+    """The engine's ids of `options` as posted: a list of 1 to `MAX_OPTIONS` option ids.
 
     Raises:
         ProblemError: `400 request_invalid` at `/options`, or at the id it refuses.
@@ -58,10 +58,10 @@ def checked_options(options: object) -> list[str]:
         except ValidationError:
             raise ProblemError(
                 "request_invalid",
-                detail="An option id is <axis>:<value> of at most 128 characters, such as provider:inclusive.",
+                detail="An option id is <axis>:<value> of at most 128 characters, such as flow_scope:inclusive.",
                 pointer=f"/options/{index}",
             ) from None
-    return list(options)
+    return [engine_option(option) for option in options]
 
 
 def options_definition(
@@ -101,7 +101,7 @@ def options_definition(
     if not isinstance(scope, PartScope):
         raise ProblemError(
             scope.code,
-            detail=f"{options[scope.entry]} cannot apply to {base_id}: {scope.cause}.",
+            detail=f"{public_option(options[scope.entry])} cannot apply to {base_id}: {scope.cause}.",
             pointer=f"/options/{scope.entry}",
             cause=scope.cause,
         )

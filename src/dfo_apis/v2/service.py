@@ -39,12 +39,12 @@ from dfo_apis.datasets.admission.principals import (
     granted_route_class,
 )
 from dfo_apis.search.models.request import PARSED_MAX_PARTS
-from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
 from dfo_apis.v2.deprecations import NoticeSettings, deprecations
 from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_names import PUBLIC_OPTION_ID_PATTERN
 from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 
 if TYPE_CHECKING:
@@ -108,7 +108,7 @@ def service_document(
     body["limits"] = tier_limits() | {
         "answer_parts": PARSED_MAX_PARTS,
         "series_page": SERIES_PAGE_SIZE,
-        "scope_option_id": SCOPE_OPTION_ID_PATTERN,
+        "scope_option_id": PUBLIC_OPTION_ID_PATTERN,
     }
     if catalogue is not None:
         body["catalogue"] = catalogue

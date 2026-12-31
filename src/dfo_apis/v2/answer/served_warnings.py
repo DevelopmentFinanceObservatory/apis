@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_apis import contract
+from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.v2.scope_names import public_params
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +122,10 @@ def params(warning: Mapping[str, Any]) -> dict[str, Any] | None:
     declared = contract.warning_params()[code]
     if undeclared := sorted(stated.keys() - declared):
         logger.warning("v2 answer leaves out undeclared params %s of warning %s", undeclared, code)
-    return {name: value for name, value in stated.items() if name in declared} or None
+    found = {name: value for name, value in stated.items() if name in declared}
+    if code == STATED_CHOICE_NOT_APPLIED:
+        found = public_params(found, "axis", "stated", "served")
+    return found or None
 
 
 __all__ = ["DROPPED", "NOT_EMITTED", "PUBLIC_DETAIL", "detail", "params", "served"]

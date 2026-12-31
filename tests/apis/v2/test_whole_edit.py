@@ -32,6 +32,7 @@ from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import options_definition
+from dfo_apis.v2.scope_names import public_axis, public_option
 from dfo_apis.v2.whole_edit import (
     StoredWhole,
     checked_whole,
@@ -329,9 +330,9 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     assert derived is not None
     member = found.member
     assert (member["axis"], member["kind"], member["option"]["id"]) == (
-        {"provider": "flow_scope"}.get(derived.axis, derived.axis),
+        public_axis(derived.axis),
         derived.kind,
-        derived.whole.option_id,
+        public_option(derived.whole.option_id),
     )
     assert member.get("rebind", {}).get("id") == derived.rebind
 
@@ -365,7 +366,7 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     found = stored_whole(part.compiled.identity, _request(case), coverage=case.coverage)
 
     assert part.compiled.identity.requested_window.kind == "latest"
-    assert isinstance(found, StoredWhole) and found.member["option"]["id"] == "provider:inclusive"
+    assert isinstance(found, StoredWhole) and found.member["option"]["id"] == "flow_scope:inclusive"
     window = found.scope.compiled.identity.requested_window
     assert window.kind == "range" and window.start_year == window.end_year
 

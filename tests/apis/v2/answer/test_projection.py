@@ -1912,8 +1912,9 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     (carried,) = [
         a
         for a in part["alternatives"]
-        if a["relation"] == "scope" and a["axis"] == "provider" and a.get("active")
+        if a["relation"] == "scope" and a["axis"] == "flow_scope" and a.get("active")
     ]
+    assert carried["id"].startswith("flow_scope:")
     assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
 
 

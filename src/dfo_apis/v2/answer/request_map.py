@@ -42,6 +42,7 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
+from dfo_apis.v2.scope_names import engine_axis, engine_option, public_params
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
@@ -190,6 +191,11 @@ def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
     `index`th. v1's `Entry` states an origin, which route 4's `CarriedEntry` may omit, and
     compile weighs a `CarriedEntry` by its axis, option and concept alone. An entry that
     omits it is stated as switched on the choice its body member names."""
+    entry = {
+        **entry,
+        "axis": engine_axis(entry["axis"]),
+        "option_id": engine_option(entry["option_id"]),
+    }
     if "origin" in entry:
         return entry
     return {**entry, "origin": {"kind": "choice", "choice_id": f"/context/carried_entries/{index}"}}
@@ -225,6 +231,10 @@ def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
     context = request.model_dump(
         mode="json", include={"user_message", "carried_entries"}, exclude_none=True
     )
+    if "carried_entries" in context:
+        context["carried_entries"] = [
+            public_params(entry, "axis", "option_id") for entry in context["carried_entries"]
+        ]
     if context:
         body["context"] = context
     return body

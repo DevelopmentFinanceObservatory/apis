@@ -67,6 +67,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_apis.v2.scope_names import public_axis, public_option, public_params
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
@@ -1190,12 +1191,15 @@ def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
         labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
 
         def option(option_id: str, labels: Mapping[str, Any] = labels) -> dict[str, Any]:
-            return _compact({"id": option_id, "label": labels.get(option_id)})
+            return _compact({"id": public_option(option_id), "label": labels.get(option_id)})
 
         active = choice.get("active")
         out.append(
             _compact(
-                {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
+                {
+                    "code": item.get("code") or "carried_choice_not_applied",
+                    "about": f"{public_axis(axis)}:",
+                }
                 | {"asked": option(option_id), "served": option(active) if active else None}
             )
         )
@@ -1754,6 +1758,8 @@ _DETAILS: Mapping[str, str] = {
         "Each series has its own unit, source or method, so their figures may not compare."
     ),
 }
+OWN_WARNINGS = frozenset({*_DETAILS, MEMBERS_LEFT_OUT, "loose_match"})
+"""The codes of the warnings the projection raises itself."""
 
 
 def _stated_warning(
@@ -1828,12 +1834,13 @@ def _alternatives(
         settled = _settled(choice, record.get("entries") or [])
         options = choice.get("options") or []
         bindings = [option["binding"] for option in options]
+        axis = public_axis(choice["axis"])
         for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
-                    {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
-                    | {"id": option.get("option_id"), "active": active}
+                    {"relation": "scope", "axis": axis, "label": option.get("label")}
+                    | {"id": public_option(option["option_id"]), "active": active}
                     | (settled if active else {})
                     | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
@@ -2111,7 +2118,7 @@ def _scope_option(
     out: dict[str, Any] = {
         "available": availability.get("status") != "unavailable",
         "reason": availability.get("code"),
-        "params": availability.get("detail"),
+        "params": public_params(availability.get("detail") or {}, "entry"),
         "years": [list(span) for span in availability.get("years") or ()],
     }
     if active or not base_id:

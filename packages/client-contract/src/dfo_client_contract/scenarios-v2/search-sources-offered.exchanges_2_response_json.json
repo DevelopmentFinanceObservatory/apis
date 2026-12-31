@@ -151,8 +151,8 @@
     {
      "active": true,
      "available": true,
-     "axis": "provider",
-     "id": "provider:bilateral",
+     "axis": "flow_scope",
+     "id": "flow_scope:bilateral",
      "label": "bilateral flows only",
      "relation": "scope",
      "settled_by": "assumed"
@@ -160,8 +160,8 @@
     {
      "active": false,
      "available": false,
-     "axis": "provider",
-     "id": "provider:inclusive",
+     "axis": "flow_scope",
+     "id": "flow_scope:inclusive",
      "label": "bilateral plus imputed multilateral",
      "params": {
       "why": "all_providers"
@@ -976,6 +976,7 @@
     },
     {
      "code": "sums_components",
+     "detail": "Each figure adds up several published series.",
      "severity": "info"
     }
    ]

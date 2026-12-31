@@ -95,7 +95,7 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
     (active,) = [
         a for a in _provider_alternatives(_described(app, stored.spec_id)) if a.get("active")
     ]
-    assert active["id"] == "provider:bilateral"
+    assert active["id"] == "flow_scope:bilateral"
 
     edit = {"base": stored.spec_id, "whole": {"axis": "flow_scope"}}
     assert list(_WHOLE_EDIT_SCHEMA.iter_errors(edit)) == []
@@ -110,10 +110,10 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
         "axis": "flow_scope",
         "kind": "option",
     }
-    assert body["whole"]["option"]["id"] == "provider:inclusive"
+    assert body["whole"]["option"]["id"] == "flow_scope:inclusive"
     assert body["whole"]["option"]["label"] and "rebind" not in body["whole"]
     (described,) = [a for a in _provider_alternatives(_described(app, whole)) if a.get("active")]
-    assert (described["id"], described["settled_by"]) == ("provider:inclusive", "held")
+    assert (described["id"], described["settled_by"]) == ("flow_scope:inclusive", "held")
     assert llm.calls == []
 
     # The same edit names the same dataset, and the whole's own whole is itself.
@@ -138,13 +138,13 @@ def test_a_listings_whole_and_its_switch_to_total_oda_mint_two_datasets(
     app = _app(StoredDatasets({stored.spec_id: stored}), FakeGraph(), FailingLLM())
 
     whole = _post(app, {"base": stored.spec_id, "whole": {"axis": "flow_scope"}})
-    switched = _post(app, {"base": stored.spec_id, "options": ["provider:contributions"]})
+    switched = _post(app, {"base": stored.spec_id, "options": ["flow_scope:contributions"]})
 
     assert whole.status_code == 201, whole.text
     assert switched.status_code == 201, switched.text
     assert whole.json()["id"] != switched.json()["id"]
     member = whole.json()["whole"]
-    assert member["option"]["id"] == "provider:contributions"
+    assert member["option"]["id"] == "flow_scope:contributions"
     assert member["rebind"]["id"] == f"recipient:{provider._ALL_RECIPIENTS}"
     assert member["rebind"]["label"]
     assert "whole" not in switched.json()
@@ -213,10 +213,11 @@ def test_an_unavailable_whole_offers_the_wholes_that_derive_as_ready_edits(dac1_
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
-        ({"whole": {"axis": "flow_scope"}, "options": ["provider:inclusive"]}, "/options"),
+        ({"whole": {"axis": "flow_scope"}, "options": ["flow_scope:inclusive"]}, "/options"),
         ({"whole": {"axis": "flow_scope"}, "clear": ["roles.origin"]}, "/clear"),
         ({"whole": {"axis": "sector"}}, "/whole/axis"),
-        ({"whole": {"axis": "donor", "option": "provider:inclusive"}}, "/whole/option"),
+        ({"whole": {"axis": "donor", "option": "flow_scope:inclusive"}}, "/whole/option"),
+        ({"whole": {"axis": "flow_scope", "option": "provider:inclusive"}}, "/whole/option"),
         ({"whole": {"axis": "donor", "years": 3}}, "/whole/years"),
     ],
 )

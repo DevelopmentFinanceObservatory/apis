@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
+ "approved_list_sha256": "39250d9dccec5e14397990e76affe1e4b7348b78cc95fbda961e1ea73b523902",
  "consumer": "contract",
- "contract_sha256": "8f72a9930097474eaeb9afd33b4cec708f162c05d241e28509f588c831d4f9f8",
+ "contract_sha256": "51cf5cb8013d151284da41e5bc481f0771a1d25596bb122f6b3081c583034d27",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -53,6 +53,11 @@
    {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
+    "part": 0
+   },
+   {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
     "part": 0
    }
   ],
@@ -167,6 +172,16 @@
     "part": 1
    },
    {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 0
+   },
+   {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 1
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -217,6 +232,11 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "choose-beside-followed-source.exchanges_1_response_json.json": [
@@ -358,6 +378,11 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
@@ -410,6 +435,11 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "choose-candidate-two-parts.exchanges_0_response_json.json": [
@@ -580,9 +610,19 @@
     "part": 1
    },
    {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 1
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "choose-part-by-mention.exchanges_0_response_json.json": [
@@ -622,6 +662,16 @@
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
+   },
+   {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
    }
   ],
   "choose-place-one-part.exchanges_0_response_json.json": [
@@ -660,6 +710,16 @@
    {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
+    "part": 0
+   },
+   {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
     "part": 0
    }
   ],
@@ -712,9 +772,19 @@
     "part": 1
    },
    {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 1
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "elected-reading-refused.v1.json": [
@@ -976,6 +1046,11 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
    }
   ],
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
@@ -1002,6 +1077,11 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
     "part": 0
    }
   ],
@@ -1285,9 +1365,19 @@
     "part": 1
    },
    {
+    "entry": "scope_axis_public_name",
+    "name": "ScopeChoice.axis",
+    "part": 0
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "search-sources-offered.exchanges_3_response_json.json": [
@@ -1350,6 +1440,16 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 1
    }
   ],
   "search-two-parts-place-ambiguous.exchanges_0_response_json.json": [
@@ -1398,6 +1498,11 @@
    {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
     "part": 0
    }
   ],
@@ -1452,6 +1557,7 @@
   "places_counts_recipients_or_places": "coverage.places counts the recipients or places of the rows where the question names one, and is absent elsewhere; the breadth dimensions, counted per role, are route 7's.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
+  "scope_axis_public_name": "v1's provider scope axis is flow_scope in v2, where provider is a role of a dataset.",
   "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
   "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
@@ -1460,7 +1566,7 @@
   "status_of_readings": "An answer's status is its parts' status, a name's readings answering candidates where v1 answers no_data.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
-  "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason.",
+  "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason, and a warning of v2's own has a sentence v1 lacks.",
   "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1."
  },
  "format": 3,

@@ -28,6 +28,7 @@
      "warnings": [
       {
        "code": "loose_match",
+       "detail": "The question matches Number of Deaths only loosely. Check it is the one meant.",
        "params": {
         "label": "Number of Deaths"
        },
