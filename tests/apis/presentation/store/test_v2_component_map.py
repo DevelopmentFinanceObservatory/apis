@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -40,6 +41,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     stored_revisions,
 )
 from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.stores.database import dataset_blocks
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import migration_manifest, verify_compatible
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -812,6 +814,35 @@ def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(presentation, 
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_live_page_keeps_its_slots_while_a_later_head_is_refused(presentation, store, copies):
+    """The head's card draws alike on the share's frame and differs on its own."""
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    items = _page_items(presentation, "liveOneA")
+    _share(presentation, "liveOneA", revision=2)
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "liveOneA", revision=3, card_revision=2)
+
+    def differs(_record, *, version, **_):
+        if version.version_id == _OTHER:
+            raise mapping.MappingDeferred("values_differ", "a value differs")
+        return frozenset()
+
+    assert _outcome(presentation, store, copies, check=differs) == ("deferred", "values_differ")
+    with presentation.transaction() as tx:
+        page = mapping._current(tx, "liveOneA")
+        shown = tx.fetch_all(
+            "SELECT item_id FROM presentation.v2_page_item WHERE page_id = %s AND page_revision = %s",
+            (page["id"], page["current_revision"]),
+        )
+    assert page["legacy_revision"] == 1
+    assert [row["item_id"] for row in shown] == items == [_slot_component(presentation)]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_the_runtime_login_can_add_a_missing_intent_to_a_mapped_card_and_nothing_else(
     presentation, store, copies
 ):
@@ -1287,9 +1318,13 @@ def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withd
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-@pytest.mark.parametrize("version", [_OTHER, _DERIVED], ids=["current", "input-expired"])
+@pytest.mark.parametrize(
+    ("version", "expired"),
+    [(_OTHER, None), (_DERIVED, _INPUT), (_OTHER, _OTHER)],
+    ids=["current", "input-expired", "expired"],
+)
 def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(
-    presentation, store, copies, version
+    presentation, store, copies, version, expired
 ):
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "oldOneAb", mode="live")
@@ -1303,27 +1338,21 @@ def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(
         cause="takedown:cv_removed",
         by="operator",
     )
-    if version == _DERIVED:
-        with store.transaction() as tx:
-            tx.execute(
-                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
-                (_INPUT,),
-            )
+    if expired:
+        _expire(store, expired)
     _share(presentation, "oldOneAb", revision=2, version=version)
     assert _map(presentation, store, copies).deferred == 0
     new_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert new_slot and new_slot != old_slot
     assert writer_fixtures._component(presentation, new_slot)["drawn_on"] == version
-    assert ("component", new_slot) in _holders(store, version)
+    assert (("component", new_slot) in _holders(store, version)) == (version != expired)
     assert writer_fixtures._component(presentation, old_slot)["withdrawn_at"] is not None
 
 
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_a_page_keeps_mapping_while_its_slot_serves_the_withdrawn_version(
-    presentation, store, copies
-):
+def test_a_page_takes_no_revision_that_shows_a_withdrawn_version(presentation, store, copies):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
     assert _map(presentation, store, copies).deferred == 0
@@ -1333,29 +1362,20 @@ def test_a_page_keeps_mapping_while_its_slot_serves_the_withdrawn_version(
     with store.transaction() as tx:
         # The slot draws `_DERIVED`, whose input is the withdrawn version.
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="operator", reason="takedown")
-    assert withdraw_component(
-        presentation=presentation,
-        datasets=store,
-        component_id=slot,
-        cause=f"takedown:{_INPUT}",
-        by="operator",
-    )
+    # The saved card closes too, and a page can still show it closed.
+    for closed in (slot, mapping.mapped_component_id(presentation, _CARD)):
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=closed,
+            cause=f"takedown:{_INPUT}",
+            by="operator",
+        )
 
     _share(presentation, "oldOneAb", revision=2)
-    assert _map(presentation, store, copies).deferred == 0
-    assert mapping.mapped_component_id(presentation, "oldOneAb") == page
-    assert writer_fixtures._component(presentation, page)["current_revision"] == 2
-    with presentation.transaction() as tx:
-        assert tx.fetch_one(
-            "SELECT editing_state -> 'items' AS items FROM presentation.v2_component_revision "
-            "WHERE component_id = %s AND revision = 2",
-            (page,),
-        ) == {"items": [slot]}
-        assert tx.fetch_one(
-            "SELECT 1 FROM presentation.v2_component_version "
-            "WHERE comp_id = %s AND revision = 2 AND version_id = %s AND role = 'snapshot'",
-            (page, _DERIVED),
-        )
+    [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
+    assert (waiting.result, waiting.code) == ("deferred", "version_withdrawn")
+    assert writer_fixtures._component(presentation, page)["current_revision"] == 1
 
     _share(presentation, "oldOneAb", revision=3, version=_OTHER)
     assert _map(presentation, store, copies).deferred == 0
@@ -1733,6 +1753,44 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(
     assert slot["editing_state"][ORIGINAL_VALUES] == values
 
 
+@contextmanager
+def _stopping_at_the_page(monkeypatch):
+    """Runs that stop once they have stored the slots of a share's head and before they store its
+    page."""
+    commit = mapping._Mapper.commit
+
+    def stop(mapper, source, **values):
+        if source.kind == "share" and values["revision"] == source.head:
+            raise RuntimeError("the run stopped before the page")
+        commit(mapper, source, **values)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(mapping._Mapper, "commit", stop)
+        yield
+
+
+@contextmanager
+def _stopping_inside_the_write(monkeypatch, kind):
+    """Runs that stop once they have opened the write of a share's page or slot (`kind`), which
+    stays pending."""
+    commit_batch = write_module._commit_batch
+
+    def stop(presentation, batch_id, *args):
+        with presentation.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT request->'legacy'->>'kind' AS kind FROM presentation.component_write "
+                "WHERE batch_id = %s",
+                (batch_id,),
+            )
+        if row["kind"] == kind:
+            raise RuntimeError(f"the run stopped inside the write of the {kind}")
+        return commit_batch(presentation, batch_id, *args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(write_module, "_commit_batch", stop)
+        yield
+
+
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
@@ -1760,15 +1818,7 @@ def test_a_slot_that_an_interrupted_move_left_is_compared_again(
                 "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.kind = 'slot'"
             )
 
-    commit = mapping._Mapper.commit
-
-    def stop_at_the_page(mapper, source, **values):
-        if source.kind == "share":
-            raise RuntimeError("the run stopped before the page")
-        commit(mapper, source, **values)
-
-    with monkeypatch.context() as patched:
-        patched.setattr(mapping._Mapper, "commit", stop_at_the_page)
+    with _stopping_at_the_page(monkeypatch):
         assert run() == run() == [("deferred", "failed")]
     assert slot() == {"drawn_on": _OTHER, "current_revision": 1}
     assert mapping.mapped_component_id(presentation, "liveOneA") is None
@@ -1789,23 +1839,493 @@ def test_a_slot_that_an_interrupted_move_left_is_compared_again(
     assert mapping.mapped_component_id(presentation, "liveOneA") is not None
     assert slot() == {"drawn_on": _DERIVED, "current_revision": 1}
 
-    # So is a slot of the moved page that a stopped run gave another card.
+    # So is a slot of the moved page that a stopped run gave another card, and one that got its
+    # card back from a second stopped run.
     _card_revision(presentation, 2, served[1], dataset=served[0])
-    _share(
-        presentation,
-        "liveOneA",
-        revision=2,
-        card_revision=2,
-        mode="live",
-        dataset=served[0],
-        version=served[1],
-    )
-    with monkeypatch.context() as patched:
-        patched.setattr(mapping._Mapper, "commit", stop_at_the_page)
-        assert run() == [("deferred", "failed")]
-    assert slot() == {"drawn_on": _DERIVED, "current_revision": 2}
+
+    def give(card_revision, *, revision):
+        _share(
+            presentation,
+            "liveOneA",
+            revision=revision,
+            card_revision=card_revision,
+            mode="live",
+            dataset=served[0],
+            version=served[1],
+        )
+        with _stopping_at_the_page(monkeypatch):
+            assert run() == [("deferred", "failed")]
+        assert slot() == {"drawn_on": _DERIVED, "current_revision": revision}
+
+    give(2, revision=2)
     assert run(check=differs) == [("deferred", "values_differ")]
     assert run() == [("mapped", None)]
+    give(1, revision=3)
+    give(2, revision=4)
+    assert run(check=differs) == [("deferred", "values_differ")]
+    assert run() == [("mapped", None)]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("moved", [False, True], ids=["first-move", "moved-page"])
+@pytest.mark.parametrize("calculated", [True, False], ids=["calculation", "dataset"])
+@pytest.mark.parametrize("opened", [False, True], ids=["before-the-page", "inside-the-page"])
+def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
+    presentation, store, copies, monkeypatch, opened, calculated, moved
+):
+    if calculated:
+        saved, served = _calculation(store, "1"), _calculation(store, "2")
+        _prove(store)
+        _latest(store, _OTHER)
+    else:
+        saved, served = (_DATASET, _OTHER), (_DATASET, _DERIVED)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    shared = {"mode": "live", "dataset": saved[0], "version": saved[1]}
+    _share(presentation, "liveOneA", **shared)
+    if moved:
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+        _share(presentation, "liveOneA", revision=2, **shared)
+    with (
+        _stopping_inside_the_write(monkeypatch, "share")
+        if opened
+        else _stopping_at_the_page(monkeypatch)
+    ):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    stopped = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert stopped
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=_OTHER, withdrawn_by="operator", reason="takedown")
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=stopped,
+        cause=f"takedown:{_OTHER}",
+        by="operator",
+    )
+    if not calculated:
+        _latest(store, _DERIVED)
+    # Until v1 refreshes the card, a page stored now would keep the withdrawn slot.
+    [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
+    code = "calculation_unbuilt" if calculated else "version_withdrawn"
+    assert (waiting.result, waiting.code) == ("deferred", code)
+    _serve(presentation, "liveOneA", served)
+    if calculated:
+        _latest(store, _DERIVED)
+
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert slot and slot != stopped
+    assert writer_fixtures._component(presentation, slot)["drawn_on"] == _DERIVED
+    assert _page_items(presentation, "liveOneA") == [slot]
+
+
+def _page_items(presentation, share):
+    page = mapping.mapped_component_id(presentation, share)
+    with presentation.transaction() as tx:
+        return tx.fetch_one(
+            "SELECT r.editing_state->'items' AS items FROM presentation.v2_component c "
+            "JOIN presentation.v2_component_revision r "
+            "ON r.component_id = c.id AND r.revision = c.current_revision WHERE c.id = %s",
+            (page,),
+        )["items"]
+
+
+def _take_down(store, version, *, blocked):
+    with store.transaction() as tx:
+        insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+        if blocked:
+            dataset_blocks.set_blocks(
+                tx, [(_DATASET, version)], set_by="operator", names={_DATASET: []}
+            )
+
+
+def _outcome(presentation, store, copies, **options):
+    """What a run does with the one share that is due."""
+    [outcome] = _map(presentation, store, copies, after="cmp_z", **options).outcomes
+    return outcome.result, outcome.code
+
+
+def _slot_component(presentation):
+    """The slot's component, whether or not the share's head is past it."""
+    with presentation.transaction() as tx:
+        return mapping._current(tx, "liveOneA:1")["id"]
+
+
+def _slot(presentation):
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert slot
+    return slot
+
+
+def _pass(presentation, store, copies, slot, version):
+    """Move the slot to `version` as the component pass does."""
+    owner = Owner(kind="user", subject="account")
+    write_component(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        edit=Edit(
+            actor_key="system:component-pass",
+            dedup_key="switch",
+            component_id=slot,
+            base_seq=writer_fixtures._component(presentation, slot)["state_seq"],
+            operation="switch",
+            owner=owner,
+            expected_owner=owner,
+            source_dataset=_DATASET,
+            drawn_on=version,
+        ),
+    )
+
+
+def _page_revision(presentation):
+    """The share revision that the page of the live share has, or `None` without a page."""
+    with presentation.transaction() as tx:
+        page = mapping._current(tx, "liveOneA")
+    return page and page["legacy_revision"]
+
+
+def _subscriptions(store):
+    """The version that each component follows its dataset from (`component_live`)."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT component_id, drawn_on FROM datasets.component_live_subscription"
+        )
+    return {row["component_id"]: row["drawn_on"] for row in rows}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    ("before", "saved_again"),
+    [
+        ("first-move", 0),
+        ("slot-closed", 0),
+        ("slot-closed", 1),
+        ("slot-open", 0),
+        ("slot-open", 1),
+        ("page-closed", 1),
+        ("page-closed", 2),
+        ("page-open", 1),
+        ("page-emptied", 1),
+        ("page-behind-open", 0),
+    ],
+)
+def test_a_share_waits_with_a_withdrawn_card_until_v1_refreshes_it(
+    presentation, store, copies, monkeypatch, before, saved_again
+):
+    """V1 shows the card on the version taken down. The share did not move `before`, or its move
+    stopped at the page with the slot open, which the takedown closed or left open, or the share
+    has a page, whose slot can be empty since, or ahead of it. Its owner then saved it again
+    `saved_again` times."""
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+
+    if before.startswith("slot"):
+        with _stopping_at_the_page(monkeypatch):
+            assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+        first = _slot(presentation)
+    if before.startswith("page"):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+        first = _slot(presentation)
+    if before == "page-emptied":
+        _share(presentation, "liveOneA", revision=2, card_revision=None)
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    if before == "page-behind-open":
+        _share(presentation, "liveOneA", revision=2, version=_OTHER)
+        with _stopping_at_the_page(monkeypatch):
+            assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    _take_down(store, _OTHER, blocked=True)
+    if before.endswith("closed"):
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=first,
+            cause=f"takedown:{_OTHER}",
+            by="operator",
+        )
+    head = 2 if before == "page-emptied" else 1
+    for revision in range(head + 1, head + 1 + saved_again):
+        _share(presentation, "liveOneA", revision=revision, version=_OTHER)
+    page = _page_revision(presentation)
+
+    waits = ("deferred", "version_withdrawn")
+    assert _outcome(presentation, store, copies, dry_run=True) == waits
+    assert [_outcome(presentation, store, copies) for _ in range(2)] == [waits] * 2
+    assert _page_revision(presentation) == page
+    if before.endswith("open"):
+        assert writer_fixtures._component(presentation, first)["withdrawn_at"] is None
+    _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    [slot] = _page_items(presentation, "liveOneA")
+    component = writer_fixtures._component(presentation, slot)
+    assert (component["drawn_on"], component["withdrawn_at"]) == (_DERIVED, None)
+    assert _subscriptions(store) == {slot: _DERIVED}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_closed_slot_that_its_owner_edited_on_v2_does_not_hold_the_page(
+    presentation, store, copies, monkeypatch
+):
+    """No v1 drawing replaces the slot, so a page that waited for one would wait for good."""
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+    with _stopping_at_the_page(monkeypatch):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    slot = _slot(presentation)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component_map SET authority = 'v2' WHERE comp_id = %s", (slot,)
+        )
+    _take_down(store, _OTHER, blocked=False)
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=slot,
+        cause=f"takedown:{_OTHER}",
+        by="operator",
+    )
+    assert _outcome(presentation, store, copies) == ("mapped", "frame_gone")
+    assert _page_items(presentation, "liveOneA") == [slot]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("overlapped", [False, True])
+@pytest.mark.parametrize("moved", [False, True], ids=["first-move", "moved-page"])
+def test_a_takedown_between_a_slot_and_its_page_keeps_the_closed_slot_off_the_page(
+    presentation, store, copies, monkeypatch, moved, overlapped
+):
+    """Where the run is `overlapped`, another one gives the slot a new component before the page
+    is stored."""
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+    if moved:
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+        _share(presentation, "liveOneA", revision=2, version=_OTHER)
+    commit = mapping._Mapper.commit
+
+    def take_down_first(mapper, source, **values):
+        if source.kind == "share":
+            closed = _slot(presentation)
+            withdraw_component(
+                presentation=presentation,
+                datasets=store,
+                component_id=closed,
+                cause=f"takedown:{_OTHER}",
+                by="operator",
+            )
+            if overlapped:
+                _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
+                with _stopping_at_the_page(monkeypatch):
+                    assert _outcome(presentation, store, copies) == ("deferred", "failed")
+                assert _slot(presentation) != closed
+        commit(mapper, source, **values)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(mapping._Mapper, "commit", take_down_first)
+        outcome = _outcome(presentation, store, copies)
+    assert outcome == ("deferred", "version_withdrawn")
+    with presentation.transaction() as tx:
+        pages = tx.fetch_all(
+            "SELECT legacy_revision FROM presentation.v2_component_map WHERE kind = 'share'"
+        )
+    assert pages == ([{"legacy_revision": 1}] if moved else [])
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    ("held", "drawing", "taken"),
+    [(_DERIVED, _OTHER, _OTHER), (_OTHER, _DERIVED, _INPUT)],
+    ids=["version", "input"],
+)
+def test_a_takedown_once_a_drawing_is_chosen_leaves_the_slot_on_the_card_it_held(
+    presentation, store, copies, monkeypatch, held, drawing, taken
+):
+    _card_revision(presentation, 1, held)
+    _share(presentation, "liveOneA", mode="live", version=held)
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    _card_revision(presentation, 2, drawing)
+    _share(presentation, "liveOneA", revision=2, card_revision=2, version=drawing)
+    slot_drawing = mapping._Mapper.slot_drawing
+    drawn = []
+
+    def then_take_down(*args):
+        drawn.append(slot_drawing(*args))
+        # The first drawing is the check before any slot is stored.
+        if len(drawn) == 2:
+            _take_down(store, taken, blocked=False)
+        return drawn[-1]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(mapping._Mapper, "slot_drawing", then_take_down)
+        assert _outcome(presentation, store, copies) == ("deferred", "version_withdrawn")
+    with presentation.transaction() as tx:
+        assert mapping._current(tx, "liveOneA")["legacy_revision"] == 1
+    slot = _bars(presentation)[0]
+    assert (slot["editing_state"]["legacy_revision"], slot["drawn_on"]) == (1, held)
+    # The slot still draws a sound version, which the next run draws the new card on.
+    assert _outcome(presentation, store, copies) == ("mapped", None)
+    slot = _bars(presentation)[0]
+    assert (slot["editing_state"]["legacy_revision"], slot["drawn_on"]) == (2, held)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_share_waits_with_a_withdrawn_calculation(
+    presentation, store, copies, monkeypatch, stopped
+):
+    """The dataset of the calculation still has a sound version where no slot was stored. Where a
+    stopped run stored one, the version that it draws is withdrawn too."""
+    saved = _calculation(store, "1")
+    _prove(store)
+    _latest(store, _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    if stopped:
+        with _stopping_at_the_page(monkeypatch):
+            assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    for version in (_INPUT, _OTHER) if stopped else (_INPUT,):
+        _take_down(store, version, blocked=stopped)
+    waits = ("deferred", "version_withdrawn")
+    assert _outcome(presentation, store, copies, dry_run=True) == waits
+    assert _outcome(presentation, store, copies) == waits
+    assert mapping.mapped_component_id(presentation, "liveOneA") is None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    ("card_revision", "passed"),
+    [(1, False), (2, False), (1, True)],
+    ids=["same-card", "saved-again", "moved-by-the-pass"],
+)
+@pytest.mark.parametrize("on_page", [False, True])
+def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
+    presentation, store, copies, monkeypatch, on_page, card_revision, passed
+):
+    saved = _calculation(store, "1")
+    _prove(store)
+    _latest(store, _DERIVED if passed else _OTHER)
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    shared = {"mode": "live", "dataset": saved[0], "version": saved[1]}
+    _share(presentation, "liveOneA", **shared)
+    with nullcontext() if on_page else _stopping_at_the_page(monkeypatch):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == (not on_page)
+    slot = _slot(presentation)
+    if passed:
+        _latest(store, _OTHER)
+        _pass(presentation, store, copies, slot, _OTHER)
+    _take_down(store, _INPUT, blocked=False)
+    if card_revision == 2:
+        _card_revision(presentation, 2, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", revision=2, card_revision=card_revision, **shared)
+
+    def states_differently(*_, **__):
+        return frozenset({"warnings_differ"})
+
+    [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
+    assert (outcome.result, outcome.code) == ("mapped", None)
+    # A card is compared that the slot has not shown, or that no run compared on this version
+    # before the page was stored.
+    compared = card_revision == 2 or (passed and not on_page)
+    assert outcome.stated == (("warnings_differ",) if compared else ())
+    assert _page_items(presentation, "liveOneA") == [slot]
+    component = writer_fixtures._component(presentation, slot)
+    assert (component["drawn_on"], component["withdrawn_at"]) == (_OTHER, None)
+    assert _subscriptions(store) == {slot: _OTHER}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("on_page", [False, True])
+def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stays_where_it_moves(
+    presentation, store, copies, monkeypatch, on_page
+):
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+    with nullcontext() if on_page else _stopping_at_the_page(monkeypatch):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == (not on_page)
+    slot = _slot(presentation)
+    _latest(store, _DERIVED)
+    _take_down(store, _OTHER, blocked=True)
+    _share(presentation, "liveOneA", revision=2, version=_OTHER)
+
+    def differs(_record, *, frame, version, **_):
+        assert (frame.content_version, version.version_id) == (_DERIVED, _DERIVED)
+        raise mapping.MappingDeferred("values_differ", "the drawings differ")
+
+    waits = ("deferred", "version_withdrawn")
+    assert _outcome(presentation, store, copies, dry_run=True) == waits
+    assert _outcome(presentation, store, copies) == waits
+    current = writer_fixtures._component(presentation, slot)
+    assert current["withdrawn_at"] is None
+    assert _subscriptions(store) == {slot: _OTHER}
+
+    # The pass moves the slot, and v1 cannot refresh its own card while the dataset is blocked.
+    _pass(presentation, store, copies, slot, _DERIVED)
+    assert _subscriptions(store) == {slot: _DERIVED}
+    differ = ("deferred", "values_differ")
+    assert _outcome(presentation, store, copies, dry_run=True, check=differs) == differ
+    mapped = ("mapped", None)
+    assert _outcome(presentation, store, copies, dry_run=True) == mapped
+    assert _outcome(presentation, store, copies) == mapped
+    component = writer_fixtures._component(presentation, slot)
+    assert (component["drawn_on"], component["withdrawn_at"]) == (_DERIVED, None)
+    assert _page_items(presentation, "liveOneA") == [slot]
+    assert _subscriptions(store) == {slot: _DERIVED}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_withdrawn_slot_is_replaced_only_until_its_page_is_stored(
+    presentation, store, copies, monkeypatch
+):
+    """The slot had moved to a version that a takedown withdrew, so its replacement draws the
+    version that the slot was made on."""
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live", owner=None)
+    with _stopping_at_the_page(monkeypatch):
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+
+    def withdraw_slot():
+        slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+        assert slot
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=slot,
+            cause=f"takedown:{_OTHER}",
+            by="operator",
+        )
+        return slot
+
+    stopped = withdraw_slot()
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    replacement = withdraw_slot()
+    assert replacement != stopped
+    assert writer_fixtures._component(presentation, replacement)["drawn_on"] == _DERIVED
+
+    # The page shows the replacement, so a later run on the same revision leaves it closed.
+    assert mapping.reconcile_owners(presentation, {"liveOneA": "account"}) == 1
+    assert _map(presentation, store, copies, after="cmp_z").deferred == 0
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT comp_id FROM presentation.v2_component_map WHERE old_id = 'liveOneA:1'"
+        ) == {"comp_id": replacement}
 
 
 @pytest.mark.live
@@ -1816,21 +2336,7 @@ def test_a_pending_slot_write_of_a_stopped_run_is_not_stored_for_a_later_drawing
 ):
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
-    commit_batch = write_module._commit_batch
-
-    def stop_before_the_slot(presentation, batch_id, *args):
-        with presentation.transaction() as tx:
-            row = tx.fetch_one(
-                "SELECT request->'legacy'->>'kind' AS kind FROM presentation.component_write "
-                "WHERE batch_id = %s",
-                (batch_id,),
-            )
-        if row["kind"] == "slot":
-            raise RuntimeError("the run stopped before the slot")
-        return commit_batch(presentation, batch_id, *args)
-
-    with monkeypatch.context() as patched:
-        patched.setattr(write_module, "_commit_batch", stop_before_the_slot)
+    with _stopping_inside_the_write(monkeypatch, "slot"):
         assert _map(presentation, store, copies, after="cmp_z").deferred == 1
     with presentation.transaction() as tx:
         left = tx.fetch_all(
@@ -1846,6 +2352,41 @@ def test_a_pending_slot_write_of_a_stopped_run_is_not_stored_for_a_later_drawing
             "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.kind = 'slot'"
         )
     assert row == {"drawn_on": _DERIVED}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("moved_on", [True, False])
+def test_settling_a_stopped_slot_write_closes_the_slot_only_while_it_draws_that_version(
+    presentation, store, copies, monkeypatch, moved_on
+):
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+
+    close_batch = write_module._close_batch
+
+    def stop(presentation, datasets, intents, **options):
+        if intents[0].edit.legacy.kind == "slot":
+            raise RuntimeError("the run stopped before the slot's write was settled")
+        return close_batch(presentation, datasets, intents, **options)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(write_module, "_close_batch", stop)
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    slot = _slot(presentation)
+    _take_down(store, _OTHER, blocked=False)
+    if moved_on:
+        _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
+        assert _outcome(presentation, store, copies) == ("mapped", None)
+        assert _page_items(presentation, "liveOneA") == [slot]
+
+    recovered = recover_component_writes(presentation=presentation, datasets=store)
+    assert (recovered.settled, recovered.failed) == (1, 0)
+    component = writer_fixtures._component(presentation, slot)
+    assert component["drawn_on"] == (_DERIVED if moved_on else _OTHER)
+    assert (component["withdrawn_at"] is None) == moved_on
+    assert _subscriptions(store) == ({slot: _DERIVED} if moved_on else {})
 
 
 @pytest.mark.live
@@ -1977,7 +2518,7 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     result = _map(presentation, store, copies, after="liveOneA")
-    assert [o.code for o in result.outcomes] == ["frame_unmapped"] * 2
+    assert [o.code for o in result.outcomes] == ["version_withdrawn", "frame_unmapped"]
 
 
 @pytest.mark.live

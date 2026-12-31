@@ -225,17 +225,26 @@ class CoverageSummary:
             role: _role_parties(table, column, starts) for role, column in _ROLE_COLUMNS.items()
         }
 
-    def variable(self, variable: str) -> VariableSummary | None:
-        """`variable`'s facets, or `None` when the build has no row of it."""
+    def _blocks(self, variable: str) -> range:
+        """The positions of `variable`'s facets, none when the build has no row of it."""
         code = self._variable_codes.get(variable)
         if code is None:
-            return None
+            return range(0)
         needle = self._block_variables.dtype.type(code)
         start = int(np.searchsorted(self._block_variables, needle, side="left"))
-        stop = int(np.searchsorted(self._block_variables, needle, side="right"))
-        if start == stop:
+        return range(start, int(np.searchsorted(self._block_variables, needle, side="right")))
+
+    def facet_ids(self, variable: str) -> tuple[str, ...]:
+        """The ids of `variable`'s facets, without decoding their parties."""
+        return tuple(
+            self._facet_names[int(self._block_facets[block])] for block in self._blocks(variable)
+        )
+
+    def variable(self, variable: str) -> VariableSummary | None:
+        """`variable`'s facets, or `None` when the build has no row of it."""
+        facets = [self._facet(block) for block in self._blocks(variable)]
+        if not facets:
             return None
-        facets = [self._facet(block) for block in range(start, stop)]
         return VariableSummary(
             variable=variable, facets=tuple(sorted(facets, key=lambda f: f.facet_id))
         )

@@ -19,6 +19,7 @@ from dfo_apis.datasets.serving.builds import component_retention, keeping, perma
 from dfo_apis.datasets.serving.builds.component_retention import Write
 from dfo_apis.stores.database import takedown_causes
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
@@ -474,6 +475,17 @@ def test_refund_uses_the_reservation_day_and_leaves_other_callers_alone(store, c
             {"caller_key": "ip", "count": 0},
             {"caller_key": "ip", "count": 3},
         ]
+
+
+def test_a_deleted_accounts_counts_and_charges_go_with_those_of_its_keys(store, copies):
+    keyed = keyed_count_key("account")
+    counts = (("account", "component", 5), (keyed, "component", 9), ("other", "component", 5))
+    component_retention.reserve(store, copies, write=replace(_WRITE, keep=False, counts=counts))
+    component_retention.forget_caller(store, "account")
+    assert _counts(store) == {("other", "component"): 1}
+    with store.transaction() as tx:
+        (row,) = tx.fetch_all("SELECT counts FROM datasets.component_settlement")
+    assert set(row["counts"]) == {"other"}
 
 
 def test_takedown_after_reserve_keeps_count_but_refuses_citation(store, copies):

@@ -1,8 +1,9 @@
 """`GET /v/{cv}` and `GET /v/{cv}/data`, the citation link of a v2 version.
 
 - `GET /v/{cv}` answers a request whose `Accept` prefers `text/html` (`prefers_html`) with the
-  version's landing page (`landing_page`), and any other request `303` to the version under
-  its dataset (`/v2/datasets/{id}/versions/{cv}`).
+  version's landing page (`landing_page`), which for an expired version gives the expiry date and
+  the request that rebuilds it in place of its links, and any other request `303` to the version
+  under its dataset (`/v2/datasets/{id}/versions/{cv}`).
 - `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
 
 A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
@@ -16,7 +17,9 @@ request_invalid` naming the parameter. Neither route reads `If-None-Match` or se
 from __future__ import annotations
 
 import html
+import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -31,6 +34,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_apis.v2.versions import (
     data_href,
+    rebuild_request,
     version_href,
     version_unknown,
     wire_time,
@@ -69,9 +73,18 @@ def prefers_html(accept: str | None) -> bool:
     return best_html > 0 and best_html >= best_other
 
 
-def cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime | None]:
-    """The version row of `version_id`, and when its data were
-    built (`v2_versions.data_built_at`).
+@dataclass(frozen=True)
+class CitedVersion:
+    """The version row a citation link names, when its data were built
+    (`v2_versions.data_built_at`), and whether it has expired on the database clock."""
+
+    version: Version
+    data_built_at: datetime | None
+    expired: bool
+
+
+def cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
+    """The version of `version_id`, expired or not.
 
     Raises:
         ProblemError: `410` for a withdrawn or replaced version, `404 version_unknown` for
@@ -85,7 +98,7 @@ def cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime
         raise
 
 
-def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetime | None]:
+def _cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
     if not _VERSION_ID.fullmatch(version_id):
         raise ProblemError("not_found", detail=f"No version {version_id}.")
     with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -95,14 +108,21 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetim
         version = v2_versions.get_version(tx, version_id)
         if version is None:
             raise version_unknown(version_id)
-        return version, v2_versions.data_built_at(tx, version)
+        return CitedVersion(
+            version=version,
+            data_built_at=v2_versions.data_built_at(tx, version),
+            expired=version.expires_at is not None
+            and version.expires_at <= v2_versions.database_now(tx),
+        )
 
 
-def landing_page(version: Version, *, data_built_at: datetime | None, site: str) -> str:
-    """The HTML landing page of `version`: its title, sentence, dataset, build time, for a
-    calculation when its data were built (`v2_versions.data_built_at`) where that is known, what a
-    reader of its figures should know (`reader_warnings`), citation link with the date until which
-    the version is kept, and the links of its CSV and Parquet files."""
+def landing_page(cited: CitedVersion, *, site: str) -> str:
+    """The HTML landing page of the version `cited`: its title, sentence, dataset, build time, for
+    a calculation when its data were built where that is known, what a reader of its figures should
+    know (`reader_warnings`), citation link, the date until which it is kept and the links of its
+    facts and its CSV and Parquet files. An expired version's page has the date it expired and the
+    request that rebuilds it instead of those links, which answer `410`."""
+    version, data_built_at = cited.version, cited.data_built_at
     title = v2_versions.version_title(version.facts) or version.version_id
     sentence = version.facts.get("sentence")
     says = f"<p>{html.escape(str(sentence))}</p>" if sentence and sentence != title else ""
@@ -110,21 +130,32 @@ def landing_page(version: Version, *, data_built_at: datetime | None, site: str)
         f"<li>{html.escape(str(warning['detail']))}</li>"
         for warning in reader_warnings(version.facts)
     )
-    kept = (
-        f"<p>This version is kept until {wire_time(version.expires_at)}, unless saved work uses it. "
-        "Download the files to keep the figures for longer.</p>"
-        if version.expires_at is not None
-        else ""
-    )
     link = cite_as(version.version_id, site=site)
     data_of = (
         f" from data of {wire_time(data_built_at)}" if version.inputs and data_built_at else ""
     )
-    files = "".join(
-        f'<li><a href="{html.escape(data_href(version.dataset_id, version.version_id, name))}">'
-        f"{name.upper()}</a></li>"
-        for name in ("csv", "parquet")
-    )
+    if cited.expired and version.expires_at is not None:
+        rebuild = rebuild_request(version.dataset_id, version.version_id)
+        access = (
+            f"<p>This version expired on {wire_time(version.expires_at)}, so its facts and files "
+            "can no longer be read. To build it again, send "
+            f"<code>{rebuild['method']} {html.escape(site.rstrip('/') + rebuild['href'])}</code> "
+            f"with the JSON body <code>{html.escape(json.dumps(rebuild['body']))}</code>.</p>"
+        )
+    else:
+        files = "".join(
+            f'<li><a href="{html.escape(data_href(version.dataset_id, version.version_id, name))}">'
+            f"{name.upper()}</a></li>"
+            for name in ("csv", "parquet")
+        )
+        kept = (
+            f"<p>This version is kept until {wire_time(version.expires_at)}, unless saved work uses it. "
+            "Download the files to keep the figures for longer.</p>"
+            if version.expires_at is not None
+            else ""
+        )
+        facts = html.escape(version_href(version.dataset_id, version.version_id))
+        access = f'{kept}<p><a href="{facts}">Version facts</a></p><ul>{files}</ul>'
     return (
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
@@ -133,10 +164,8 @@ def landing_page(version: Version, *, data_built_at: datetime | None, site: str)
         f"<p>Version {html.escape(version.version_id)} of dataset "
         f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}{data_of}.</p>"
         f"{f'<h2>About these figures</h2><ul>{notes}</ul>' if notes else ''}"
-        f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>{kept}'
-        f'<p><a href="{html.escape(version_href(version.dataset_id, version.version_id))}">'
-        "Version facts</a></p>"
-        f"<ul>{files}</ul></body></html>\n"
+        f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>'
+        f"{access}</body></html>\n"
     )
 
 
@@ -151,25 +180,25 @@ def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
 
     @router.get(CITE_PREFIX + "/{version_id}")
     @page_handler
-    def cited(version_id: str, request: Request) -> Response:
-        version, data_built_at = cited_version(cell, version_id)
+    def cited_page(version_id: str, request: Request) -> Response:
+        cited = cited_version(cell, version_id)
         if prefers_html(request.headers.get("accept")):
             return Response(
-                landing_page(version, data_built_at=data_built_at, site=site),
+                landing_page(cited, site=site),
                 media_type="text/html",
                 headers=_headers(),
             )
-        location = version_href(version.dataset_id, version.version_id)
+        location = version_href(cited.version.dataset_id, cited.version.version_id)
         return Response(status_code=303, headers=_headers(Location=location))
 
     @router.get(CITE_PREFIX + "/{version_id}/data")
     @page_handler
     def cited_data(version_id: str, format: Annotated[CitedFormat, Query()] = "csv") -> Response:
-        version, _ = cited_version(cell, version_id)
+        version = cited_version(cell, version_id).version
         location = data_href(version.dataset_id, version.version_id, format)
         return Response(status_code=303, headers=_headers(Location=location))
 
     return router
 
 
-__all__ = ["citation_router", "cited_version", "landing_page", "prefers_html"]
+__all__ = ["CitedVersion", "citation_router", "cited_version", "landing_page", "prefers_html"]
