@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from dfo_apis.contract import openapi_bytes
 from dfo_apis.datasets.admission.principals import Principals
@@ -103,6 +105,53 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
     assert document["deprecations"] == []
     assert schema_errors("ServiceDocument", document) == []
+
+
+def test_the_service_document_lists_the_operations_under_notice_with_an_end_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notice = {"deprecated_at": "2027-01-10T00:00:00Z", "sunset_at": "2027-02-09T00:00:00Z"}
+    monkeypatch.setenv(
+        "V1_ROUTE_NOTICES",
+        json.dumps({"share-writes": notice, "graph": {"deprecated_at": notice["deprecated_at"]}}),
+    )
+
+    document = _client().get("/v2").json()
+
+    entries = {(entry["method"], entry["href"]): entry for entry in document["deprecations"]}
+    shares = "/api/v1/presentation/shares"
+    assert entries.keys() == {
+        ("GET", "/api/v1/presentation/share-sample"),
+        ("POST", shares),
+        ("PUT", f"{shares}/{{id}}"),
+        ("DELETE", f"{shares}/{{id}}"),
+        ("PUT", f"{shares}/{{id}}/import"),
+        ("POST", f"{shares}/{{id}}/snapshot"),
+    }
+    assert entries["DELETE", f"{shares}/{{id}}"] == {
+        "href": f"{shares}/{{id}}",
+        "method": "DELETE",
+        **notice,
+        "replacement": "/v2/components/{id}",
+    }
+    assert "replacement" not in entries["POST", shares]
+    assert schema_errors("ServiceDocument", document) == []
+
+
+@pytest.mark.parametrize(
+    "notices",
+    [
+        {"shares": {"deprecated_at": "2027-01-10T00:00:00Z"}},
+        {"graph": {"deprecated_at": "2027-01-10T00:00:00Z", "sunset_at": "2027-01-09T00:00:00Z"}},
+        {"graph": {"deprecated_at": "2027-01-10T00:00:00"}},
+    ],
+)
+def test_a_deployment_refuses_a_notice_it_cannot_announce(
+    monkeypatch: pytest.MonkeyPatch, notices: dict[str, dict[str, str]]
+) -> None:
+    monkeypatch.setenv("V1_ROUTE_NOTICES", json.dumps(notices))
+    with pytest.raises(ValidationError):
+        _client()
 
 
 def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
