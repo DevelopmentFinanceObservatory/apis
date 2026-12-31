@@ -59,6 +59,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import (
     answer_headline,
+    bound_facet_ids,
     counted_rows,
     coverage_exclusions,
     held_rows,
@@ -444,9 +445,13 @@ def composite_recent_parties(
     """`Headline.recent_parties` of `composite` (`CompositeMint.recent_parties`), each year
     stated as a table's is (`coverage.stated_parties`). A component reads every member under
     every facet of the provenances it pins, so no party is left uncounted. None where the
-    rows the conversion keeps are not known (`_composite_settled`)."""
+    rows the conversion keeps are not known (`_composite_settled`), and where the identity
+    binds a unit or method (`bound_facet_ids`), which the components' counts do not read."""
     if (
-        not _composite_settled(composite.counted_beside, conversion=conversion, catalogue=catalogue)
+        bound_facet_ids(composite.identity.facets, composite.facts.coverage.index) is not None
+        or not _composite_settled(
+            composite.counted_beside, conversion=conversion, catalogue=catalogue
+        )
         or (counted := composite.recent_parties()) is None
     ):
         return None

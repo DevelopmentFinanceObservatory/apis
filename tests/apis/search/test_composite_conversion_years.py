@@ -16,7 +16,11 @@ import pytest
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+)
 from dfo_apis.search.retrieval.download import (
     composite_facts,
     composite_recent_parties,
@@ -228,6 +232,16 @@ def test_a_composite_with_a_component_of_unknown_members_counts_no_year_beside_i
     known, *rest = mint.counted_beside
     monkeypatch.setitem(mint.__dict__, "counted_beside", [replace(known, members=None), *rest])
     assert _beside(mint) is None
+
+
+@pytest.mark.parametrize("axis", ["unit", "measurementMethod"])
+def test_a_composite_of_a_named_unit_or_method_counts_no_year_beside_its_own(axis):
+    """The components' counts read every unit and method."""
+    mint = _held_from(2015, window=(2024, 2024))
+    facets = {**(mint.identity.facets or {}), axis: IdentityBindingValue(ref="named")}
+    named = replace(mint, identity=mint.identity.model_copy(update={"facets": facets}))
+    assert _beside(mint) is not None
+    assert _beside(named) is None
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():
