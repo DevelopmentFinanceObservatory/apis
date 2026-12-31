@@ -13,6 +13,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from dfo_frame_grammar import mint_content_version
@@ -350,13 +351,18 @@ def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, bin
 
 @pytest.fixture
 def lift(monkeypatch, store):
-    """`admin lift-block` through the CLI, over `store`: its exit status and its line."""
+    """`admin lift-block` through the CLI, over `store`: its exit status and its line. An `--apply`
+    without `--frees` approves what a dry run lists now."""
     lines: list[dict[str, object]] = []
     monkeypatch.setattr(takedown_command, "shared_pool", lambda: None)
     monkeypatch.setattr(takedown_command, "close_shared_pool", lambda: None)
     monkeypatch.setattr(takedown_command, "LiveDatasetStore", lambda connections: store)
 
     def run(dataset: str, *flags: str) -> tuple[int, dict[str, object]]:
+        if "--apply" in flags and not any(each.startswith("--frees") for each in flags):
+            planned = run(dataset, *(each for each in flags if each != "--apply"))[1]
+            if code := cast("dict[str, str | None]", planned.get("approvals", {})).get("frees"):
+                flags = (*flags, f"--frees={code}")
         lines.clear()
         # Set on each call, since the `command` fixture sets it too.
         monkeypatch.setattr(

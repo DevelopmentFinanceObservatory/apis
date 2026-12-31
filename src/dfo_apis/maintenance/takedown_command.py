@@ -25,6 +25,7 @@ from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.takedown import (
     TAKEDOWN_TIME_LIMIT,
     FiguresWithheld,
+    LiftedBlock,
     NotBlocked,
     NotClosed,
     Takedown,
@@ -44,10 +45,13 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.datasets.versions.storage.matching_versions import (
+    SEARCH_TIME_LIMIT,
+    Answer,
     Matches,
+    SearchCutShort,
     find_matches,
-    row_of,
-    unmatched,
+    replacement_rows,
+    rows_checked,
 )
 from dfo_apis.datasets.versions.storage.withheld_inputs import BaseVersion, bases_under
 from dfo_apis.maintenance.edge import (
@@ -90,13 +94,12 @@ from dfo_apis.stores.database import (
     ops_proofs,
     takedown_causes,
     v2_versions,
-    withheld_rows,
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
-from dfo_apis.stores.database.takedown_causes import pair_name
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.takedown_causes import Cause, pair_name
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.binding.release import bound_release
@@ -274,42 +277,32 @@ def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
     }
 
 
-def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, dict[str, object]]:
-    """The named rows that no build may read once the blocks `lifted` have ended, by the version
-    they are named for: its `rows`, and `blocked`, the datasets whose block for that version
-    stands."""
-    left: dict[str, dict[str, object]] = {}
-    ended = {(each.dataset_id, each.version_id) for each in lifted}
-    for version in sorted({each.version_id for each in lifted}):
-        if not (rows := withheld_rows.of_version(tx, version)):
-            continue
-        standing = tx.fetch_all(
-            "SELECT dataset_id FROM datasets.dataset_block "
-            "WHERE version_id = %s AND lifted_at IS NULL ORDER BY dataset_id",
-            (version,),
-        )
-        blocked = [
-            each["dataset_id"] for each in standing if (each["dataset_id"], version) not in ended
-        ]
-        if blocked:
-            left[version] = {"rows": stated_rows(rows), "blocked": blocked}
-    return left
-
-
 def lift_block_command(
-    *, dataset: str, reason: str, by: str, apply: bool = False, reissue: Sequence[str] = ()
+    *,
+    dataset: str,
+    reason: str,
+    by: str,
+    apply: bool = False,
+    reissue: Sequence[str] = (),
+    frees: str | None = None,
 ) -> int:
     """Lift the block of `dataset` and those its takedowns put on datasets derived from it
     (`takedown.lift_block`). Writes one `datasets_block_lifted` line, or without `apply`
     `datasets_block_lift_planned` and nothing to the store: each block with its version, who set
     it and when, and `next_build`, what the served release says of a build now
     (`takedown.NextBuild`). `still_refused_by` names a block on a dataset it is derived from.
-    `freed` lists the ids that a build may issue again, those `reissue` names among them, and
+    A lift frees every version that the takedown closed for its rows, but for those with the same
+    rows, so `apply` needs `frees`, the code of all that is in `freed`, `issued_again` and
+    `rows_allowed` (`_frees`). The dry run has it in `command`. When the lift would free something
+    else, it writes nothing, names all of it on its `datasets_maintenance_failed` line and exits 1.
+    `freed` lists the ids that a build may issue again, those `reissue` names among them,
+    `closed_for` why each of them was closed until this lift, and
     `issued_again` the v1 versions of `reissue` that are served again, and
     `stays_closed` each other id the dataset's takedowns closed, with the versions that keep it
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
-    whose block refuses it. `rows_still_withheld` has the source rows withdrawn with a
-    version of these blocks and that another block of it keeps in force (`rows_left`).
+    whose block refuses it. `rows_allowed` has the source rows, those refused in advance among them,
+    that builds may read again. `rows_still_withheld` has the source rows withdrawn with a
+    version of these blocks and that another block of it keeps in force.
     `figures_withheld_by` names every dataset of the same content that keeps
     Search from showing the numbers, listed by the operator or not, with what each waits for
     (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
@@ -329,6 +322,23 @@ def lift_block_command(
         serving = ServingRelease.of(release)
     except Exception as exc:
         fields["release_unread"] = failure_text(exc)
+
+    def command(lifted: LiftedBlock) -> str:
+        return command_line(
+            "admin",
+            "lift-block",
+            dataset,
+            reason=reason,
+            by=by,
+            reissue=list(reissue),
+            frees=_frees(lifted),
+            apply=True,
+        )
+
+    def confirm(lifted: LiftedBlock) -> None:
+        if apply and _frees(lifted) != frees:
+            raise _FreesOthers(lifted)
+
     store = LiveDatasetStore(connections=shared_pool())
     try:
         with contextlib.nullcontext() if release is None else bound_release(release):
@@ -340,12 +350,13 @@ def lift_block_command(
                 serving=serving,
                 apply=apply,
                 reissue=reissue,
+                confirm=confirm,
             )
-        with store.transaction() as tx:
-            rows = rows_left(tx, (*lifted.blocks, *lifted.derived))
-    except (NotBlocked, NotClosed) as exc:
+    except (NotBlocked, NotClosed, _FreesOthers) as exc:
         if isinstance(exc, NotBlocked):
             fields |= _figures_fields(exc.figures)
+        elif isinstance(exc, _FreesOthers):
+            fields |= _freed_fields(exc.lifted) | {"command": command(exc.lifted)}
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
@@ -368,6 +379,11 @@ def lift_block_command(
         }
 
     refused = lifted.still_refused_by
+    left = {
+        version: {"rows": stated_rows(its.rows), "blocked": its.blocked}
+        for version, its in lifted.rows.items()
+        if its.blocked
+    }
     made_again = {
         each for each, how in lifted.next_build.items() if how == "same_withdrawn_version"
     }
@@ -377,7 +393,7 @@ def lift_block_command(
         if refused is not None
         or lifted.blocked_by
         or lifted.unfinished_searches
-        or rows
+        or left
         or made_again - set(lifted.freed)
         else "INFO",
         dataset=dataset,
@@ -388,10 +404,10 @@ def lift_block_command(
         ],
         derived_blocks=[described(block) for block in lifted.derived],
         still_refused_by=None if refused is None else described(refused),
-        freed=lifted.freed,
-        issued_again=lifted.issued_again,
+        **_freed_fields(lifted),
+        **({} if apply else {"command": command(lifted)}),
         blocked_by=lifted.blocked_by,
-        rows_still_withheld=rows,
+        rows_still_withheld=left,
         search_unfinished=list(lifted.unfinished_searches),
         **(
             {
@@ -404,10 +420,7 @@ def lift_block_command(
             else {}
         ),
         **_figures_fields(lifted.figures),
-        stays_closed={
-            each: [f"{cause.why}: {cause.root}" for cause in causes]
-            for each, causes in lifted.stays_closed.items()
-        },
+        stays_closed=_said_of_causes(lifted.stays_closed),
         withdrawals="kept: a freed id answers `410` until a build issues it again. Cards in shares "
         "show it again then, and `take-down-share` removes one for good. Charts stay withdrawn when "
         "the takedown withdrew them, which it does with DFO_TAKEDOWN_COMPONENTS on. To free an id "
@@ -416,6 +429,49 @@ def lift_block_command(
         **fields,
     )
     return 0
+
+
+class _FreesOthers(ValueError):
+    """The operator did not approve what `lifted` frees, so the lift wrote nothing."""
+
+    def __init__(self, lifted: LiftedBlock) -> None:
+        super().__init__(
+            "nothing was written: this lift frees other versions or rows than --frees approves. "
+            "Read `freed`, `issued_again` and `rows_allowed`, since the next build that finds the "
+            "same rows makes each of `freed` public again, `issued_again` is public at once, and "
+            "any build may read `rows_allowed`. If the source is right for all of them, run `command`"
+        )
+        self.lifted = lifted
+
+
+def _frees(lifted: LiftedBlock) -> str | None:
+    """The code of the versions and the source rows that `lifted` lets be public again, `None` when
+    there are none."""
+    names = [*lifted.freed, *lifted.issued_again]
+    for version, rows in _rows_allowed(lifted).items():
+        names += [f"{version} {_rows_option(each)}" for each in rows]
+    return approval_of(names) if names else None
+
+
+def _rows_allowed(lifted: LiftedBlock) -> dict[str, Set[WithheldRows]]:
+    """The named rows that builds may read again after `lifted`, by the version they are named for."""
+    return {version: its.rows for version, its in lifted.rows.items() if not its.blocked}
+
+
+def _freed_fields(lifted: LiftedBlock) -> dict[str, object]:
+    return {
+        "freed": lifted.freed,
+        "issued_again": lifted.issued_again,
+        "closed_for": _said_of_causes(lifted.closed_for),
+        "rows_allowed": {
+            version: stated_rows(rows) for version, rows in _rows_allowed(lifted).items()
+        },
+        "approvals": {"frees": _frees(lifted)},
+    }
+
+
+def _said_of_causes(causes: Mapping[str, Sequence[Cause]]) -> dict[str, list[str]]:
+    return {name: [f"{each.why}: {each.root}" for each in its] for name, its in causes.items()}
 
 
 def _takedown_impact(
@@ -506,13 +562,18 @@ def _inputs_fields(found: ops_proofs.ComputedFrom | None) -> dict[str, object]:
 class _Run:
     """What an operator gave a takedown of `version`. `matches` approves the versions the search may
     close (`approval_of`), `on_unread` says what to do with those whose rows cannot be compared, and
-    `accept_public` approves the list of those that stay public for the replacement."""
+    `accept_public` approves the list of those that stay public for the replacement.
+    `accept_unchecked` approves `rows_not_checked`, the rows whose places and periods could not be
+    compared with the version, those of `rows_in_advance` that it does not have among them.
+    `accept_replacement` approves a replacement whose values could not be compared. `time_limit`
+    bounds each transaction that withdraws, and `search_time_limit` the search, in seconds."""
 
     version: str
     reason: str
     by: str
     image: _RunImage
     rows: Sequence[WithheldRows]
+    rows_in_advance: Sequence[WithheldRows]
     replaced_by: str | None
     source_corrected: bool
     again: bool
@@ -520,8 +581,12 @@ class _Run:
     matches: str | None
     on_unread: OnUnread | None
     accept_public: str | None
+    accept_unchecked: str | None
+    accept_replacement: str | None
     time_limit: int
+    search_time_limit: int
     index: CodeIndex | None
+    rows_not_checked: Collection[WithheldRows] = ()
     components_on: bool = False
     edge: EdgePurge | None = None
 
@@ -529,12 +594,18 @@ class _Run:
     def limit(self) -> timedelta:
         return timedelta(seconds=self.time_limit)
 
+    @property
+    def every_row(self) -> list[WithheldRows]:
+        """The rows the run puts in force."""
+        return [*self.rows, *self.rows_in_advance]
+
     def command(self, version: str | None = None, **changed: Option) -> str:
         """This command, but for the options `changed`, or the same of another `version`."""
         given: dict[str, Option] = {
             "reason": self.reason,
             "by": self.by,
             "rows": [_rows_option(each) for each in self.rows],
+            "rows_in_advance": [_rows_option(each) for each in self.rows_in_advance],
             "replaced_by": self.replaced_by if version is None else None,
             "source_corrected": self.source_corrected,
             "again": self.again and version is None,
@@ -542,9 +613,14 @@ class _Run:
             "matches": self.matches if version is None else None,
             "unread": None if self.on_unread is None or version else str(self.on_unread),
             "accept_public": self.accept_public if version is None else None,
+            "accept_unchecked": self.accept_unchecked if version is None else None,
+            "accept_replacement": self.accept_replacement if version is None else None,
             "time_limit": None
             if self.time_limit == TAKEDOWN_TIME_LIMIT.total_seconds()
             else self.time_limit,
+            "search_time_limit": None
+            if self.search_time_limit == SEARCH_TIME_LIMIT.total_seconds()
+            else self.search_time_limit,
             **self.image.options,
         }
         return command_line("admin", "takedown", version or self.version, **{**given, **changed})
@@ -558,6 +634,7 @@ def takedown_command(
     by: str,
     serving: str,
     rows: Sequence[WithheldRows] = (),
+    rows_in_advance: Sequence[WithheldRows] = (),
     accept_other_image: bool = False,
     dry_run: bool = False,
     source_corrected: bool = False,
@@ -566,19 +643,27 @@ def takedown_command(
     matches: str | None = None,
     unread: OnUnread | None = None,
     accept_public: str | None = None,
+    accept_unchecked: str | None = None,
+    accept_replacement: str | None = None,
     time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
+    search_time_limit: int = int(SEARCH_TIME_LIMIT.total_seconds()),
 ) -> int:
     """Withdraw `version`, a `cv_` or a v1 `DATASET@VERSION`, with all that is made from it, put the
     source `rows` behind its numbers in force, and withdraw every stored version that has one
     (`takedown.take_down`, `matching_versions.find_matches`, `takedown.withdraw_matches`).
 
     The first run for a version needs `rows`, and is refused when one of them matches no row of the
-    version, as a mistyped id does. A repeat can leave them out, and gives others by naming them. The
+    version, as a mistyped id does. Where the rows of the version cannot be read, nothing tells whether
+    a place or a period is mistyped, so the run is refused until `accept_unchecked` is the code of
+    those rows. `rows_in_advance` are wrong rows that the version need not have, put in force with
+    the others so that no build can publish them. One that it does not have needs that approval too.
+    A repeat can leave the rows out, and gives others by naming them. The
     search names each version it found on a `datasets_takedown_match` line, and each it could not
     compare on a `datasets_takedown_unread` one. It closes those it found when `matches` is the code of
     their list (`approval_of`), and those it could not compare when `unread` says so of theirs.
 
-    A replacement that has one of the rows itself is refused. A match, or a version that could not be
+    A replacement with one of the rows is refused when it has the same value as the version. When the
+    values cannot be compared, `accept_replacement` has to be the code in the refusal. A match, or a version that could not be
     compared, stays public when the replacement is made from it or is it, with all that is made from
     it. The run is unfinished until `accept_public` is the code of that list,
     `left_public_for_replacement`.
@@ -607,6 +692,7 @@ def takedown_command(
         by=by,
         image=image,
         rows=rows,
+        rows_in_advance=rows_in_advance,
         replaced_by=replaced_by,
         source_corrected=source_corrected,
         again=again,
@@ -614,7 +700,10 @@ def takedown_command(
         matches=matches,
         on_unread=unread,
         accept_public=accept_public,
+        accept_unchecked=accept_unchecked,
+        accept_replacement=accept_replacement,
         time_limit=time_limit,
+        search_time_limit=search_time_limit,
         index=None if release is None else release.views.code_index,
     )
     try:
@@ -641,6 +730,15 @@ def takedown_command(
     except TakedownLockTimeout as exc:
         emit_lock_timeout(exc, task="takedown", version=version)
         return 1
+    except _NeedsApproval as exc:
+        return _refuse(
+            version,
+            failure_text(exc),
+            approvals={exc.of: exc.approval},
+            command=run.command(**{f"accept_{exc.of}": exc.approval}, dry_run=dry_run),
+        )
+    except SearchCutShort as exc:
+        return _refuse(version, f"{failure_text(exc)}: {_SEARCH_LONGER}")
     except TakedownRefused as exc:
         return _refuse(version, failure_text(exc))
     finally:
@@ -681,18 +779,38 @@ def _refuse_analysis(store: DatasetStore, run: _Run) -> int:
     )
 
 
+class _NeedsApproval(TakedownRefused):
+    """Something could not be compared, and the run does not accept that. `approval` is the code that
+    does, for the option `--accept-` with the name `of`."""
+
+    def __init__(
+        self, message: str, *, of: Literal["unchecked", "replacement"], approval: str
+    ) -> None:
+        super().__init__(message)
+        self.of, self.approval = of, approval
+
+
+_SEARCH_LONGER = (
+    "repeat the command, and if the search passes its time limit again, give it a "
+    "--search-time-limit of more seconds"
+)
+
 _ROWS_EXAMPLE = "--rows, such as --rows='variable=ID;nodes=ID+ID;periods=2019..2020;source=ID'"
 
 
 def _check_rows(
     store: DatasetStore, artifacts: LiveArtifactStore, run: _Run, plan: Takedown
-) -> None:
-    """Refuse a run whose rows cannot do what the operator means.
+) -> list[WithheldRows]:
+    """Refuse a run whose rows cannot do what the operator means. Return the rows whose places and
+    periods could not be compared with the version, which the run accepts. A row that an earlier run
+    named was checked then, before the files of the version were overwritten.
 
     Raises:
+        _NeedsApproval: Rows of the version cannot be read, or it does not have one of
+            `rows_in_advance`, and the run does not accept that.
         TakedownRefused: The first run for a version has no rows, one of them matches no row of the
-            version, one names a source while the graph release is not read, or no dataset is known
-            to block for them.
+            version, one names a source while the graph release is not read, no dataset is known to
+            block for them, or `rows_in_advance` would be in force without the others or not at all.
     """
     if run.index is None and any(each.source for each in plan.rows):
         raise TakedownRefused(
@@ -700,8 +818,20 @@ def _check_rows(
             f"known ({run.image.release_unread}): repeat the command, or leave the source out"
         )
     version = content_version(run.version)
-    if not plan.searches or not (run.rows or plan.first):
-        return
+    if run.rows_in_advance and run.source_corrected:
+        raise TakedownRefused(
+            "with --source-corrected no row is refused after the run, so --rows-in-advance would do "
+            "nothing: leave one of the two out"
+        )
+    in_advance = {replace(each, version_id=version) for each in run.rows_in_advance}
+    # The search would look for these alone, and end as if no version had the wrong row.
+    if in_advance and not plan.rows - in_advance:
+        raise TakedownRefused(
+            f"--rows-in-advance adds to the wrong rows of the version, so name those too with "
+            f"{_ROWS_EXAMPLE}"
+        )
+    if not plan.searches or not (run.every_row or plan.first):
+        return []
     with store.transaction() as tx:
         bases = bases_under(tx, [version])
         blocked = "@" in run.version or bool(dataset_blocks.v2_pairs(tx, [version]))
@@ -715,39 +845,87 @@ def _check_rows(
             f"no row names the dataset of {run.version}, so no block could keep its rows from "
             "being built again: name another version that shows them"
         )
-    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
-    given = [replace(each, version_id=version) for each in run.rows]
-    if wrong := unmatched(bases, given, reads=reads, index=run.index):
+    answers = rows_checked(store, artifacts, bases, plan.added_rows, index=run.index)
+    unchecked = {row: it.not_checked for row, it in answers.items() if it.not_checked is not None}
+    unchecked |= {
+        row: "it has no such row"
+        for row, it in answers.items()
+        if it == Answer() and row in in_advance
+    }
+    wrong = sorted(
+        _rows_option(row)
+        for row, it in answers.items()
+        if it.matched is None and row not in unchecked
+    )
+    if wrong:
         raise TakedownRefused(
             f"no row of {run.version} is one of "
-            f"{' or '.join(repr(_rows_option(each)) for each in wrong)}, so a value of it is "
-            f"mistyped or belongs to another version. This version has {_said_of_rows(bases)}"
+            f"{' or '.join(map(repr, wrong))}, so a value of it is "
+            f"mistyped or belongs to another version. If no version has the row yet, name it in "
+            f"--rows-in-advance. This version has {_said_of_rows(bases)}"
         )
+    names = sorted(map(_rows_option, unchecked))
+    if names and run.accept_unchecked != (code := approval_of(names)):
+        given = "" if run.accept_unchecked is None else ", and --accept-unchecked approves others"
+        raise _NeedsApproval(
+            f"the places and periods of {' and '.join(map(repr, names))} were not checked{given}, "
+            f"since they could not be compared with a row of {run.version} "
+            f"({', '.join(sorted(set(unchecked.values())))}). "
+            "A mistyped one matches nothing and leaves the wrong figure public: compare each with "
+            f"the wrong figure, then add --accept-unchecked={code}. This version has "
+            f"{_said_of_rows(bases)}",
+            of="unchecked",
+            approval=code,
+        )
+    return list(unchecked)
 
 
 def _check_replacement(
     store: DatasetStore, artifacts: LiveArtifactStore, run: _Run, plan: Takedown
 ) -> None:
-    """Refuse a public replacement that has one of the rows, since readers of the version would be
-    sent to the wrong figure.
+    """Refuse a public replacement that shows the wrong figure, since readers of the version would be
+    sent to it. A corrected version has the same rows with other values. Rows of an earlier run were
+    compared then, before the files of the version were overwritten.
 
     Raises:
-        TakedownRefused: It has one.
+        TakedownRefused: It has a row with the value that the version has.
+        _NeedsApproval: It has a row whose value could not be compared, and the run does not accept that.
     """
-    if run.replaced_by is None or not plan.searches or not plan.rows:
+    rows = plan.rows if run.version in plan.withdrawn else plan.added_rows
+    if run.replaced_by is None or not plan.searches or not rows:
         return
     with store.transaction() as tx:
         if takedown_causes.closed(tx, [run.replaced_by]):
             return
+        version = v2_versions.get_version(tx, run.version)
         better = v2_versions.get_version(tx, run.replaced_by)
-    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
-    if better is None or not (row := row_of(better, plan.rows, reads=reads, index=run.index)):
+    if better is None:
         return
-    raise TakedownRefused(
-        f"the replacement {run.replaced_by} has a row that this takedown withdraws, "
-        f"{_rows_option(row)!r}: take it down first by its name. The first run for "
-        f"{run.version} can name another replacement, and a repeat has to keep its own"
+    # The search names a replacement that could not be read, which then waits for --accept-public.
+    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
+    said = replacement_rows(version, better, rows, reads=reads, index=run.index)
+    another = (
+        f"The first run for {run.version} can name another replacement, and a repeat has to keep "
+        "its own"
     )
+    if said.same is not None:
+        raise TakedownRefused(
+            f"the replacement {run.replaced_by} has a row that this takedown withdraws, with the "
+            f"same value ({said.same}): if that value is wrong, take it down first by its name, and "
+            f"if it is right, name fewer rows. {another}"
+        )
+    code = approval_of([f"{run.replaced_by} {_rows_option(each)}" for each in rows])
+    if said.not_compared is not None and run.accept_replacement != code:
+        given = (
+            "" if run.accept_replacement is None else ", and --accept-replacement approves others"
+        )
+        raise _NeedsApproval(
+            f"the replacement {run.replaced_by} has rows that this takedown withdraws, and their "
+            f"values were not compared ({said.not_compared}){given}: read them, and if they are "
+            f"right, add --accept-replacement={code}. {another}",
+            of="replacement",
+            approval=code,
+        )
 
 
 def _said_of_rows(bases: Iterable[BaseVersion]) -> str:
@@ -766,7 +944,8 @@ class _Search(NamedTuple):
     what it leaves, with the steps for it. `causes` are the v1 pairs revoked before that get this
     takedown's cause too. `left_public` are those that would close the replacement with them, and
     `kept` all that stays public for it: those and what is made from them.
-    `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet."""
+    `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet.
+    `lifted` says that the block of the version is lifted, so that the run closes nothing."""
 
     found: Matches
     closing: Set[VersionReference] = frozenset()
@@ -776,6 +955,7 @@ class _Search(NamedTuple):
     left_public: Set[VersionReference] = frozenset()
     kept: Set[VersionReference] = frozenset()
     closed_unread: Set[tuple[str, str]] = frozenset()
+    lifted: bool = False
 
     @property
     def matches(self) -> Set[VersionReference]:
@@ -790,7 +970,7 @@ class _Search(NamedTuple):
     @property
     def would_close(self) -> Set[VersionReference]:
         """What the run closes once the operator approves what it found."""
-        return self.matches | self.closing
+        return frozenset() if self.lifted else self.matches | self.closing
 
     def fields(self, reached: Set[VersionReference]) -> dict[str, object]:
         """What the line of a run says of its search, `reached` being all that it closes."""
@@ -840,73 +1020,64 @@ def _search(
         shown=shown,
         without=plan.references,
         until=plan.until,
+        time_limit=timedelta(seconds=run.search_time_limit),
     )
+    # After a lift the run closes nothing, and what was revoked before is not public.
+    lifted = not plan.searches
     # A revoked pair is in no public answer. It gets this takedown's cause too, so that no lift of
     # the one that revoked it serves it again.
-    revoked = unrecorded(store, run.version, found.closed | found.closed_unread.keys())
+    revoked = (
+        set[tuple[str, str]]()
+        if lifted
+        else unrecorded(store, run.version, found.closed | found.closed_unread.keys())
+    )
     causes, closed_unread = revoked & found.closed, revoked - found.closed
     left_public = closing_with(store, {*found.found, *found.unread}, run.replaced_by)
     unread = {**found.unread, **{each: found.closed_unread[each] for each in closed_unread}}
-    for reference, rows in found.found.items():
-        emit(
-            "datasets_takedown_match",
-            severity="WARNING",
-            version=run.version,
-            match=_name(reference),
-            rows=stated_rows([rows]),
-            **_replacement_note(run, reference, left_public),
-        )
-    for reference, why in unread.items():
-        emit(
-            "datasets_takedown_unread",
-            severity="WARNING",
-            version=run.version,
-            unread=_name(reference),
-            why=why,
-            **({"revoked": True} if reference in closed_unread else {}),
-            **_replacement_note(run, reference, left_public),
-        )
+    _emit_found(run, found.found, unread, revoked=closed_unread, left_public=left_public)
     closing: set[VersionReference] = set()
-    count = len(found.found)
-    if not plan.searches:
-        if count:
-            not_done.append(
-                NotDone(
-                    f"{count} versions that hold these rows are public, and the block is lifted"
-                )
-            )
-            steps.append(
-                "read the versions on the `datasets_takedown_match` lines, and if their rows are "
-                "wrong, add --again to `command`, which blocks the dataset again"
-            )
-        return _Search(found, closing, not_done, steps, left_public=left_public)
     matches = found.found.keys() - left_public
-    kept = kept_public(store, left_public, closing=matches, closed=plan.references)
+    kept = kept_public(
+        store, left_public, closing=() if lifted else matches, closed=plan.references
+    )
     unread = unread.keys() - left_public
     count, code, unread_code = len(matches), _approval(matches), _approval(unread)
-    if count and run.matches == code:
+    ended = ", and the block is lifted" if lifted else ""
+    if count and run.matches == code and not lifted:
         closing |= matches
     elif count:
-        given = "" if run.matches is None else ", and --matches approves another list"
-        not_done.append(NotDone(f"{count} versions that hold these rows are public{given}"))
+        given = "" if run.matches is None or lifted else ", and --matches approves another list"
+        not_done.append(NotDone(f"{count} versions that hold these rows are public{given}{ended}"))
         steps.append(
-            "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
+            "read the versions on the `datasets_takedown_match` lines, and if their rows are "
+            "wrong, add --again to `command`, which blocks the dataset again"
+            if lifted
+            else "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
             "closes those with no `left_public`. If one is sound, name fewer rows, since its places, periods or source tell "
             "them apart: once a run has put rows in force, add --again to --rows, which replaces them"
         )
-    if unread and run.on_unread is not None and run.on_unread.approval == unread_code:
-        if run.on_unread.action == "withdraw":
-            closing |= found.unread.keys() - left_public
-            causes |= closed_unread
-    elif unread:
-        given = "" if run.on_unread is None else ", and --unread approves another list"
+    asked = run.on_unread
+    action = asked.action if asked is not None and asked.approval == unread_code else None
+    if unread and action == "withdraw" and not lifted:
+        closing |= found.unread.keys() - left_public
+        causes |= closed_unread
+    elif unread and action != "leave":
+        given = (
+            "" if asked is None or action is not None else ", and --unread approves another list"
+        )
         not_done.append(
-            NotDone(f"{len(unread)} versions could not be compared with these rows{given}")
+            NotDone(f"{len(unread)} versions could not be compared with these rows{given}{ended}")
         )
         steps.append(
             "read the versions on the `datasets_takedown_unread` lines, then add "
-            f"--unread=withdraw:{unread_code} to close them all, or --unread=leave:{unread_code} to "
-            "leave them as they are"
+            + (
+                f"--unread=leave:{unread_code} to leave them public. To close them, add --again to "
+                "`command`, which blocks the dataset again, and then the --unread=withdraw that it "
+                "names"
+                if lifted
+                else f"--unread=withdraw:{unread_code} to close them all, or "
+                f"--unread=leave:{unread_code} to leave them as they are"
+            )
         )
     if kept and run.accept_public != (kept_code := _approval(kept)):
         given = "" if run.accept_public is None else ", and --accept-public approves another list"
@@ -931,7 +1102,38 @@ def _search(
         left_public=left_public,
         kept=kept,
         closed_unread=closed_unread,
+        lifted=lifted,
     )
+
+
+def _emit_found(
+    run: _Run,
+    matches: Mapping[VersionReference, WithheldRows],
+    unread: Mapping[VersionReference, str],
+    *,
+    revoked: Set[VersionReference] = frozenset(),
+    left_public: Set[VersionReference] = frozenset(),
+) -> None:
+    """Name each of `matches`, and each version of `unread`, on a line of its own."""
+    for reference, rows in matches.items():
+        emit(
+            "datasets_takedown_match",
+            severity="WARNING",
+            version=run.version,
+            match=_name(reference),
+            rows=stated_rows([rows]),
+            **_replacement_note(run, reference, left_public),
+        )
+    for reference, why in unread.items():
+        emit(
+            "datasets_takedown_unread",
+            severity="WARNING",
+            version=run.version,
+            unread=_name(reference),
+            why=why,
+            **({"revoked": True} if reference in revoked else {}),
+            **_replacement_note(run, reference, left_public),
+        )
 
 
 def _replacement_note(
@@ -977,12 +1179,12 @@ def _take_down(
     plan = planned_takedown(
         store,
         run.version,
-        rows=run.rows,
+        rows=run.every_row,
         replaced_by=run.replaced_by,
         source_corrected=run.source_corrected,
         again=run.again,
     )
-    _check_rows(store, artifacts, run, plan)
+    run = replace(run, rows_not_checked=_check_rows(store, artifacts, run, plan))
     _check_replacement(store, artifacts, run, plan)
     with store.transaction() as tx:
         earlier = {_reference(each) for each in takedown_causes.closed_by(tx, run.version)}
@@ -995,7 +1197,7 @@ def _take_down(
         version_id=run.version,
         reason=run.reason,
         withdrawn_by=run.by,
-        rows=run.rows,
+        rows=run.every_row,
         replaced_by=run.replaced_by,
         source_corrected=run.source_corrected,
         again=run.again,
@@ -1023,14 +1225,16 @@ def _take_down(
             record_matches(store, outcome, causes, withdrawn_by=run.by, time_limit=run.limit)
             search = search._replace(causes=causes)
         if not search.not_done:
-            finish_search(store, outcome)
+            finish_search(store, outcome, left_out=search.found.left_out)
     except Exception as exc:
         what = "closing the versions that hold" if search else "searching the versions for"
-        why = failure_text(exc) if isinstance(exc, TakedownRefused) else type(exc).__name__
+        told = isinstance(exc, TakedownRefused | SearchCutShort)
+        why = failure_text(exc) if told else type(exc).__name__
         said = f"{what} these rows failed ({why})"
         waited = f", waiting on {exc.waited_on}" if isinstance(exc, TakedownLockTimeout) else ""
         not_done.append(NotDone(said + waited, status=1))
-        steps.append("repeat `command`, which searches again")
+        cut = isinstance(exc, SearchCutShort)
+        steps.append(_SEARCH_LONGER if cut else "repeat `command`, which searches again")
     if search is not None:
         not_done += search.not_done
         steps += search.steps
@@ -1117,7 +1321,7 @@ def _plan(
         dry_run=True,
         not_done=[each.said for each in not_done],
         **run.image.fields,
-        **_rows_fields(plan),
+        **_rows_fields(run, plan),
         versions=plan.versions,
         would_revoke=[pair_name(each) for each in plan.revoked],
         **search.fields(reached),
@@ -1179,9 +1383,10 @@ def _not_closed(store: DatasetStore, run: _Run, *, searched: bool) -> _NotClosed
     )
 
 
-def _rows_fields(outcome: Takedown) -> dict[str, object]:
+def _rows_fields(run: _Run, outcome: Takedown) -> dict[str, object]:
     return {
         "rows": stated_rows(outcome.rows),
+        "rows_not_checked": stated_rows(run.rows_not_checked),
         "replaces_rows": stated_rows(outcome.replaced_rows),
         "rows_in_force": outcome.searches,
     }
@@ -1242,7 +1447,7 @@ def _finish(
         replaced_by=run.replaced_by,
         state=state,
         **run.image.fields,
-        **_rows_fields(outcome),
+        **_rows_fields(run, outcome),
         withdrawing=outcome.withdrawing,
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
@@ -1277,10 +1482,12 @@ def _repeat(run: _Run, search: _Search | None, reached: Set[VersionReference]) -
     """The command that finishes the run, which approves what the search found and the run did not
     close. The repeat finds the version closed, so it is not to close it `again`."""
     if search is None:
-        return run.command(again=None)
+        return run.command(again=None, accept_unchecked=None, accept_replacement=None)
     given, code = run.on_unread, _approval(search.unread - reached - search.causes)
     return run.command(
         again=None,
+        accept_unchecked=None,
+        accept_replacement=None,
         matches=_approval(search.matches - reached),
         unread=str(given._replace(approval=code))
         if given and code and _settles(run, search)
@@ -1346,6 +1553,5 @@ __all__ = [
     "lift_block_command",
     "named_rows",
     "on_unread",
-    "rows_left",
     "takedown_command",
 ]

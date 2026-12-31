@@ -50,6 +50,28 @@ def refused_rows(
     return next((each for table in tables if (each := _first_match(table, left))), None)
 
 
+def matching_rows(
+    table: pa.Table,
+    entries: Collection[WithheldRows],
+    *,
+    trace: ManifestTrace | Mapping[str, object],
+    index: CodeIndex | None,
+) -> pa.Table:
+    """The rows of `table`, a frame read from the sources of `trace`, that one of `entries`
+    matches, each with every column."""
+    roles = frame_entity_columns(table.column_names)
+    wanted = pa.chunked_array([pa.repeat(pa.scalar(False), table.num_rows)])
+    for entry in of_sources(entries, source_refs_of(trace), index):
+        rows = _holds(table, (STAT_VAR_COLUMN,), entry.stat_var)
+        for node in entry.nodes:
+            rows = pc.and_(rows, _holds(table, roles, node))
+        periods = table.column(TIME_PERIOD_COLUMN)
+        covered = [each for each in periods.unique().to_pylist() if entry.covers(each)]
+        of_period = pc.is_in(periods, value_set=pa.array(covered, periods.type))
+        wanted = pc.or_(wanted, pc.and_(rows, of_period))
+    return table.filter(cast("pa.ChunkedArray", wanted))
+
+
 def checked_rows(
     entries: Collection[WithheldRows], variables: Iterable[frozenset[str] | None]
 ) -> RowsChecked:
@@ -103,4 +125,4 @@ def _holds(table: pa.Table, columns: Sequence[str], node: str) -> pa.ChunkedArra
     return found
 
 
-__all__ = ["checked_rows", "of_sources", "refused_rows"]
+__all__ = ["checked_rows", "matching_rows", "of_sources", "refused_rows"]

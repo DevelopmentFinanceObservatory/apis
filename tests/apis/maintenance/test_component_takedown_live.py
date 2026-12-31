@@ -130,6 +130,8 @@ def _over_the_stores(monkeypatch, store, copies, presentation):
     }.items():
         for module in (upkeep, takedown_command, takedown_reports):
             monkeypatch.setattr(module, name, value, raising=False)
+    # The files of these stores hold no frame, so a row is taken as one of its version.
+    monkeypatch.setattr(takedown_command, "rows_checked", lambda *_, **__: {})
 
 
 @pytest.fixture(autouse=True)
@@ -813,6 +815,9 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     rows = ["variable=SV;nodes=A+B;periods=2019..;source=dc/base/WDI", "variable=SV2"]
     given |= {"rows": rows, "matches": "3-1f2e3d4c"}
     given |= {"unread": "leave:2-0a1b2c3d", "accept_public": "4-5e6f7a8b"}
+    given |= {"accept_unchecked": "1-9c0d1e2f", "accept_replacement": "1-8b7a6f5e"}
+    ahead = "variable=SV3;periods=2030"
+    given |= {"search_time_limit": 3000, "rows_in_advance": [ahead]}
     command = command_line("admin", "takedown", _INPUT, **{**given, "rows": [*rows, *rows]})
     # `gcloud run jobs execute --args` refuses a word that occurs twice.
     assert len(shlex.split(command)) == len({*shlex.split(command)})
@@ -820,6 +825,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
     assert cli.main(shlex.split(command)[1:]) == 0
     given["rows"] = [named_rows(each) for each in rows]
+    given["rows_in_advance"] = [named_rows(ahead)]
     given["unread"] = OnUnread("leave", "2-0a1b2c3d")
     assert {**parsed, "rows": [*parsed["rows"]]} == {**given, "version": _INPUT, "dry_run": False}
 

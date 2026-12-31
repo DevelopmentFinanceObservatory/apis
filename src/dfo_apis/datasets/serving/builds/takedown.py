@@ -9,8 +9,8 @@ stands, every build refuses a source row that matches (`frames.withheld`), for w
 The takedown closes versions in two transactions, `take_down` and `withdraw_matches`, and
 overwrites their files after each. The caller searches the stored versions between the two
 (`versions.storage.matching_versions`), which takes minutes and runs without a lock. The figure an
-operator reported is closed before that. The rows are in force from then on, so nothing that is
-published while the search runs has one, and the search is whole. A run that ends between the two
+operator reported is closed before that. The rows are in force from then on, so no build publishes
+one while the search runs, and the search is whole. A run that ends between the two
 is finished by the same command.
 
 1. Each transaction takes the retention lock exclusive (`v2_versions.lock_retention`), which every
@@ -90,6 +90,7 @@ from collections.abc import Callable, Collection, Generator, Iterable, Mapping, 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from itertools import batched
 from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
@@ -98,6 +99,7 @@ from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids,
 from dfo_apis.datasets.serving.builds.admission import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
+from dfo_apis.datasets.versions.storage.matching_versions import without_an_input
 from dfo_apis.search.families.dataset_content import (
     known_names,
     made_from_others,
@@ -165,6 +167,7 @@ class TakedownLockTimeout(TakedownRefused):
         self.waited_on = waited_on
 
 
+_IDS_PER_READ = 200
 _REPEAT_LONGER = "run it again, with a longer --time-limit when many versions are derived from it"
 
 
@@ -215,6 +218,7 @@ class Reconciled:
 class Takedown:
     """What the takedown of `root` did, or would do. `first` says that no
     takedown named it before, or that it is public. `rows` are the source rows it withdraws, and
+    `added_rows` those of them that no earlier run named, and
     `replaced_rows` those it withdrew before this run gave others. `withdrawn` are the v2 versions
     this run closed and `already` those closed before, `revoked` and `already_revoked` the same of
     the v1 pairs, and `stale` the datasets it marked stale. `blocks` has each block of the root as it
@@ -234,6 +238,7 @@ class Takedown:
     first: bool = True
     searches: bool = True
     rows: Set[WithheldRows] = frozenset()
+    added_rows: Set[WithheldRows] = frozenset()
     replaced_rows: Set[WithheldRows] = frozenset()
     withdrawn: list[str] = field(default_factory=list)
     already: list[str] = field(default_factory=list)
@@ -420,6 +425,7 @@ def _begin(
         first=first,
         searches=searches,
         rows=kept,
+        added_rows=given - stored,
         replaced_rows=stored - kept,
         blocks=blocks,
     )
@@ -561,9 +567,25 @@ def unrecorded(store: DatasetStore, root: str, pairs: Collection[Pair]) -> set[P
     return {each for each in pairs if pair_name(each) in closed - known}
 
 
-def finish_search(store: DatasetStore, outcome: Takedown) -> None:
-    """Record that the search of `outcome` left nothing to decide."""
+def finish_search(
+    store: DatasetStore, outcome: Takedown, *, left_out: Collection[str] = ()
+) -> None:
+    """Record that the search of `outcome` left nothing to decide. `left_out` are the versions it did
+    not compare because all they were made from was stored (`matching_versions.Matches`). One that
+    still has its inputs once the matches are closed was reached by `withdraw_matches` if it is made
+    from a match, since a withdrawn version is not deleted.
+
+    Raises:
+        TakedownRefused: One of `left_out` lost an input since, and is stored and not withdrawn. The
+            search is not finished.
+    """
     with store.transaction() as tx:
+        for ids in batched(sorted(left_out), _IDS_PER_READ):
+            if without_an_input(tx, ids):
+                raise TakedownRefused(
+                    "a version that another was made from was deleted while the run searched, so "
+                    "the other was not compared"
+                )
         takedown_searches.finish(tx, outcome.root, started_at=outcome.search_started)
 
 
@@ -934,7 +956,9 @@ class LiftedBlock:
     on a dataset it is derived from, or on one that reads the same content from the same source
     (`blocked_alike`). Of the ids that the dataset's takedowns closed, `freed` are
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
-    causes that keep each of the others. `blocked_by` has, for each freed id that a block still
+    causes that keep each of the others. `closed_for` has the causes that kept each freed id closed
+    until this lift, and leaves out one that an earlier lift freed. `rows` has the source rows named
+    for each version of the blocks. `blocked_by` has, for each freed id that a block still
     keeps closed, the datasets blocked, such as that of another version that closed it.
     `unfinished_searches` are the versions of the dataset whose takedown has not finished with the
     other versions that have its rows. The lift ends the search of each one that no block keeps.
@@ -948,8 +972,35 @@ class LiftedBlock:
     issued_again: list[str]
     stays_closed: Mapping[str, list[Cause]]
     blocked_by: Mapping[str, list[str]]
+    closed_for: Mapping[str, list[Cause]]
+    rows: Mapping[str, RowsAfterLift]
     figures: FiguresWithheld
     unfinished_searches: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class RowsAfterLift:
+    """The source rows named for a version of a lift, and the datasets whose block for that version
+    still stands, `blocked`. Without one, builds may read the rows again."""
+
+    rows: Set[WithheldRows]
+    blocked: list[str]
+
+
+def _rows_after(tx: Transaction, lifted: Iterable[DatasetBlock]) -> dict[str, RowsAfterLift]:
+    """The rows named for each version whose blocks `lifted` have ended in `tx`."""
+    return {
+        version: RowsAfterLift(
+            rows,
+            sorted(
+                each.dataset_id
+                for each in dataset_blocks.blocks_of_version(tx, version)
+                if each.lifted_at is None
+            ),
+        )
+        for version in sorted({each.version_id for each in lifted})
+        if (rows := withheld_rows.of_version(tx, version))
+    }
 
 
 class _DryRun(Exception):
@@ -965,13 +1016,15 @@ def lift_block(
     serving: ServingRelease | None,
     apply: bool,
     reissue: Collection[str] = (),
+    confirm: Callable[[LiftedBlock], None] = lambda _: None,
 ) -> LiftedBlock:
     """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
     withdrawn is marked stale, and so is the dataset itself, under each `/v2` id it has. The blocks
     of a v1 dataset and of the v2 ids its definition imports to are lifted together, whichever of
     them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled
-    back.
+    back. `confirm` is called with the result before anything is committed, and what it raises rolls
+    the lift back.
     `serving` is the release `next_build` compares with, `None` when it could not be read. The ids
     of `LiftedBlock.figures` need the graph release bound.
 
@@ -1009,6 +1062,7 @@ def lift_block(
                     "as `stays_closed` gives it, with the dataset it was taken down in"
                 )
             before = takedown_causes.freed_at(tx, closed)
+            stood = takedown_causes.standing(tx, closed)
             takedown_causes.free_unnamed(
                 tx, roots | _root_names(derived), freed_by=lifted_by, reason=reason
             )
@@ -1051,9 +1105,12 @@ def lift_block(
                 issued_again=sorted(back),
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
+                closed_for={each: stood[each] for each in sorted(freed) if each in stood},
+                rows=_rows_after(tx, (*own, *derived)),
                 figures=figures,
                 unfinished_searches=searches,
             )
+            confirm(lifted)
             # A repeat closes no match after a lift, and none is accepted for a root that is free.
             for root in searches:
                 if root in freed or not takedown_causes.root_blocked(tx, root):
