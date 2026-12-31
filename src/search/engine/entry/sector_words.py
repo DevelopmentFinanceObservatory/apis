@@ -683,13 +683,9 @@ def _with_sector_noun(part: ParsedPart, words: _PartWords) -> ParsedPart:
         own, named = question_words(text), text
         for name in reversed(own.sector_names()):
             alone = name.end == name.start + 1 and own.short_name(name.start)
-            if (
-                alone
-                and words.shortens(own.folded[name.start : name.end])
-                and not _shares_noun(own, name)
-            ):
+            if alone and words.shortens(own.folded[name.start : name.end]):
                 end = own.tokens[name.end - 1].end
-                named = f"{named[:end]} sector{named[end:]}"
+                named = f"{named[:end]} {_shared_noun(own, name) or 'sector'}{named[end:]}"
         return named if len(named) <= most else text
 
     measure = whole(part.variable_text, PARSED_MAX_VARIABLE_TEXT_CHARS)
@@ -697,19 +693,20 @@ def _with_sector_noun(part: ParsedPart, words: _PartWords) -> ParsedPart:
     return part.model_copy(update={"variable_text": measure, "qualifiers": qualifiers})
 
 
-def _shares_noun(words: QuestionWords, name: SectorName) -> bool:
-    """Whether `name`, of one word, and the next in its list end in one noun: "rural" of "rural
-    and urban development" is "rural development"."""
+def _shared_noun(words: QuestionWords, name: SectorName) -> str | None:
+    """The noun that `name`, of one word, shares with the next in its list, where the two are a
+    purpose's label: "development" for "rural" of "rural and urban development"."""
     after = next((other for other in words.sector_names() if other.start == name.end + 1), None)
     if after is None or words.folded[name.end] not in {"and", "or"}:
-        return False
-    whole = f"{words.folded[name.start]} {words.folded[after.end - 1]}"
+        return None
+    noun = words.folded[after.end - 1]
+    whole = f"{words.folded[name.start]} {noun}"
     rows = (
         words.index.code_by_code(PURPOSE_SYSTEM, code)
         for own in question_words(whole).sector_names()
         for code in own.codes
     )
-    return any(row is not None and row.label.casefold() == whole for row in rows)
+    return noun if any(row is not None and row.label.casefold() == whole for row in rows) else None
 
 
 def _with_qualifiers(part: ParsedPart, phrases: Sequence[str]) -> ParsedPart:

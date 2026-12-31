@@ -80,7 +80,18 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
         (
             "primary and secondary education",
             ["aid for education"],
-            ["aid for primary and secondary education"],
+            ["aid for primary education and secondary education"],
+        ),
+        # "Non" in a sector's name leaves nothing out.
+        (
+            "non-renewable energy generation and family planning",
+            ["aid for family planning"],
+            ["aid for non-renewable energy generation and family planning"],
+        ),
+        (
+            "humanitarian aid or energy",
+            ["aid for energy"],
+            ["aid for humanitarian aid and energy"],
         ),
         # A name of two readings, a possessive, and a sector around another.
         ("sanitation and energy", ["aid for sanitation"], ["aid for sanitation and energy"]),
@@ -101,7 +112,17 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for health and energy", "GDP"],
         ),
         ("health and remittances", *[["aid for health", "remittances"]] * 2),
-        ("rural and urban development", *[["aid for rural and urban development"]] * 2),
+        (
+            "rural and urban development",
+            ["aid for rural and urban development"],
+            ["aid for rural development and urban development"],
+        ),
+        # The narrower sector first.
+        (
+            "basic nutrition and health",
+            ["aid for basic nutrition"],
+            ["aid for basic nutrition and health"],
+        ),
     ],
 )
 def test_a_list_is_asked_for_whole(listed, measures, read) -> None:
@@ -172,7 +193,11 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
             ["aid for health"],
             set(),
         ),
+        # A list that neither "for" nor the flow introduces is of measures.
+        ("ODA, remittances and FDI to Kenya", ["ODA", "FDI"], set()),
+        ("Aid and tourism in Kenya", ["aid", "tourism"], set()),
         # Words that ask for no other sector.
+        ("Aid to Kenya for education, grants and loans", ["aid for education"], set()),
         ("Aid to Kenya for education, especially primary education", ["aid for education"], set()),
         ("Which donors lead health aid to Kenya?", ["health aid"], set()),
         ("Did health aid to Kenya fall after the election?", ["health aid"], set()),
@@ -196,6 +221,12 @@ def test_parts_that_ask_for_different_sectors_take_none() -> None:
     measures, _, said = _read("Aid to Kenya for rural health, education and energy", parts)
     assert measures == ["aid for health", "aid for education"]
     assert "energy" in said
+
+
+def test_each_place_keeps_its_own_question() -> None:
+    parts = [_part("aid", places=("Ghana",)), _part("aid")]
+    query = "Total aid to Ghana, and aid to Kenya for health and education"
+    assert _read(query, parts) == (["aid", "aid"], [[], []], {"health and education"})
 
 
 def test_a_list_of_givers_asks_for_no_sector() -> None:
