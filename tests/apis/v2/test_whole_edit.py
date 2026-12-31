@@ -31,7 +31,13 @@ from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import options_definition
-from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole_definition
+from dfo_apis.v2.whole_edit import (
+    StoredWhole,
+    checked_whole,
+    stored_base,
+    stored_whole,
+    whole_definition,
+)
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
@@ -319,11 +325,21 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     assert derived is not None
     member = found.member
     assert (member["axis"], member["kind"], member["option"]["id"]) == (
-        derived.axis,
+        {"provider": "flow_scope"}.get(derived.axis, derived.axis),
         derived.kind,
         derived.whole.option_id,
     )
     assert member.get("rebind", {}).get("id") == derived.rebind
+
+
+def test_the_provider_role_is_no_axis_of_a_whole():
+    """Every donor is `donor` and every stream is `flow_scope`, so `provider`, which would name
+    either, is refused."""
+    assert checked_whole({"axis": "flow_scope"}).axis == "provider"
+    for axis in ("provider", ["donor"]):
+        with pytest.raises(ProblemError) as raised:
+            checked_whole({"axis": axis})
+        assert (raised.value.code, raised.value.pointer) == ("request_invalid", "/whole/axis")
 
 
 @admitting(2)

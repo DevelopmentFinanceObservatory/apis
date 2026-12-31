@@ -17,6 +17,7 @@ import pytest
 from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_value
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
@@ -126,6 +127,15 @@ def client(
 
 
 _JSON = {"Content-Type": "application/json"}
+
+
+def _import(client: TestClient, definition: dict) -> Response:
+    """The first-party import of `definition`."""
+    return client.post(
+        "/internal/datasets/imports",
+        json={"import": definition},
+        headers={"x-dfo-principal": "refresh-secret"},
+    )
 
 
 def _canonical(definition: dict) -> tuple[str, dict]:
@@ -418,7 +428,7 @@ def test_an_import_answers_the_id_the_importer_gives_the_definition(client: Test
     legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
     dataset_id = legacy["binding-states-exact"]
 
-    first = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    first = _import(client, _V1_FLOW)
 
     assert first.status_code == 201, first.text
     assert first.headers["location"] == f"/v2/datasets/{dataset_id}"
@@ -431,7 +441,7 @@ def test_an_import_answers_the_id_the_importer_gives_the_definition(client: Test
         "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
     ) == [("2",)]
 
-    again = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    again = _import(client, _V1_FLOW)
 
     assert again.status_code == 200, again.text
     assert again.json() == body
@@ -456,7 +466,7 @@ def test_the_projected_import_answer_is_the_one_route_5_gives(
     imports, _ = import_answers(RepoReader(root=repo), ["*.json"])
     (answer,) = imports["imports"].values()
 
-    response = client.post("/v2/datasets", json={"import": definition})
+    response = _import(client, definition)
 
     body = response.json()
     assert response.status_code == answer["status"], response.text
@@ -480,11 +490,18 @@ def test_the_projected_import_answer_is_the_one_route_5_gives(
     ids=["no-family", "pinned-variable", "placement-error"],
 )
 def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, definition, code):
-    _problem(client.post("/v2/datasets", json={"import": definition}), 422, code)
+    _problem(_import(client, definition), 422, code)
 
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
         (0,)
     ]
+
+
+def test_an_import_refuses_an_ill_formed_definition_and_a_caller_without_proof(client: TestClient):
+    refused = _problem(_import(client, {**_V1_FLOW, "shape": 5}), 400, "request_invalid")
+    assert refused["pointer"] == "/import/shape"
+    unproved = client.post("/internal/datasets/imports", json={"import": _V1_FLOW})
+    _problem(unproved, 401, "unauthenticated")
 
 
 @pytest.mark.parametrize("digest", ["0" * 64, "f" * 64])
@@ -497,7 +514,7 @@ def test_an_import_of_a_held_version_1_id_answers_its_recorded_reason(
     with store.transaction() as tx:
         v2.put_held_id(tx, old_id, v2.HeldId("merge_unverified", digest))
 
-    _problem(client.post("/v2/datasets", json={"import": _V1_FLOW}), 422, "merge_unverified")
+    _problem(_import(client, _V1_FLOW), 422, "merge_unverified")
 
     assert _sql(
         "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", old_id
@@ -524,7 +541,7 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
             ),
         )
 
-    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    response = _import(client, _V1_FLOW)
 
     assert response.status_code == 200, response.text
     assert response.json() == stored.json()
@@ -536,7 +553,7 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
-        ({"import": {**_V1_FLOW, "shape": 5}}, "/import/shape"),
+        ({"import": _V1_FLOW}, "/import"),
         ({"definition": {**_V2_DEFINITION, "shape": 5}}, "/definition"),
         ({"definition": {**_V2_DEFINITION, "identity_version": 1}}, "/definition"),
         ({"id": "spec_" + "0" * 32, "definition": _V2_DEFINITION}, "/id"),
@@ -564,7 +581,7 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         ([_V2_DEFINITION], ""),
     ],
     ids=[
-        "import-bad-shape",
+        "import",
         "bad-shape",
         "version-1",
         "id-mismatch",
@@ -1673,7 +1690,7 @@ def test_a_dataset_of_one_named_variable_refuses_the_edits_of_a_scope(
         supplied_spec_id=dataset_id,
         trace_id=None,
     )
-    for edit in ({"set": {"window": {"kind": "all"}}}, {"whole": {"axis": "provider"}}):
+    for edit in ({"set": {"window": {"kind": "all"}}}, {"whole": {"axis": "flow_scope"}}):
         response = client.post("/v2/datasets", json={"base": dataset_id, **edit})
         assert _problem(response, 422, "pinned_variable")["pointer"] == "/base"
 
@@ -1733,7 +1750,7 @@ def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
 
     assert by_v1.status_code == 201, by_v1.text
     assert by_v1.json()["definition"]["identity_version"] == 2
-    imported = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    imported = _import(client, _V1_FLOW)
     assert imported.status_code == 201, imported.text
     by_import = client.post("/v2/datasets", json={"base": imported.json()["id"], **edit})
     assert by_import.status_code == 200, by_import.text
@@ -1907,7 +1924,7 @@ def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytes
 
     monkeypatch.setattr(Admission, "admit", spy)
 
-    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    response = _import(client, _V1_FLOW)
 
     assert response.status_code == 201, response.text
     assert classes == ["write"]

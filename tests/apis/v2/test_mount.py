@@ -394,7 +394,12 @@ def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
         ([RouteGroup.SERVICE], {PRESENTATION_PREFIX}),
         (
             [RouteGroup.DATASETS],
-            {PRESENTATION_PREFIX, CITATION_PREFIX, "/internal/datasets/records/"},
+            {
+                PRESENTATION_PREFIX,
+                CITATION_PREFIX,
+                "/internal/datasets/records/",
+                "/internal/datasets/imports",
+            },
         ),
         ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
         ([RouteGroup.GRAPH], {GRAPH_PREFIX}),

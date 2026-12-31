@@ -300,7 +300,11 @@ def _rig(
         request_scope=nullcontext,
         settings=settings,
         principals=Principals(
-            header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
+            header="x-dfo-principal",
+            secrets=(
+                ("first-party-secret", Grant.publish),
+                ("refresh-secret", Grant.refresh),
+            ),
         ),
         slots=InlineSlots(slots),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.

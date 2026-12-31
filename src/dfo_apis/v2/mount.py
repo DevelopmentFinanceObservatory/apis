@@ -66,7 +66,7 @@ from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
-from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
+from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
@@ -101,6 +101,7 @@ PREFIX = "/v2"
 PRESENTATION_PREFIX = "/internal/presentation/"
 GRAPH_PREFIX = "/internal/graph/"
 RECORDS_PREFIX = "/internal/datasets/records/"
+IMPORTS_PREFIX = "/internal/datasets/imports"
 SEARCH_PREFIX = "/internal/search/"
 CITATION_PREFIX = "/v/"
 
@@ -124,6 +125,7 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
     ),
     GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
     RECORDS_PREFIX: frozenset({RouteGroup.DATASETS}),
+    IMPORTS_PREFIX: frozenset({RouteGroup.DATASETS}),
     SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
@@ -463,6 +465,8 @@ def build_v2_app(
         graph_deps=graph_deps,
         read_principals=read_principals,
     )
+    if RouteGroup.DATASETS in groups and identity_runtime.opens_new_definitions():
+        include_routes(app, imports_router(cell, principals=operation_deps.principals))
     if search_deps is not None and searches:
 
         def store() -> DatasetStore:

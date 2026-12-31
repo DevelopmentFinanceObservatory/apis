@@ -64,6 +64,7 @@
             "GET /v2/datasets/{id}/options",
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /internal/search/restore",
@@ -666,6 +667,7 @@
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
@@ -3368,6 +3370,7 @@
             "GET /internal/presentation/shares/{id}/slots/{slot}/data",
             "GET /internal/search/catalogue",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -3926,6 +3929,7 @@
             "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/reference",
             "GET /v2/datasets/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/search/restore",
             "POST /v2/datasets",
@@ -4231,6 +4235,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -4732,7 +4737,7 @@
         {
           "endpoint": "v2",
           "operations": [
-            "POST /v2/datasets"
+            "POST /internal/datasets/imports"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -4923,6 +4928,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/datasets/imports",
             "POST /v2/datasets"
           ],
           "channel": "problem_details",
@@ -5280,6 +5286,7 @@
             "GET /v2/graph/node/members",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -6378,6 +6385,7 @@
             "GET /internal/presentation/shares/{id}/slots/{slot}",
             "GET /internal/presentation/shares/{id}/slots/{slot}/data",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /internal/search/restore",
@@ -6425,6 +6433,7 @@
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}/options",
+            "POST /internal/datasets/imports",
             "POST /v2/datasets"
           ],
           "channel": "problem_details",
@@ -6642,6 +6651,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "POST /internal/datasets/imports",
             "POST /v2/datasets"
           ],
           "channel": "problem_details",
@@ -7170,6 +7180,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/presentation/shares",
             "POST /internal/presentation/shares/{id}/snapshot",
             "POST /internal/search/restore",
@@ -8002,6 +8013,7 @@
             "GET /v2/graph/node/members",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -8049,6 +8061,7 @@
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}/options",
+            "POST /internal/datasets/imports",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions"
           ],
@@ -9292,6 +9305,7 @@
             "GET /v2/jobs/{id}",
             "GET /v2/openapi.json",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -11408,6 +11422,7 @@
             "GET /v2/datasets/{id}/versions/{cv}/data",
             "GET /v2/jobs/{id}",
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/datasets/records/{id}/versions/{cv}/verify",
             "POST /internal/graph/schema/check",
             "POST /internal/presentation/shares",
@@ -11606,6 +11621,7 @@
           "endpoint": "v2",
           "operations": [
             "PATCH /v2/components/{id}",
+            "POST /internal/datasets/imports",
             "POST /internal/search/restore",
             "POST /v2/components",
             "POST /v2/components/{id}/fix",

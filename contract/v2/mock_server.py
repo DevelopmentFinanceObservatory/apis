@@ -2995,6 +2995,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("GET", rf"internal/datasets/records/{ID}/members", first_party),
         ("GET", rf"internal/datasets/records/{ID}/versions/[^/]+/inputs", first_party),
         ("POST", rf"internal/datasets/records/{ID}/versions/[^/]+/verify", first_party),
+        ("POST", r"internal/datasets/imports", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/download", first_party),
         ("GET", rf"internal/presentation/datasets/{ID}/versions/[^/]+/files/[^/]+", first_party),
     ]
