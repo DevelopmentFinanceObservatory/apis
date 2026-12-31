@@ -32,9 +32,9 @@ from dfo_apis.datasets.versions.manifests.coverage import (
 from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     build_citation,
+    citation_healed_from,
     collapsed_head_manifest,
     definition_version_record,
-    healed_citation,
     manifest_facts,
     persisted_manifest,
     record_collapsed_head_version,
@@ -49,9 +49,6 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.text.citation import citation_line
-from dfo_data_tools.indexes.binding.catalogue import (
-    bound_catalogue,
-)
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -357,16 +354,14 @@ def test_a_citation_source_refuses_licence_spellings_that_differ(
     assert error["ctx"]["member"] == member
 
 
-def test_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
+def test_a_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
     """A body stored before the citation carried a licence, url, source and Data Commons heals to
     the source a first mint builds from the same catalogue."""
     graph = FakeMintGraphReader()
     catalogue = _documented_wdi()
+    live = read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True)
     fresh, _ = build_citation(
-        processed=False,
-        provenance_refs=[_WDI],
-        source_citations=read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True),
-        retrieved=_RETRIEVED,
+        processed=False, provenance_refs=[_WDI], source_citations=live, retrieved=_RETRIEVED
     )
     stored = fresh.model_copy(
         update={
@@ -383,30 +378,8 @@ def test_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
         }
     )
 
-    with bound_catalogue(catalogue):
-        healed, complete = healed_citation(stored, graph=graph, deadline=None, coverage_index=None)
-
     assert fresh.sources[0].documentation is not None
-    assert (healed, complete) == (fresh, True)
-    assert graph.calls["node_arcs_many"] == graph.calls["node_subjects"] == 0
-
-
-def test_healed_citation_reads_nothing_for_a_fully_populated_body():
-    graph = FakeMintGraphReader()
-    catalogue = _documented_wdi()
-    stored, _ = build_citation(
-        processed=False,
-        provenance_refs=[_WDI],
-        source_citations=read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True),
-        retrieved=_RETRIEVED,
-    )
-    reads_before = dict(graph.calls)
-
-    with bound_catalogue(catalogue):
-        healed, complete = healed_citation(stored, graph=graph, deadline=None, coverage_index=None)
-
-    assert (healed, complete) == (stored, True)
-    assert graph.calls == reads_before
+    assert citation_healed_from(stored, live) == fresh
 
 
 # Citations from a catalogue the catalogue job built over the same graph.

@@ -445,11 +445,17 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
 
 
 @pytest.mark.parametrize(
-    ("status", "done"),
-    [("queued", False), ("running", False), ("succeeded", True), ("failed", True)],
+    ("status", "done", "set_aside"),
+    [
+        ("queued", False, False),
+        ("running", False, False),
+        ("succeeded", True, False),
+        ("succeeded", True, True),
+        ("failed", True, False),
+    ],
 )
 def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
-    monkeypatch: pytest.MonkeyPatch, status: str, done: bool
+    monkeypatch: pytest.MonkeyPatch, status: str, done: bool, set_aside: bool
 ):
     version_id = "cv_" + "c" * 32
     job = _job(
@@ -457,7 +463,7 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
         result_version=version_id if status == "succeeded" else None,
         problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
     )
-    built = SimpleNamespace(version_id=version_id)
+    built = SimpleNamespace(version_id=version_id, dataset_id=job.dataset, set_aside=set_aside)
     files = {"csv": {"href": "/x", "bytes": 1, "sha256": "0" * 64, "state": "stored"}}
 
     class _Store:
@@ -476,7 +482,10 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
 
     assert not schema_errors("Job", body), schema_errors("Job", body)
     assert body["done"] is done
-    assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
+    href = f"/v2/datasets/{job.dataset}"
+    if set_aside:
+        href += f"/versions/{version_id}"
+    assert body["dataset"] == {"id": job.dataset, "href": href}
     if status == "failed":
         assert "result" not in body
         assert (body["problem"]["code"], body["problem"]["detail"]) == ("version_expired", "Gone.")

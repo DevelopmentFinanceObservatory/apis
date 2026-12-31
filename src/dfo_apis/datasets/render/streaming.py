@@ -440,8 +440,7 @@ def stream_bare_pivot(
         if disabled:
             raise CapabilityUnavailable(
                 detail=f"enrichment field(s) {disabled!r} are recognised but not enabled on "
-                "this deployment; GET /api/datasets/capabilities names the enrichment fields "
-                "that are live",
+                "this deployment",
                 pointer="/options/columns",
             )
 

@@ -5384,14 +5384,16 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
 
     assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
     assert fixed.status_code == 201, fixed.text
+    stored = {
+        "id": rig.dataset,
+        "href": f"/v2/datasets/{rig.dataset}/versions/{version}",
+    }
+    for address in (fixed.headers["location"], f"{_PATH}/{live}"):
+        assert client.get(address).json()["source"]["dataset"] == stored
 
     item = {"from": live, "revision": 1, "title": "Aid to Kenya"}
     page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
     assert page.status_code == 201, page.text
     [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
     assert copy["id"] != live
-    assert (copy["title"], copy["source"]["dataset"]["id"], copy["source"].get("version")) == (
-        "Aid to Kenya",
-        rig.dataset,
-        None,
-    )
+    assert (copy["title"], copy["source"]) == ("Aid to Kenya", {"dataset": stored})

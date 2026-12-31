@@ -337,26 +337,6 @@ def posted_entities(
     return posted
 
 
-def series_left_out(members: list[dict[str, Any]]) -> bool:
-    """Whether a fetch of derived members with these derived manifests issues
-    `series_left_out`: once, when any manifest lists an omitted indicator or states
-    `left_out_complete` false. A null `left_out` issues nothing."""
-    return any(
-        member["left_out"] or member["left_out_complete"] is False for member in members
-    )
-
-
-def selector_query(rendering: dict[str, Any]) -> str:
-    def written(value: Any) -> str:
-        return ("true" if value else "false") if isinstance(value, bool) else value
-
-    return "&".join(
-        f"{key}={written(rendering[key])}"
-        for key in rule("file-selector")["query_keys"]
-        if key in rendering
-    )
-
-
 # The cells `same_value` judges, the same cases as the validator's tests;
 # JSON cannot represent NaN, so vectors omit that case.
 SAME_VALUE_CASES = [
@@ -487,19 +467,3 @@ def test_role_keys(vector: dict[str, Any]) -> None:
     elif "entities" in vector:
         posted = posted_entities(vector["identity"], vector["entities"])
         assert posted == vector["posted"]
-
-
-@pytest.mark.parametrize(
-    "vector", _vectors("series-left-out"), ids=_ids("series-left-out")
-)
-def test_series_left_out(vector: dict[str, Any]) -> None:
-    issued = ["series_left_out"] if series_left_out(vector["members"]) else []
-    if vector["strict"] and issued:
-        assert vector.get("raises") == issued[0]
-    else:
-        assert vector.get("warnings") == issued
-
-
-@pytest.mark.parametrize("vector", _vectors("file-selector"), ids=_ids("file-selector"))
-def test_file_selector(vector: dict[str, Any]) -> None:
-    assert selector_query(vector["rendering"]) == vector["query"]

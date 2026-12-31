@@ -10,7 +10,6 @@ Markdown the caller means to render, so they keep their backticks.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date
 from typing import TYPE_CHECKING
@@ -56,7 +55,6 @@ _MONTHS = (
     "December",
 )
 _CONTROL_CHARS = str.maketrans({"\n": " ", "\r": " ", "\t": " "})
-_SITE_RETENTION = "The link keeps working, and this version's rows stay available as Parquet."
 _API_RETENTION = "Files fetched only through the API are kept for 30 days from when they were made."
 _SPREADSHEET_EXTENSIONS = {"csv": "CSV", "xlsx": "XLSX file"}
 _PANDAS_READERS = {"csv": "read_csv", "xlsx": "read_excel", "parquet": "read_parquet"}
@@ -401,7 +399,7 @@ def _extract_citation(context: BundleContext, *, export: ComponentExport | None)
         if export is not None
         else f"version {version_tag(context.version)}"
     )
-    address = context.links.site or context.links.version
+    address = context.links.version
     return (
         f"Development Finance Observatory ({_prepared(context).year}). {context.heading} "
         f"[dataset], {edition}." + (f" {address}" if address else "")
@@ -450,8 +448,6 @@ def _get_again_section(
         )
         return "\n".join(lines)
 
-    if context.links.site is not None:
-        lines.append(f"- On the website: {context.links.site}. {_SITE_RETENTION}")
     lines.append(
         f'- This exact version: `curl "{context.links.version}"` returns fresh download links. '
         + _API_RETENTION
@@ -460,27 +456,7 @@ def _get_again_section(
         options = reproducing_call.options if reproducing_call is not None else {}
         latest = _query_url(context.links.latest, options)
         lines.append(f'- The latest data for the same definition: `curl "{latest}"`.')
-    if context.rebuild_request is not None:
-        body = json.dumps(context.rebuild_request, ensure_ascii=False)
-        endpoint = site_path(context, "/api/datasets")
-        fence = "`" * max(3, _longest_backtick_run(body) + 1)
-        lines += [
-            "- To rebuild it yourself, save the request body below as `request.json` and run "
-            f'`curl -X POST -H "Content-Type: application/json" -d @request.json {endpoint}`.',
-            "",
-            f"{fence}json",
-            body,
-            fence,
-        ]
     return "\n".join(lines)
-
-
-def _longest_backtick_run(text: str) -> int:
-    longest = run = 0
-    for char in text:
-        run = run + 1 if char == "`" else 0
-        longest = max(longest, run)
-    return longest
 
 
 def _open_section(path: str, *, codes_path: str | None) -> str:

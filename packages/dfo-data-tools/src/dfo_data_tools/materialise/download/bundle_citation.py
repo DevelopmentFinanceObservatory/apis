@@ -58,7 +58,7 @@ def build_citation_cff(
         "version": version_tag(context.version),
         "date-released": context.prepared_at.astimezone(UTC).date().isoformat(),
     }
-    if url := _url(context.links.site or context.links.version):
+    if url := _url(context.links.version):
         citation["url"] = url
     spdx_ids = {_spdx(source) for source in sources}
     if len(spdx_ids) == 1 and (spdx := next(iter(spdx_ids))) is not None:

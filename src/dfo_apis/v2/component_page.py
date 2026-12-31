@@ -14,7 +14,7 @@ the page.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -48,7 +48,7 @@ from dfo_apis.v2.component_render import (
 )
 from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import dataset_ref, wire_time
+from dfo_apis.v2.versions import dataset_ref, version_href, wire_time
 
 EDITING_MEMBERS = ("view", "title", "text", "source", "select")
 
@@ -244,11 +244,13 @@ class _Room:
 class Drawing:
     """The body of a component and its cache tags. `problems` has, by place, the problem of each
     item that stays an id. `live` has those bodies, of the component and its items, that follow the
-    current state of their component."""
+    current state of their component. `set_aside` has each version drawn of a dataset that the
+    importer set aside (`Version.set_aside`)."""
 
     body: dict[str, Any]
     tags: list[str]
     live: list[dict[str, Any]]
+    set_aside: set[str] = field(default_factory=set)
     problems: dict[int, ProblemError] = field(default_factory=dict)
 
 
@@ -304,12 +306,20 @@ def draw_component(
         )
 
     body = revision_body(read.component, private=not selected.public)
+    set_aside = {
+        each.version.version_id
+        for card, each in zip(cards, (own, *others), strict=True)
+        if isinstance(each, Drawn)
+        and each.version is not None
+        and each.version.set_aside
+        and each.version.dataset_id == card.dataset
+    }
     tags = [selected.id]
     if selected.current and selected.drawn_on is not None:
         tags.append(selected.drawn_on)
     if version := draw(body, cards[0], own):
         tags.append(version)
-    drawing = Drawing(body, tags, live=[] if frozen_revision else [body])
+    drawing = Drawing(body, tags, live=[] if frozen_revision else [body], set_aside=set_aside)
     if not expand or selected.kind != "page":
         return drawing
 
@@ -360,17 +370,24 @@ def json_within_bound(response: Mapping[str, Any]) -> bytes | None:
     return raw if len(encoded(counted)) <= ROW_ENVELOPE_BYTES else None
 
 
-def response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, Any]:
+def response_body(
+    body: dict[str, Any], *, chart: bool = False, set_aside: Collection[str] = ()
+) -> dict[str, Any]:
     """`body` and its expanded items in their response form: `source.dataset` as a dataset
     reference (`versions.dataset_ref`), and without the drawn chart unless `chart`, since only
-    the first-party drawing serves it."""
+    the first-party drawing serves it. The dataset of a component that draws one of `set_aside`
+    (`Drawing.set_aside`) answers `410`, so its address is the drawn version's."""
     source = body.get("source")
     if isinstance(source, dict) and isinstance(source.get("dataset"), str):
-        body["source"] = {**source, "dataset": dataset_ref(source["dataset"])}
+        reference = dataset_ref(source["dataset"])
+        drawn = (body.get("drawn_on") or {}).get("version")
+        if drawn is not None and drawn in set_aside:
+            reference["href"] = version_href(source["dataset"], drawn)
+        body["source"] = {**source, "dataset": reference}
     payload = body.get("payload")
     if not chart and isinstance(payload, dict):
         payload.pop("chart", None)
     for item in body.get("items", ()):
         if isinstance(item, dict):
-            response_body(item, chart=chart)
+            response_body(item, chart=chart, set_aside=set_aside)
     return body

@@ -5,18 +5,14 @@ import json
 import pickle
 import re
 import tempfile
-import zipfile
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
-from urllib.parse import urlencode
 
 import pyarrow as pa
 
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
-from dfo_apis.datasets.identities.adapter import pinned_member_ref
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     CitationModel,
@@ -37,9 +33,6 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.render.reshape import (
     FORMAT_WRITERS,
-    ZIP_FIXED_DATE_TIME,
-    RenderReads,
-    known_labels,
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
@@ -57,38 +50,18 @@ from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSIT
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
-from dfo_data_tools.materialise.download.bundle import ArtifactEntry as BundleArtifactEntry
 from dfo_data_tools.materialise.download.bundle import (
-    BundleContext,
-    BundleLinks,
-    CodeEntry,
-    CompositeNote,
-    MemberProvenance,
     SourceProvenance,
 )
-from dfo_data_tools.materialise.download.bundle_columns import (
-    BundleCodes,
-    TableScan,
-    bundle_codes,
-    column_docs,
-    summary_line,
-    year_window,
-)
-from dfo_data_tools.materialise.download.bundle_naming import heading, member_slugs, sources_slug
 from dfo_data_tools.materialise.download.bundle_sources import source_provenance
 from dfo_data_tools.materialise.output.formats import (
-    DATA_SHEET_TITLE,
-    TOTALS_SHEET_TITLE,
     Rendering,
     Sink,
     Table,
     WrittenArtifact,
-    table_schema_for,
-    write_csv,
 )
-from dfo_data_tools.materialise.output.projection import PriceBasis, axis_source_column
+from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
-from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
 
 def bundle_sources(
@@ -272,77 +245,6 @@ def states_rendered_move_facts(rendering: Mapping[str, object]) -> bool:
     )
 
 
-def data_paths(
-    member_sources: Sequence[Sequence[SourceProvenance]], *, format_: str
-) -> tuple[str, ...]:
-    """Each member's data file path, `data/<slug>.<format>`, slugged from its sources with
-    `bundle_naming.member_slugs`, which keeps slugs distinct and clear of the codes table."""
-    slugs = member_slugs([_source_names(sources) for sources in member_sources])
-    return tuple(f"data/{slug}.{format_}" for slug in slugs)
-
-
-def _sources_heading(names: Sequence[str], window: tuple[int, int] | None) -> str:
-    if not names:
-        return "Data"
-    start, end = window if window is not None else (None, None)
-    return heading(source_names=names, start_year=start, end_year=end)
-
-
-def _member_provenance(
-    *,
-    spec_id: str,
-    written: WrittenArtifact,
-    frame: Table,
-    rendering: Rendering,
-    data_path: str,
-    sources: Sequence[SourceProvenance],
-    scan: TableScan,
-    code_index: CodeIndex | None,
-    description: str | None,
-    composites: tuple[CompositeNote, ...],
-) -> MemberProvenance:
-    """One bundle member, titled by its sources and years, with each column documented from
-    `scan`, naming the `composites` its rows include."""
-    entry = BundleArtifactEntry(
-        path=data_path,
-        bytes=written.size_bytes,
-        digest=written.digest,
-        media_type=written.media_type,
-        table_schema=table_schema_for(frame, rendering=rendering),
-    )
-    code_system_names = (
-        {name: declaration.plain_name for name, declaration in code_index.declarations.items()}
-        if code_index is not None
-        else {}
-    )
-    return MemberProvenance(
-        spec_id=spec_id,
-        title=_sources_heading(_source_names(sources), year_window((scan,))),
-        artifact=entry,
-        sources=tuple(sources),
-        columns=column_docs(scan, code_system_names=code_system_names, rendering=rendering),
-        description=description,
-        composites=composites,
-    )
-
-
-@dataclass(frozen=True)
-class _TotalsFile:
-    """A bundle's second CSV data file, with the total rows (`TotalRows`): its path, the
-    written file, its scan and the first table written, which types its schema."""
-
-    path: str
-    written: WrittenArtifact
-    scan: TableScan
-    frame: Table
-
-
-def _totals_path(data_path: str) -> str:
-    """The totals file beside `data_path`: `data/<slug>-totals.<format>`."""
-    stem, extension = data_path.rsplit(".", 1)
-    return f"{stem}-totals.{extension}"
-
-
 def write_data(
     chunks: Iterable[Table],
     *,
@@ -364,144 +266,6 @@ def write_data(
     return FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink, **extras)
 
 
-def write_totals_entry(
-    zf: zipfile.ZipFile,
-    totals: TotalRows,
-    *,
-    data_path: str,
-    rendering: Rendering,
-    scan: TableScan,
-) -> _TotalsFile | None:
-    """Writes the total rows as the CSV entry `_totals_path(data_path)` of `zf`, scanned by
-    `scan`. `None`, writing nothing, when no row is a total."""
-    if totals.first is None:
-        return None
-    path = _totals_path(data_path)
-    with zf.open(
-        zipfile.ZipInfo(path, date_time=ZIP_FIXED_DATE_TIME), mode="w", force_zip64=True
-    ) as entry:
-        written = write_csv(scan.observe(totals.tables()), rendering=rendering, sink=entry)
-    return _TotalsFile(path=path, written=written, scan=scan, frame=totals.first)
-
-
-_OBSERVATION_DESCRIPTION = "One row per observation."
-
-
-def bundle_members(
-    *,
-    spec_id: str,
-    written: WrittenArtifact,
-    frame: Table,
-    rendering: Rendering,
-    data_path: str,
-    sources: Sequence[SourceProvenance],
-    scan: TableScan,
-    options: MintOptions,
-    code_index: CodeIndex | None,
-    totals: TotalRows | None,
-    totals_file: _TotalsFile | None,
-    composites: tuple[CompositeNote, ...] = (),
-) -> tuple[MemberProvenance, ...]:
-    """The bundle's members: the data file, then the totals file when the total rows are
-    written as one (`write_totals_entry`). Each description indicates where the total rows are,
-    and the data file's says when it has no row because every row is a total. An XLSX file
-    has both sheets, so when its data sheet has no row the totals sheet's first table
-    types its schema."""
-    if (
-        options.format == "xlsx"
-        and not frame.rows
-        and totals is not None
-        and totals.first is not None
-    ):
-        frame = totals.first
-    main = _member_provenance(
-        spec_id=spec_id,
-        written=written,
-        frame=frame,
-        rendering=rendering,
-        data_path=data_path,
-        sources=sources,
-        scan=scan,
-        code_index=code_index,
-        description=_data_description(
-            options,
-            scan=scan,
-            totals=totals,
-            totals_path=totals_file.path if totals_file is not None else None,
-        ),
-        composites=composites,
-    )
-    if totals_file is None:
-        return (main,)
-    return (
-        main,
-        _member_provenance(
-            spec_id=spec_id,
-            written=totals_file.written,
-            frame=totals_file.frame,
-            rendering=rendering,
-            data_path=totals_file.path,
-            sources=sources,
-            scan=totals_file.scan,
-            code_index=code_index,
-            description=(
-                "One row per observation of a total, a party that holds other parties' "
-                "figures, such as a regional total. Adding these rows to those of "
-                f"{data_path} counts those figures twice."
-            ),
-            composites=composites,
-        ),
-    )
-
-
-def _data_description(
-    options: MintOptions, *, scan: TableScan, totals: TotalRows | None, totals_path: str | None
-) -> str | None:
-    """What one row of the data file has, `None` for a pivot, which spreads observations
-    across columns. With total rows set apart, it names where they are: `totals_path` for a
-    CSV, the second sheet for an XLSX, whose `scan` covers both sheets."""
-    if options.pivot is not None:
-        return None
-    if totals is None or not totals.rows:
-        return _OBSERVATION_DESCRIPTION
-    if totals_path is not None:
-        if not scan.rows:
-            return f"No rows: every observation is of a total, and the totals are in {totals_path}."
-        return (
-            "One row per observation of a party or a residual. The rows of totals are in "
-            f"{totals_path}."
-        )
-    if scan.rows == totals.rows:
-        return (
-            f"No rows on the sheet {DATA_SHEET_TITLE}: every observation is of a total, and the "
-            f"totals are on the sheet {TOTALS_SHEET_TITLE}."
-        )
-    return (
-        f"One row per observation of a party or a residual, on the sheet {DATA_SHEET_TITLE}. "
-        f"The rows of totals are on the sheet {TOTALS_SHEET_TITLE}."
-    )
-
-
-def table_scan(
-    role_columns: Sequence[str], *, options: MintOptions, code_index: CodeIndex | None
-) -> TableScan:
-    """A scan of one data file written under `options`, told the pivot that shaped it and the
-    axis code columns the file can have, each code taking its code system's plain name as its
-    kind: `<code_system>` in long output and `stat_var_<code_system>` in pivot output."""
-    pivot = options.pivot
-    axis_kinds: dict[str, str] = {}
-    if code_index is not None:
-        for name, declaration in code_index.declarations.items():
-            column = name if pivot is None else axis_source_column(name)
-            axis_kinds[column] = declaration.plain_name
-    return TableScan(
-        role_columns=role_columns,
-        axis_kinds=axis_kinds,
-        pivot_index=pivot.index if pivot is not None else None,
-        pivot_columns=pivot.columns if pivot is not None else None,
-    )
-
-
 def refuse_composite_without_index(
     provenance_refs: Sequence[str], *, code_index: CodeIndex | None
 ) -> None:
@@ -515,101 +279,6 @@ def refuse_composite_without_index(
         raise MaterialisationUsageError(
             f"a render of the composites {composites!r} needs the code index to name them"
         )
-
-
-def scanned_codes_table(
-    scans: Sequence[TableScan],
-    *,
-    citations: Mapping[str, CitationSource],
-    family: tuple[str, str] | None,
-    code_index: CodeIndex | None,
-    reads: RenderReads,
-) -> BundleCodes:
-    """The codes table of the scanned files. Cited sources take their cited names, a collapsed
-    family's `(ref, label)` takes its label, and an axis code, in a cell or a pivot heading,
-    takes its `dfo_data_tools.indexes.code_index` label, the name a long file's `<code_system>_label` cell has. The
-    graph identifies every other code through the
-    render's `reads`, so the read shares the render's deadline and makes none after a failed
-    name read."""
-    known = known_labels(citations, family, code_index=code_index)
-    if code_index is not None:
-        for scan in scans:
-            codes = [code for column in scan.axis_kinds for code in scan.codes(column)]
-            if scan.pivot_columns in scan.axis_kinds and scan.heading_kind is not None:
-                codes.extend(scan.headings)
-            for code in codes:
-                if (row := code_index.code_by_dcid(code)) is not None:
-                    known[code] = row.label
-    return bundle_codes(scans, known_labels=known, lookup=reads.lookup)
-
-
-def family(
-    stat_var_ref: str | None, *, subject_id: str, subject_label: str | None
-) -> tuple[str, str] | None:
-    """The `(ref, label)` of `stat_var_ref`, the ref a collapse writes in `stat_var`, when it is
-    the summed family's ref, `None` when it is absent or a member's ref, or without a label."""
-    if stat_var_ref is None or subject_label is None:
-        return None
-    if stat_var_ref != f"{STAT_VAR_REF_PREFIX}{subject_id}":
-        return None
-    return stat_var_ref, subject_label
-
-
-def _rebuild_request(spec: Mapping[str, object], options: MintOptions) -> dict[str, object]:
-    """The rebuild request a bundle records for a standalone definition: its `spec_id` with the
-    canonical definition, and these options."""
-    return {
-        "schema_version": 1,
-        "input": {"kind": "spec_id", "spec_id": spec.get("spec_id"), "definition": dict(spec)},
-        "options": options.model_dump(mode="json", exclude_none=True),
-    }
-
-
-def _site_replayable(spec: Mapping[str, object]) -> bool:
-    """Whether the website can open `spec`: its identity is a described arm, the only arm
-    Search describes."""
-    return pinned_member_ref(cast("Mapping[str, object]", spec.get("identity", {}))) is None
-
-
-def bundle_context(
-    *,
-    spec: Mapping[str, object],
-    content_version: str,
-    members: Sequence[MemberProvenance],
-    scans: Sequence[TableScan],
-    codes: Sequence[CodeEntry],
-    options: MintOptions,
-    prepared_at: datetime,
-    site: PublicSiteSettings,
-) -> BundleContext:
-    """The bundle context of one version: headed and named by its distinct sources and years,
-    summarised from `scans`, and linked under the public site. The website link (when
-    `site.site_dataset_links` is on) goes only to a definition with a described identity: the
-    website reads its description from Search, which refuses the pinned
-    arm (`kind: "stat_var"`) that `statvar_set` mints."""
-    subject_id = str(spec.get("spec_id"))
-    names = _source_names([source for member in members for source in member.sources])
-    origin = site.public_site_url
-    site_link = (
-        f"{origin}/data?{urlencode({'spec': subject_id, 'v': content_version})}"
-        if site.site_dataset_links and _site_replayable(spec)
-        else None
-    )
-    return BundleContext(
-        heading=_sources_heading(names, year_window(scans)),
-        summary=summary_line(scans, codes=codes),
-        slug=sources_slug(names),
-        version=content_version,
-        prepared_at=prepared_at,
-        site_url=origin,
-        links=BundleLinks(
-            version=f"{origin}/api/datasets/{subject_id}/{content_version}",
-            latest=f"{origin}/api/datasets/{subject_id}",
-            site=site_link,
-        ),
-        rebuild_request=_rebuild_request(spec, options),
-        emit_v2_paths=site.emit_v2_paths,
-    )
 
 
 def store_artifact(
@@ -725,15 +394,12 @@ class TotalRows:
 
     With `keep` set the rows are spooled, one pickled table per chunk, in memory up to
     `_TOTALS_SPOOL_MEMORY_BYTES` and in a temporary file beyond it, so they wait out the main
-    table without storing a large share of the data in memory. A bare CSV has no place for
-    them and keeps none. `rows` counts the rows set apart either way, and `first` has the
-    first non-empty table kept, which types the totals file's schema."""
+    table without storing a large share of the data in memory. An XLSX keeps them for its
+    second sheet. A CSV has no place for them and keeps none."""
 
     def __init__(self, *, roles: Sequence[str], keep: bool) -> None:
         self.roles = tuple(roles)
-        self.rows = 0
-        self.first: Table | None = None
-        # The spool outlives this call: `render_and_store` closes it once the bundle is written.
+        # The spool outlives this call: `render_and_store` closes it once the file is written.
         self._spool = (
             tempfile.SpooledTemporaryFile(max_size=_TOTALS_SPOOL_MEMORY_BYTES)  # noqa: SIM115
             if keep
@@ -765,16 +431,11 @@ class TotalRows:
         )
         if not roles:
             return None
-        return cls(roles=roles, keep=options.bundle or options.format == "xlsx")
+        return cls(roles=roles, keep=options.format == "xlsx")
 
     def add(self, table: Table) -> None:
-        if not table.rows:
+        if self._spool is None or not table.rows:
             return
-        self.rows += len(table.rows)
-        if self._spool is None:
-            return
-        if self.first is None:
-            self.first = table
         pickle.dump(table, self._spool, protocol=pickle.HIGHEST_PROTOCOL)
 
     def tables(self) -> Iterator[Table]:

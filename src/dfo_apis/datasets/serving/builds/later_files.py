@@ -427,7 +427,9 @@ def write_bundle(
                 site_url=site,
                 links=BundleLinks(
                     version=cite_as(version.version_id, site=site),
-                    latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
+                    latest=None
+                    if version.set_aside
+                    else f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
                 ),
                 warnings=tuple(
                     str(warning["detail"]) for warning in reader_warnings(version.facts)

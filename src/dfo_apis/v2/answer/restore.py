@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -13,7 +13,8 @@ from dfo_apis.v2.problems import ProblemError
 
 class Edit(BaseModel):
     """One edit of a saved link: the index of the part it changed and what the link stored for
-    it. `entry` is not read."""
+    it. `variable_text` is the words the part asked, null or empty where it had none. `entry` is
+    not read."""
 
     model_config = ConfigDict(extra="forbid")
     part: int = Field(strict=True, ge=0, lt=PARSED_MAX_CODE_PARTS)
@@ -47,14 +48,32 @@ class SavedSearch(BaseModel):
             raise ProblemError("request_invalid", detail="Invalid saved search.") from None
 
 
-def warn_dropped_edits(answer: dict[str, Any], dropped: Sequence[int]) -> None:
-    """Attach a `saved_edit_stale` warning for each part index in `dropped` to its part, or to
-    the answer where it has no such part."""
+def _edited_part(parts: Sequence[Mapping[str, Any]], edit: Edit) -> int | None:
+    """The index of the part `edit` changed: the one that asks its words, first the one at the
+    saved index, since a new reading can order the parts differently, or the one at that index
+    where the link stored no words."""
+    asked = [part.get("question") for part in parts]
+    if edit.part < len(parts) and (
+        not edit.variable_text or asked[edit.part] == edit.variable_text
+    ):
+        return edit.part
+    return (
+        asked.index(edit.variable_text)
+        if edit.variable_text and edit.variable_text in asked
+        else None
+    )
+
+
+def warn_dropped_edits(answer: dict[str, Any], dropped: Sequence[Edit]) -> None:
+    """Attach a `saved_edit_stale` warning for each edit in `dropped` to the part it changed
+    (`_edited_part`), or to the answer where it has no such part."""
     parts = answer["parts"]
-    for index in dropped:
+    for edit in dropped:
+        found = _edited_part(parts, edit)
         holder, reads = (
-            (parts[index], "part answers") if index < len(parts) else (answer, "answer reads")
+            (parts[found], "part answers") if found is not None else (answer, "answer reads")
         )
+        index = edit.part if found is None else found
         holder.setdefault("warnings", []).append(
             {
                 "code": "saved_edit_stale",

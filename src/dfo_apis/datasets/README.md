@@ -32,7 +32,7 @@
 | `frames` | Frame layouts, groupby and party-total cuts, move facts. |
 | `identities` | Members of a definition, version 1 imports and the id map. |
 | `models` | Definitions, options, manifests and recipes. |
-| `render` | CSV, Parquet, xlsx and bundle rendering, and retention. |
+| `render` | CSV, Parquet and xlsx rendering, bundle sources, and retention. |
 | `runtime` | Settings, timings, shutdown and delivery logging. |
 | `serving` | `builds` builds, publishes, keeps and takes down v2 versions, `operations` stores and dispatches jobs, and `reads` reads stored versions. |
 | `versions` | Manifests, and the stores of version records, heads and references. |
@@ -143,7 +143,7 @@ With an audience configured, request logs show `principal_source`, the grants us
 | `DATASETS_GRAPH_OBS_PROPERTIES_CACHE_SIZE` | Integer | `5000` | Entries in its observation-properties cache. |
 | `DATASETS_GRAPH_OBS_CACHE_SIZE` | Integer | `512` | Entries in its observation cache. |
 | `DATASETS_PRINCIPAL_HEADER` | String | `x-dfo-principal` | The header a first-party caller sends its secret in. |
-| `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Adds the website's `/data?spec=<spec_id>&v=<content_version>` page to the bundle of a definition that the website can open. |
+| `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Part of the rendition token that selects a stored bundle. It must equal the value those bundles were stored under. |
 
 The secrets of [the trust boundary](#trust-boundary) are empty by default.
 

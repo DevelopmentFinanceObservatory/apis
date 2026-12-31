@@ -174,7 +174,17 @@ Confirm the old routes and the stored version and share reads against the restor
 
 The worker and maintenance commands work without the v1 routes. Verify callers and the rollback window before retiring either of them.
 
-`GET /v2/openapi.json` lists public operations alone. An `ai` release whose harness has `probe_readers` (`services/harness/src/harness/wiring.py`) looks for ten `/internal/` operations in that document and refuses to start when one is absent. While an apis image that serves the public document is live, do not roll the assistant back to such a release. Before this image first serves, the assistant must run a release without `probe_readers`.
+### Replace the build that serves v1 and v2
+
+This build serves `/v2` alone. Before it first deploys to an environment, in this order:
+
+1. Release the assistant at `ai` commit `6bc409252` or later, whose harness proves its service grants with three reads at start. An older harness requests `/v2/openapi.json` at start, looks for ten `/internal/` operations in it and, finding one absent, raises, so every new assistant instance fails to start. `GET /v2/openapi.json` lists public operations alone in this build. While this image is live, do not roll the assistant back past that commit.
+1. Run `datasets-maintenance backfill-frame1` in the image that serves v1 and v2, then the same command with `--verify`. This build has no such command, and nothing in its deploy checks that it ran: whether a version can still be converted depends on the objects in its buckets, which the migration job does not read. [Row digests](#row-digests) says which counts have to be 0.
+1. Count the stored `/v2` versions without a row digest. Migration `1043_v2_version_rows_digest_required.sql` stops the deploy while there is one, before the service moves. [Row digests](#row-digests) has the query that lists them.
+
+```sql
+SELECT count(*) FROM datasets.v2_version WHERE facts ->> 'rows_sha256' IS NULL;
+```
 
 ### Roll back
 
@@ -791,7 +801,7 @@ Every `/v2` version has one, `rows_sha256` in the `facts` of `datasets.v2_versio
 SELECT id, dataset_id, built_at FROM datasets.v2_version WHERE facts ->> 'rows_sha256' IS NULL;
 ```
 
-An old `/api` version keeps its digest in `frame_sha256` of `datasets.version_record`, and an early one can have none. `datasets-maintenance backfill-frame1`, in the build that serves v1 and v2, reads the stored canonical frame of each such version and fills the column. It gives a version whose frame is stored in the older format alone a canonical frame first. This build has no such command, so run it, and then its `--verify`, before this build replaces that one. The `datasets_frame1_backfill_verified` line has to report `versions`, `unconvertible` and `hashless` at 0. Versions it counts as `unhashable` or `unpresentable` can stay without a digest: their frame is gone from its bucket, or has too many rows to read. So can one with no stored frame, which it does not count. A takedown that needs the digest of one [ends with exit 4](takedown.md#exit-4-something-is-left-for-you) and names it.
+An old `/api` version keeps its digest in `frame_sha256` of `datasets.version_record`, and an early one can have none. `datasets-maintenance backfill-frame1`, in the build that serves v1 and v2, reads the stored canonical frame of each such version and fills the column. It gives a version whose frame is stored in the older format alone a canonical frame first. Run it, and then its `--verify`, before this build [replaces that one](#replace-the-build-that-serves-v1-and-v2). The `datasets_frame1_backfill_verified` line has to report `versions`, `unconvertible` and `hashless` at 0. Versions it counts as `unhashable` or `unpresentable` can stay without a digest: their frame is gone from its bucket, or has too many rows to read. So can one with no stored frame, which it does not count. A takedown that needs the digest of one [ends with exit 4](takedown.md#exit-4-something-is-left-for-you) and names it.
 
 ### Definition rows stored in another form
 

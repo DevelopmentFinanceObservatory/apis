@@ -307,8 +307,6 @@ WARNING_CODES: frozenset[str] = frozenset(
         # Time-text warnings from parsed and dataset-entry handlers.
         "time_text_not_parsed",
         "time_window_defaulted",
-        # Registered, and no stage emits it.
-        "part_restated",
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",
         # A conversion into each entity's currency omitted entities no currency names

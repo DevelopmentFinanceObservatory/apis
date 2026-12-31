@@ -344,9 +344,9 @@ class CitationSource(BaseModel):
     and `data_commons` are `None` for a ref the catalogue does not list.
     `documentation` is the source's documentation at first mint, `None` when
     nothing documents the source or its graph read failed. A mint
-    leaves a stored citation as it is. A bundle render fills every field but
-    `ref`, `label` and `processing_level` that is `None` from a live read for
-    that render only (`dfo_apis.datasets.versions.manifests.manifest.healed_citation`), and every set
+    leaves a stored citation as it is. A card's citation fills every field but
+    `ref`, `label` and `processing_level` that is `None` from a live read
+    (`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`), and every set
     field wins.
     """
 

@@ -37,8 +37,7 @@ a problem response on either transport. A refusal of the question or a part stay
 answer. The buffered body is the `result` event's data, or the problem with its status.
 
 The run is a task outside the request, so it writes its definition rows after a client
-disconnects. Every instance bounds two things apart from v1's streams and the version request's open
-waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
+disconnects. Every instance bounds two things apart from the version request's open waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
 answer keeps its permit until its run's events end, a run whose client has gone included, and until
 every worker thread the run started has ended, one cut at a deadline included
 (`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open
@@ -120,7 +119,7 @@ from dfo_apis.v2.answer.request_map import (
     question_text,
     to_resolve_request,
 )
-from dfo_apis.v2.answer.restore import SavedSearch, warn_dropped_edits
+from dfo_apis.v2.answer.restore import Edit, SavedSearch, warn_dropped_edits
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
@@ -205,7 +204,7 @@ async def answer_events(
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
     user_agent: str | None = None,
-    dropped_edits: Sequence[int] = (),
+    dropped_edits: Sequence[Edit] = (),
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
@@ -214,8 +213,8 @@ async def answer_events(
     `checks` returns, route 5's. The model calls reserve through `spend`, which counts every
     part of a question or parts body before its event leaves. The run settles the count
     (`_Run`). The engine's end and every stage after it are marked on `record` (`ResolveRecord.mark`).
-    `dropped_edits` are the part indices of a saved link's edits, each of which the answer warns
-    that it dropped (`restore.warn_dropped_edits`).
+    `dropped_edits` are a saved link's edits, each of which the answer warns that it dropped
+    (`restore.warn_dropped_edits`).
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -1121,7 +1120,7 @@ def answer_router(
         record: ResolveRecord,
         definitions: DatasetStore,
         user_agent: str | None,
-        dropped_edits: Sequence[int],
+        dropped_edits: Sequence[Edit],
     ) -> AsyncGenerator[AnswerEvent]:
         async with bound_search_deps(cell) as deps:
             release = services.release_id()
@@ -1238,7 +1237,7 @@ def answer_router(
             )
             record = ResolveRecord()
             request.state.answer_fields = functools.partial(_line_fields, spend, record)
-            dropped_edits = [edit.part for edit in saved.edits] if saved else []
+            dropped_edits = saved.edits if saved else []
             events = bound_events(
                 checked, mapped, spend, record, definitions, user_agent, dropped_edits
             )

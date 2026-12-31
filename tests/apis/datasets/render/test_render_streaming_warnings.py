@@ -21,7 +21,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
@@ -66,7 +66,6 @@ def _render(chunks: Callable[[], Iterator[Frame]]) -> tuple:
         spec={"spec_id": "streaming-warnings-test"},
         provenance_refs=[],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -74,7 +73,6 @@ def _render(chunks: Callable[[], Iterator[Frame]]) -> tuple:
         resolved_stat_var_refs=(),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered.artifact, rendered.warnings
@@ -144,7 +142,6 @@ def _render_two_columns(chunks: Callable[[], Iterator[Frame]]) -> tuple:
         spec={"spec_id": "streaming-warnings-order-test"},
         provenance_refs=[],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -152,7 +149,6 @@ def _render_two_columns(chunks: Callable[[], Iterator[Frame]]) -> tuple:
         resolved_stat_var_refs=(),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered.artifact, rendered.warnings

@@ -33,7 +33,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _SPEC_ID = "spec_party_totals"
 _KENYA = "country/KEN"
@@ -168,7 +168,6 @@ def _render(
         spec={"spec_id": _SPEC_ID, "identity": _IDENTITY},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -178,7 +177,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
         frame_rows=frame_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url).decode("utf-8")

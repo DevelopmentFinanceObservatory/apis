@@ -19,6 +19,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from dfo_apis.citations import cite_as
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -36,6 +37,7 @@ from dfo_data_tools.materialise.download.bundle_naming import heading, sources_s
 
 _SPEC_ID = "spec_00000000000000000000000000000001"
 _CONTENT_VERSION = "cv_1a2b3c4d5e6f708192a3b4c5d6e7f809"
+_VERSIONS_PATH = f"/v2/datasets/{_SPEC_ID}/versions"
 _SITE_URL = "https://example.org"
 _SOURCE_NAME = "Sample Source (SS)"
 
@@ -124,15 +126,16 @@ def build_sample_bundle() -> tuple[str, bytes, dict[str, bytes]]:
         prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
         site_url=_SITE_URL,
         links=BundleLinks(
-            version=f"{_SITE_URL}/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}",
-            latest=f"{_SITE_URL}/api/datasets/{_SPEC_ID}",
+            version=cite_as(_CONTENT_VERSION, site=_SITE_URL),
+            latest=f"{_SITE_URL}{_VERSIONS_PATH}",
         ),
+        emit_v2_paths=True,
     )
     files = assemble_bundle(
         spec={"schema_version": 1, "spec_id": _SPEC_ID},
         members=[member],
         reproducing_call=ReproducingCall(
-            path=f"/api/datasets/{_SPEC_ID}", options={"format": "csv", "bundle": True}
+            path=_VERSIONS_PATH, options={"rebuild": _CONTENT_VERSION}, method="POST"
         ),
         context=context,
         codes=_CODES,

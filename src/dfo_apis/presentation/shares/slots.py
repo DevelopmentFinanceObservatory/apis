@@ -83,7 +83,6 @@ from dfo_apis.presentation.wire.drawing_refusal import (
     refusal_fields,
 )
 from dfo_apis.presentation.wire.reply import serialize_read_reply
-from dfo_apis.presentation.wire.stored_intent import replaying_stored_intent
 from dfo_data_tools.assembler.core.ports import (
     FrameRef,
     FrameUnavailable,
@@ -349,15 +348,12 @@ def serve_on_slot_frame[T](
     When `draw` fails on a live slot's frame other than the card's, the slot serves the card's
     frame `stale`. Records the frame served, unless the slot pass keeps the slot, whose history
     the pass writes.
-    `card.frame` must be set and `record` must be the card revision. `draw` replays the card
-    revision's stored intent, so a refusal of it leaves as `StoredIntentRefused`
-    (`replaying_stored_intent`), since the share's reader cannot change the intent.
+    `card.frame` must be set and `record` must be the card revision.
 
     Raises:
         Any refusal of `draw` on the card's frame.
     """
     assert card.frame is not None
-    draw = _replaying(draw)
     if share.mode == "snapshot":
         kept = False
         served = SlotServed(
@@ -507,10 +503,9 @@ def _serve_on_named_frame[T](named: NamedFrame, *, draw: Callable[[FrameRef], T]
     records nothing.
 
     Raises:
-        Any refusal of `draw` on the frame, a refusal of the stored intent as
-            `StoredIntentRefused`.
+        Any refusal of `draw` on the frame.
     """
-    drawn = _replaying(draw)(named.frame)
+    drawn = draw(named.frame)
     return SlotServed(drawn=drawn, frame=named.frame, freshness=named.freshness, checked_at=None)
 
 
@@ -763,16 +758,6 @@ def _fetchable(retention: Mapping[str, object] | None, *, now: datetime) -> bool
         return True
     held_until = retention.get("held_until")
     return isinstance(held_until, str) and datetime.fromisoformat(held_until) > now
-
-
-def _replaying[T](draw: Callable[[FrameRef], T]) -> Callable[[FrameRef], T]:
-    """`draw`, run inside `replaying_stored_intent`."""
-
-    def replayed(frame: FrameRef) -> T:
-        with replaying_stored_intent():
-            return draw(frame)
-
-    return replayed
 
 
 def _export(

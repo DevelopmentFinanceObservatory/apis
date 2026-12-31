@@ -53,6 +53,7 @@ from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import route
+from dfo_apis.v2.answer.restore import Edit, warn_dropped_edits
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.limits.ledger import (
     LedgerUnavailable,
@@ -2073,7 +2074,7 @@ def test_the_resolve_line_counts_every_engine_run_of_one_answer_as_one_search(ca
     assert line["other_searches"] == 0
 
 
-def _saved_edit(index, phrase="old phrase", entry=None):
+def _saved_edit(index, phrase=None, entry=None):
     return {"part": index, "variableText": phrase, "entry": {} if entry is None else entry}
 
 
@@ -2162,6 +2163,33 @@ def test_restore_reads_no_entry(entry):
         )
     assert reply.status == 200, reply.body
     assert _dropped(reply.json()["parts"][0]) == [0]
+
+
+@pytest.mark.parametrize(
+    ("part", "words", "warned"),
+    [
+        (0, "first", 0),
+        (0, "second", 1),
+        (9, "second", 1),
+        (3, "same", 3),
+        (0, "same", 2),
+        (1, "", 1),
+        (1, None, 1),
+        (9, "", None),
+        (0, "gone", None),
+    ],
+)
+def test_a_dropped_edit_warns_on_the_part_that_asks_its_words(part, words, warned):
+    parts = [{"question": words} for words in ("first", "second", "same", "same")]
+    answer = {"parts": parts}
+    warn_dropped_edits(answer, [Edit.model_validate(_saved_edit(part, words))])
+
+    assert [at for at, held in enumerate(parts) if _dropped(held)] == [
+        at for at in (warned,) if at is not None
+    ]
+    assert _dropped(answer if warned is None else parts[warned]) == [
+        part if warned is None else warned
+    ]
 
 
 def test_restore_answers_the_question_as_the_public_route_does():

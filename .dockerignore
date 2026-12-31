@@ -124,7 +124,6 @@
 !packages/client-contract/src/dfo_client_contract/rules/client-identity.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-file.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-path.json
-!packages/client-contract/src/dfo_client_contract/rules/file-selector.json
 !packages/client-contract/src/dfo_client_contract/rules/key-format.json
 !packages/client-contract/src/dfo_client_contract/rules/key-lookup.json
 !packages/client-contract/src/dfo_client_contract/rules/operation-outputs.json
@@ -133,7 +132,6 @@
 !packages/client-contract/src/dfo_client_contract/rules/reading-order.json
 !packages/client-contract/src/dfo_client_contract/rules/role-keys.json
 !packages/client-contract/src/dfo_client_contract/rules/rules.schema.json
-!packages/client-contract/src/dfo_client_contract/rules/series-left-out.json
 !packages/client-contract/src/dfo_client_contract/rules/timeout-and-retries.json
 !packages/client-contract/src/dfo_client_contract/route-tombstones.json
 !packages/client-contract/src/dfo_client_contract/route-tombstones.schema.json

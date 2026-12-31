@@ -77,7 +77,7 @@ from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import Unwired
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
-from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import ENRICHMENT, SITE
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 _SPEC = "spec_" + "a" * 32
@@ -852,7 +852,6 @@ def _ledger_frame_layout(
         spec={"spec_id": _SPEC},
         provenance_refs=[LEDGER],
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=_LEDGER_ROLES,
@@ -861,7 +860,6 @@ def _ledger_frame_layout(
         resolved_stat_var_refs=("dcid:Amount",),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return artifact_store.fetch(rendered.artifact.url)

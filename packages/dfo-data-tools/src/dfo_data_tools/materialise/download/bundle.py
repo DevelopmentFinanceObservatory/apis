@@ -278,9 +278,6 @@ class BundleLinks:
     bundle names no address of its own."""
     latest: str | None = None
     """The latest data for the same definition, `None` for a card export."""
-    site: str | None = None
-    """The website page for this version, `None` while the site route is not live and for a
-    definition the website cannot open."""
 
 
 @dataclass(frozen=True)
@@ -305,9 +302,6 @@ class BundleContext:
     """The public website origin, without a trailing slash."""
     links: BundleLinks
     """Absolute URLs for this version."""
-    rebuild_request: Mapping[str, object] | None = None
-    """The dataset's definition and render options as a request that builds it again, `None` for
-    a card export."""
     warnings: tuple[str, ...] = ()
     """What a reader of the figures should know, one sentence or more each, for the README."""
     emit_v2_paths: bool = False
@@ -490,8 +484,6 @@ def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) ->
         links["version"] = context.links.version
     if context.links.latest is not None:
         links["latest"] = context.links.latest
-    if context.links.site is not None:
-        links["site"] = context.links.site
     documentation = {
         source.ref: site_path(
             context, source_documentation_path(source.ref, v2=context.emit_v2_paths)

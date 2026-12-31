@@ -551,7 +551,7 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     assert renewed == [(2,)]
     assert live.definitions == 0
     assert left_live == {named: 1, fixed: 1, derived: 0}
-    assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
+    assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, memo_rows=0)
     assert _left() == {}
 
 
@@ -666,7 +666,7 @@ def test_a_deleted_definition_answers_dataset_unknown(store):
 
     assert before.dataset == KnownDataset(id=dataset_id, identity_version="2")
     assert before.registered
-    assert deleted == expiry.DefinitionsDeleted(definitions=1, versions=1, definition_rows=0)
+    assert deleted == expiry.DefinitionsDeleted(definitions=1, versions=1, memo_rows=0)
     with pytest.raises(ProblemError) as raised, store.transaction() as tx:
         known_definition(tx, dataset_id)
     assert raised.value.code == "dataset_unknown"

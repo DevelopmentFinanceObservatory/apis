@@ -21,9 +21,10 @@ from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow
 from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import ENRICHMENT, SITE
 
 _TRUST_FUNDS = "IMFConcessionalTrustFunds"
 _DAC_TOTAL = "DACCountriesTotal"
@@ -88,7 +89,13 @@ def _frame(provenance: str) -> Frame:
     )
 
 
-def _render(frame: Frame, *, cited: list[str], options: MintOptions) -> bytes:
+def _render(
+    frame: Frame,
+    *,
+    cited: list[str],
+    options: MintOptions,
+    code_index: CodeIndex | None = _INDEX,
+) -> bytes:
     """The file `frame` renders to under `options` for a version citing `cited`."""
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
@@ -98,16 +105,14 @@ def _render(frame: Frame, *, cited: list[str], options: MintOptions) -> bytes:
         spec={"spec_id": "spec_party_kind_sources"},
         provenance_refs=sorted(set(frame.table.column("provenance").to_pylist())),
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=("financingProvider", "financingRecipient"),
         enrichment=ENRICHMENT,
-        code_index=_INDEX,
+        code_index=code_index,
         resolved_stat_var_refs=("dcid:DAC2aTotalODA",),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
         citation_refs=cited,
     )
@@ -204,3 +209,15 @@ def test_a_cut_of_a_dac2a_composite_leaves_the_trust_funds_out() -> None:
     kinds = _long_provider_kinds(_frame(DAC2A_BILATERAL), cited=[DAC2A], cut=True)
 
     assert sorted(kinds) == ["InternationalMonetaryFund", "country/FRA", "country/USA"]
+
+
+def test_a_composite_render_without_a_code_index_refuses() -> None:
+    """The code index declares a composite's components and party tables, so a render without
+    one refuses."""
+    with pytest.raises(MaterialisationUsageError, match=DAC2A_BILATERAL):
+        _render(
+            _frame(DAC2A_BILATERAL),
+            cited=[DAC2A_BILATERAL],
+            options=_FRAME_LAYOUT,
+            code_index=None,
+        )

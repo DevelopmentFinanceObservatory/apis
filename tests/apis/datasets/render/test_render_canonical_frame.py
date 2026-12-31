@@ -23,7 +23,7 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 from tests.data_tools.materialise._canonical_frame import (
     frame_of_document,
     stored_canonical_frame_959f8bc,
@@ -78,9 +78,7 @@ def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) ->
         spec={"spec_id": "spec_immutable"},
         provenance_refs=[],
         citations={},
-        reproducing_call=None,
         content_version="cv_immutable",
-        prepared_at=PREPARED_AT,
         site=SITE,
         artifact_store=store,
         entity_columns=("recipient",),
@@ -95,13 +93,12 @@ def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) ->
 _OPTIONS = pytest.mark.parametrize(
     "options",
     [
-        MintOptions(format="csv"),
-        MintOptions(format="xlsx"),
-        MintOptions(format="parquet"),
+        MintOptions(format="csv", bundle=False),
+        MintOptions(format="xlsx", bundle=False),
+        MintOptions(format="parquet", bundle=False),
         MintOptions(format="parquet", bundle=False, layout="frame"),
-        MintOptions(format="csv", bundle=True),
     ],
-    ids=["csv", "xlsx", "parquet", "frame-layout", "bundle"],
+    ids=["csv", "xlsx", "parquet", "frame-layout"],
 )
 
 

@@ -290,11 +290,16 @@ def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, servic
     assert all(isinstance(row[csv_rows[0].index("value")], int | float) for row in cells[1:])
 
 
+@pytest.mark.parametrize("set_aside", [False, True])
 def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
-    store, jobs, objects, services
+    store, jobs, objects, services, set_aside
 ):
-    """The README also has the version's warnings about its figures, and no other."""
+    """The README also has the version's warnings about its figures, and no other. The bundle
+    links the latest data unless the dataset is one the importer set aside."""
     dataset, version_id = _published(store, jobs, services)
+    if set_aside:
+        with store.transaction() as tx:
+            v2.put_held_id(tx, dataset, v2.HeldId("no_family", "0" * 64))
     warnings = [
         {"code": "places_or_donors_overlap", "severity": "warn", "detail": "Kenya counts twice."},
         {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An old catalogue."},
@@ -325,6 +330,8 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     with zipfile.ZipFile(objects.root / version.files["bundle"].object_name) as bundle:
         readme = bundle.read("README.md").decode()
         package = json.loads(bundle.read("datapackage.json"))
+    versions = f"{_SITE}/v2/datasets/{dataset}/versions"
+    assert package["dfo"]["links"].get("latest") == (None if set_aside else versions)
     link = f"{_SITE}/v/{version_id}"
     assert link in readme
     assert "- Kenya counts twice.\n" in readme and "An old catalogue." not in readme

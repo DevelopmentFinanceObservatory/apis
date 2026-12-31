@@ -56,7 +56,8 @@ SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 and the Presentation surface: a bare `http` or `https` origin such as
 `https://developmentfinance.org`, which download bundles link to. Each of the
 three refuses to start without it. `DFO_SITE_DATASET_LINKS` (default `false`)
-is optional and adds the website's dataset page to standalone dataset bundles
+is optional and is part of the token that selects a stored bundle, so it keeps
+the value those bundles were stored under
 (see `dfo_data_tools.platform.runtime.config.PublicSiteSettings`).
 
 A deployment that hasn't provisioned every one of these must leave

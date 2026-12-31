@@ -34,7 +34,7 @@ from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _GRAPH = FakeMintGraphReader()
 _STAMP = IndexStamp(
@@ -294,7 +294,6 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
         spec={"spec_id": "collapses-nothing-pivot-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -303,7 +302,6 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
         resolved_stat_var_refs=("dcid:SV_A",),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     assert rendered.artifact.artifact_digest.startswith("sha256:")

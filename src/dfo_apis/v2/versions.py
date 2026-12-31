@@ -141,6 +141,17 @@ def version_href(dataset_id: str, version_id: str) -> str:
     return f"{dataset_href(dataset_id)}/versions/{version_id}"
 
 
+def version_dataset_ref(version: Version) -> dict[str, str]:
+    """The reference to `version`'s dataset (`dataset_ref`). A dataset that the importer set aside
+    answers `410` while its stored version stays served, so its address is the version's own."""
+    if version.set_aside:
+        return {
+            "id": version.dataset_id,
+            "href": version_href(version.dataset_id, version.version_id),
+        }
+    return dataset_ref(version.dataset_id)
+
+
 def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
     return f"{version_href(dataset_id, version_id)}/data?format={file_format}"
 
@@ -234,7 +245,7 @@ def version_facts(
     facts = public_facts(version.facts)
     body: dict[str, Any] = {
         "id": version.version_id,
-        "dataset": dataset_ref(version.dataset_id),
+        "dataset": version_dataset_ref(version),
         "built_at": wire_time(version.built_at),
         **_data_built_at(data_built_at),
     }
@@ -499,6 +510,7 @@ __all__ = [
     "rebuild_request",
     "retention",
     "series_offset",
+    "version_dataset_ref",
     "version_facts",
     "version_files",
     "version_href",

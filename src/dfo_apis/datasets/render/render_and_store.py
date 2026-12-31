@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import itertools
-import zipfile
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import IO, cast
+from typing import cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, derive_columns
@@ -39,18 +37,10 @@ from dfo_apis.datasets.models.manifest import (
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.bundle import (
     TotalRows,
-    bundle_context,
-    bundle_members,
-    bundle_sources,
     commit_stored,
-    data_paths,
-    family,
     refuse_composite_without_index,
-    scanned_codes_table,
     store_artifact,
-    table_scan,
     write_data,
-    write_totals_entry,
 )
 from dfo_apis.datasets.render.collapse import (
     STAT_VAR_COLUMN,
@@ -69,7 +59,6 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.render.reshape import (
     COLUMN_TYPES,
-    ZIP_FIXED_DATE_TIME,
     DerivedVersion,
     FrameMode,
     RenderReads,
@@ -104,8 +93,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from dfo_data_tools.materialise.download.bundle import ReproducingCall, assemble_bundle
-from dfo_data_tools.materialise.download.bundle_sources import composite_notes
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
 from dfo_data_tools.materialise.output.formats import (
     Rendering,
@@ -384,9 +371,7 @@ class RenderedDefinition:
     `derived` is set when the artefact belongs to a separate version (`DerivedVersion`), and
     `dfo_apis.datasets.serving.reads.serve` and `dfo_apis.datasets.serving.reads.frame_rendering` use it to write that version's canonical
     frame, statistics and version record.
-    `labels_complete` is `False` when a bundle's code label read
-    (`BundleCodes.label_read_complete`) or a long output's name read failed, and the caller
-    then links the artefact as incomplete (`incomplete_rendering`)."""
+    `labels_complete` is `False` when a long output's name read failed."""
 
     artifact: ArtifactEntryModel
     warnings: tuple[MaterialisationWarning, ...]
@@ -402,9 +387,7 @@ def render_and_store(
     spec: dict[str, object],
     provenance_refs: list[str],
     citations: Mapping[str, CitationSource],
-    reproducing_call: ReproducingCall | None,
     content_version: str,
-    prepared_at: datetime,
     site: PublicSiteSettings,
     artifact_store: ArtifactStore,
     entity_columns: Sequence[str],
@@ -434,16 +417,11 @@ def render_and_store(
     output reads the frame's period grain first (`frame_period_grain`), which types every
     `time_period` cell of the file alike, and every render reads one pass to write.
 
-    A bundle is built from the version's facts: `citations` (the version's
-    `CitationModel.sources_by_ref()`, with empty documentation and licence fields filled by
-    `dfo_apis.datasets.versions.manifests.manifest.healed_citation`) names and documents each source, and `prepared_at`
-    is the version's first-mint instant. Its data file is `data/<sources slug>.<format>`, its
-    columns are documented and its codes listed from the rows the writer streams, and the codes
-    are named by one batched graph read through `enrichment`. Every graph name read of the
-    render shares `deadline`, and a failed read stops the rest (`RenderReads`). `enrichment`
-    is `None` for a render that reads no name, which raises should it try. A fresh render of one
-    version therefore matches the artefact linked for it while the sources' documentation and
-    the graph's code names are unchanged. `site` supplies the origin of every link.
+    It renders a bare file. A version's bundle is a later file of its own
+    (`dfo_apis.datasets.serving.builds.later_files`). `citations`, the version's
+    `CitationModel.sources_by_ref()`, names each source. Every graph name read of the render
+    shares `deadline`, and a failed read stops the rest (`RenderReads`). `enrichment` is `None`
+    for a render that reads no name, which raises should it try.
 
     Decode, selection, and enrichment stream one chunk at a time. Enrichment warnings merge into
     one count per column. Groupby folds across chunks. Pivot folds to bounded output. No-op groupby
@@ -465,8 +443,7 @@ def render_and_store(
     organisations reads an absent member by. Without it such a sum reads every absent member
     unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
     keyed by (`move_facts.facts_stamp`), `None` for a render with no `dfo_data_tools.indexes.code_index`, which reads
-    none. `citation_refs` are the sources the bundle names and the datasets whose
-    totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
+    none. `citation_refs` are the datasets whose totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
     provenance and its citation identifies its component tables
     (`dfo_apis.stores.dataset_records.trace_sources.source_refs_of`). A collapse frame mints its version,
     which its artefact uses. Every other artefact uses `content_version`. `serve` writes
@@ -496,13 +473,11 @@ def render_and_store(
     `frame_mode` says which frame `frame_chunks` stores for the version (`FrameMode`). A derived
     version's stored frame is not cut again, and a summed one is not collapsed again either
     and mints no version. `options` keep the version's minting options, so they still name the
-    rendering, the reproducing call and the bundle's description, and a collapse's family ref
-    keeps its label.
+    rendering, and a collapse's family ref keeps its label.
 
-    A composite's rows are named and described from its declaration over the code index
-    (`dfo_data_tools.materialise.download.bundle_sources.composite_notes`), so a render of a frame whose rows include a
-    declared composite raises `MaterialisationUsageError` without `dfo_data_tools.indexes.code_index`, which would
-    write its bundle with no word of the composite.
+    A composite's rows are named from its declaration over the code index, so a render of a
+    frame whose rows include a declared composite raises `MaterialisationUsageError` without
+    `code_index`.
 
     A bare frame-layout Parquet file rendered with `dfo_data_tools.indexes.code_index`, a `groupby` sum's included,
     includes the move facts of the frame an analysis root reads of it
@@ -526,8 +501,10 @@ def render_and_store(
     rendering no link keeps (`current.render_unstored`).
 
     Raises:
-        ValueError: `dfo_data_tools.indexes.code_index` is given with no `facts_stamp`.
+        ValueError: `options` asks for a bundle, or `code_index` is given with no `facts_stamp`.
     """
+    if options.bundle:
+        raise ValueError("render_and_store renders bare files, and its options ask for a bundle")
     if code_index is not None and facts_stamp is None:
         raise ValueError("a render under a code index needs the facts_stamp its caller serves")
     check_options_supported(options, code_index=code_index)
@@ -664,133 +641,21 @@ def render_and_store(
         effective_content_version = (
             derived.content_version if derived is not None else content_version
         )
-        if collapse is not None:
-            summed_ref: str | None = collapse.stat_var_ref
-        elif frame_mode is FrameMode.SUMMED and options.groupby is not None:
-            # The family ref a summed frame's collapse wrote. A ref no file has is not listed.
-            summed_ref = f"{STAT_VAR_REF_PREFIX}{subject_id}"
-        else:
-            summed_ref = None
 
-    sources = bundle_sources(cited_refs, citations)
     with phase("store_rendering"):
         try:
             with artifact_store.open_put(tier=Tier.working) as sink:
-                if options.bundle:
-                    # Streamed: the member's data entry is written
-                    # first (`force_zip64=True` since its size is unknown
-                    # until the writer finishes -- see `artifact_store
-                    # .store.ArtifactSink`'s never-seekable shape, which
-                    # is what makes `zf`'s `_seekable` probe land False
-                    # and every entry use a data descriptor regardless), so
-                    # `datapackage.json` (built from the member's
-                    # digest/size, only known afterwards) can be written
-                    # last, into the same still-open archive.
-                    # `ArtifactSink` provides `write`/`tell` and checks seekability at construction.
-                    # Cast it to `IO[bytes]` for `zipfile`'s nominal parameter type.
-                    with zipfile.ZipFile(cast(IO[bytes], sink), "w") as zf:
-                        (data_path,) = data_paths((sources,), format_=options.format)
-                        scan = table_scan(entity_columns, options=options, code_index=code_index)
-                        with zf.open(
-                            zipfile.ZipInfo(data_path, date_time=ZIP_FIXED_DATE_TIME),
-                            mode="w",
-                            force_zip64=True,
-                        ) as entry:
-                            written = write_data(
-                                scan.observe(chunks_for_writer),
-                                options=options,
-                                rendering=rendering,
-                                sink=entry,
-                                totals=(
-                                    (lambda: scan.observe(totals.tables()))
-                                    if totals is not None
-                                    else None
-                                ),
-                            )
-                        # `streamed.finish()` runs while `sink`/`zf` are
-                        # still open, so a refusal it raises (the deferred
-                        # `no_summable_axis` check) still aborts this write
-                        # -- see `StreamedRender`'s docstring.
-                        table, warnings = streamed.finish()
-                        totals_file = (
-                            write_totals_entry(
-                                zf,
-                                totals,
-                                data_path=data_path,
-                                rendering=rendering,
-                                scan=table_scan(
-                                    entity_columns, options=options, code_index=code_index
-                                ),
-                            )
-                            if totals is not None and options.format == "csv"
-                            else None
-                        )
-                        scans = (scan,) if totals_file is None else (scan, totals_file.scan)
-                        bundle_codes_read = scanned_codes_table(
-                            scans,
-                            citations=citations,
-                            family=family(
-                                summed_ref, subject_id=subject_id, subject_label=subject_label
-                            ),
-                            code_index=code_index,
-                            reads=name_reads,
-                        )
-                        labels_complete = (
-                            bundle_codes_read.label_read_complete and streamed.names_complete()
-                        )
-                        codes = bundle_codes_read.entries
-                        members = bundle_members(
-                            spec_id=subject_id,
-                            written=written,
-                            frame=table,
-                            rendering=rendering,
-                            data_path=data_path,
-                            sources=sources,
-                            scan=scan,
-                            options=options,
-                            code_index=code_index,
-                            totals=totals,
-                            totals_file=totals_file,
-                            composites=(
-                                ()
-                                if code_index is None
-                                else composite_notes(provenance_refs, index=code_index)
-                            ),
-                        )
-                        files = assemble_bundle(
-                            spec=spec,
-                            members=members,
-                            reproducing_call=reproducing_call,
-                            context=bundle_context(
-                                spec=spec,
-                                content_version=effective_content_version,
-                                members=members,
-                                scans=scans,
-                                codes=codes,
-                                options=options,
-                                prepared_at=prepared_at,
-                                site=site,
-                            ),
-                            codes=codes,
-                        )
-                        for name in sorted(files):
-                            zf.writestr(
-                                zipfile.ZipInfo(name, date_time=ZIP_FIXED_DATE_TIME),
-                                files[name],
-                            )
-                    media_type = "application/zip"
-                else:
-                    written = write_data(
-                        chunks_for_writer,
-                        options=options,
-                        rendering=rendering,
-                        sink=sink,
-                        totals=totals.tables if totals is not None else None,
-                        observe=tap.add if tap is not None else None,
-                    )
-                    table, warnings = streamed.finish()
-                    media_type = written.media_type
-                    labels_complete = streamed.names_complete()
+                written = write_data(
+                    chunks_for_writer,
+                    options=options,
+                    rendering=rendering,
+                    sink=sink,
+                    totals=totals.tables if totals is not None else None,
+                    observe=tap.add if tap is not None else None,
+                )
+                _, warnings = streamed.finish()
+                media_type = written.media_type
+                labels_complete = streamed.names_complete()
             stored = sink.result()
         except ArtifactRecordConflictError as exc:
             # See `store_artifact`'s identical clause: this call sites
@@ -1066,7 +931,6 @@ def render_and_store_frame_file(
     frame_chunks: Callable[[], Iterator[Frame]],
     subject_id: str,
     content_version: str,
-    prepared_at: datetime,
     site: PublicSiteSettings,
     artifact_store: ArtifactStore,
 ) -> ArtifactRecord:
@@ -1077,8 +941,7 @@ def render_and_store_frame_file(
 
     The frame layout reshapes nothing, reads no names and cuts no totals, so the render does
     not take any code index and no enrichment lookup, and reads no graph while its caller has the
-    frame's bytes (`pricing`, rule 3). `prepared_at` and `site` reach no byte, because only a
-    bundle writes the date or a link. The same frame stores the same digest whenever it is
+    frame's bytes (`pricing`, rule 3). The same frame stores the same digest whenever it is
     published."""
     rendered = render_and_store(
         frame_chunks=frame_chunks,
@@ -1086,9 +949,7 @@ def render_and_store_frame_file(
         spec={"spec_id": subject_id},
         provenance_refs=[],
         citations={},
-        reproducing_call=None,
         content_version=content_version,
-        prepared_at=prepared_at,
         site=site,
         artifact_store=artifact_store,
         entity_columns=frame_entity_columns(next(frame_chunks()).columns),

@@ -25,7 +25,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
-from dfo_apis.presentation.wire.refusals import request_validation_spec, with_retry_mode
+from dfo_apis.presentation.wire.refusals import request_validation_spec
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -122,8 +122,6 @@ def presentation_surface(
         classify=request_validation_spec,
         exception_types=(RequestValidationError,),
         exception_exemplars=(RequestValidationError([]),),
-        # Every refusal body states its retry mode, the platform's defaults included.
-        finish=with_retry_mode,
         lifespan=lifespan,
         request_scope=request_scope,
     )
