@@ -1,4 +1,4 @@
-"""`scripts/eval_paired.py` against two fake apps that replay a recorded response.
+"""`scripts/eval_paired.py` against two fake apps that serve `/v2` answers (`native_stub`).
 
 The base corpus is committed to a temporary git repository and the head corpus is its
 working tree, so the driver reads the base through `git show` as it does in CI.
@@ -7,13 +7,14 @@ working tree, so the driver reads the base through `git show` as it does in CI.
 from __future__ import annotations
 
 import asyncio
-import copy
 import functools
 import json
+import os
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,7 +27,6 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -36,9 +36,18 @@ from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
 from search.eval.runner import Sample, run_cases
 from search.eval.summary import pr_comment_markdown
-from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import build_view_release
+from tests.eval.native_stub import (
+    OPENAPI,
+    degraded,
+    ethiopia,
+    kenya,
+    no_data,
+    other_ethiopia,
+    problem,
+    stub_reads,
+)
 
 REGRESSING = "health ODA grants to Ethiopia since 2015"
 STEADY = "health ODA to Ethiopia"
@@ -112,79 +121,50 @@ type Reply = Callable[[str, int], tuple[int, dict]]
 """The status and body an app answers a query with, given how many times it was posted."""
 
 
-def answer() -> dict:
-    """The worked example: a definite answer naming Ethiopia as the recipient."""
-    return copy.deepcopy(_build_worked_example_response())
-
-
-def kenya() -> dict:
-    body = answer()
-    body["parts"][0]["spec"]["definition"]["identity"]["entities"] = {
-        "destination": ["country/KEN"]
-    }
-    return body
-
-
-def no_data() -> dict:
-    body = answer()
-    variable_text = body["parts"][0]["variable_text"]
-    body["status"] = "no_data"
-    body["parts"] = [
-        {
-            "status": "no_data",
-            "variable_text": variable_text,
-            "no_data": {"reason": "no_observations"},
-        }
-    ]
-    return body
-
-
-def problem(status: int, code: str) -> dict:
-    return {
-        "type": f"/problems/{code}",
-        "title": code,
-        "status": status,
-        "detail": code,
-        "code": code,
-        "trace_id": "0" * 32,
-        "capability_version": "1",
-        "retryable": False,
-    }
-
-
 def steady(query: str, n: int) -> tuple[int, dict]:
-    return 200, answer()
+    return 200, ethiopia()
 
 
 def regressing(query: str, n: int) -> tuple[int, dict]:
-    """Kenya as the recipient for ``REGRESSING``, the worked example for the rest."""
-    return 200, kenya() if query == REGRESSING else answer()
+    """Kenya as the recipient for ``REGRESSING``, Ethiopia for the rest."""
+    return 200, kenya() if query == REGRESSING else ethiopia()
 
 
 def for_regressing(reply: Reply) -> Reply:
-    """``reply`` for ``REGRESSING`` and the worked example for the rest."""
+    """``reply`` for ``REGRESSING`` and Ethiopia for the rest."""
     return lambda query, n: reply(query, n) if query == REGRESSING else steady(query, n)
 
 
-def fake_app(reply: Reply, *, posts: Counter) -> Starlette:
-    """An app answering each post with ``reply``."""
+def native_app(resolve: Callable, *, release_id: str) -> Starlette:
+    """An app serving `resolve` as its search route, with a complete guide index."""
 
     async def schema(request: Request) -> JSONResponse:
-        response = RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
-        return JSONResponse({"schema_version": 1, "request": {}, "response": response})
+        return JSONResponse(OPENAPI)
 
-    async def resolve(request: Request) -> JSONResponse:
-        query = (await request.json())["input"]["query"]
-        posts[query] += 1
-        status, body = reply(query, posts[query])
-        return JSONResponse(body, status_code=status)
+    async def guides(request: Request) -> JSONResponse:
+        return JSONResponse({"complete": True, "digest": "a" * 64, "release": release_id})
 
     return Starlette(
         routes=[
-            Route("/api/search/json-schema", schema),
-            Route("/api/search/resolve", resolve, methods=["POST"]),
+            Route("/v2/openapi.json", schema),
+            Route("/v2/search/resolve", resolve, methods=["POST"]),
+            Route("/internal/eval/guide-index", guides),
         ]
     )
+
+
+def fake_app(reply: Reply, *, posts: Counter, release_id: str) -> Starlette:
+    """An app of graph release ``release_id`` answering each post with ``reply``."""
+
+    async def resolve(request: Request) -> JSONResponse:
+        query = (await request.json())["question"]
+        posts[query] += 1
+        status, body = reply(query, posts[query])
+        if "parts" in body:
+            body["release"] = release_id
+        return JSONResponse(body, status_code=status)
+
+    return native_app(resolve, release_id=release_id)
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -214,12 +194,44 @@ def _no_retry_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(m, "run_cases", functools.partial(run_cases, backoff_s=0))
 
 
-def _transports(head: Reply, base: Reply) -> tuple[dict, Counter, Counter]:
+@pytest.fixture(autouse=True)
+def _dataset_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    stub_reads(monkeypatch)
+
+
+def make_reads(
+    *,
+    graph: AllExist | Raising | None = None,
+    release: ReleaseService | None = None,
+    base_release: ReleaseService | None = None,
+) -> m.Reads:
+    """The driver's reads. Base serves head's release unless it has its own."""
+    release = release or get_release_service()
+    return m.Reads(
+        catalogue=CATALOGUE,
+        release=release,
+        base_release=base_release or release,
+        graph=graph or AllExist(),
+        records_principal="test-records",
+    )
+
+
+def _transports(
+    head: Reply, base: Reply, reads: m.Reads | None = None
+) -> tuple[dict, Counter, Counter]:
+    reads = reads or make_reads()
+    assert reads.base_release is not None
+    head_id = reads.release.snapshot().release_id
+    base_id = reads.base_release.snapshot().release_id
     head_posts: Counter = Counter()
     base_posts: Counter = Counter()
     transports = {
-        "http://head": httpx.ASGITransport(app=fake_app(head, posts=head_posts)),
-        "http://base": httpx.ASGITransport(app=fake_app(base, posts=base_posts)),
+        "http://head": httpx.ASGITransport(
+            app=fake_app(head, posts=head_posts, release_id=head_id)
+        ),
+        "http://base": httpx.ASGITransport(
+            app=fake_app(base, posts=base_posts, release_id=base_id)
+        ),
     }
     return transports, head_posts, base_posts
 
@@ -233,14 +245,9 @@ def run_driver(
     release: ReleaseService | None = None,
     base_release: ReleaseService | None = None,
 ) -> tuple[int, Counter, Counter]:
-    transports, head_posts, base_posts = _transports(head, base)
     args = m._parser().parse_args(argv)
-    reads = m.Reads(
-        catalogue=CATALOGUE,
-        release=release or get_release_service(),
-        base_release=base_release,
-        graph=graph or AllExist(),
-    )
+    reads = make_reads(graph=graph, release=release, base_release=base_release)
+    transports, head_posts, base_posts = _transports(head, base, reads)
 
     async def go() -> int:
         async with httpx.AsyncClient(mounts=transports) as client:
@@ -251,7 +258,6 @@ def run_driver(
 
 def paired_args(corpus: Path, tmp_path: Path) -> list[str]:
     return [
-        "--api-version=1",
         "--head-url=http://head",
         "--base-url=http://base",
         "--base-ref=HEAD",
@@ -269,8 +275,8 @@ def test_a_scripted_regression_exits_1_naming_the_case_and_check(corpus, tmp_pat
     regressed = report["cases"]["eth-health"]
     assert regressed["checks"]["entities"]["verdict"] == "regression"
     assert regressed["checks"]["entities"]["head"][0]["verdict"] == "fail"
-    assert regressed["samples"]["head"][0]["trace_id"] == "0" * 32
     assert report["cases"]["eth-steady"]["checks"]["entities"]["verdict"] == "pass"
+    assert report["api_version"] == 2
     # Groundedness reads the graph on the scoring threads under the bound catalogue.
     assert report["cases"]["eth-steady"]["checks"]["groundedness"]["verdict"] == "pass"
     assert report["case_set"]["deleted"] == ["gone"]
@@ -333,7 +339,6 @@ def test_a_base_corpus_that_does_not_load_makes_every_case_new(corpus, tmp_path)
 
 def test_single_mode_prints_each_failing_check_per_case(corpus, tmp_path, capsys):
     argv = [
-        "--api-version=1",
         "--single-url=http://head",
         f"--corpus-dir={corpus}",
         "--case=eth-health",
@@ -378,7 +383,6 @@ def test_single_mode_records_each_case_as_its_modal_sample(corpus, tmp_path):
             name: check["head"][modal]["verdict"] for name, check in entry["checks"].items()
         }
         assert result.tags == ("corpus/main.yaml", "answerability:answer")
-        assert result.trace_id == "0" * 32
         assert result.fault is None
     verdicts = {r.case_id: {c.name: c.verdict.value for c in r.checks} for r in run.results}
     assert (verdicts["eth-health"]["entities"], verdicts["eth-health"][ANSWER]) == ("fail", "fail")
@@ -425,19 +429,12 @@ def test_single_mode_bounds_posts_and_runs_a_case_s_samples_side_by_side(
         in_flight["max"] = max(in_flight["max"], in_flight["now"])
         await asyncio.sleep(0.01)
         in_flight["now"] -= 1
-        query = (await request.json())["input"]["query"]
-        return JSONResponse(kenya() if query == REGRESSING else answer())
+        query = (await request.json())["question"]
+        return JSONResponse(kenya(release_id) if query == REGRESSING else ethiopia(release_id))
 
-    async def schema(request: Request) -> JSONResponse:
-        response = RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
-        return JSONResponse({"schema_version": 1, "request": {}, "response": response})
-
-    app = Starlette(
-        routes=[
-            Route("/api/search/json-schema", schema),
-            Route("/api/search/resolve", resolve, methods=["POST"]),
-        ]
-    )
+    reads = make_reads()
+    release_id = reads.release.snapshot().release_id
+    app = native_app(resolve, release_id=release_id)
     args = m._parser().parse_args(
         [
             "--single-url=http://head",
@@ -446,7 +443,6 @@ def test_single_mode_bounds_posts_and_runs_a_case_s_samples_side_by_side(
             f"--concurrency={concurrency}",
         ]
     )
-    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service(), graph=AllExist())
 
     async def go() -> int:
         mounts = {"http://head": httpx.ASGITransport(app=app)}
@@ -466,13 +462,14 @@ def test_a_check_that_raises_in_single_mode_exits_2_with_its_traceback(
     def score_clients() -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(graph=Raising(ValueError("a bug")), sdmx=None, coverage=None)
 
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-records")
     monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
     monkeypatch.setattr(m, "score_clients", score_clients)
     monkeypatch.setattr(
         httpx, "AsyncClient", functools.partial(httpx.AsyncClient, mounts=transports)
     )
 
-    assert m.main(["--api-version=1", "--single-url=http://head", f"--corpus-dir={corpus}"]) == 2
+    assert m.main(["--single-url=http://head", f"--corpus-dir={corpus}"]) == 2
     err = capsys.readouterr().err
     # The first crash cancels the other cases and is raised with its own traceback, once.
     assert err.count("Traceback (most recent call last)") == 1
@@ -493,7 +490,7 @@ def test_a_case_that_cannot_build_its_request_stops_single_mode_before_any_post(
     monkeypatch.setattr(m, "build_request", build_request)
 
     with pytest.raises(ValueError, match="needs an identity definition"):
-        run_driver(["--api-version=1", "--single-url=http://head", f"--corpus-dir={corpus}"])
+        run_driver(["--single-url=http://head", f"--corpus-dir={corpus}"])
 
 
 @pytest.mark.parametrize("run_id", ["night 1", "-night", "a/b"])
@@ -501,7 +498,6 @@ def test_a_run_id_a_directory_cannot_take_is_a_usage_error(corpus, tmp_path, run
     with pytest.raises(SystemExit) as raised:
         m._parser().parse_args(
             [
-                "--api-version=1",
                 "--single-url=http://head",
                 f"--corpus-dir={corpus}",
                 f"--run-id={run_id}",
@@ -540,7 +536,7 @@ def test_the_report_is_written_before_the_run_record(corpus, tmp_path, monkeypat
 @pytest.mark.parametrize("option", ["--run-id=night-1", "--revision=abc123"])
 def test_a_record_option_without_records_is_a_usage_error(corpus, option):
     with pytest.raises(SystemExit) as raised:
-        m.main(["--api-version=1", "--single-url=http://head", f"--corpus-dir={corpus}", option])
+        m.main(["--single-url=http://head", f"--corpus-dir={corpus}", option])
 
     assert raised.value.code == 2
 
@@ -580,12 +576,9 @@ def test_a_base_degraded_on_every_sample_is_base_inconclusive(corpus, tmp_path):
     so the head's failure is neither a regression nor pre-existing: the run exits 3 and the
     summary names the case."""
 
-    def degraded(query: str, n: int) -> tuple[int, dict]:
-        body = answer()
-        body["diagnostics"]["timed_out"] = True
-        return 200, body
+    cut = for_regressing(lambda q, n: (200, degraded(ethiopia())))
 
-    code, _, base_posts = run_driver(paired_args(corpus, tmp_path), base=for_regressing(degraded))
+    code, _, base_posts = run_driver(paired_args(corpus, tmp_path), base=cut)
 
     assert code == 3
     verdicts = _verdicts(tmp_path, "eth-health")
@@ -594,7 +587,7 @@ def test_a_base_degraded_on_every_sample_is_base_inconclusive(corpus, tmp_path):
     # Each base sample retried twice and stayed degraded; no confirm round ran.
     assert base_posts[REGRESSING] == 9
     summary = (tmp_path / "summary.md").read_text()
-    assert "had a degraded base pass (exit 3)" in summary
+    assert "had a degraded base pass of API v2 (exit 3)" in summary
     assert "- `eth-health` entities: a base pass was degraded" in summary
 
 
@@ -610,7 +603,7 @@ def test_a_head_500_against_a_base_200_is_a_regression(corpus, tmp_path):
 
 
 def test_a_check_that_raises_an_error_that_is_no_read_failure_exits_2(
-    corpus, tmp_path, monkeypatch
+    corpus, tmp_path, monkeypatch, capsys
 ):
     transports, _, _ = _transports(steady, steady)
 
@@ -618,13 +611,17 @@ def test_a_check_that_raises_an_error_that_is_no_read_failure_exits_2(
     def score_clients() -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(graph=Raising(ValueError("a bug")), sdmx=None, coverage=None)
 
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-records")
     monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
     monkeypatch.setattr(m, "score_clients", score_clients)
     monkeypatch.setattr(
         httpx, "AsyncClient", functools.partial(httpx.AsyncClient, mounts=transports)
     )
 
+    monkeypatch.setenv("BASE_GRAPH_RELEASE_URI", os.environ["GRAPH_RELEASE_URI"])
+
     assert m.main(paired_args(corpus, tmp_path)) == 2
+    assert "ValueError: a bug" in capsys.readouterr().err
 
 
 def test_a_rejected_head_request_passes_a_case_expecting_that_problem(tmp_path):
@@ -982,7 +979,7 @@ def test_a_known_failure_passing_on_one_sample_of_three_is_not_fixed(tmp_path):
       entities: [{{dcid: country/ETH, role: destination}}]
 """
     corpus = make_corpus(tmp_path, base=case, head=case)
-    right_once = lambda q, n: (200, answer() if n == 1 else kenya())  # noqa: E731
+    right_once = lambda q, n: (200, ethiopia() if n == 1 else kenya())  # noqa: E731
 
     code, head_posts, _ = run_driver(paired_args(corpus, tmp_path), head=right_once)
 
@@ -1030,7 +1027,7 @@ def test_a_head_timeout_is_judged_against_base(tmp_path, base, code, verdict):
 def test_a_head_run_with_one_failed_sample_passes_on_the_samples_that_answered(corpus, tmp_path):
     """The first head sample gets the app's timeout, which is not retried; the other two answer."""
     first_fails = for_regressing(
-        lambda q, n: (504, problem(504, "timeout")) if n == 1 else (200, answer())
+        lambda q, n: (504, problem(504, "timeout")) if n == 1 else (200, ethiopia())
     )
 
     code, head_posts, base_posts = run_driver(paired_args(corpus, tmp_path), head=first_fails)
@@ -1090,19 +1087,12 @@ def test_a_first_head_sample_that_reaches_no_asserted_check_takes_more_samples(f
     assert {state.judgements[c].outcome for c in {*others, ANSWER}} == {Outcome.NEEDS_BASE}
 
 
-def other_spec() -> dict:
-    """The worked example under another spec id: the same recipient, another reading."""
-    body = answer()
-    body["parts"][0]["spec"]["spec_id"] = "spec_other"
-    return body
-
-
 @pytest.mark.parametrize(
     ("head", "code", "verdict", "posts"),
     [
         pytest.param(steady, 0, "pass", 3, id="every-run-agrees"),
         pytest.param(
-            lambda q, n: (200, other_spec() if n == 2 else answer()),
+            lambda q, n: (200, other_ethiopia() if n == 2 else ethiopia()),
             1,
             "new_case_failure",
             6,
@@ -1112,7 +1102,7 @@ def other_spec() -> dict:
 )
 def test_a_repeated_case_gates_on_every_run_giving_one_answer(tmp_path, head, code, verdict, posts):
     """A new case with `repeat: 3` takes three head samples in the first round, and blocks
-    when one of them answers with another spec, though each answer passes its checks. A
+    when one of them answers with another dataset, though each answer passes its checks. A
     blocked case takes the rest of its samples, at least three more."""
     repeated = CASES.replace(
         "  query: health ODA to Ethiopia\n", "  query: health ODA to Ethiopia\n  repeat: 3\n"
@@ -1190,13 +1180,13 @@ def test_the_driver_report_renders_as_the_pr_comment(
     ("base", "posts", "confirmed"),
     [
         pytest.param(
-            for_regressing(lambda q, n: (200, kenya() if n <= 3 else answer())),
+            for_regressing(lambda q, n: (200, kenya() if n <= 3 else ethiopia())),
             4,
             True,
             id="confirm-base-passes",
         ),
         pytest.param(
-            for_regressing(lambda q, n: (200, kenya() if n == 1 else answer())),
+            for_regressing(lambda q, n: (200, kenya() if n == 1 else ethiopia())),
             3,
             False,
             id="extension-base-passes",
@@ -1246,10 +1236,7 @@ def test_a_degraded_base_extension_loses_the_improvement_check(corpus, tmp_path)
     retries: the gate reads such a base as inconclusive, so the candidate is not judged."""
 
     def degraded_after_probe(query: str, n: int) -> tuple[int, dict]:
-        body = kenya()
-        if n > 1:
-            body["diagnostics"]["timed_out"] = True
-        return 200, body
+        return 200, degraded(kenya()) if n > 1 else kenya()
 
     code, _, _ = run_driver(
         paired_args(corpus, tmp_path), head=steady, base=for_regressing(degraded_after_probe)
@@ -1261,14 +1248,9 @@ def test_a_degraded_base_extension_loses_the_improvement_check(corpus, tmp_path)
 
 
 def test_a_degraded_probe_failure_is_no_improvement_candidate(corpus, tmp_path):
-    def degraded_kenya(query: str, n: int) -> tuple[int, dict]:
-        body = kenya()
-        body["diagnostics"]["timed_out"] = True
-        return 200, body
+    cut = for_regressing(lambda q, n: (200, degraded(kenya())))
 
-    code, head_posts, base_posts = run_driver(
-        paired_args(corpus, tmp_path), head=steady, base=for_regressing(degraded_kenya)
-    )
+    code, head_posts, base_posts = run_driver(paired_args(corpus, tmp_path), head=steady, base=cut)
 
     assert code == 0
     # One probe sample, retried twice as degraded; no extension and no confirm pair.
@@ -1285,7 +1267,7 @@ def test_a_base_round_reuses_the_probe_sample(corpus, tmp_path):
     assert base_posts == {REGRESSING: 3, STEADY: 1}
     samples = _report(tmp_path)["cases"]["eth-health"]["samples"]
     assert len(samples["base"]) == 2
-    assert samples["base"][0]["trace_id"] == samples["base_probe"][0]["trace_id"]
+    assert samples["base"][0] == samples["base_probe"][0]
 
 
 def test_a_base_round_extends_a_repeated_probe_to_exactly_the_samples(tmp_path):
@@ -1315,23 +1297,14 @@ def test_the_head_round_and_the_probe_share_one_bound_on_posts(corpus, tmp_path,
             in_flight["max"] = max(in_flight["max"], in_flight["now"])
             await asyncio.sleep(0.02)
             in_flight["now"] -= 1
-            status, body = reply((await request.json())["input"]["query"], 1)
-            return JSONResponse(body, status_code=status)
+            status, body = reply((await request.json())["question"], 1)
+            return JSONResponse({**body, "release": release_id}, status_code=status)
 
-        async def schema(request: Request) -> JSONResponse:
-            response = RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
-            return JSONResponse({"schema_version": 1, "request": {}, "response": response})
-
-        return Starlette(
-            routes=[
-                Route("/api/search/json-schema", schema),
-                Route("/api/search/resolve", resolve, methods=["POST"]),
-            ]
-        )
+        return native_app(resolve, release_id=release_id)
 
     args = m._parser().parse_args([*paired_args(corpus, tmp_path), f"--concurrency={concurrency}"])
-    release = get_release_service()
-    reads = m.Reads(catalogue=CATALOGUE, release=release, graph=AllExist())
+    reads = make_reads()
+    release_id = reads.release.snapshot().release_id
 
     async def go() -> int:
         mounts = {
@@ -1517,12 +1490,7 @@ def test_the_rate_pair_is_head_s_first_sample_against_the_first_probe_sample(
 
 
 def test_native_context_uses_public_schema_and_records_principal():
-    reads = m.Reads(
-        catalogue=CATALOGUE,
-        release=get_release_service(),
-        api_version=2,
-        records_principal="test-records",
-    )
+    reads = make_reads()
     document = {
         "components": {"schemas": {"Answer": {"properties": {"status": {"type": "string"}}}}}
     }
@@ -1532,8 +1500,8 @@ def test_native_context_uses_public_schema_and_records_principal():
     assert not ctx.schema.has("kind")
     assert ctx.for_case().datasets is not None
     assert ctx.for_case().members is not None
-    assert m._runner_for(ctx) is m.run_v2_cases
-    assert m._runner_for(m.ScoreContext(schema=ctx.schema)) is m.run_cases
+    with pytest.raises(m.SetupError, match="RECORDS_PRINCIPAL"):
+        replace(reads, records_principal="").context(document, "head", url="https://app.test")
 
 
 def test_native_guide_proof_rejects_an_incomplete_index():
@@ -1562,9 +1530,7 @@ def test_native_guide_proof_rejects_an_index_changed_during_the_run():
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("own_base_release", [True, False])
-def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch, own_base_release):
-    """Base without a release of its own, as in every v1 run, is scored under head's."""
+def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch):
     head_root = (tmp_path / "head-release").as_uri()
     base_root = (tmp_path / "base-release").as_uri()
     head_manifest = build_view_release(head_root)
@@ -1584,21 +1550,14 @@ def test_paired_scoring_binds_each_sides_release(corpus, tmp_path, monkeypatch, 
         head=steady,
         base=regressing,
         release=head_release,
-        base_release=base_release if own_base_release else None,
+        base_release=base_release,
     )
     assert code == 0
     assert head_posts[REGRESSING] == base_posts[REGRESSING] == 4
-    assert {side for side, _ in seen} == {"head", "base"}
-    base_id = (base_manifest if own_base_release else head_manifest).release_id
-    assert all(
-        release == (head_manifest.release_id if side == "head" else base_id)
-        for side, release in seen
-    )
+    assert set(seen) == {("head", head_manifest.release_id), ("base", base_manifest.release_id)}
 
 
-@pytest.mark.parametrize(("api_version", "held"), [(1, []), (2, ["head", "base"])])
-def test_only_a_v2_run_opens_the_base_release_and_holds_both(monkeypatch, api_version, held):
-    """A v1 run needs no BASE_GRAPH_RELEASE_URI and leaves the release's rechecks alone."""
+def test_a_paired_run_opens_the_base_release_and_holds_both(monkeypatch):
     paused = []
 
     def service(name):
@@ -1611,24 +1570,22 @@ def test_only_a_v2_run_opens_the_base_release_and_holds_both(monkeypatch, api_ve
         return 0
 
     head, base = service("head"), service("base")
-    monkeypatch.delenv("BASE_GRAPH_RELEASE_URI", raising=False)
     monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
     monkeypatch.setattr(m, "_load_release", lambda: head)
-    if api_version == 2:
-        monkeypatch.setattr(m, "_load_base_release", lambda *_: base)
+    monkeypatch.setattr(m, "_load_base_release", lambda *_: base)
     clients = SimpleNamespace(graph=None, sdmx=None, coverage=None)
     monkeypatch.setattr(m, "score_clients", lambda: nullcontext(clients))
     monkeypatch.setattr(m, "_main_async", record)
     argv = ["--head-url=http://head", "--base-url=http://base", "--base-ref=HEAD"]
 
-    assert m.main([*argv, f"--api-version={api_version}"]) == 0
-    assert paused == held
-    assert seen == [base if api_version == 2 else None]
+    assert m.main([*argv, "--api-version=2"]) == 0
+    assert paused == ["head", "base"]
+    assert seen == [base]
 
 
-def test_paired_v2_mode_refuses_a_missing_base_release(corpus, tmp_path):
+def test_paired_mode_refuses_a_missing_base_release(corpus, tmp_path):
     args = m._parser().parse_args(paired_args(corpus, tmp_path))
-    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service(), api_version=2)
+    reads = m.Reads(catalogue=CATALOGUE, release=get_release_service())
 
     async def go():
         async with httpx.AsyncClient() as client:
@@ -1681,56 +1638,11 @@ def test_native_samples_require_the_bound_release(tmp_path):
                 m._check_sample_release(SimpleNamespace(status=200, body={"release": value}))
 
 
-@pytest.mark.parametrize(
-    ("api_version", "outcome"),
-    [(1, Outcome.UNVERIFIABLE_AT_BASE), (2, Outcome.UNVERIFIABLE_BOTH)],
-)
-def test_a_check_neither_side_verifies_blocks_a_v1_run_alone(api_version, outcome):
-    case = next(c for c in load_cases() if c.id == "dq-crs-015")
-    state = m.CaseState(case=case, file="crs", new_case=False, api_version=api_version)
-    state.rounds["head"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
-    state.rounds["base"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
-
-    state.judge()
-
-    assert state.judgements["measure"].outcome == outcome
-    assert state.judgements["measure"].blocks is (api_version == 1)
-
-
-@pytest.mark.parametrize("api_version", [1, 2])
-def test_only_a_v2_report_names_its_version(corpus, tmp_path, monkeypatch, api_version):
-    """A v1 report keeps its headings, which name a version where the report states one."""
-
-    async def run_paired(*_args, **_kwargs):
-        return []
-
-    monkeypatch.setattr(m, "run_paired", run_paired)
-    args = m._parser().parse_args(paired_args(corpus, tmp_path))
-    release = get_release_service()
-    reads = m.Reads(
-        catalogue=CATALOGUE, release=release, base_release=release, api_version=api_version
-    )
-
-    async def go():
-        async with httpx.AsyncClient() as client:
-            await m.run(args, reads=reads, client=client)
-
-    asyncio.run(go())
-    report = json.loads(args.report.read_text())
-    assert report.get("api_version") == (2 if api_version == 2 else None)
-
-
 def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
     case = next(c for c in load_cases() if c.id == "dq-crs-015")
     release = get_release_service()
     release_id = release.snapshot().release_id
-    reads = m.Reads(
-        catalogue=CATALOGUE,
-        release=release,
-        base_release=release,
-        api_version=2,
-        records_principal="test-records",
-    )
+    reads = make_reads(release=release)
     requests = []
 
     async def schema(*args, **kwargs):
@@ -1764,5 +1676,17 @@ def test_new_only_native_corpus_still_proves_the_base_release(monkeypatch):
                 )
 
     (state,) = asyncio.run(go())
-    assert (state.new_case, state.api_version) == (True, 2)
+    assert state.new_case
     assert requests == ["head", "base", "head", "base"]
+
+
+def test_a_check_neither_side_verifies_does_not_block():
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    state = m.CaseState(case=case, file="crs", new_case=False)
+    state.rounds["head"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
+    state.rounds["base"] = [_score(measure=Verdict.UNVERIFIABLE)] * 3
+
+    state.judge()
+
+    assert state.judgements["measure"].outcome == Outcome.UNVERIFIABLE_BOTH
+    assert not state.judgements["measure"].blocks

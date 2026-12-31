@@ -40,7 +40,6 @@ from dfo_apis.stores.database.connection import connect
 from dfo_apis.stores.database.migrate import apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
     EditConflict,
@@ -49,10 +48,6 @@ from dfo_data_tools.assembler.core.ports import (
     RevisionRecord,
     WriteTokenInUse,
 )
-from dfo_data_tools.assembler.core.write_token import write_token_digest
-from dfo_data_tools.assembler.pipeline.write import write_component
-from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.presentation.store.conftest import none_withdrawn
 
@@ -633,116 +628,6 @@ def test_the_loser_of_a_create_race_proceeds_when_the_winner_rolls_back(presenta
     assert prior is not None
     assert prior.component_id == loser_id
     assert prior.create_request_sha256 == b"\x02" * 32
-
-
-# -- idempotent create through `write_component`: a retried create keyed by a client token
-
-
-def _create_with_client_token(revision_store, *, token: str, frame_store: FakeFrameStore):
-    frame_ref = malaria_ethiopia_resolved_frame().frame_ref
-    return write_component(
-        intent={
-            "type": "line_chart",
-            "frame_ref": {
-                "spec_id": frame_ref.spec_id,
-                "content_version": frame_ref.content_version,
-            },
-            "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
-            "window": {"start": "2015", "end": "2024"},
-            "title": "Malaria grant disbursements to Ethiopia",
-        },
-        create_write_token=token,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=BakedReleaseRegistry(),
-    )
-
-
-def _components_holding(live_store, *, token: str) -> list[str]:
-    with live_store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT component_id FROM presentation.component WHERE write_token_sha256 = %s",
-            (write_token_digest(token),),
-        )
-    return [row["component_id"] for row in rows]
-
-
-@pytest.fixture
-def malaria_frame_store() -> FakeFrameStore:
-    frame_store = FakeFrameStore()
-    frame_store.put(resolved_frame=malaria_ethiopia_resolved_frame())
-    return frame_store
-
-
-class _HeldOpenRevisionStore:
-    """Wraps a `LivePresentationStore`. `begin_write` signals `inserted` once the caller's body
-    has run and holds the transaction open until `release` is set."""
-
-    def __init__(self, *, inner, inserted: threading.Event, release: threading.Event):
-        self._inner = inner
-        self._inserted = inserted
-        self._release = release
-
-    def __getattr__(self, name):
-        return getattr(self._inner, name)
-
-    @contextlib.contextmanager
-    def begin_write(self, **kwargs):
-        with self._inner.begin_write(**kwargs) as ctx:
-            yield ctx
-            self._inserted.set()
-            assert self._release.wait(timeout=30)
-
-
-def test_a_retried_create_with_one_client_token_returns_the_first_component(
-    presentation_store, live_store, malaria_frame_store
-):
-    token = f"cmw_{secrets.token_urlsafe(16)}"
-
-    first = _create_with_client_token(
-        presentation_store, token=token, frame_store=malaria_frame_store
-    )
-    again = _create_with_client_token(
-        presentation_store, token=token, frame_store=malaria_frame_store
-    )
-
-    assert again.component_id == first.component_id
-    assert again.write_token == token
-    assert _components_holding(live_store, token=token) == [first.component_id]
-
-
-def test_two_racing_creates_with_one_client_token_leave_one_component(
-    presentation_store, live_store, malaria_frame_store
-):
-    token = f"cmw_{secrets.token_urlsafe(16)}"
-    inserted = threading.Event()
-    release = threading.Event()
-    held_open = _HeldOpenRevisionStore(inner=presentation_store, inserted=inserted, release=release)
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(
-            _create_with_client_token, held_open, token=token, frame_store=malaria_frame_store
-        )
-        assert inserted.wait(timeout=30)
-        # The second create passes the digest lookup, since the first has not committed, and
-        # its insert waits on the first's uncommitted index entry.
-        second = pool.submit(
-            _create_with_client_token,
-            presentation_store,
-            token=token,
-            frame_store=malaria_frame_store,
-        )
-        try:
-            with pytest.raises(FuturesTimeout):
-                second.result(timeout=1.0)
-        finally:
-            release.set()
-        first_reply = first.result(timeout=30)
-        second_reply = second.result(timeout=30)
-
-    assert second_reply.component_id == first_reply.component_id
-    assert (second_reply.revision, second_reply.write_token) == (1, token)
-    assert _components_holding(live_store, token=token) == [first_reply.component_id]
 
 
 def _share_card(component_id: str) -> ShareCard:

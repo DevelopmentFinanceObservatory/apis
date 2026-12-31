@@ -156,8 +156,7 @@ _MEMBER_CARDINALITY_OVER_CAP_REMEDY = (
 )
 
 # A walk refuses `candidate_window` when the whole filtered reverse set has more subjects than
-# the walk reads. The member total is unmeasured. `statvar_set.statvars` requires the `dcid:`
-# prefix and names one `StatVar`, which it mints as a pinned spec.
+# the walk reads. The member total is unmeasured.
 _CANDIDATE_WINDOW_REMEDY = (
     "Add another slot binding to the identity's own `slots` list to narrow the set the walk "
     "reads; a narrower identity hashes to a different spec_id. Alternatively "

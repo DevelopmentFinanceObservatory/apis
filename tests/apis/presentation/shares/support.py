@@ -18,7 +18,7 @@ from dfo_data_tools.platform.wire.caller import Caller
 
 class Allowances:
     """An `AllowanceLedger` that admits `limit` spends of each kind per caller and records each
-    unit held. `spent` lists the share units, `cards` the card units."""
+    unit held. `spent` lists the share units."""
 
     def __init__(self, *, limit: int) -> None:
         self.limit = limit
@@ -27,10 +27,6 @@ class Allowances:
     @property
     def spent(self) -> list[tuple[str, AllowanceKind]]:
         return [unit for unit in self.held if unit[1] == AllowanceKind.share]
-
-    @property
-    def cards(self) -> list[tuple[str, AllowanceKind]]:
-        return [unit for unit in self.held if unit[1] == AllowanceKind.card]
 
     def spend(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
         if self.held.count((caller.key, kind)) >= self.limit:

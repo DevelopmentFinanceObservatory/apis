@@ -2,7 +2,7 @@
 
 A card's description is composed in `_finish_candidate` from the record of the version the
 card draws, which the frame store attaches as `ResolvedFrame.description_record`, the card's
-selection facts and today's vocabulary, which `write_component` and `render_component` read
+selection facts and today's vocabulary, which `write_revision` and `render_component` read
 from an injected `VocabularySource`. `stamp_envelope` places it in the envelope.
 
 - Create and revise store the description and its vocabulary revision in the card payload.
@@ -45,11 +45,6 @@ from dfo_apis.datasets.versions.manifests.description_record import collapse_ste
 from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
-from dfo_data_tools.assembler.core.write_token import (
-    COMPONENT_WRITE_TOKEN_PREFIX,
-    mint_write_token,
-    write_token_digest,
-)
 from dfo_data_tools.assembler.intents.bind import bind_all
 from dfo_data_tools.assembler.intents.reply import WriteReply
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
@@ -62,7 +57,7 @@ from dfo_data_tools.assembler.mint.dispatch import mint_component
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame, malaria_ethiopia_frame_ref
 from dfo_data_tools.description.records.card_facts import CardFacts
 from dfo_data_tools.description.records.facts import (
@@ -305,12 +300,10 @@ def write(
     revision_store,
     release_registry,
     component_id: str | None = None,
-    write_token: str | None = None,
 ) -> WriteReply:
-    return write_component(
+    return write_revision(
         intent=intent,
         component_id=component_id,
-        write_token=write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -395,7 +388,6 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
         {"title": "Malaria grants to Ethiopia"},
         vocabulary=later,
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -441,7 +433,7 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
     source = vocabulary_source(todays_vocabulary())
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
-    created = write_component(
+    created = write_revision(
         intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
@@ -454,10 +446,9 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
     assert _MOVED_PROVENANCE.issubset(cast("dict", created.resolved_payload["provenance"]))
 
     frame_store.put(resolved_frame=described_frame(bare))
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "Malaria grants to Ethiopia, 2020 to 2022"},
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -492,7 +483,7 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
     source = vocabulary_source(vocabulary)
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
-    created = write_component(
+    created = write_revision(
         intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
@@ -507,7 +498,6 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
         {"title": "Malaria grants to Ethiopia"},
         vocabulary=vocabulary,
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -621,7 +611,6 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         else frame
     )
     component_id = revision_store.allocate_component_id()
-    token = mint_write_token(prefix=COMPONENT_WRITE_TOKEN_PREFIX)
     payload = legacy["resolved_payload"] | {
         "component_id": component_id,
         "catalog_version": release.catalog_version,
@@ -631,7 +620,6 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         component_id=component_id,
         is_create=True,
         composition_id=None,
-        write_token_sha256=write_token_digest(token),
     ) as ctx:
         ctx.append(
             record=RevisionRecord(
@@ -651,7 +639,6 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         {"title": legacy["stored_intent"]["title"]},
         vocabulary=todays_vocabulary(),
         component_id=component_id,
-        write_token=token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -704,7 +691,6 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
         {"title": "Malaria grants to Ethiopia"},
         vocabulary=todays_vocabulary(),
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -942,7 +928,6 @@ def test_create_and_revise_store_a_description_with_its_vocabulary_revision(
         {"title": "Malaria grants to Ethiopia, 2020 to 2022"},
         vocabulary=vocabulary,
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1886,7 +1871,6 @@ def test_a_revise_removing_a_left_out_change_drops_its_caveat(
         {"change": None},
         vocabulary=todays_vocabulary(),
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2141,10 +2125,9 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
         description_reader=_RecordReader(record),
     )
 
-    created = write_component(
+    created = write_revision(
         intent=member_intent(malaria_frame(frame_ref=frame_ref), "source_card"),
         component_id=None,
-        write_token=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2773,7 +2756,6 @@ def test_a_revise_with_a_heads_intent_over_a_computed_version(
         {"title": "Malaria grants per dollar of GNI"},
         vocabulary=todays_vocabulary(),
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3456,12 +3438,11 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
         snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
     )
 
-    created = write_component(
+    created = write_revision(
         intent=member_intent(
             malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
         ),
         component_id=None,
-        write_token=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3504,12 +3485,11 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
         ),
     )
 
-    created = write_component(
+    created = write_revision(
         intent=member_intent(
             malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
         ),
         component_id=None,
-        write_token=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3550,12 +3530,11 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
         caplog.at_level("WARNING", logger="dfo_data_tools.description.text.compose"),
         pytest.raises(SchemaInvalid) as refused,
     ):
-        write_component(
+        write_revision(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
             ),
             component_id=None,
-            write_token=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -3605,12 +3584,11 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     )
 
     with caplog.at_level("INFO", logger="dfo_apis.presentation.frames"):
-        created = write_component(
+        created = write_revision(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
             ),
             component_id=None,
-            write_token=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,

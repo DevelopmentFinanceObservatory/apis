@@ -1,17 +1,14 @@
-"""Validates fully populated runtime manifests against the published schema.
-This catches runtime fields such as `series_count` missing from `/api/datasets/json-schema`.
-"""
+"""A manifest body, as `Manifest` dumps it, fits the schema `Manifest` states."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import cast
 
 import pytest
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator
 
 from dfo_apis.datasets.models import manifest as manifest_models
-from dfo_apis.datasets.wire import schema as published_schema
 
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 
@@ -171,7 +168,7 @@ def _fully_populated_output_options() -> manifest_models.OutputOptionsModel:
     )
 
 
-def test_published_manifest_admits_every_field_a_fully_populated_definition_manifest_emits():
+def test_the_manifest_schema_admits_every_field_a_fully_populated_definition_manifest_emits():
     runtime_manifest = manifest_models.Manifest(
         definition=manifest_models.DefinitionModel(
             schema_version=1, spec_id="spec_a", identity={"identity_version": "spec1"}
@@ -191,7 +188,9 @@ def test_published_manifest_admits_every_field_a_fully_populated_definition_mani
 
     dumped = runtime_manifest.model_dump(mode="json")
     assert dumped["move_facts"]["summed_read"] == {"refusal": "no_summable_axis", "stat_vars": 2}
-    published_schema.Manifest.model_validate(dumped)
+    Draft202012Validator(manifest_models.Manifest.model_json_schema(mode="serialization")).validate(
+        dumped
+    )
 
 
 def test_a_served_citation_names_each_licence_member_in_both_spellings_and_stores_one():
@@ -235,18 +234,10 @@ def _served_body(*, with_facts: bool, file_facts: bool) -> dict[str, object]:
     )
 
 
-@pytest.mark.parametrize(
-    "schema",
-    [
-        manifest_models.Manifest.model_json_schema(mode="serialization"),
-        published_schema.Manifest.model_json_schema(mode="serialization"),
-    ],
-    ids=["runtime", "published"],
-)
 @pytest.mark.parametrize("with_facts", [True, False], ids=["with-facts", "without-facts"])
 @pytest.mark.parametrize("file_facts", [False, True], ids=["manifest", "snapshot"])
-def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
-    schema: dict[str, object], with_facts: bool, file_facts: bool
+def test_a_manifest_with_or_without_move_facts_fits_the_manifest_schema(
+    with_facts: bool, file_facts: bool
 ) -> None:
     """The snapshot door dumps each entry's own facts too (`FILE_FACTS_CONTEXT`)."""
     body = _served_body(with_facts=with_facts, file_facts=file_facts)
@@ -254,18 +245,5 @@ def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
     assert ("move_facts" in body) is with_facts
     artifacts = cast("list[dict[str, object]]", body["artifacts"])
     assert ("move_facts" in artifacts[0]) is (with_facts and file_facts)
+    schema = manifest_models.Manifest.model_json_schema(mode="serialization")
     Draft202012Validator(schema).validate(body)
-
-
-def test_the_published_manifest_holds_each_entrys_move_facts_to_their_model() -> None:
-    """The published schema types an entry's `move_facts` as the manifest's own, so an entry
-    whose facts lack `rows` fails it."""
-    schema = published_schema.Manifest.model_json_schema(mode="serialization")
-    body = _served_body(with_facts=True, file_facts=True)
-    artifacts = cast("list[dict[str, Any]]", body["artifacts"])
-    del artifacts[0]["move_facts"]["rows"]
-
-    with pytest.raises(ValidationError) as refused:
-        Draft202012Validator(schema).validate(body)
-
-    assert list(refused.value.absolute_path) == ["artifacts", 0, "move_facts"]

@@ -49,7 +49,7 @@ Pydantic models defining the search contract and wire representations:
 - Grammar slot axes (`what`, `how`, `where`, `when`, `source`) and facet axes (`provenance`, `measurementMethod`, `unit`).
 - Graph references (`GraphRef`), served and posted as `{ref, label}` with the node's dcid in `ref`, the shape the Graph API serves. `ProvenanceRef`, an `ambiguous_entities` candidate and an entity group (`EntityGroup`) include the same `ref` and `label`.
 - Provenance refs (`ProvenanceRef`, with `SourceRef` and `DataCommonsRef`) and the shape's `ShapeUpstream`.
-- Request envelopes (`ResolveRequest`, `OptionsRequest`) and response envelopes (`ResolveResponse`, `OptionsResponse`).
+- Request envelopes (`ResolveRequest`, `OptionsRequest`) and response envelopes (`ResolveResponse`).
 
 ### `eval`
 
@@ -59,7 +59,7 @@ The eval case model, the checks that score a response against it, and the paired
 - **`corpus_dataset.py`**: The eligible corpus as one Pydantic Evals dataset, each case's inputs the request its file authors, and the corpus digest a run's manifest records.
 - **`checks/`**: One module per check (`disposition`, `measure`, `entities`, `provenance`, `request`, `operations`, `refusal`, `warnings`, `assumptions`, `exclusions`, `candidates`, `parts`, `skills`, `entry_path`, `structural`, `groundedness`, `materialisation`, `task_outcome`). `score` runs them over one raw resolve response and returns a verdict (`pass`, `fail`, `unverifiable`, `unreached` or `n/a`) per check. `unreached` marks a check the expectation asserts but that never ran, because the response's status or kind is one the case does not accept, or an expected part is missing.
 - **`evaluator.py`**: `SearchChecks`, the Pydantic Evals evaluator that labels each check's verdict and the derived `answer` on a case's modal sample, as single mode scored it.
-- **`runner.py`**: Posts each case to a running app's `/api/search/resolve`, retries infrastructure failures and degraded answers, and picks the modal sample of several by vote.
+- **`runner.py`**: Posts each case to a running app's `/v2/search/resolve`, retries infrastructure failures and degraded answers, and picks the modal sample of several by vote.
 - **`gate.py`**: The paired regression rule that turns per-sample verdicts on head and base into one verdict per case and check.
 - **`summary.py`**: Renders the driver's report as Markdown or terminal text.
 - **`live_clients.py`**, **`graph.py`**: The graph, SDMX and coverage readers the groundedness and materialisation checks use.
@@ -389,4 +389,4 @@ just eval-run http://127.0.0.1:8100
 uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100
 ```
 
-The driver posts each eligible case to `/api/search/resolve` and prints every check that did not pass, per case. `just eval-paired` compares a head app against a base app. `scripts/README.md` lists the options.
+The driver posts each eligible case to `/v2/search/resolve` and prints every check that did not pass, per case. `just eval-paired` compares a head app against a base app. `scripts/README.md` lists the options.

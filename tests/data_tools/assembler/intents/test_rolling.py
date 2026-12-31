@@ -30,7 +30,7 @@ from dfo_data_tools.assembler.mint.provenance import with_left_out_warning
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_resolved_frame,
@@ -93,7 +93,7 @@ def _intent(frame, *, member: str, recipients, **fields):
 def write(frame_store, revision_store, release_registry):
     def _write(frame, intent, **kwargs):
         frame_store.put(resolved_frame=frame)
-        return write_component(
+        return write_revision(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,
@@ -689,10 +689,8 @@ def test_a_revise_between_a_label_and_the_relative_period_it_resolves_to_appends
         del intent["window"]
     created = write(frame, intent)
 
-    revised = write(
-        frame, second, component_id=created.component_id, write_token=created.write_token
-    )
-    again = write(frame, second, component_id=created.component_id, write_token=created.write_token)
+    revised = write(frame, second, component_id=created.component_id)
+    again = write(frame, second, component_id=created.component_id)
 
     assert (revised.revision, again.revision) == (2, 2)
     assert revised.resolved_payload["component"] == created.resolved_payload["component"]
@@ -709,10 +707,8 @@ def test_a_revise_stating_the_window_the_head_leaves_to_coverage_pins_it(
     created = write(frame, _intent(frame, member="line_chart", recipients="country/ETH"))
     stated = {"window": {"start": "2022", "end": "2024"}}
 
-    revised = write(
-        frame, stated, component_id=created.component_id, write_token=created.write_token
-    )
-    again = write(frame, stated, component_id=created.component_id, write_token=created.write_token)
+    revised = write(frame, stated, component_id=created.component_id)
+    again = write(frame, stated, component_id=created.component_id)
 
     assert (revised.revision, again.revision) == (2, 2)
     assert revised.resolved_payload["component"] == created.resolved_payload["component"]

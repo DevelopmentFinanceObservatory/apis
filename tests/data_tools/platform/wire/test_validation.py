@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.wire.models.mint import MintRequest
+from dfo_apis.datasets.models.options import Scope
 from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
@@ -27,6 +27,27 @@ from dfo_data_tools.platform.wire.validation import (
     set_request_body_model,
     validation_problem,
 )
+
+
+class _SpecIdInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["spec_id"] = "spec_id"
+    spec_id: str
+    scope: Scope | None = None
+
+
+class _StatVarSetInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["statvar_set"] = "statvar_set"
+    statvars: list[str]
+    scope: Scope | None = None
+
+
+class _BuildRequest(BaseModel):
+    """A tagged union whose `spec_id` tag shares its name with a field of that arm."""
+
+    model_config = ConfigDict(extra="forbid")
+    input: Annotated[_SpecIdInput | _StatVarSetInput, Field(discriminator="kind")]
 
 
 def _identity() -> dict:
@@ -75,9 +96,9 @@ def test_pointer_resolves_tag_colliding_with_a_real_sibling_field():
             "scope": {"window": {"kind": "since"}},
         }
     }
-    errors = _errors_for(MintRequest, body)
+    errors = _errors_for(_BuildRequest, body)
     exc = RequestValidationError(errors, body=body)
-    assert pointer_for_error(exc, errors[0], model=MintRequest) == "/input/scope/window"
+    assert pointer_for_error(exc, errors[0], model=_BuildRequest) == "/input/scope/window"
 
 
 def test_pointer_resolves_tag_colliding_with_a_same_named_list_field():
@@ -111,13 +132,13 @@ def test_pointer_resolves_tag_colliding_with_a_same_named_list_field():
 
 def test_pointer_keeps_missing_field_matching_the_discriminator_tag_name():
     # Valid control: confirm this union arm accepts `spec_id` before testing its omission.
-    MintRequest.model_validate({"input": {"kind": "spec_id", "spec_id": "spec_abc123"}})
+    _BuildRequest.model_validate({"input": {"kind": "spec_id", "spec_id": "spec_abc123"}})
 
     # #581: `loc` repeats the `spec_id` tag and missing field; keep the terminal field.
     body = {"input": {"kind": "spec_id"}}
-    errors = _errors_for(MintRequest, body)
+    errors = _errors_for(_BuildRequest, body)
     exc = RequestValidationError(errors, body=body)
-    assert pointer_for_error(exc, errors[0], model=MintRequest) == "/input/spec_id"
+    assert pointer_for_error(exc, errors[0], model=_BuildRequest) == "/input/spec_id"
 
 
 def test_pointer_does_not_misalign_a_genuine_error_onto_the_wrong_entry():

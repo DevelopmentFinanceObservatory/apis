@@ -61,7 +61,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
@@ -184,7 +184,7 @@ class World:
         return outcome
 
     def card(self, title: str) -> ShareCard:
-        reply = write_component(
+        reply = write_revision(
             intent={
                 "type": "line_chart",
                 "frame_ref": {"spec_id": _DATASET, "content_version": _O},

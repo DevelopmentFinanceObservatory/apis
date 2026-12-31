@@ -266,6 +266,9 @@ def _contained(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, A
     return all(any(t in f for f in found) for t in _texts(v1, eq.envelope_paths(row)))
 
 
+# The v1 resolve route, which `replay` posts each case's v1 body to.
+V1_RESOLVE_PATH = "/api/search/resolve"
+
 _SPEC_SEGMENTS = frozenset({"heading", "byline", "coverage"})
 """The segments of a part's sentence that its Spec's own sentence states."""
 
@@ -2047,7 +2050,6 @@ async def replay(
     from dfo_apis.v2.mount import mount_v2
     from search.engine.deps import SEARCH_DEPS_SLOT
     from search.eval.bank_cli import serving_app
-    from search.eval.runner import RESOLVE_PATH
 
     out: dict[str, dict[str, Any]] = {}
     cell = _uncached_cell()
@@ -2070,7 +2072,7 @@ async def replay(
                 try:
                     bank.case = case_id
                     async with asyncio.timeout(CASE_SECONDS):
-                        served = await client.post(RESOLVE_PATH, json=body)
+                        served = await client.post(V1_RESOLVE_PATH, json=body)
                     bank.check()
                     row = {"status": served.status_code, "v1": served.json(), "request": body}
                     row |= await _v2_leg(bank, client, case_id, request, v1=row["v1"])

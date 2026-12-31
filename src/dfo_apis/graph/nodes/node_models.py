@@ -25,9 +25,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PRO
 from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 
-LinkRelation = Literal[
-    "codes", "children", "members", "countries", "datasets", "variables", "facets"
-]
+LinkRelation = Literal["codes", "children", "members", "countries", "datasets", "variables"]
 """The list relations a node can link to, each served by
 `GET /api/graph/node/{dcid}/members?relation=<relation>`."""
 

@@ -551,10 +551,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # Shares one caller may write per UTC day (`dfo_apis.datasets.admission.allowance`).
     share_daily_allowance: int = Field(default=250, ge=0)
 
-    # Presentation card creates and revisions one caller may write per UTC day
-    # (`dfo_apis.datasets.admission.allowance`). A caller with the publish grant spends none.
-    card_daily_allowance: int = Field(default=500, ge=0)
-
     # Sent as `x-graph-token` to live graph/SDMX clients to bypass the graph WAF. Empty omits the
     # header.
     graph_token: str = Field(default="")

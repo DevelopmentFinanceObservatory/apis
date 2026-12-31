@@ -1,4 +1,4 @@
-"""Check that `write_component` refusal pointers name fields in the submitted request.
+"""Check that `write_revision` refusal pointers name fields in the submitted request.
 
 A pointer must resolve, or its parent must resolve and its final segment must name an addable
 field. This catches pointers into normalized selectors such as `/select/0/bindings/0/...`.
@@ -24,7 +24,7 @@ from dfo_data_tools.assembler.core.errors import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.candidate import translate_pointer
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
@@ -110,7 +110,7 @@ def test_unknown_dimension_pointer_resolves(frame_store, revision_store, release
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -150,7 +150,7 @@ def test_unknown_value_pointer_resolves(frame_store, revision_store, release_reg
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -200,7 +200,7 @@ def test_facet_split_pointer_resolves(frame_store, revision_store, release_regis
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -250,7 +250,7 @@ def test_empty_cross_product_pointer_resolves(frame_store, revision_store, relea
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -293,7 +293,7 @@ def test_dimension_name_with_pointer_metacharacters_escapes_into_a_resolvable_po
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -320,7 +320,7 @@ def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
     }
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -364,7 +364,7 @@ def test_series_limit_resource_exhausted_pointer_resolves(
     }
 
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -391,7 +391,7 @@ def test_missing_select_schema_invalid_pointer_resolves(
     }
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -420,7 +420,7 @@ def test_composition_id_binding_invalid_pointer_resolves(
         "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
         "window": {"start": "2015", "end": "2024"},
     }
-    created = write_component(
+    created = write_revision(
         intent=create_intent,
         component_id=None,
         composition_id=None,
@@ -432,10 +432,9 @@ def test_composition_id_binding_invalid_pointer_resolves(
     revise_intent = {"title": "New title"}
     request = {**revise_intent, "composition_id": "cps_x"}
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent=revise_intent,
             component_id=created.component_id,
-            write_token=created.write_token,
             composition_id="cps_x",
             frame_store=frame_store,
             revision_store=revision_store,
@@ -484,7 +483,7 @@ def test_comparable_units_required_constraint_violation_pointer_resolves(
     }
 
     with pytest.raises(ConstraintViolation) as excinfo:
-        write_component(
+        write_revision(
             intent=intent,
             component_id=None,
             composition_id=None,
@@ -525,7 +524,7 @@ def test_a_minted_component_fault_points_under_component(frame_store, revision_s
     frame_store.put(resolved_frame=resolved_frame)
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent={
                 "type": "line_chart",
                 "frame_ref": {

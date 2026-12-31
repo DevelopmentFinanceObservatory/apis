@@ -11,6 +11,8 @@ WHERE timestamp >= @window_start AND timestamp < @window_end
   AND JSON_VALUE(resource.labels.revision_name) = @revision;
 
 -- A stream can fail after sending HTTP 200. Keep both latency populations.
+-- `route` is null on the lines of `/v2` requests. Only a question that reached Search has
+-- `search.answered`, so a request refused before it is not in the sample.
 CREATE TEMP TABLE requests AS
 SELECT DATE(timestamp) AS day,
   JSON_VALUE(json_payload.instance_id) AS instance,
@@ -28,7 +30,7 @@ SELECT DATE(timestamp) AS day,
   LAX_INT64(json_payload.search.model_usage.uncounted_calls) AS uncounted_calls
 FROM events
 WHERE JSON_VALUE(json_payload.event) = 'request_metrics'
-  AND JSON_VALUE(json_payload.route) = '/api/search/resolve';
+  AND JSON_VALUE(json_payload.search.answered) IS NOT NULL;
 
 ASSERT EXISTS (SELECT 1 FROM requests) AS 'No Search requests in the sample';
 SELECT day, instance, COUNT(*) AS resolves, COUNTIF(failed) AS errors,

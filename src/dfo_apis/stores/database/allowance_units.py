@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 
 from dfo_apis.stores.database.store import Transaction
 
-LOCK_ORDER: tuple[str, ...] = ("pin_budget", "open_pin_budget", "pin", "share", "card")
+LOCK_ORDER: tuple[str, ...] = ("pin_budget", "open_pin_budget", "pin", "share")
 """Each allowance kind, in the order its rows are locked."""
 
 

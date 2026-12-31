@@ -90,9 +90,8 @@ refuses `service_unavailable` (503) unless the website vouches for its caller.
 `DFO_TRUSTED_PROXY_HOPS` (default `0`) counts the X-Forwarded-For entries the
 proxies in front of this service append after the client's.
 `DATASETS_PIN_DAILY_ALLOWANCE` (default `100`), `DATASETS_PIN_OPEN_DAILY_MAX`
-(default `2000`), `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) and
-`DATASETS_CARD_DAILY_ALLOWANCE` (default `500`) bound what such callers write
-(`src/dfo_apis/datasets/README.md`).
+(default `2000`) and `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) bound what
+such callers write (`src/dfo_apis/datasets/README.md`).
 
 Caller allowances live in `datasets.caller_allowance`, which migration
 `0039_caller_allowance.sql` creates. The pin door writes it as the datasets

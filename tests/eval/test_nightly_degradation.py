@@ -43,7 +43,6 @@ def test_degraded_pass_reaches_the_private_record_and_trend(tmp_path, monkeypatc
     sync.main(
         [
             f"--corpus-dir={corpus}",
-            "--api-version=1",
             "--nightly=http://app",
             f"--records={records}",
             "--run-id=nightly-test",

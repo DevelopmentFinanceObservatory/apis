@@ -4140,7 +4140,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_apis.v2.component_render import LegacyFrames
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from dfo_data_tools.assembler.core.ports import FrameRef
-    from dfo_data_tools.assembler.pipeline.write import write_component
+    from dfo_data_tools.assembler.pipeline.write import write_revision
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
     from tests.apis.presentation.store.test_v2_component_map import _map
@@ -4217,10 +4217,9 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     second_intent.pop("type")
     second_intent.pop("frame_ref")
     second_intent["select"] = {**second_intent["select"], "recipient": ["country/KEN"]}
-    revised = write_component(
+    revised = write_revision(
         intent=second_intent,
         component_id=first.component_id,
-        write_token=first.write_token,
         frame_store=frames,
         revision_store=revisions,
         release_registry=registry,

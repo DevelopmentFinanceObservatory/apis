@@ -64,7 +64,6 @@ from dfo_apis.graph.operations.members import (
     ListRequestInvalid,
     MembershipUnavailable,
     MembersRelation,
-    NodeTypesUnread,
     catalogue_lists,
     code_roots,
     members_failure,
@@ -114,11 +113,9 @@ from dfo_apis.graph.operations.sources import (
     sources_failure,
 )
 from dfo_apis.graph.operations.variables import (
-    FilterNotHeld,
     VariablesNotServed,
     bind_variables,
     variable_page,
-    variables_failure,
     variables_of,
 )
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
@@ -255,7 +252,7 @@ def _classify_members(exc: BaseException) -> ProblemError | None:
         return ProblemError(
             "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
         )
-    if isinstance(failure, MembershipUnavailable | NodeTypesUnread):
+    if isinstance(failure, MembershipUnavailable):
         return ProblemError("service_unavailable", detail=str(failure))
     if isinstance(failure, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
         return _classify_node(failure)
@@ -937,15 +934,8 @@ def _classify_resolve(exc: BaseException) -> ProblemError | None:
 
 
 def _classify_variables(exc: BaseException) -> ProblemError | None:
-    failure = variables_failure(exc)
-    if isinstance(failure, ListRequestInvalid):
-        return ProblemError(
-            "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
-        )
-    if isinstance(failure, FilterNotHeld):
-        return ProblemError("not_found", detail=str(failure), parameter=_parameter(failure.pointer))
-    if isinstance(failure, VariablesNotServed):
-        return ProblemError("not_found", detail=str(failure), cause="origin_not_served")
+    if isinstance(exc, VariablesNotServed):
+        return ProblemError("not_found", detail=str(exc), cause="origin_not_served")
     return None
 
 

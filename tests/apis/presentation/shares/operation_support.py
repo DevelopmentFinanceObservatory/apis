@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from dfo_apis.presentation.shares import operations
 from dfo_apis.presentation.shares.models import CreateAnswerShareBody
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.presentation.shares.support import (
@@ -49,7 +49,7 @@ class ShareOperations:
         self.clock.at += timedelta(**delta)
 
     def card(self, intent: Mapping[str, object] | None = None) -> str:
-        reply = write_component(
+        reply = write_revision(
             intent=intent
             or {
                 "type": "line_chart",

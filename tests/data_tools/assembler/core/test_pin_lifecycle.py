@@ -7,7 +7,7 @@ import dataclasses
 
 import pytest
 
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 _PLAIN = {"base_content_version": "cv_plain", "minting": None}
@@ -38,7 +38,7 @@ class _FailingRevisionStore:
 
 
 def _create(frame_store, revision_store, release_registry, intent):
-    return write_component(
+    return write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,
@@ -56,10 +56,9 @@ def test_create_and_revise_pin_nothing(frame_store, revision_store, release_regi
     frame_store.put(resolved_frame=frame)
     created = _create(frame_store, revision_store, release_registry, intent)
 
-    write_component(
+    write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        write_token=created.write_token,
         composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -107,10 +106,9 @@ def test_a_revise_keeps_the_rendering_the_create_recorded(
     # A later fetch links a plain file under the same version, so its records now read plain.
     frame_store.put(resolved_frame=dataclasses.replace(frame, rendering=_PLAIN))
 
-    write_component(
+    write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        write_token=created.write_token,
         composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -131,7 +129,7 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,
@@ -141,10 +139,9 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
     )
 
     # Commit a concurrent revise between this call's pre-read and write.
-    concurrent = write_component(
+    concurrent = write_revision(
         intent={"title": "Concurrent title"},
         component_id=created.component_id,
-        write_token=created.write_token,
         composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -155,10 +152,9 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
     stale_current = revision_store.read_revision(component_id=created.component_id, revision=1)
     monkeypatch.setattr(revision_store, "read_current", lambda *, component_id: stale_current)
 
-    result = write_component(
+    result = write_revision(
         intent={"window": {"start": "2016", "end": "2024"}},
         component_id=created.component_id,
-        write_token=created.write_token,
         composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,

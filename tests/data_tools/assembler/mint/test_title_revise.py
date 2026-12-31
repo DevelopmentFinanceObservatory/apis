@@ -8,7 +8,7 @@ import jsonschema
 import pytest
 
 from dfo_data_tools.assembler.mint.validate import component_registry
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from tests.data_tools.assembler._pipeline_support import (
     bar_chart_intent,
     malaria_intent,
@@ -31,7 +31,7 @@ def test_title_only_revise_mints_a_new_revision_and_reports_title_changed(
     build_intent = _TITLED_MEMBER_INTENTS[member]
     frame, intent = build_intent(title="Title A")
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,
@@ -40,10 +40,9 @@ def test_title_only_revise_mints_a_new_revision_and_reports_title_changed(
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "Title B"},
         component_id=created.component_id,
-        write_token=created.write_token,
         composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -63,7 +62,7 @@ def test_stat_card_without_a_title_carries_the_default_title_distinct_from_label
     frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,
@@ -84,7 +83,7 @@ def test_minted_stat_card_validates_against_the_component_schema(
     frame, intent = stat_card_intent(title="Malaria grants to Ethiopia")
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,

@@ -1,8 +1,7 @@
 """Daily limits per caller, kept in `datasets.caller_allowance`.
 
 A caller (`dfo_data_tools.platform.wire.caller.Caller`) has one limit of each caller kind per UTC day:
-`share` (`DATASETS_SHARE_DAILY_ALLOWANCE`, default 250) for share writes, `card`
-(`DATASETS_CARD_DAILY_ALLOWANCE`, default 500) for Presentation card creates and revisions, and
+`share` (`DATASETS_SHARE_DAILY_ALLOWANCE`, default 250) for share writes, and
 `pin` (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100) for the pins of callers without the pin
 grant. Two budgets every caller shares are kept the same way, under `BUDGET_KEY`: `pin_budget`
 (`DATASETS_PIN_DAILY_MAX`, default 2,500), the new pinned copies the pin door and the share routes
@@ -107,7 +106,6 @@ logger = logging.getLogger(__name__)
 
 class AllowanceKind(StrEnum):
     share = "share"
-    card = "card"
     pin = "pin"
     pin_budget = "pin_budget"
     open_pin_budget = "open_pin_budget"
@@ -179,7 +177,6 @@ def allowance_limits(settings: DatasetsBuildSettings) -> Mapping[AllowanceKind, 
     """Each kind's daily limit from `settings`."""
     return {
         AllowanceKind.share: settings.share_daily_allowance,
-        AllowanceKind.card: settings.card_daily_allowance,
         AllowanceKind.pin: settings.pin_daily_allowance,
         AllowanceKind.pin_budget: settings.pin_daily_max,
         AllowanceKind.open_pin_budget: settings.pin_open_daily_max,

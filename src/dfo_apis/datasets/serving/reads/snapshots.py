@@ -15,8 +15,6 @@ absent. A listed file with no read of its facts stored under the serving key, as
 index or the release coverage moved the facts stamp, states none. Working artefacts expire 30 days
 after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
 returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
-A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
-Parquet and CSV listed as its files (`serving.builds.stored_v2`).
 
 Reads run on the surface's read executor (`dfo_apis.datasets.execution.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and

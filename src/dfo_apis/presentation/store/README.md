@@ -45,7 +45,7 @@ Each ULID contains a 48-bit big-endian millisecond timestamp and 80 bits of cryp
 
 An id grants read of its draft. The 80 random bits keep ids from being guessed or enumerated. An id that names no row raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
 
-A write token grants write. `component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of each draft's token, written by the create that inserts the row and never updated. `write_token_digest()` returns the digest, or `None` for a row created before migration 0007, and `dfo_data_tools.assembler.pipeline.write.write_component` compares it with the token the caller sent. The store checks no caller or session itself.
+A write token grants write. `component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of each draft's token, written by the create that inserts the row and never updated. `write_token_digest()` returns the digest, or `None` for a row created without one. The store checks no caller or session itself.
 
 A component write token is also the idempotency key of the create that stored it. A unique index, `component_write_token_sha256_key`, has one component per digest, and `component.create_request_sha256` has the SHA-256 of the create request, passed to `begin_write` as `create_request_sha256`. `prior_create(write_token_sha256=...)` returns `dfo_data_tools.assembler.core.ports.PriorCreate` (`component_id`, `composition_id`, `create_request_sha256`) for the component with a digest, or `None`, reading in its transaction so it sees every committed create.
 

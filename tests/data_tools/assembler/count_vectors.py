@@ -3,7 +3,7 @@ verdict dfo-apis' own write gives it.
 
 A client that counts a chart's series, periods and table rows before writing it holds its
 count to dfo-apis' with `tests/fixtures/chart_count_vectors.json`. `build_vectors` runs each
-request through `write_component`, the code a create runs, and records the series
+request through `write_revision`, the code a create runs, and records the series
 `resolve_selectors` resolves, the periods `candidate.window_periods` spans and a table's
 rows beside the refusal or acceptance the write returns. A change to a resolve rule changes
 the vectors, and `test_the_chart_count_vectors_are_current` fails until the file is
@@ -32,7 +32,7 @@ from dfo_data_tools.assembler.intents.rolling import RollingPeriodInvalid, resol
 from dfo_data_tools.assembler.mint.builders import complete_window
 from dfo_data_tools.assembler.pipeline.candidate import table_rows, window_periods
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
@@ -1047,7 +1047,7 @@ def _outcome(
     frame: ResolvedFrame,
     release: CatalogueRelease,
 ) -> dict[str, object]:
-    """What `write_component` returns for `request` on `frame`: accepted, or its refusal."""
+    """What `write_revision` returns for `request` on `frame`: accepted, or its refusal."""
     store = FakeFrameStore()
     store.put(resolved_frame=frame)
     intent: dict[str, object] = {
@@ -1061,7 +1061,7 @@ def _outcome(
     if request["window"] is not None:
         intent["window"] = request["window"]
     try:
-        write_component(
+        write_revision(
             intent=intent,
             frame_store=store,
             revision_store=FakeRevisionStore(),

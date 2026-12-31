@@ -93,9 +93,10 @@ def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_lay
 
 
 def test_required_cut_before_fanout_is_retryable():
-    from dfo_apis.search.runtime.errors import served_problem
+    from dfo_apis.search.runtime.errors import classify_refusal
 
-    problem = served_problem(_cut())
+    problem = classify_refusal(_cut())
+    assert problem is not None
     assert problem.status == 503
     assert problem.retryable
     assert problem.code == "service_unavailable"

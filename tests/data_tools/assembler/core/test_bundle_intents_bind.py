@@ -1,4 +1,4 @@
-"""Check installed template select keys through `write_component` on a real frame.
+"""Check installed template select keys through `write_revision` on a real frame.
 
 This uses the installed catalogue release, not the sibling checkout fixture. `prices` is a unit
 request field, and `health_oda` is absent from this frame's `stat_var` values. Those cases refuse
@@ -15,7 +15,7 @@ import pytest
 
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.errors import BindingInvalid
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
@@ -61,7 +61,7 @@ def _installed_worked_intent(member: str) -> dict[str, object]:
 def _write(intent: dict[str, object]):
     frame_store = FakeFrameStore()
     frame_store.put(resolved_frame=malaria_ethiopia_resolved_frame())
-    return write_component(
+    return write_revision(
         intent=intent,
         component_id=None,
         composition_id=None,

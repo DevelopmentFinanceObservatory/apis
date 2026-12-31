@@ -275,8 +275,8 @@ class ScoreContext:
     no first-party caller (``Principals.resolve``)."""
 
     members: MembersReader | None = None
-    """The responding app's members door (``runner.members_door_reader``): the wire states
-    how many StatVars a Spec serves, and the door names them (``served_stat_vars``). None
+    """The responding app's member read (``v2_members.members_reader``): the wire states how
+    many StatVars a dataset serves, and the read names them (``served_stat_vars``). None
     leaves a check that needs them unverifiable on an app whose wire does not list them."""
     run_agreement: tuple[int, int] | None = None
     """``(agreeing, completed)`` for the run of samples the scored sample belongs to: the
