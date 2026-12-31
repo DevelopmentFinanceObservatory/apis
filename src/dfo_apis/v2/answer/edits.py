@@ -234,6 +234,15 @@ def slot_edit(base_id: str, base: Mapping[str, Any], prop: str, code: str) -> di
     return _edit(base_id, base, {"slots": {prop: code}}, [])
 
 
+def facet_edit(base_id: str, base: Mapping[str, Any], axis: str, ref: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that binds the facet axis `axis` to the node `ref` alone, or `None`
+    where the public definition `base` binds that already or route 5 refuses the edit."""
+    aliases = runtime.runtime_rules().aliases
+    if (base.get("facets") or {}).get(axis) == aliases.get(ref, ref):
+        return None
+    return _edit(base_id, base, {"facets": {axis: ref}}, [])
+
+
 def edit_between(
     base_id: str, base: Mapping[str, Any] | None, target: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:

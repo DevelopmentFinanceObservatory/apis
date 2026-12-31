@@ -1,4 +1,4 @@
-"""Pins which years of a reader's the raw_text door leaves out (`invented_years`)."""
+"""Pins which years of a reader's the raw_text door leaves out or reads as a last year."""
 
 from __future__ import annotations
 

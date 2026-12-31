@@ -113,6 +113,7 @@ from dfo_apis.datasets.serving.builds.group_members import (
     members_left_out_cautions,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
+from dfo_apis.datasets.serving.builds.left_out_series import LeftOut, series_left_out
 from dfo_apis.datasets.serving.builds.price_basis import native_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -566,6 +567,13 @@ def _build_version(
     trace = result.trace.to_dict()
     definition = public_definition(dict(stored.identity))
     lacks = members_left_out(definition, index=deps.code_index, datasets=source_refs_of(trace))
+    lacking_year = series_left_out(
+        result,
+        requests=requests,
+        index=snapshot.index,
+        code_index=deps.code_index,
+        totals_left_out=left_out is not None,
+    )
     with phase("labels"):
         fields = read_build_fields(
             deps.enrichment,
@@ -577,6 +585,7 @@ def _build_version(
                 *lacking,
                 *definition_refs(definition),
                 *(ref for refs in lacks.values() for ref in refs),
+                *(ref for series in lacking_year.listed for ref in series.refs),
             ],
             deadline=deps.deadline,
         )
@@ -639,6 +648,7 @@ def _build_version(
         members_left_out=lacks,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
+        left_out=lacking_year,
     )
     shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
     cautions = wrong_figures_cautions(
@@ -667,7 +677,7 @@ def _build_version(
         facts=facts,
         sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
-        resolved_periods=_resolved_periods(dependencies, fields=fields),
+        resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         description=(
@@ -828,14 +838,17 @@ def under_recorded_window(
 
 
 def _resolved_periods(
-    dependencies: Dependencies, *, fields: Mapping[str, Mapping[str, str]]
+    dependencies: Dependencies,
+    *,
+    fields: Mapping[str, Mapping[str, str]],
+    left_out: LeftOut,
 ) -> dict[str, object] | None:
     """The `resolved_periods` of a base version: what each `latest` read resolved (`latest_years`, which
     `under_recorded_periods` reads), and what a reader gets of them (`resolved_period_facts`).
     `None` where nothing was read so."""
     if not dependencies.latest_years:
         return None
-    served = resolved_period_facts(dependencies, fields=fields)
+    served = resolved_period_facts(dependencies, fields=fields, left_out=left_out)
     return {
         "latest_years": dependencies.as_json()["latest_years"],
         **({} if served is None else {SERVED_PERIODS: served}),

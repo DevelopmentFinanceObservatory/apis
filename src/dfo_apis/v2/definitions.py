@@ -12,7 +12,9 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
-  role is stored with `left_out`, the canonicaliser's default. A definition that omits
+  role is stored with `left_out`, the canonicaliser's default. One that names a variable opens no
+  party, so its `left_out` leaves out the totals of the parties it does not name, and one that omits
+  it keeps them (`roles.unstated_party_axes`). A definition that omits
   `family` where the taxonomy has its five-tuple answers `400 request_invalid` naming the
   families to choose from. One that asks for the unit its series is declared in, such as constant
   2015 US dollars, is stored without it (`edits.without_declared_unit`).
@@ -126,6 +128,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.contract import document
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.analysis.builds.base_definitions import observed_party_axes
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
@@ -184,6 +187,7 @@ from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, 
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.vocabulary.roles import unstated_party_axes
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -251,7 +255,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
     if isinstance(body, dict) and "whole" in body:
         dataset_id, canonical, whole = _whole_edited(runtime, body)
     elif isinstance(body, dict) and "base" in body:
-        dataset_id, canonical = _edited(runtime, body)
+        dataset_id, canonical = _with_party_totals_in_force(runtime, *_edited(runtime, body))
     elif isinstance(body, dict) and "derive" in body:
         if extra := sorted(frozenset(body) - {"derive"}):
             raise ProblemError(
@@ -276,6 +280,8 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             dataset_id, canonical = supplied_id, held
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+            if supplied_id is None:
+                dataset_id, canonical = _with_party_totals_in_force(runtime, dataset_id, canonical)
             check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
         if stated is not None:
             with runtime.request_scope():
@@ -339,6 +345,22 @@ def _stored(
             headers={**headers, "Location": f"/v2/datasets/{dataset_id}"},
         )
     return json_response(content, headers=dict(headers))
+
+
+def _with_party_totals_in_force(
+    runtime: DatasetsRuntime, dataset_id: str, canonical: bytes
+) -> tuple[str, bytes]:
+    """The id and bytes without `party_totals` where the definition names a variable that the code
+    index observes by no party the definition leaves unstated."""
+    definition = json.loads(canonical)
+    if "party_totals" not in definition or not (unstated := unstated_party_axes(definition)):
+        return dataset_id, canonical
+    with runtime.request_scope():
+        index = runtime.definition_deps().code_index
+        if unstated & observed_party_axes(index, definition["shape"]["variable"]):
+            return dataset_id, canonical
+    del definition["party_totals"]
+    return _canonical(definition, supplied_id=None)
 
 
 def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:

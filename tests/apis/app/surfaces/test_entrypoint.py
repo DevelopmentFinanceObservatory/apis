@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.app import create_app, create_v2_app, deployed_surfaces
+from dfo_apis.contract import document
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -146,7 +148,38 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
             for header in exposed.headers["access-control-expose-headers"].split(",")
         }
         assert ({"etag", "location"} <= names) is (enabled == "true")
-        assert "x-ratelimit-limit" in names
+        assert {"x-ratelimit-limit", "retry-after"} <= names
+
+
+def test_a_preflight_allows_every_header_the_contract_documents(monkeypatch, serve_catalogue):
+    serve_catalogue(FakeCatalogue())
+    listed = "https://app.example.com"
+    monkeypatch.setenv("DFO_CORS_ORIGINS", listed)
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    for name in ("MOUNT_SERVICE", "MOUNT_DATASETS", "MOUNT_COMPONENTS", "COMPONENT_WRITES"):
+        monkeypatch.setenv(f"DFO_V2_{name}", "true")
+    client = TestClient(create_app())
+    parameters = document()["components"]["parameters"]
+    asked = set()
+    for path, item in json.loads(client.get("/v2/openapi.json").content)["paths"].items():
+        for method, operation in item.items():
+            if not path.startswith("/v2") or method not in {"get", "post", "patch", "delete"}:
+                continue
+            named = [
+                parameters.get(p.get("$ref", "").split("/")[-1], p) for p in operation["parameters"]
+            ]
+            headers = [p["name"] for p in named if p.get("in") == "header"]
+            asked.update(headers)
+            response = client.options(
+                path,
+                headers={
+                    "Origin": "https://elsewhere.example" if method == "get" else listed,
+                    "Access-Control-Request-Method": method.upper(),
+                    "Access-Control-Request-Headers": ", ".join([*headers, "traceparent"]),
+                },
+            )
+            assert response.status_code == 200, (method, path, headers, response.text)
+    assert {"Prefer", "If-None-Match", "If-Match", "Idempotency-Key"} <= asked
 
 
 def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):

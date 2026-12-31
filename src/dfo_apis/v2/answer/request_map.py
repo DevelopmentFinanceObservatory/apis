@@ -27,6 +27,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from dfo_apis.search.models.request import (
+    PARSED_MAX_CODE_PARTS,
     PARSED_MAX_PARTS,
     PARSED_MAX_RAW_QUERY_CHARS,
     Operation,
@@ -41,6 +42,7 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.time_bind import last_year_alone
 from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
@@ -66,7 +68,7 @@ PART_FIELDS: Mapping[str, str] = {
         "provider, and a restatement that has to keep it states it among its qualifiers"
     ),
     "separate": "separate",
-    "dates": "time, in words (_time_words), from the engine only",
+    "dates": "time, in words (_time_words)",
     "unit": "unit, in words, and text for the words that join the measure, from the engine only",
     "quantity": (
         "quantity: form, base and scale as given; a base the part's words do not ground "
@@ -165,8 +167,8 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
         )
         return ResolveRequest(input=raw, response_options=options)
     parts = body["parts"]
-    if len(parts) > PARSED_MAX_PARTS:
-        raise RequestInvalid(f"a request holds at most {PARSED_MAX_PARTS} parts", pointer="/parts")
+    if over := over_part_cap(body):
+        raise RequestInvalid(over, pointer="/parts")
     context = dict(body.get("context", {}))
     if "carried_entries" in context:
         context["carried_entries"] = [
@@ -183,6 +185,20 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     data = {"parts": parsed_parts, "raw_query": query, **context}
     parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
+
+
+def over_part_cap(body: Mapping[str, Any]) -> str | None:
+    """The refusal of a `body` with more parts than a request holds, or None."""
+    parts = body.get("parts")
+    if not isinstance(parts, list) or len(parts) <= PARSED_MAX_PARTS:
+        return None
+    coded = all(isinstance(part, Mapping) and part.get("code") for part in parts)
+    if coded and len(parts) <= PARSED_MAX_CODE_PARTS:
+        return None
+    return (
+        f"a request holds at most {PARSED_MAX_PARTS} parts, or {PARSED_MAX_CODE_PARTS} when "
+        f"every part has a code; this one holds {len(parts)}"
+    )
 
 
 def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
@@ -271,7 +287,10 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     if (entities := part.get("entities")) is not None:
         data["entities"] = [_parsed_entity(row) for row in entities]
     if (time := part.get("time")) is not None:
-        data["time_text"] = time
+        if (last := last_year_alone(time)) is not None:
+            data["dates"] = [ParsedDate(kind="range", end=last)]
+        else:
+            data["time_text"] = time
     if (unit := part.get("unit")) is not None:
         data["unit_text"] = unit
     if (sources := part.get("sources")) is not None:
@@ -355,13 +374,13 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
 
 
 def _time_words(dates: Sequence[ParsedDate]) -> str:
-    """The time words that read as `dates` (`time_bind.parse_time_text`).
+    """The time words that read as `dates` (`_parsed_part`).
 
     Several dates read as one window from the earliest start to the latest end
     (`dates.dates_to_request`), so closed ones are stated as that window.
 
     Raises:
-        NotAskable: the time words cannot state `dates`, such as a range with no start.
+        NotAskable: the time words cannot state `dates`, such as an open range beside a year.
     """
     if len(dates) == 1:
         (date,) = dates
@@ -372,6 +391,8 @@ def _time_words(dates: Sequence[ParsedDate]) -> str:
                 return f"last {date.years} years"
             case "range" if date.start is not None and date.end is None:
                 return f"since {date.start}"
+            case "range" if date.start is None:
+                return f"until {date.end}"
     starts = [date.start for date in dates if date.start is not None]
     ends = [
         end

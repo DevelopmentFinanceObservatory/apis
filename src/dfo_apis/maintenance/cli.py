@@ -715,6 +715,12 @@ failed transiently and left for the next run. It exits 1 when the store is unrea
 it read no version and at least one failed for a cause a retry clears (`_clears_on_retry`).
 It reads the settings `sweep` reads.
 
+`check-families` runs on every deploy run whose target image serves. It writes one
+`datasets_families_checked` line with `unplaced`, the sources the origin catalogue has data for
+that no family of the working identity taxonomy lists, and exits 1 when there is one
+(`family_coverage`). `scripts/identity_taxonomy.py` adds them. It reads `ORIGIN_CATALOGUE_URI`
+and opens no store.
+
 `backfill-warnings [--dry-run]` runs on every deploy run whose target image serves, after
 `rewrite-warnings`. It rewrites each stored
 `coverage_below_scope` member sentence that names members by ref into the counts and member
@@ -1329,6 +1335,7 @@ from dfo_apis.maintenance.descriptions import (
     remint_card_descriptions,
 )
 from dfo_apis.maintenance.excluded_versions import list_excluded_versions_command
+from dfo_apis.maintenance.family_coverage import check_families
 from dfo_apis.maintenance.frame1_backfill import backfill_frame1
 from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_frame_summed,
@@ -1860,6 +1867,10 @@ def build_parser() -> argparse.ArgumentParser:
         "rewrite-warnings",
         help="rewrite stored warnings in an old format",
     ).set_defaults(run=rewrite_warnings)
+    tasks.add_parser(
+        "check-families",
+        help="fail when a source with data is in no family of the identity taxonomy",
+    ).set_defaults(run=check_families)
     tasks.add_parser(
         "backfill-descriptions",
         help="write a description record for every version made before records existed",

@@ -518,6 +518,52 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for Aid flow B. Source A holds no values for it under the unit and method "
         "read (US dollars).",
     ),
+    # A described dataset names what it lacks, and nobody asked for it.
+    (
+        DepartureFact(
+            code="member_unavailable",
+            binding_ref="source:",
+            shown="Source A",
+            members=("Aid flow B", "Aid flow C"),
+            unit="US dollars",
+            unasked=True,
+        ),
+        None,
+        "Source A holds no values for Aid flow B and Aid flow C under the unit and method read "
+        "(US dollars).",
+    ),
+    (
+        DepartureFact(
+            code="member_unavailable", binding_ref=None, members=("Aid flow B",), unasked=True
+        ),
+        None,
+        "Aid flow B holds no values under the source, unit and method read.",
+    ),
+    (
+        DepartureFact(
+            code="entity_unavailable",
+            binding_ref="where:",
+            entities=("Kenya", "Uganda"),
+            latest_years=(2024, 2024),
+            unasked=True,
+        ),
+        None,
+        "The data holds no values for Kenya and Uganda in 2024.",
+    ),
+    (
+        DepartureFact(
+            code="group_read_as_members",
+            binding_ref="origin:",
+            group="the UK",
+            sources=("IATI",),
+            parties=("Foreign, Commonwealth and Development Office",),
+            party_noun="agency",
+            unasked=True,
+        ),
+        "aid",
+        "IATI records the aid of the UK by agency, so this shows its agency: Foreign, "
+        "Commonwealth and Development Office.",
+    ),
     (
         DepartureFact(
             code="member_unavailable",

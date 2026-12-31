@@ -95,6 +95,7 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads import provenance_doc
@@ -102,6 +103,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _composite_doubles as composite_mint
 from tests.apis.datasets import _party_totals_doubles as party_fixture
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._materialise_doubles import _swapping_release
 from tests.apis.datasets._stored_description_doubles import family_description
 from tests.apis.datasets.serving.builds._support import (
@@ -328,6 +330,9 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         "unit_label",
         "measurementMethod_label",
         "provenance_label",
+        "currency",
+        "price_basis",
+        "base_year",
     ]
     assert columns == [*rows[0], *enrichment]
 
@@ -1320,12 +1325,12 @@ def _party_deps(store) -> Any:
     )
 
 
-def _build_with(store, jobs, objects, job: Job) -> Job:
-    """`_build` over the party fixture's deps (`_party_deps`)."""
+def _build_with(store, jobs, objects, job: Job, *, deps: Any = None) -> Job:
+    """`_build` over `deps`, by default the party fixture's (`_party_deps`)."""
     run_build_job(
         job=job,
         job_store=jobs,
-        deps=_party_deps(store),
+        deps=deps or _party_deps(store),
         services=BuildServices(store=store, objects=objects),
     )
     final = jobs.get(job.id)
@@ -1421,8 +1426,19 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {
+            "open_roles": ["provider"],
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        },
+        {"shape": {"variable": party_fixture._MEMBER}},
+    ],
+    ids=["an-open-party", "a-variable-with-a-party-unstated"],
+)
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
-    store, jobs, objects, v2_identity
+    store, jobs, objects, v2_identity, asked
 ):
     definition = {
         "facets": {
@@ -1431,10 +1447,9 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
             "unit": "USD",
         },
         "identity_version": 2,
-        "open_roles": ["provider"],
         "roles": {"recipient": [party_fixture._KENYA]},
-        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
         "window": {"kind": "all"},
+        **asked,
     }
     versions = {}
     for totals in ("kept", "left_out"):
@@ -1493,22 +1508,76 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert kept.version_id in str(again.problem["detail"])
 
 
+@pytest.mark.parametrize(
+    ("totals", "left_out", "held_back"),
+    [
+        ("kept", [("Italy", 2017), ("EUTotal", 2015)], "2015 to 2017 (latest year of 2 series)"),
+        ("left_out", [("Italy", 2017)], "2017 (latest year of 1 series)"),
+    ],
+)
+def test_a_latest_version_states_the_series_its_year_leaves_out(
+    store, jobs, objects, v2_identity, totals, left_out, held_back
+):
+    dataset = _store_v2(
+        store,
+        {
+            "facets": {
+                "measurement_method": "GrantEquivalent",
+                "provenance": party_fixture._PROVENANCE,
+                "unit": "USD",
+            },
+            "identity_version": 2,
+            "open_roles": ["provider"],
+            "party_totals": totals,
+            "roles": {"recipient": [party_fixture._KENYA]},
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+            "window": {"kind": "latest"},
+        },
+    )
+    deps = replace(
+        _party_deps(store),
+        enrichment=EnrichmentLookup(
+            FakeMintGraphReader(arcs={"country/ITA": {"name": ("Italy",)}})
+        ),
+        coverage=party_fixture._coverage_service({"country/ITA": 2017, "EUTotal": 2015}),
+        code_index=party_fixture._code_index(
+            parties=(
+                PartyRow(
+                    dcid="EUTotal", kind="total", published=((party_fixture._PROVENANCE, "origin"),)
+                ),
+            )
+        ),
+    )
+
+    final = _build_with(store, jobs, objects, _claimed(jobs, dataset), deps=deps)
+
+    assert final.result_version is not None, final.problem
+    version = _version(store, final.result_version)
+    assert version.facts["coverage"]["held_back"] == [held_back]
+    assert "held_back_runs" not in version.facts["coverage"]
+    assert served_periods(version.resolved_periods) == {
+        "period": "2020",
+        "rule": "latest",
+        "left_out": [{"label": label, "last_year": year} for label, year in left_out],
+    }
+
+
 # The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,
 # for the plain fixture and both party-totals definitions, with each role's v1 default enrichment
 # columns. Moving the build's frame work under its reservation and slicing the CSV's enrichment
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "a28054c723e0ccb54a9eb9e62b9ed88bf55c9037742718b8ed82672f24ca16d9",
-        "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
+        "22aa7649df6388f2cbfc12d98d5e5ab62961768c7faf0c2d23a2fbe96eedd532",
+        "954b6dfb6c8c9b1ca70465caffd21d9a29fdd0c27d8a0395fe209d25014ab214",
     ),
     "kept": (
-        "4b5039257e51cbf439cb64bf08a5974ac12152d1db1807eb2a399e7bf709a346",
-        "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
+        "64774ca3f7a5b8c02c9a4d568d33fee0d2878c010583da1420c412fe4f25bd29",
+        "1b5787677722fda11092513a40666691180e1e2c525c247e3558ab9279f5b0ca",
     ),
     "left_out": (
-        "cdd48b77e196ce3ce81d505efb266ef978e7374ac3b3b72eae7953269eba6a33",
-        "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
+        "807739e5a977cf37a3e8bb45084a3fbefa40fc020c6d973fbbf1e982f1723772",
+        "9660fbeac37930feaa93f801410f42583b89d7664ba08d71f2a13a628c96f56c",
     ),
 }
 

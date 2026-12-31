@@ -29,6 +29,7 @@ from dfo_apis.presentation.components.saved_on import OriginalBusy, saved_on
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
+    drawn_order,
     read_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
@@ -47,7 +48,12 @@ from dfo_apis.stores.database.pinned_map import (
     pinned_versions_under,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Version, Withdrawal, withdrawals_of
+from dfo_apis.stores.database.v2_versions import (
+    Version,
+    Withdrawal,
+    version_title,
+    withdrawals_of,
+)
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -211,7 +217,13 @@ def stored_payload(
     try:
         with _frame_reader(runtime), runtime.files.open(tier, name, size=size) as stream:
             if "intent" not in select:
-                return {"rows": read_rows(stream, kind=kind, select=select)}
+                rows = read_rows(
+                    stream,
+                    kind=kind,
+                    select=select,
+                    continuation=partial(_continuation, runtime, version, reads),
+                )
+                return {"rows": drawn_order(rows, kind=kind, ordinal=ordinal)}
             from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
             chart = draw_chart(
@@ -239,6 +251,8 @@ def stored_payload(
                 held=None if reads is None else reads.held,
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
+            if chart.change is not None:
+                result["change"] = chart.change
             if revision is not None:
                 result["chart"] = chart.at_revision(
                     component_id=revision.id, revision=revision.revision
@@ -262,6 +276,16 @@ def stored_payload(
             detail="The frame is no longer stored. Rebuild the recorded version to read it again.",
             next_requests=[rebuild_request(version.dataset_id, version.version_id)],
         ) from None
+
+
+def _continuation(
+    runtime: DatasetsRuntime, version: Version, reads: DrawingReads | None
+) -> Continuation | None:
+    from dfo_apis.presentation.components.chart import version_continuation
+
+    return version_continuation(
+        version, datasets=runtime.store, held=None if reads is None else reads.held
+    )
 
 
 def description_deadline() -> float:
@@ -612,6 +636,7 @@ class ComponentPreview:
     """Drawing details used by the PNG without changing the JSON payload."""
 
     continuation: Continuation | None = None
+    dataset_title: str | None = None
 
 
 def attach_drawing(
@@ -631,6 +656,8 @@ def attach_drawing(
         return None
     component, version, frozen = card.component, drawn.version, card.frozen
     if component.kind in ROWS_KINDS:
+        if preview is not None and version is not None:
+            preview.dataset_title = version_title(version.facts)
         if drawn.frame is not None and draws_saved_card(component.editing_state):
             legacy = legacy_frames()
             if legacy is None:
@@ -666,17 +693,7 @@ def attach_drawing(
                 and component.kind == "line"
                 and "chart" not in payload
             ):
-                from dfo_apis.presentation.components.chart import chart_manifest
-                from dfo_data_tools.assembler.core.frame_view import frame_continuation
-
-                preview.continuation = frame_continuation(
-                    manifest=chart_manifest(
-                        version,
-                        datasets=runtime.store,
-                        deadline=bounded_deadline(None),
-                        held=None if reads is None else reads.held,
-                    )
-                )
+                preview.continuation = _continuation(runtime, version, reads)
         elif drawn.frame is not None:
             raise ProblemError(
                 "version_expired", detail="The exact rows of this saved card are unavailable."
@@ -714,6 +731,9 @@ def attach_drawing(
     links["version_data"] = data_href(version.dataset_id, version.version_id, "csv")
     if body.get("kind") == "citation":
         links["version"] = version_href(version.dataset_id, version.version_id)
+    if body.get("kind") in {"citation", "source"}:
+        if citation := version.facts.get("citation"):
+            body["citation"] = citation
         body["cite_as"] = cite_as(version.version_id, site=PublicSiteSettings().public_site_url)
     return version.version_id
 

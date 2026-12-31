@@ -840,8 +840,8 @@ def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
         assert (row["part_value"], row["whole_value"]) == (parts[place, year], wholes[None, year])
         assert row["value"] == pytest.approx(100 * row["part_value"] / row["whole_value"])
     header, *lines = csv.reader(io.StringIO(files["csv"].decode("utf-8-sig")))
-    assert header[-2:] == ["part_value", "whole_value"]
-    assert [[float(cell) for cell in line[-2:]] for line in lines] == [
+    assert header[-5:] == ["part_value", "whole_value", "currency", "price_basis", "base_year"]
+    assert [[float(cell) for cell in line[-5:-3]] for line in lines] == [
         [row["part_value"], row["whole_value"]] for row in rows
     ]
     # A calculation and the id of the version read the canonical rows, which stay as they are.
@@ -852,7 +852,7 @@ def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
         )["parquet"]
     )
     schema = csv_table_schema(io.BytesIO(files["parquet"]), header)
-    assert {each["type"] for each in schema["fields"][-2:]} == {"number"}
+    assert {each["type"] for each in schema["fields"][-5:-3]} == {"number"}
     assert amounts.unit is not None and amounts.unit["ref"] == "USD"
 
 

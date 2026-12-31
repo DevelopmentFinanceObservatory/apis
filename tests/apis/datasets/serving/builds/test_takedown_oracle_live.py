@@ -179,10 +179,11 @@ _IDS = {
     "second left_out": "spec_a3dc51431aa484d5ba4b1289d9d2a019",
 }
 """The id of each dataset. The four v2 ones are every id that the definition of `a` and `b` can have,
-and `_IMPORTED` those it imports to. `other` has one, `_OTHER_IN_V2`."""
+and `_IMPORTED` those it imports to. `other` has `_OTHER_IN_V2`: its variable names no role, and only
+the code index tells that it has no party whose totals can be left out."""
 _POSSIBLE = {"own kept", "own left_out", "second kept", "second left_out"}
 _IMPORTED = {"own kept", "own left_out"}
-_OTHER_IN_V2 = "spec_0237f51782787514a4f3e0c36b7f5ed4"
+_OTHER_IN_V2 = {"spec_0237f51782787514a4f3e0c36b7f5ed4", "spec_110b0026f046cde4d70cf36a10d8761f"}
 _CANNOT_BE_ACCEPTED = {"same_rows", "cut", "uncut_base"}
 
 
@@ -467,7 +468,7 @@ def _ids_of_rows(closed: set[str], versions: list[_Held]) -> set[str]:
         if each.name in closed and (each.of is None or each.item.api):
             datasets = {_IDS[each.item.dataset]}
             if each.item.dataset == "other":
-                datasets.add(_OTHER_IN_V2)
+                datasets |= _OTHER_IN_V2
             elif posted and each.item.dataset in _POSSIBLE | {"a", "b"}:
                 family = _POSSIBLE if each.digest in filled else _IMPORTED
                 datasets |= {_IDS[name] for name in family | {"a", "b"}}

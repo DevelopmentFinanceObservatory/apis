@@ -13,6 +13,7 @@ from dfo_apis.datasets.serving.builds.facts import coverage_facts
 from tests.apis.v2.support import schema_errors
 
 _SOURCE = "provenance/WorldBankIDS"
+_SHARE = {"basis": "value", "share": 0.12, "against": 2024}
 
 
 def _manifest(*runs: tuple[str, bool, int, int]) -> Manifest:
@@ -21,10 +22,10 @@ def _manifest(*runs: tuple[str, bool, int, int]) -> Manifest:
             "kind": kind,
             "served": served,
             "source": _SOURCE,
-            "source_name": None,
+            "source_name": "World Bank IDS",
             "start_year": start,
             "end_year": end,
-            "reported_share": None,
+            "reported_share": _SHARE if kind == "partial" else None,
         }
         for kind, served, start, end in runs
     ]
@@ -74,6 +75,8 @@ def test_a_version_states_the_projected_years_among_its_rows_and_every_run():
             "partial": partial,
             "served": not partial,
             "source": _SOURCE,
+            "source_name": "World Bank IDS",
+            **({"reported_share": _SHARE} if partial else {}),
         }
         for start, end, partial in ((2025, 2025, True), (2026, 2033, False))
     ]

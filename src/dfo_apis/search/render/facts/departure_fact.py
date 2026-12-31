@@ -172,6 +172,8 @@ class DepartureFact:
         - `latest_years` (`entity_unavailable`): on a `latest` request, the first and last
           years of the latest period the answer serves (`ResolvedSpec.coverage.window`), in
           which the data has no values for the entities.
+        - `unasked` (`entity_unavailable`, `member_unavailable`, `group_read_as_members`): the part
+          describes a stored dataset, so no request named what it states.
         - `readings` (`closest_match`): the part shows several readings in place of the
     measure asked, each a measure present in the data.
         - `requested_years` (`year_unavailable`): the requested first and last years, either
@@ -279,6 +281,7 @@ class DepartureFact:
     projected_years: tuple[int, int] | None = None
     limits: tuple[str, ...] = ()
     values: tuple[str, ...] = ()
+    unasked: bool = False
     left_out: bool = False
     counted: bool = False
     summed: tuple[SummedCode, ...] = ()

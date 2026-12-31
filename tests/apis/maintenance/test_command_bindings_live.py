@@ -128,6 +128,7 @@ COMMANDS: dict[str, Run | str] = {
     "backfill-frame1": Run(idle="no version has a frame1 copy"),
     "settle": Run(),
     "rewrite-warnings": Run(idle="no warning is in the formats it rewrites"),
+    "check-families": Run(),
     "backfill-descriptions": Run(),
     "backfill-within-sets": Run("--apply", idle="no definition binds a set of codes"),
     "remint-card-descriptions": Run("--apply --all", idle="no card is saved"),

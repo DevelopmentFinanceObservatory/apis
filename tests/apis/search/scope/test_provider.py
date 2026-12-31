@@ -52,6 +52,7 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -3760,6 +3761,7 @@ def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeyp
     bilateral = basis._ask(row.variable, time=row.time, recipient=row.recipient)
     assert _source(bilateral) == _DAC2A_BILATERAL
     assert bilateral.resolved.stat_vars.sums_components is True
+    assert _sums_one(bilateral)
     scope = _scope(bilateral)
     # The default bilateral scope holds no entry, so the switch adds the provider's.
     assert all(entry.axis != "provider" for entry in scope.entries)
@@ -3770,6 +3772,15 @@ def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeyp
     assert _source(served) == _DAC2A_INCLUSIVE
     assert served.resolved.stat_vars.served_count == 2
     assert served.resolved.stat_vars.sums_components is True
+    assert not _sums_one(served)
+
+
+def _sums_one(spec: Spec) -> bool:
+    """Whether a dump for `/v2` says that `spec` sums one component, which `/api`'s leaves out."""
+    stat_vars = spec.resolved.stat_vars
+    assert "sums_one_component" not in stat_vars.model_dump(mode="json")
+    dumped = stat_vars.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
+    return dumped.get("sums_one_component", False)
 
 
 # DAC2a's total ODA (aid type 206) counts a donor's bilateral flows to countries and regions and

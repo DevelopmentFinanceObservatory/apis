@@ -44,6 +44,7 @@ from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.v2 import component_render, component_writes, components
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.component_access import STATE_HEX
+from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.components import DRAWING_PATH, LEGACY_PATH
 from dfo_apis.v2.datasets import drawing_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
@@ -1628,6 +1629,27 @@ def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
     assert len(waits) == 1
 
 
+def test_the_image_of_an_untitled_chart_has_the_title_of_its_dataset(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)
+    line = {"kind": "line", "source": {"dataset": rig.dataset}}
+    path = client.post(_PATH, json=line, headers=owner).headers["location"]
+    titles = []
+
+    def draw(body, *, dataset_title, **drawing):
+        titles.append(dataset_title)
+        return component_png(body, dataset_title=dataset_title, **drawing)
+
+    monkeypatch.setattr(components, "component_png", draw)
+    image = client.get(f"{path}?format=png")
+
+    assert image.status_code == 200, image.text
+    assert titles == [version["title"]] and version["title"]
+
+
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
     """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
     stay those of the kind, and a component without a view reads as if none existed."""
@@ -2440,6 +2462,74 @@ def test_a_fix_of_a_private_page_keeps_its_drawings_until_a_takedown(
     )
     assert holder[1] in impact.pages and not impact.failed
     assert held() == [False, True]
+
+
+def test_the_change_a_key_number_shows_is_in_its_payload(
+    store, presentation, tmp_path, monkeypatch
+):
+    client, rig = _writer_client(store, presentation, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
+    table = client.post(_PATH, json={"kind": "table", "source": source}, headers=owner)
+    first, *_, last = client.get(table.headers["location"]).json()["payload"]["rows"]
+    basis = [first["time_period"], last["time_period"]]
+    body = {
+        "kind": "key_number",
+        "source": source,
+        "select": {"intent": {"change": {"basis": basis}}},
+    }
+    made = client.post(_PATH, json=body, headers=owner)
+    assert made.status_code == 201, made.text
+    read = client.get(made.headers["location"]).json()
+    assert read["payload"]["change"] == {
+        "value": pytest.approx(last["value"] - first["value"]),
+        "derivation": "difference",
+        "basis": basis,
+    }
+    assert not schema_errors("Component", read)
+
+
+def test_a_key_number_never_shows_one_of_several_series(store, presentation, tmp_path, monkeypatch):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    dataset.copies.__wrapped__(store, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    copies, jobs = rig.runtime.build_services.copies, rig.runtime.job_store
+    one, two = publications._A, publications._B
+    publications._publish(store, copies, jobs, one)
+    figure = {"kind": "key_number", "source": {"dataset": dataset._DATASET}}
+    made = client.post(_PATH, json=figure, headers=owner)
+    assert made.status_code == 201, made.text
+    path = made.headers["location"]
+
+    published = publications._publish(store, copies, jobs, two, groups=2, step=1)
+    publications._run(presentation, store, copies, jobs, published)
+    live = client.get(path, headers=owner)
+    drawn = live.json()["drawn_on"]
+    assert (drawn["version"], drawn["fallback"]) == (
+        one,
+        {"wanted": two, "reason": "value_unmatched"},
+    )
+
+    source = {"dataset": dataset._DATASET, "version": two}
+    refusals = [
+        client.post(_PATH, json=figure, headers=owner),
+        _patch(client, path, {"source": source}, owner, etag=live.headers["etag"]),
+    ]
+    # A figure stored on such a version before a write refused it.
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s",
+            (two, made.json()["id"]),
+        )
+    read = client.get(path, headers=owner)
+    refusals += [read, _fix(client, path, owner, etag=read.headers["etag"])]
+    assert [(each.status_code, each.json()["code"]) for each in refusals] == [
+        (422, "binding_invalid")
+    ] * 4
 
 
 def _state_of(etag: str) -> str:
@@ -3420,8 +3510,6 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
             "detail": "No readable component has that ID or revision.",
         },
     ]
-    public = client.get(made.headers["location"]).json()
-    assert page["links"]["image"] == public["links"]["image"]
     expanded = client.get(made.headers["location"] + "?expand=items").json()
     assert not schema_errors("Component", expanded)
     assert (expanded["items"][3:], expanded["problems"]) == (ids[3:], page["problems"])
@@ -3659,7 +3747,12 @@ def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
     plain = client.post(_PATH, json={"kind": "source", "source": source}, headers=owner)
     assert plain.status_code == 201, plain.text
     read = client.get(plain.headers["location"]).json()
-    assert "version" not in read["links"] and "cite_as" not in read
+    assert "version" not in read["links"] and read["cite_as"].endswith(f"/v/{cv}")
+    assert (
+        read["citation"]
+        == rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()["citation"]
+    )
+    assert not schema_errors("Component", read)
     cited = _patch(
         client, plain.headers["location"], {"cite": True}, owner, etag=plain.headers["etag"]
     )

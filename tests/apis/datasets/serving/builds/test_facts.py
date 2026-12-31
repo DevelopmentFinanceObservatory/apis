@@ -43,6 +43,7 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_names,
     codebook,
     encode_version_files,
+    enriched_chunks,
     read_codebook,
     write_version_files,
 )
@@ -50,6 +51,7 @@ from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
@@ -67,6 +69,8 @@ from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.v2.support import schema_errors
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "unit", "provenance")
 _ROWS = [
@@ -87,13 +91,28 @@ _LABELS = {
 @pytest.mark.parametrize(
     ("unit", "basis", "label"),
     [
-        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "USD/current"),
+        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "Current US dollars"),
+        (
+            {
+                "currency": "EUR",
+                "prices": "constant",
+                "base_year": 2020,
+                "deflation_basis": "donor",
+            },
+            None,
+            "Constant 2020 euros, donor prices",
+        ),
         (
             {"currency": "USD", "prices": "current"},
             NativeBasis("current", currency="international"),
             "Current PPP international dollars",
         ),
         ({"numerator": "USDollar", "denominator": "USDollar"}, NativeBasis("current"), "Ratio"),
+        (
+            {"numerator": "MetricTon", "denominator": {"stat_var": "dcid:Count_Person"}},
+            None,
+            "MetricTon per person",
+        ),
     ],
 )
 def test_the_facts_state_the_unit_that_the_data_is_in(unit, basis, label) -> None:
@@ -150,10 +169,29 @@ _DATASET = "spec_" + "d" * 32
 
 @dataclass
 class _CodeIndex:
-    """The two members of a code index the CSV's enrichment reads."""
+    """The members of a code index the CSV's enrichment reads."""
 
     codes: dict[str, CodeRow] = field(default_factory=dict)
     parties: dict[str, PartyRow] = field(default_factory=dict)
+    constraints: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    @property
+    def declarations(self) -> dict[str, object]:
+        return {
+            name: SimpleNamespace(absent_reading="not_declared", plain_name=name)
+            for stated in self.constraints.values()
+            for name in stated
+        }
+
+    @property
+    def family_by_dcid(self) -> dict[str, dict[str, str]]:
+        return self.constraints
+
+    def statvar_by_dcid(self, dcid: str) -> object:
+        return SimpleNamespace(constraint_properties=self.constraints[dcid])
+
+    def composite(self, provenance: str) -> None:
+        return None
 
     def code_by_dcid(self, dcid: str) -> CodeRow | None:
         return self.codes.get(dcid)
@@ -258,7 +296,7 @@ class TestSeries:
 
 # The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
 # wrote it.
-_LARGE_CSV_SHA256 = "6efa4bab1514930b16acc82720ceb0521529202d0d8cee89fbfe0633f9ad4224"
+_LARGE_CSV_SHA256 = "dd4020b574c3c8424e7ee07c41ab0159d6a7c9722a375d85cc1c14a8519611f5"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
 
@@ -370,6 +408,22 @@ class TestBuildFields:
 
         assert fields[DAC2A_BILATERAL]["label"] == DECLARED_COMPOSITES[DAC2A_BILATERAL].label
 
+    def test_a_source_has_the_name_its_citation_gives_it_in_the_rows_and_the_codebook(self):
+        source = "dc/base/WorldDevelopmentIndicators"
+        graph = _NamesGraph({source: ("WorldDevelopmentIndicators",)}, {})
+        listed = provenance_row(source, "base", name="World Development Indicators")
+        chunks = frame_chunks_of(_COLUMNS, [[(*_ROWS[0][:6], source)]])
+
+        with bound_catalogue(FakeCatalogue(provenances={source: listed})):
+            fields = read_build_fields(EnrichmentLookup(graph), [source], deadline=None)  # ty: ignore[invalid-argument-type]
+        enrichment = CsvEnrichment(fields=fields, code_index=None)
+        [table] = enriched_chunks(chunks(), enrichment)
+        [row] = table.rows
+        codes = read_codebook(codebook(chunks(), enrichment)).codes
+
+        assert row[table.columns.index("provenance_label")] == listed.name
+        assert {code.label for code in codes if code.code == source} == {listed.name}
+
     def test_a_graph_that_names_every_node_is_read_once(self):
         graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))
 
@@ -388,7 +442,7 @@ class TestMethodLabels:
         fields = {"Reported": {"label": "Reported by the donor"}}
 
         refs = frame_refs(chunks)
-        stored = read_codebook(codebook(chunks(), fields))
+        stored = read_codebook(codebook(chunks(), CsvEnrichment(fields=fields, code_index=None)))
 
         assert {"Reported", "Estimated"} <= set(refs)
         labels = {entry.code: entry.label for entry in stored.codes}
@@ -438,6 +492,9 @@ class TestCsvEnrichment:
             "unit_label",
             "measurementMethod_label",
             "provenance_label",
+            "currency",
+            "price_basis",
+            "base_year",
         ]
         frame_columns = pq.read_table(io.BytesIO(parquet)).column_names
         assert set(_COLUMNS) <= set(frame_columns)
@@ -658,7 +715,7 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
         "AdministrativeArea1,Country,EurostatNUTS1",
     ]
     assert cells[f"{provider}_party_whole"] == ["false", "false", "true"]
-    assert header[-10:] == [
+    assert header[-13:] == [
         *(
             f"{recipient}_{field}"
             for field in (
@@ -674,7 +731,121 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
         "unit_label",
         "measurementMethod_label",
         "provenance_label",
+        "currency",
+        "price_basis",
+        "base_year",
     ]
+
+
+_CRS_VARIABLE = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
+)
+_CRS_VARIABLE_OF_NO_MODALITY = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    "CRSPurposeCode11110_Nominal"
+)
+_BROKEN_DOWN = {
+    "crsCooperationModality": ("CRSCooperationModalityA01", None),
+    "crsPurpose": ("CRSPurposeCode11330", "CRSPurposeCode11110"),
+    "crsTypeOfFinance": ("CRSTypeOfFinance110", "CRSTypeOfFinance110"),
+    "crsTypeOfFlow": ("CRSTypeOfFlow10", "CRSTypeOfFlow10"),
+}
+
+
+def _named_rows(chunks, **enrichment) -> tuple[list[dict], dict[str, str]]:
+    """The rows of the named Parquet of `chunks`, which its CSV states too, and the codebook's
+    label of each code."""
+    files = encode_version_files(
+        chunks,
+        enrichment=CsvEnrichment(code_index=load_index(INDEX_FIXTURE), **enrichment),
+        formats=("data", "csv", "codes"),
+    )
+    rows = pq.read_table(io.BytesIO(files["data"])).to_pylist()
+    assert [
+        {name: "" if cell is None else str(cell) for name, cell in row.items()} for row in rows
+    ] == list(csv.DictReader(io.StringIO(files["csv"].decode())))
+    return rows, {entry.code: entry.label for entry in read_codebook(files["codes"]).codes}
+
+
+def test_the_files_state_the_code_of_each_property_the_variables_are_broken_down_by():
+    rows, codes = _named_rows(
+        frame_chunks_of(
+            _COLUMNS,
+            [
+                [
+                    (f"dcid:{variable}", *_ROWS[0][1:])
+                    for variable in (_CRS_VARIABLE, _CRS_VARIABLE_OF_NO_MODALITY)
+                ]
+            ],
+        ),
+        fields={},
+    )
+
+    by_variable = {row["stat_var"]: row for row in rows}
+    stated = [by_variable[each] for each in (_CRS_VARIABLE, _CRS_VARIABLE_OF_NO_MODALITY)]
+    for name, expected in _BROKEN_DOWN.items():
+        assert tuple(row[name] for row in stated) == expected
+        for row in stated:
+            if row[name] is None:
+                assert row[f"{name}_label"] == "not_declared"
+            else:
+                assert row[f"{name}_label"] == codes[row[name]] != row[name]
+    names = list(rows[0])
+    assert names[-11:] == [
+        *(name for each in _BROKEN_DOWN for name in (each, f"{each}_label")),
+        "currency",
+        "price_basis",
+        "base_year",
+    ]
+
+
+def test_a_calculation_s_own_column_of_codes_has_the_name_the_other_files_give_it():
+    columns = ("stat_var", "stat_var_crsPurpose", *_COLUMNS[2:])
+    code = "CRSPurposeCode11330"
+    rows, codes = _named_rows(
+        frame_chunks_of(columns, [[("dcid:Derived", code, *_ROWS[0][2:])]]),
+        fields={code: {"label": "vocational training (CRS Purpose)"}},
+    )
+
+    (row,) = rows
+    assert not [name for name in row if name.startswith("stat_var_crs")]
+    assert (row["crsPurpose"], row["crsPurpose_label"], row["crsPurpose_code"]) == (
+        code,
+        "vocational training",
+        "11330",
+    )
+    assert codes[code] == "vocational training"
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        ("USDollar", ("USDollar", "USD", "constant", 2015)),
+        (
+            {"currency": "EUR", "prices": "constant", "base_year": 2020},
+            ("CurrencyEUR", "EUR", "constant", 2020),
+        ),
+        (
+            {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+            ("USDollar/Count_Person", "USD", "constant", 2015),
+        ),
+        ({"numerator": "USDollar", "denominator": "USDollar"}, ("USDollar/USDollar", *[None] * 3)),
+        ("Percent", ("Percent", None, None, None)),
+        (None, (None, None, None, None)),
+    ],
+    ids=["native", "converted", "quotient", "ratio", "no-money", "no-unit"],
+)
+def test_the_files_state_a_unit_as_its_code_and_the_parts_of_money(cell, expected):
+    unit = unit_cell_from_json(cell)
+    (row,), codes = _named_rows(
+        frame_chunks_of(_COLUMNS, [[(*_ROWS[0][:5], unit, _ROWS[0][6])]]),
+        fields={},
+        price_basis=lambda _: NativeBasis("constant", base_year=2015),
+    )
+
+    assert tuple(row[name] for name in ("unit", "currency", "price_basis", "base_year")) == expected
+    assert (row["unit"] in codes) == (expected[0] is not None and "/" not in expected[0])
 
 
 _TRIAL_FIXTURE = Path(__file__).resolve().parents[5] / "contract" / "v2" / "fixtures" / "V02.json"
@@ -708,8 +879,17 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
                 label="Germany",
                 synonyms=(),
                 parent=None,
-            )
+            ),
+            "DAC2aAidType206": CodeRow(
+                dcid="DAC2aAidType206",
+                code_system="dac2aAidType",
+                code="206",
+                label="official development assistance",
+                synonyms=(),
+                parent=None,
+            ),
         },
+        constraints={cells["stat_var"].removeprefix("dcid:"): {"dac2aAidType": "DAC2aAidType206"}},
         parties={
             "country/DEU": PartyRow(
                 dcid="country/DEU",

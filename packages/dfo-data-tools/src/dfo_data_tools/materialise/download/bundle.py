@@ -313,6 +313,8 @@ class BundleContext:
     get_again: tuple[str, ...] = ()
     """How to get the data again, one Markdown list item each, for the README. Empty writes the
     items from `links`, `rebuild_request` and the reproducing call."""
+    more_files: tuple[tuple[str, str], ...] = ()
+    """The path and the contents of each file the caller adds to the bundle, for the README."""
     emit_v2_paths: bool = False
     """Use the v2 source documentation links when the public gateway serves them."""
     data_built_at: datetime | None = None

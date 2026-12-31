@@ -266,8 +266,8 @@ def made_from_others(dataset: KnownDataset) -> bool:
 
 def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
     """The version 2 ids `/v2` gives a version 1 `definition` when it reads it as a new question,
-    each with its family: one with party totals left out and one with them kept, where a side is
-    open.
+    each with its family: one with party totals left out and one with them kept, where a party is
+    open or unstated.
 
     Raises:
         IdentityError, ValueError, ReleaseNotBound: as `stored_names` raises.
@@ -279,8 +279,8 @@ def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
         ids: dict[str, str | None] = {}
         for family in _families_of(query, () if read is None else (read,))[1]:
             draft = _drafted(query, family)
-            for totals in ("left_out", "kept") if first.open_roles else (None,):
-                stated = draft if totals is None else {**draft, "party_totals": totals}
+            for totals in ("left_out", "kept"):
+                stated = {**draft, "party_totals": totals}
                 with suppress(identity_core.IdentityError):
                     form = BaseIdentity.model_validate(search_projection(stated))
                     ids[unrecorded_spec_id(form)] = form.family

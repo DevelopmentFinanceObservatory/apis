@@ -98,7 +98,7 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
         "series_page",
         "scope_option_id",
     }
-    assert (document["limits"]["answer_parts"], document["limits"]["series_page"]) == (6, 500)
+    assert (document["limits"]["answer_parts"], document["limits"]["series_page"]) == (32, 500)
     assert re.fullmatch(document["limits"]["scope_option_id"], "provider:inclusive")
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
     assert document["deprecations"] == []

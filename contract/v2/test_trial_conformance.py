@@ -677,12 +677,14 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
         "financingProvider_party_whole,financingRecipient_label,financingRecipient_code,"
         "financingRecipient_code_system,financingRecipient_party_kind,financingRecipient_type,"
         "financingRecipient_party_class,financingRecipient_party_whole,"
-        "unit_label,measurementMethod_label,provenance_label",
+        "unit_label,measurementMethod_label,provenance_label,"
+        "dac2aAidType,dac2aAidType_label,currency,price_basis,base_year",
         "Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
         "2022,301250000.0,USD,,provenance/OECDDAC2A,,Official development assistance,"
         "Germany,5,oecd-dac,party,Country,official,false,"
         "Kenya,KEN,iso3166-1-alpha3,party,Country,official,false,"
-        "Current US dollars,,OECD DAC2a",
+        "Current US dollars,,OECD DAC2a,"
+        "DAC2aAidType206,official development assistance,USD,current,",
     ]
 
 

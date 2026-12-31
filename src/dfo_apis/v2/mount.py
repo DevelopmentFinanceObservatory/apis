@@ -53,6 +53,7 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.contract import request_headers as contract_request_headers
 from dfo_apis.contract import served_openapi_bytes
 from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.admission.principals import Principals
@@ -600,6 +601,19 @@ def public_read_paths(app: FastAPI) -> tuple[str, ...]:
         and "GET" in route.methods
         and (within_prefix(route.path, PREFIX) or route.path.startswith(CITATION_PREFIX))
     )
+
+
+def request_headers(app: FastAPI, *, methods: Collection[str]) -> tuple[str, ...]:
+    """The request headers a browser may send to the `/v2` operations of `app` that take one of
+    `methods`: the ones the contract documents on them, and `traceparent`, which every request
+    may carry."""
+    operations = [
+        (method, route.path)
+        for route in app.state.offered_routes
+        if isinstance(route, APIRoute) and within_prefix(route.path, PREFIX)
+        for method in route.methods & set(methods)
+    ]
+    return ("traceparent", *sorted(contract_request_headers(operations)))
 
 
 def _check_identity_rules() -> None:

@@ -44,6 +44,7 @@ from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.v2.support import contract, facts_of, schema_errors
 from tests.apis.v2.token_support import install_signer
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 NOTE = "comp_" + "0" * 25 + "1"
 PAGE = "comp_" + "0" * 25 + "2"
@@ -547,7 +548,7 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     from dfo_apis.v2 import component_render
 
     store, legacy = mapped_component
-    catalogue = object()
+    catalogue = FakeCatalogue()
 
     def shown(**kwargs):
         assert current_catalogue() is catalogue
@@ -1165,6 +1166,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     assert list(csv.DictReader(io.StringIO(response.text))) == [
         {key: str(value) for key, value in selected[1][0].items()}
     ]
+    assert response.headers["content-disposition"] == f'attachment; filename="{NOTE}-r1.csv"'
+    assert "content-disposition" not in current.headers
     assert response.headers["etag"] != current.headers["etag"]
     assert response.headers["cache-tag"] == NOTE + ",cv_" + "1" * 32
     # Its rows carry labels read when served, so it is short-lived as the current read is.
@@ -1212,6 +1215,14 @@ def test_a_published_component_has_a_real_png_preview():
     with Image.open(io.BytesIO(response.content)) as raster:
         assert raster.format == "PNG" and raster.size == (800, 420)
     assert response.headers["cache-tag"] == NOTE
+
+
+def test_a_page_has_no_image():
+    client = _client(Store())
+    page = client.get(f"/v2/components/{PAGE}").json()
+    assert "image" not in page.get("links", {})
+    refused = client.get(f"/v2/components/{PAGE}?format=png")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
 
 
 def test_a_chart_with_no_recoverable_rows_refuses_a_blank_png(monkeypatch):
