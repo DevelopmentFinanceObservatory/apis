@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -538,11 +538,16 @@ class _RecordingJobs:
         self.problems.append(problem)
 
 
-def _gone_problem(dataset: str) -> Mapping[str, object]:
+def _gone_problem(dataset: str, *, held: bool = False) -> Mapping[str, object]:
+    """The problem a rebuild of `dataset` stores when its period is gone, over a store whose
+    importer set `dataset` aside where `held`."""
     jobs = _RecordingJobs()
+    row = {"reason": "no_family", "taxonomy_digest": "0" * 64} if held else None
+    tx = SimpleNamespace(fetch_one=lambda *_: row)
+    store = SimpleNamespace(transaction=lambda: nullcontext(tx))
     job = SimpleNamespace(id="job_1", dataset=dataset, attempt_count=1)
 
-    _fail(job, job_store=jobs, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
+    _fail(job, job_store=jobs, store=store, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
 
     (problem,) = jobs.problems
     return problem
@@ -565,6 +570,13 @@ def test_a_rebuild_whose_recorded_period_is_gone_renders_as_a_fix_with_no_wait()
     assert body["next"] == [{"method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}]
 
 
+def test_a_rebuild_of_an_old_id_that_was_not_carried_over_offers_no_new_version():
+    problem = _gone_problem("ds_1", held=True)
+
+    assert is_period_gone(problem)
+    assert "next" not in problem
+
+
 def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_is_gone():
     """The input's problem names the input dataset; the derived job's names the derived one,
     and a replaced-version problem of another cause keeps the `next` it has."""
@@ -581,8 +593,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     """Runs `_derived_outcome` of a rebuild whose only input's fixed version cannot be
     reproduced, with the input read left to `_recorded_versions`, and returns the stored
     problems."""
-    from contextlib import nullcontext
-
     from dfo_apis.datasets.execution import v2_jobs
 
     def input_gone(*_args, **_kwargs):
@@ -682,8 +692,6 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     naming the input whose version that job built, by dataset and version where two inputs
     bind one dataset. A rebuild that was to check the amounts of an unexpired version again fails
     nothing: the job goes on with that version."""
-    from contextlib import nullcontext
-
     from dfo_apis.datasets.execution import v2_jobs
 
     now = datetime(2026, 12, 1, tzinfo=UTC)

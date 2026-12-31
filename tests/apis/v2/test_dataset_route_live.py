@@ -345,8 +345,16 @@ def _hold(store: LiveDatasetStore, old_id: str) -> None:
         assert v2.put_held_id(tx, old_id, v2.HeldId("no_family", "0" * 64))
 
 
-@pytest.mark.parametrize("old", ["spec_" + "f" * 32, _OPS], ids=["spec", "ops"])
-@pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])
+@pytest.mark.parametrize(
+    ("old", "path"),
+    [
+        pytest.param("spec_" + "f" * 32, "", id="spec-route-6"),
+        pytest.param("spec_" + "f" * 32, "/versions", id="spec-route-9"),
+        pytest.param(_OPS, "", id="ops-route-6"),
+        pytest.param(_OPS, "/versions", id="ops-route-9"),
+        pytest.param(_OPS, f"/versions/{_OCV}", id="ops-ocv"),
+    ],
+)
 def test_an_old_id_that_was_not_carried_over_answers_410(store, tmp_path: Path, path, old):
     rig = _rig(store, tmp_path)
     _hold(store, old)
