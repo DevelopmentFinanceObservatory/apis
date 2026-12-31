@@ -31,7 +31,8 @@ from collections.abc import (
 )
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -251,6 +252,20 @@ its rows, about 0.4 MB for 12,771 rows, the most any family there has. At worst 
 take about 27 MB per index, and twice that while two releases are served."""
 
 
+@dataclass(frozen=True)
+class _RowFacts:
+    """The facts of some rows of one family, by member, and the values those rows include."""
+
+    by_member: Mapping[str, IndexMemberFacts]
+
+    @cached_property
+    def values(self) -> Mapping[str, frozenset[str]]:
+        """The rows' constraint values by property (`code_reads.carried_values`)."""
+        return MappingProxyType(
+            carried_values(facts.row.constraint_properties for facts in self.by_member.values())
+        )
+
+
 class _FamilyFacts:
     """The facts of one index's rows by family, each built on its first read and shared by
     every later one, so the mappings are read-only. Two threads may both build a mapping,
@@ -259,21 +274,19 @@ class _FamilyFacts:
     def __init__(self) -> None:
         # Each family's rows and their facts, by the id of the rows. The entry holds the
         # rows, so no other tuple takes the id.
-        self._families: dict[
-            int, tuple[tuple[StatVarRow, ...], Mapping[str, IndexMemberFacts]]
-        ] = {}
+        self._families: dict[int, tuple[tuple[StatVarRow, ...], _RowFacts]] = {}
         # The facts of the rows some datasets of a family publish. A selection of every
         # row is the family's own mapping, and any other shares its facts.
-        self._published: LruMemo[tuple[int, tuple[str, ...]], Mapping[str, IndexMemberFacts]] = (
-            LruMemo(PUBLISHED_FACTS_ENTRIES)
+        self._published: LruMemo[tuple[int, tuple[str, ...]], _RowFacts] = LruMemo(
+            PUBLISHED_FACTS_ENTRIES
         )
 
-    def of_family(self, rows: tuple[StatVarRow, ...]) -> Mapping[str, IndexMemberFacts]:
+    def of_family(self, rows: tuple[StatVarRow, ...]) -> _RowFacts:
         """The facts of `rows`, one family's (`IndexFamily.rows`), in their order."""
         held = self._families.get(id(rows))
         if held is None:
             facts = MappingProxyType({row.dcid: IndexMemberFacts(row=row) for row in rows})
-            held = self._families.setdefault(id(rows), (rows, facts))
+            held = self._families.setdefault(id(rows), (rows, _RowFacts(facts)))
         return held[1]
 
     def of_published(
@@ -281,7 +294,7 @@ class _FamilyFacts:
         rows: tuple[StatVarRow, ...],
         datasets: tuple[str, ...],
         select: Callable[[], tuple[StatVarRow, ...]],
-    ) -> Mapping[str, IndexMemberFacts]:
+    ) -> _RowFacts:
         """The facts of the rows of family `rows` that `datasets` publish, which `select`
         reads."""
         family = self.of_family(rows)
@@ -292,7 +305,9 @@ class _FamilyFacts:
             found = (
                 family
                 if len(published) == len(rows)
-                else MappingProxyType({row.dcid: family[row.dcid] for row in published})
+                else _RowFacts(
+                    MappingProxyType({row.dcid: family.by_member[row.dcid] for row in published})
+                )
             )
             self._published.put(key, found)
         return found
@@ -306,16 +321,20 @@ def _family_facts(_index: CodeIndex) -> _FamilyFacts:
 
 def _index_member_facts(
     shape: ShapeDraft, index: CodeIndex, datasets: tuple[str, ...] | None
-) -> Mapping[str, IndexMemberFacts]:
+) -> _RowFacts | None:
     """The facts of the rows of `shape`'s family (`index_member_rows`) that `datasets`, the
-    shape's stamped ones, publish (`part_member_rows`), or of all of them for `None`."""
+    shape's stamped ones, publish (`part_member_rows`), or of all of them for `None`. `None`
+    where there is no such row."""
     rows = index_member_rows(shape, index)
     if not rows:
-        return {}
+        return None
     facts = _family_facts(index)
-    if datasets is None:
-        return facts.of_family(rows)
-    return facts.of_published(rows, datasets, lambda: part_member_rows(shape, index))
+    found = (
+        facts.of_family(rows)
+        if datasets is None
+        else facts.of_published(rows, datasets, lambda: part_member_rows(shape, index))
+    )
+    return found if found.by_member else None
 
 
 def five_tuple_member_facts(shape: ShapeDraft) -> tuple[Mapping[str, MemberFacts], bool]:
@@ -336,8 +355,19 @@ def five_tuple_member_facts(shape: ShapeDraft) -> tuple[Mapping[str, MemberFacts
     members, else those alone.
     """
     if facts := _index_member_facts(shape, get_index(), shape.datasets):
-        return facts, True
+        return facts.by_member, True
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
+
+
+def _five_tuple_values(shape: ShapeDraft) -> Mapping[str, AbstractSet[str]]:
+    """The constraint values by property of the members `five_tuple_member_facts` returns. An
+    index family's are read once per index."""
+    if facts := _index_member_facts(shape, get_index(), shape.datasets):
+        return facts.values
+    return carried_values(
+        ArcsMemberFacts(arcs=arcs).read_constraints()
+        for arcs in shape_population_arcs(shape).values()
+    )
 
 
 def identity_index_rows(shape: ShapeDraft) -> tuple[StatVarRow, ...]:
@@ -364,7 +394,7 @@ def identity_member_facts(shape: ShapeDraft) -> tuple[Mapping[str, MemberFacts],
     excluded dataset contains another."""
     datasets = shape.datasets if shape.named_dataset is not None else None
     if facts := _index_member_facts(shape, get_index(), datasets):
-        return facts, True
+        return facts.by_member, True
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
 
 
@@ -1080,7 +1110,7 @@ def held_codes(shape: ShapeDraft) -> Callable[[QualifierMatch], bool]:
             for axis, field_name in MEASURE_AXIS_DRAFT_FIELDS.items()
         },
     )
-    constraints: dict[str, frozenset[str]] | None = None
+    constraints: Mapping[str, AbstractSet[str]] | None = None
     held: dict[tuple[str, str], bool] = {}
 
     def holds(match: QualifierMatch) -> bool:
@@ -1091,10 +1121,7 @@ def held_codes(shape: ShapeDraft) -> Callable[[QualifierMatch], bool]:
         carried = axes
         if match.code_system not in MEASURE_AXIS_DRAFT_FIELDS:
             if constraints is None:
-                member_facts, _index_sourced = five_tuple_member_facts(shape)
-                constraints = carried_values(
-                    member.read_constraints() for member in member_facts.values()
-                )
+                constraints = _five_tuple_values(shape)
             carried = constraints
         held[key] = reads_code(carried, match.code_system, match.code_dcid, index=index)
         return held[key]

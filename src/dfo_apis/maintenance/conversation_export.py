@@ -117,15 +117,15 @@ def bucket_reads(bucket: str) -> Generator[NamedReads]:
         client.close()
 
 
-def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> bytes:
-    """The bytes of the object `object_name` in `reads`, verified against `sha256`.
+def read_object(reads: NamedReads, object_name: str) -> bytes:
+    """The bytes of the object `object_name` in `reads`.
 
     Raises:
         ExportRefused: The object is absent or its read failed, as on a denied permission
-            (`UNREADABLE`), or its bytes hash to another SHA-256 (`DIGEST_MISMATCH`).
+            (`UNREADABLE`).
     """
     try:
-        data = reads.read(object_name)
+        return reads.read(object_name)
     except ObjectMissing:
         raise ExportRefused(
             Refusal.UNREADABLE, f"gs://{reads.bucket}/{object_name} does not exist"
@@ -136,6 +136,16 @@ def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> b
             Refusal.UNREADABLE,
             f"gs://{reads.bucket}/{object_name} could not be read: {failure_text(exc)}",
         ) from exc
+
+
+def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> bytes:
+    """The bytes of the object `object_name` in `reads`, verified against `sha256`.
+
+    Raises:
+        ExportRefused: The object cannot be read (`UNREADABLE`), or its bytes hash to another
+            SHA-256 (`DIGEST_MISMATCH`).
+    """
+    data = read_object(reads, object_name)
     digest = hashlib.sha256(data).hexdigest()
     if digest != sha256.lower():
         raise ExportRefused(
@@ -250,5 +260,6 @@ __all__ = [
     "Role",
     "bucket_reads",
     "read_conversation_export",
+    "read_object",
     "read_pinned_object",
 ]

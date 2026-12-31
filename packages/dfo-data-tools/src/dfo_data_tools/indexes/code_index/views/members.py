@@ -79,6 +79,10 @@ _elected_pins_cache: dict[int, _LruMemo[Mapping[str, str]]] = {}
 slot_options_cache: dict[int, _LruMemo[_SlotOptions]] = {}
 _MEMO_SIZE = 4096
 SLOT_OPTIONS_REFS = 1 << 20
+# Per-index memo of the rows each `FamilyQuery` selects (`_matching_rows`), at most
+# `_MATCHING_ROWS_REFS` row references in all.
+_matching_rows_cache: dict[int, _LruMemo[tuple[StatVarRow, ...]]] = {}
+_MATCHING_ROWS_REFS = 1 << 18
 _memo_lock = threading.Lock()
 # Per-index memo of each five-tuple's role-class facts (`five_tuple_facts`), at most one
 # entry per five-tuple the index includes, so it has at most one copy of the index's rows.
@@ -993,14 +997,21 @@ def family_for_five_tuple(index: CodeIndex, query: FamilyQuery) -> DatasetFamily
 
 def _matching_rows(index: CodeIndex, query: FamilyQuery) -> tuple[StatVarRow, ...]:
     """The rows of `query`'s family (`query_family`) that satisfy every binding and declare
-    only keys in `query.slots`, in index order."""
+    only keys in `query.slots`, in index order. Memoised per index and query, since the
+    steps of one answer resolve the same query again."""
+    memo = _per_index(_matching_rows_cache, index, lambda: _LruMemo(_MATCHING_ROWS_REFS))
+    key = family_query_digest(query)
+    if (found := memo.get(key)) is not None:
+        return found
     allowed = _allowed_values(query.slots)
     family = query_family(index, query)
-    return tuple(
+    rows = tuple(
         row
         for row in (family.rows if family is not None else ())
         if _satisfies(row, allowed) and row.constraint_properties.keys() <= query.slots.keys()
     )
+    memo.put(key, rows, max(1, len(rows)))
+    return rows
 
 
 def family_among(

@@ -5,7 +5,8 @@ version stores in its facts: its `sentence`, its `citation`, its `dimensions` an
 - `sentence` says every step, starting with the last, and everything of the data they read
   (`calculation_details`). It starts with the `title`, which is what the last step does and to what
   in the words that the description of a card gives that step.
-- `citation` is what the base versions under it cite, each entry once, in the order they are read.
+- `citation` is what the base versions under it cite, each source once, in the order they are read,
+  as the base version built last states it.
 - `dimensions` are the columns of its rows, each with the axis and the noun that the base versions
   give it. No version of a calculation records how many members a column has, so none has a `count`.
 - `one_year_members` are, for each change over a sum, the members that the sum adds in one of the two
@@ -16,7 +17,7 @@ version stores in its facts: its `sentence`, its `citation`, its `dimensions` an
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -154,13 +155,38 @@ def _ended(text: str) -> str:
 
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
-    """What `bases` cite, `None` where there is none or one of them states no citation."""
-    cited: list[Mapping[str, object]] = []
-    for base in bases:
-        if (stated := base.facts.get("citation")) is None:
-            return None
-        cited += [entry for entry in cast("_Stated", stated) if entry not in cited]
-    return cited if bases else None
+    """What `bases` cite, each source once, `None` where there is none or one of them states no
+    citation. A source that several cite is stated as the version built last among those that read
+    its documentation has it."""
+    if not bases or any(base.facts.get("citation") is None for base in bases):
+        return None
+    cited = [
+        (documented, base.built_at, base.version_id, entry)
+        for base in bases
+        for documented, entry in _citation(base)
+    ]
+    in_order = dict.fromkeys(_source(entry) for *_, entry in cited)
+    stated = {_source(entry): entry for *_, entry in sorted(cited, key=lambda each: each[:3])}
+    return [stated[source] for source in in_order]
+
+
+def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
+    """Each entry of what `base` cites, after whether its manifest has the source's documentation.
+    The two list the same sources in one order (`facts.citation_facts`), so an entry from before
+    citations had a ref gets the one that the manifest records."""
+    entries = cast("_Stated", base.facts["citation"])
+    manifest = cast("Mapping[str, Any]", base.manifest or {})
+    recorded = manifest.get("citation", {}).get("sources", ())
+    if len(recorded) != len(entries):
+        recorded = [{}] * len(entries)
+    for entry, source in zip(entries, recorded, strict=True):
+        ref = {"ref": source["ref"]} if source else {}
+        yield source.get("documentation") is not None, {**ref, **entry}
+
+
+def _source(entry: Mapping[str, Any]) -> tuple[object, object]:
+    """What makes an entry of a citation the same source as another's."""
+    return entry.get("ref", entry["source"]), entry.get("level")
 
 
 def one_year_entries(

@@ -113,6 +113,7 @@ def cite(
     *,
     title: str,
     composed: bool,
+    retrieved: datetime.date | None,
     sources: Sequence[SourceEvidence] | None = None,
     steps: Sequence[Step] = (),
 ) -> Wire:
@@ -122,14 +123,16 @@ def cite(
     through the DFO as the steps known to have made the cited result decide
     (`figures_processed`): the version's, then a card's `steps`. A computed version's line
     names `sources`, the sources its inputs credit, and its inputs where none are given. Then
-    the version's identity and retrieval date; the link to its data, and a computed version's
+    the version's identity and `retrieved`, the date of its data, left out with a gap where it is not known;
+    the link to its data, and a computed version's
     inputs."""
-    prepared = record.evidence.prepared
     cited = record.evidence.title
     if cited is None and record.computed is not None and composed:
         cited = title
     if cited is None:
         words.gap("cite.title")
+    if retrieved is None:
+        words.gap("cite.retrieved")
     block: Wire = {"title": cited or title}
     if record.computed is not None:
         inputs = [
@@ -137,7 +140,7 @@ def cite(
             for n, version in enumerate(record.computed.inputs)
         ]
         block["text"] = citation_line(
-            retrieved=prepared,
+            retrieved=retrieved,
             sources=[source_name(source, words) for source in sources]
             if sources
             else [item["label"] for item in inputs],
@@ -146,7 +149,7 @@ def cite(
     else:
         inputs = None
         block["text"] = citation_line(
-            retrieved=prepared,
+            retrieved=retrieved,
             sources=[
                 source_name(source, words)
                 for source in (record.evidence.sources if sources is None else sources)
@@ -156,7 +159,7 @@ def cite(
     block |= {
         "id": record.id,
         "content_version": record.content_version,
-        "retrieved": prepared.isoformat(),
+        **({} if retrieved is None else {"retrieved": retrieved.isoformat()}),
         "data": data_link(record, v2=words.v2),
     }
     if inputs is not None:

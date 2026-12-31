@@ -1736,7 +1736,7 @@ def _recipients(
                 "observationProperties": ("financingProvider", "financingRecipient"),
                 "measuredProperty": ("amount",),
             },
-            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            "OECD_DAC2A": {"name": ("OECD DAC2a",), "lastDataRefreshDate": (REFRESH_DATE,)},
             "USD": {"typeOf": ("UnitOfMeasure",)},
             "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
             **{place: {"typeOf": of} for place, of in (types or {}).items()},
@@ -6783,7 +6783,7 @@ def _two_deep(rig) -> tuple[dict, dict, dict]:
 
 
 @pytest.mark.parametrize("stated", [True, False], ids=["stated", "stored-before"])
-def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, stated):
+def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, stated):
     """The version, the lists, the drawing, the bundle and the landing page say so, also of a
     version whose facts do not state it."""
     base, first, second = _two_deep(rig)
@@ -6803,8 +6803,13 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, s
         inputs=second["inputs"],
         resolved_periods=second.get("resolved_periods"),
     )
-    sources = _drawn(rig, second["id"])["sources"]
+    drawn = _drawn(rig, second["id"])
+    sources = drawn["sources"]
     assert sources and {source["retrieved"] for source in sources} == {at.date().isoformat()}
+    read = rig.client.get(f"/v2/datasets/{second['dataset']['id']}/versions/{second['id']}")
+    assert read.json()["cite_text"] == drawn["citation"]
+    cited = _described(rig, second["id"])["cite"]
+    assert (cited["text"], cited["retrieved"]) == (drawn["citation"], at.date().isoformat())
     assert f"from data of {wire_time(at)}" in landing_page(
         CitedVersion(version=stored, data_built_at=at, expired=False), site="https://s"
     )
@@ -6812,9 +6817,13 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, s
         "SELECT id, submission_count FROM datasets.operation WHERE kind = 'bundle' AND dataset = %s",
         second["dataset"]["id"],
     )
-    if stated:
-        # No connection is borrowed for a date that the facts state.
-        monkeypatch.delattr(v2_versions, "data_built_at")
+    # What the base version two levels down recorded of its source.
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = jsonb_set(manifest, "
+        "'{citation,sources,0,documentation}', %s::jsonb) WHERE id = %s",
+        json.dumps({"attribution": "Cite it so.", "update_cadence": "Quarterly"}),
+        base["id"],
+    )
     run_file_job(
         job=rig.runtime.job_store.claim(job, submission_count=submitted),
         job_store=rig.runtime.job_store,
@@ -6826,7 +6835,9 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, s
     tier, name = file_location(stored, "bundle")
     with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as bundle:
         package = json.loads(bundle.read("datapackage.json"))
+        sources = bundle.read("SOURCES.md").decode()
     assert package["dfo"]["data_built_at"] == wire_time(at)
+    assert "> Cite it so." in sources and "Updates: Quarterly" in sources
 
 
 @pytest.mark.parametrize("lost", ["gone", "built-again"])
