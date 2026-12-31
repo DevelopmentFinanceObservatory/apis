@@ -31,7 +31,7 @@ another graph release.
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
 trial per case run, scored by ``answer`` and tagged with its case file. Its id is
 ``nightly-<tier>-<UTC start time>``, and its manifest's environment names the tier and the
-LLM tokens the responses reported (``run_usage``). With
+posts of the samples that answered (``run_posts``). With
 ``--records DIR`` the record is written under ``DIR/apis-search/<run id>/``. It is then
 pushed to Langfuse as one experiment in each case file's dataset, all under one run name,
 with each case's response body as its output (``dfo_evals.langfuse_sink.push_run``). Each
@@ -332,11 +332,9 @@ class NightlyCase:
         return judgements
 
     def trace_id(self) -> str | None:
-        """The trace id the modal sample's response includes, or None."""
+        """The trace id of the modal sample's response, or None."""
         modal = self.run.modal if self.run is not None else None
-        diagnostics = modal.body.get("diagnostics") if modal is not None else None
-        trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None
-        return trace_id if isinstance(trace_id, str) else None
+        return modal.trace_id if modal is not None else None
 
 
 @dataclass(frozen=True)
@@ -356,25 +354,18 @@ class NightlyRun:
     outputs: dict[tuple[str, int], dict[str, Any]]
 
 
-def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
-    """The run's posts and the LLM tokens its responses reported, summed over every sample.
+def run_posts(states: Sequence[NightlyCase]) -> int:
+    """The posts of every sample that returned an answer, retries included.
 
-    Each count in a response's ``diagnostics.llm_usage`` is summed under its key, with
-    ``posts`` counting the posts of every sample that returned an answer, retries included.
-    Both are lower bounds on what the run cost: a sample lost to infrastructure does not
-    keep a count of its posts, a retried post's earlier responses are not kept, and the service
-    leaves its thinking tokens out of ``llm_usage``.
+    A lower bound on the run's posts: a sample lost to infrastructure does not keep a count of
+    its own.
     """
-    usage: dict[str, int] = {"posts": 0}
-    for state in states:
-        for sample in state.run.samples if state.run is not None else ():
-            usage["posts"] += sample.attempts
-            diagnostics = sample.body.get("diagnostics")
-            counts = diagnostics.get("llm_usage") if isinstance(diagnostics, dict) else None
-            for key, value in counts.items() if isinstance(counts, dict) else ():
-                if isinstance(value, int) and not isinstance(value, bool):
-                    usage[key] = usage.get(key, 0) + value
-    return usage
+    return sum(
+        sample.attempts
+        for state in states
+        if state.run is not None
+        for sample in state.run.samples
+    )
 
 
 def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext) -> NightlyRun:
@@ -562,13 +553,8 @@ def nightly_markdown(
         if record is not None
         else "- Run record: not written"
     )
-    usage = run_usage(states)
-    tokens = ", ".join(f"{key} {value:,}" for key, value in usage.items() if key != "posts")
-    usage_line = (
-        f"- Usage, lower bounds: {usage['posts']:,} posts, retries included, from samples "
-        f"that answered; tokens the responses reported: {tokens or 'none'}"
-    )
-    lines += ["", "### Run", "", langfuse, record_line, usage_line]
+    posts_line = f"- Posts, retries included, of the samples that answered: {run_posts(states):,}"
+    lines += ["", "### Run", "", langfuse, record_line, posts_line]
     return "\n".join(lines) + "\n"
 
 
@@ -902,7 +888,6 @@ def _nightly_with(
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
 
-    usage = {f"usage_{key}": str(value) for key, value in run_usage(run.states).items()}
     manifest = record_manifest(
         run_id=args.run_id or started_at.strftime(f"nightly-{args.tier}-%Y%m%dT%H%M%SZ"),
         started_at=started_at,
@@ -912,7 +897,7 @@ def _nightly_with(
             "url": args.nightly,
             "samples": str(_NIGHTLY_SAMPLES),
             "tier": args.tier,
-            **usage,
+            "usage_posts": str(run_posts(run.states)),
         },
         dataset_digest=run.dataset_digest,
     )

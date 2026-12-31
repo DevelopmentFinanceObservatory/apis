@@ -13,7 +13,7 @@ to the prior revision to back out. No database migration is needed.
    container provisioning. Stream times measure the server, including sending
    the first and last bytes to ASGI. Client rendering needs a separate sample.
    Cross-instance wording repeats require the existing query HMAC setting.
-   They estimate an upper bound because options can differ.
+   They estimate an upper bound because options and the graph release can differ.
 2. Read `p90_ms`, `over_2s`, `over_25s` and `cuts` for each endpoint beside the
    nightly degraded share. `/v2/node` is our own graph and `un/v2/node` that of
    the UN System, and likewise for observation and resolve. A graph read has no
@@ -42,12 +42,7 @@ to the prior revision to back out. No database migration is needed.
 
 ## Reading the numbers
 
-The weekly query counts newly materialised head versions and follows the
-oldest day's cohort for six days. A 302 for an xlsx or bundle counts as
-demand. A version can be requested later. Extend the observation window
-before using these data for a lifetime estimate. Use
-[the registry query](../scripts/step_zero_pins.sql) on a read-only snapshot
-to separate actively referenced versions from all objects in pinned storage.
+Use [the registry query](../scripts/step_zero_pins.sql) on a read-only snapshot to separate actively referenced versions from all objects in pinned storage.
 
 Keep the sampling inputs in a private workspace. This repository is public.
 The metrics line excludes query text, so it cannot reconstruct a request.
@@ -55,7 +50,7 @@ Use the same approved sample against both revisions, with matching release
 and catalogue, and keep empty responses and cold builds. Compare the worker
 and inline runs separately under idle load, a cold build, and a release
 swap. Report client timings separately from server logs. Check for dropped
-events and missing previews before comparing p95s.
+events before comparing p95s.
 
 Run `python scripts/step_zero_journeys.py --origin "$DEV_ORIGIN" --scenario idle --workload "$PRIVATE_INPUT"`
 with a mode-0600 JSON file containing `questions` (strings) and `v2_datasets` (v2 dataset

@@ -82,7 +82,7 @@ Each batch counts probes independently, even if another case is reading the same
 variable. The runner skips background warming beyond the cap. A timeout on
 a selected listing or an incomplete node check fails the bank. A list over
 the value or byte cap still takes the usual countries fallback.
-Replay compares the HTTP status, degraded flag and buffered answer, excluding
+Replay compares the HTTP status and the answer, excluding
 `trace_id` and `timing_ms`. A missing input fails even when Search recovers.
 A changed case set or stage also requires a fresh recording.
 
