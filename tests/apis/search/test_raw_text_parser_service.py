@@ -740,6 +740,23 @@ def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
     assert part.scope_intake.entries == ()
 
 
+def test_the_parser_path_reads_no_provider_from_what_a_french_query_leaves_out(monkeypatch) -> None:
+    """The query's words are not the reader's, so nothing is blanked in it, and the part's
+    text still states no provider from the stretch."""
+    _, seen = _resolve_query(
+        monkeypatch,
+        "aide à l'éducation au Kenya hors donneurs multilatéraux",
+        _reply(
+            "education aid",
+            {"text": "Kenya", "role": "destination"},
+            "excluding multilateral donors",
+        ),
+    )
+    (part,) = seen[0].parts
+    assert [s.phrase for s in part.exclusions.stretches] == ["excluding multilateral donors"]
+    assert part.scope_intake.entries == ()
+
+
 def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch) -> None:
     """A definite answer that does not leave the stretch out warns once and departs
     `measure_not_applied` quoting it, as on the raw-text door."""
