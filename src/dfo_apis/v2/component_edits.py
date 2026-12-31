@@ -82,9 +82,12 @@ _FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\
 """The emoji flag of a part of a country, such as Scotland: a black flag, then the letters and digits
 of its code as tags, which end in a cancel tag."""
 
-_UNSEEN = re.compile(f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_JOINING}]{{3}}")
-"""A character of `_IGNORABLE` that no text is written with, two selectors in a row, or three of
-`_JOINING` in a row. An emoji can have two, a selector and a joiner."""
+_UNSEEN = re.compile(
+    f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_JOINING}]{{3}}|[{_WRITTEN_WITH}]{{5}}"
+)
+"""A character of `_IGNORABLE` that no text is written with, two selectors in a row, three of
+`_JOINING`, or five of `_WRITTEN_WITH`. An emoji can have two of `_JOINING`, a selector and a joiner,
+and marks of direction after them."""
 
 _VISIBLE = re.compile(rf"[^\s{_IGNORABLE}]")
 

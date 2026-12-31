@@ -715,6 +715,7 @@ def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_sh
         ("\U000e0fff", "U+E0FFF"),
         ("\u200c\u200d\u200c", "U+200C"),
         ("\u034f\u115f\u180e", "U+180E"),
+        ("\u200d\u200e\u200d\u200f\u061c", "U+061C"),
         ("\u2028", "U+2028"),
         ("\u2029", "U+2029"),
     ):

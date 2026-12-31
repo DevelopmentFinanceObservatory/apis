@@ -1365,6 +1365,36 @@ def test_a_party_known_by_a_later_name_alone_is_accepted(
     assert members.post(step).status_code == 201
 
 
+def test_a_calculation_names_an_id_that_a_definition_under_its_input_binds(
+    members: _Members, store: LiveDatasetStore
+):
+    named = ["Health", "\u00c9ducation"]
+    slots = {"sector": {"set": named}}
+    held = {**_FLOW, "family": "test-flow", "shape": {**_FLOW["shape"], "slots": slots}}
+    # A new definition cannot bind such an id, so one is held as the import stored it.
+    dataset_id, definition = _canonical(held)
+    builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
+    members.inputs["held"] = dataset_id
+    by = {"as": "each", "op": "aggregate", "input": "held", "by": ["sector"]}
+
+    for step in (
+        _keeps("sector", named[1], source="held"),
+        _leaves_out("sector", named[1], source="held"),
+    ):
+        assert members.post(step).status_code == 201
+    nested = members.post(by)
+    assert nested.status_code == 201, nested.text
+    members.inputs["nested"] = nested.json()["id"]
+    assert members.post(_keeps("sector", named[1], source="nested")).status_code == 201
+    unbound = _problem(
+        members.post(_keeps("sector", "\u00c9nergie", source="held")),
+        422,
+        "requested_option_unavailable",
+    )
+    assert unbound["pointer"] == "/derive/steps/0/where/in"
+    assert members.graph.asked == []
+
+
 def test_a_calculation_names_a_bounded_number_of_members_no_list_has(members: _Members):
     most = input_bounds()["derive_graph_members"]
     names = [f"country/N{number}" for number in range(most + 1)]
@@ -1970,6 +2000,33 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
         return
     assert response.status_code == 201, response.text
     assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
+
+
+def test_a_new_definition_and_an_edit_bind_a_slot_to_an_id_and_a_restore_keeps_what_is_held(
+    client: TestClient, store: LiveDatasetStore
+):
+    def flow(**slots: Any) -> dict:
+        return {**_FLOW, "family": "test-flow", "shape": {**_FLOW["shape"], "slots": slots}}
+
+    def refused(body: dict) -> str:
+        response = client.post("/v2/datasets", json=body)
+        return _problem(response, 422, "requested_option_unavailable")["pointer"]
+
+    base_id = _stored(client, flow(sector="Health"))
+    for binding in ("\u00c9ducation", {"exact": "a" * 129}, {"set": ["Health", "\u00c9ducation"]}):
+        shape = flow(sector=binding)["shape"]
+        assert refused({"definition": flow(sector=binding)}) == "/definition/shape/slots/sector"
+        assert refused({"base": base_id, "set": {"shape": shape}}) == "/set/shape/slots/sector"
+
+    # One that the registry holds is restored, and an edit keeps the id it binds.
+    dataset_id, definition = _canonical(flow(sector="\u00c9ducation"))
+    restore = {"id": dataset_id, "definition": definition}
+    assert refused(restore) == "/definition/shape/slots/sector"
+    builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
+    assert client.post("/v2/datasets", json=restore).status_code == 200
+    kept = flow(sector={"set": ["\u00c9ducation", "Health"]})["shape"]
+    edited = client.post("/v2/datasets", json={"base": dataset_id, "set": {"shape": kept}})
+    assert edited.status_code == 201, edited.text
 
 
 @pytest.mark.parametrize(

@@ -107,17 +107,18 @@ in this order:
    `in`. A code is one that a slot of a definition can have (`edit_checks.unknown_codes`): one of
    its column's code system in the code index, and any of the form `edit_checks.NODE_ID` where the
    index has no system for the column. A provider, recipient or place is one that the index or the
-   membership policy lists, or a node of the bound release's graph. One that is not known answers
-   `422 derive_step_invalid` with cause `left_out_member_absent` at a `leave_out`, the answer of a
-   build where no name of the step has a row, and at a `filter` what route 5 answers a definition
-   that binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
-   other. The members that no list has, those of a column with no code system among them, are at
-   most `derive_graph_members`, else `400 request_invalid`. One graph read asks for the providers,
-   recipients and places among them, and an id that it answers empty is read again alone before it
-   counts as unknown, until one does (`_not_in_graph`). A graph that refuses to read the ids says
-   nothing of any one of them: `400 request_invalid`. One that does not answer: `503
-   service_unavailable`. A period that a `filter` keeps with `in` is a period, and a `filter` on
-   `value` has no `in`, else `400 request_invalid`.
+   membership policy lists, or a node of the bound release's graph. An id that a definition under
+   the step's input binds the column's slot to is accepted as it is (`_Tree.bound_of`). One that is
+   not known answers `422 derive_step_invalid` with cause `left_out_member_absent` at a
+   `leave_out`, the answer of a build where no name of the step has a row, and at a `filter` what
+   route 5 answers a definition that binds one: `422 requested_option_unavailable` for a code and
+   `422 invalid_role_ref` for any other. The members that no list has, those of a column with no
+   code system among them, are at most `derive_graph_members`, else `400 request_invalid`. One
+   graph read asks for the providers, recipients and places among them, and an id that it answers
+   empty is read again alone before it counts as unknown, until one does (`_not_in_graph`). A graph
+   that refuses to read the ids says nothing of any one of them: `400 request_invalid`. One that
+   does not answer: `503 service_unavailable`. A period that a `filter` keeps with `in` is a
+   period, and a `filter` on `value` has no `in`, else `400 request_invalid`.
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -140,11 +141,13 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from dfo_frame_grammar import FrameError, parse_time_period
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
@@ -167,6 +170,7 @@ from dfo_apis.datasets.execution.step_refusals import (
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.derived import (
     DERIVED,
     PAIRED,
@@ -183,6 +187,7 @@ from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.edit_checks import (
     GRAPH_ERRORS,
     NODE_ID,
+    bound_slot_ids,
     graph_unavailable,
     is_listed_party,
     omitted_of,
@@ -217,6 +222,8 @@ _NAMED_CODES = 3
 
 
 type _Target = tuple[str, str | None]
+type _Bound = Mapping[str, frozenset[str]]
+"""The ids that definitions bind each column of a slot to."""
 
 
 @dataclass(slots=True)
@@ -233,6 +240,7 @@ class _Tree:
     defined: set[str] = field(default_factory=set)
     lines: dict[_Target, Lines] = field(default_factory=dict)
     recorded: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
+    bound: dict[_Target, _Bound] = field(default_factory=dict)
 
     def target(self, tx: Transaction, value: str | dict[str, str]) -> _Target:
         """A stored fixed input can still name a version of its original dataset.
@@ -281,6 +289,27 @@ class _Tree:
             self.recorded[version_id] = recorded
         return self.recorded[version_id]
 
+    def bound_of(self, tx: Transaction, target: _Target) -> _Bound:
+        """The ids that the base definitions under this input bind each column of a slot to."""
+        if target not in self.bound:
+            dataset_id, version_id = target
+            known = self.at_id(tx, dataset_id)
+            definition = self.definition(known)
+            if definition is None:
+                definition = {} if known.stored is None else known.stored.identity
+            if "steps" in definition:
+                children = self.children(tx, definition, version_id).values()
+                self.bound[target] = _together(self.bound_of(tx, child) for child in children)
+            else:
+                if definition.get("identity_version") == SPEC1:
+                    definition = public_definition(dict(definition))
+                aliases = enabled_rules().aliases
+                self.bound[target] = {
+                    column_name(slot, aliases): ids
+                    for slot, ids in bound_slot_ids(definition).items()
+                }
+        return self.bound[target]
+
     def lines_of(self, tx: Transaction, target: _Target) -> Lines:
         """The lines of this input's frame under its selected version."""
         if target not in self.lines:
@@ -313,6 +342,14 @@ class _Tree:
         return self.lines[target]
 
 
+def _together(each: Iterable[_Bound]) -> _Bound:
+    together: dict[str, frozenset[str]] = {}
+    for bound in each:
+        for word, ids in bound.items():
+            together[word] = together.get(word, frozenset()) | ids
+    return together
+
+
 def _tree(runtime: DatasetsRuntime) -> _Tree:
     """An empty tree, over the bound release's code index."""
     return _Tree(between_parties=between_parties(runtime))
@@ -338,8 +375,10 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     definition = {"identity_version": 2, "inputs": resolved, "steps": steps}
     _, canonical = _canonical(definition, pointer=pointer)
     document = json.loads(canonical)
-    _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=False)
-    _check_members(runtime, document["steps"], pointer=pointer)
+    bound = _check_lines(
+        runtime, document, posted=steps, tree=tree, pointer=pointer, restored=False
+    )
+    _check_members(runtime, document["steps"], pointer=pointer, bound=bound)
     dataset_id, canonical = _canonical(document, pointer=pointer)
     _promote(runtime, tree)
     return dataset_id, canonical
@@ -366,8 +405,8 @@ def check_restored(
     except IdentityError:
         return
     document = json.loads(canonical)
-    _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
-    _check_members(runtime, document["steps"], pointer=pointer)
+    bound = _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
+    _check_members(runtime, document["steps"], pointer=pointer, bound=bound)
     _promote(runtime, tree)
 
 
@@ -710,19 +749,22 @@ def _check_lines(
     tree: _Tree,
     pointer: str,
     restored: bool,
-) -> None:
+) -> dict[str, _Bound]:
     """Run the line, tree and build checks of the module docstring on the canonical derived
     `document`, whose steps are the `posted` steps in canonical form, over its inputs' lines
-    (`_Tree.lines_of`), and state each share's `match` in it.
+    (`_Tree.lines_of`), and state each share's `match` in it. Returns what the definitions under each
+    input bind (`_Tree.bound_of`).
 
     Raises:
         ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
     """
     with runtime.store.transaction() as tx:
-        lines = {}
+        lines, bound = {}, {}
         for name, value in document["inputs"].items():
             try:
-                lines[name] = tree.lines_of(tx, tree.target(tx, value))
+                target = tree.target(tx, value)
+                lines[name] = tree.lines_of(tx, target)
+                bound[name] = tree.bound_of(tx, target)
             except ProblemError as problem:
                 problem.pointer = f"{pointer}/inputs/{name}"
                 raise
@@ -764,6 +806,7 @@ def _check_lines(
             refused.detail = f"{refused.detail} The request in next opens it."
             refused.next_requests = [request]
         raise
+    return bound
 
 
 def _opened(
@@ -1039,14 +1082,28 @@ keeps them or a `leave_out` leaves them out, their column, and their ids."""
 
 
 def _check_members(
-    runtime: DatasetsRuntime, steps: Sequence[Mapping[str, Any]], *, pointer: str
+    runtime: DatasetsRuntime,
+    steps: Sequence[Mapping[str, Any]],
+    *,
+    pointer: str,
+    bound: Mapping[str, _Bound] = MappingProxyType({}),
 ) -> None:
     """Refuse a period to keep that is none, and a member to keep or to leave out that neither the
     bound release nor its graph has. The definition and the texts of its versions would else state
-    whatever a caller wrote there."""
+    whatever a caller wrote there. An id that a definition under the step's input binds the column
+    to, by the `bound` of each input, is accepted as it is, since the data can hold it."""
     stated: list[_Stated] = []
+    held = dict(bound)
+
+    def unbound(step: Mapping[str, Any], word: str, values: Iterable[str]) -> list[str]:
+        known = held.get(step["input"], {}).get(word, frozenset())
+        return [ref for value in values if (ref := value.removeprefix(_DCID)) not in known]
+
     for number, step in enumerate(steps):
         at = f"{pointer}/steps/{number}"
+        held[step["as"]] = _together(
+            held.get(step[side], {}) for side in ("input", "of") if side in step
+        )
         where = step.get("where", {})
         if where.get("column") == PERIOD:
             if not all(map(_is_period, where.get("in", ()))):
@@ -1060,12 +1117,18 @@ def _check_members(
                 pointer=f"{at}/where/in",
             )
         elif "in" in where:
-            stated.append((f"{at}/where/in", "filter", where["column"], where["in"]))
+            word = where["column"]
+            stated.append((f"{at}/where/in", "filter", word, unbound(step, word, where["in"])))
         stated += (
-            (f"{at}/leave_out", "leave_out", entry["column"], entry["values"])
+            (
+                f"{at}/leave_out",
+                "leave_out",
+                entry["column"],
+                unbound(step, entry["column"], entry["values"]),
+            )
             for entry in step.get("leave_out", ())
         )
-    if not stated:
+    if not any(ids for *_, ids in stated):
         return
     with runtime.request_scope():
         deps = runtime.definition_deps()
@@ -1073,8 +1136,7 @@ def _check_members(
         unlisted: list[_Stated] = []
         most = input_bounds()["derive_graph_members"]
         counted: set[str] = set()
-        for at, verb, word, values in stated:
-            ids = [value.removeprefix(_DCID) for value in values]
+        for at, verb, word, ids in stated:
             if word in PARTY_WORDS:
                 ids = _not_listed(ids, index=index)
                 unlisted.append((at, verb, word, ids))

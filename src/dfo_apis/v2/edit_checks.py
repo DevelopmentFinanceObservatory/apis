@@ -37,7 +37,7 @@ from dfo_apis.stores.specs.node_names import later_names, node_names
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
-from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.edits import edited_definition, escaped
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -308,18 +308,21 @@ def checked_edit(
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `edit` applied to the public definition `base` of
     `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
-    (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
-    build (`check_buildable`), then the role members and facet values its `set` binds
+    (`check_slot_codes`), the edit itself (`edits.edited_definition`), the ids the slots of its
+    `set.shape` are bound to (`check_slot_ids`), whether the result can build (`check_buildable`),
+    then the role members and facet values its `set` binds
     (`check_graph_refs`). A facet value `base` binds already is accepted.
 
     Raises:
-        ProblemError: as `check_slot_codes`, `edited_definition`, `check_buildable` and
-            `check_graph_refs` raise.
+        ProblemError: as `check_slot_codes`, `edited_definition`, `check_slot_ids`,
+            `check_buildable` and `check_graph_refs` raise.
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
-    check_slot_codes(checks, changes.get("slots"))
+    check_slot_codes(checks, changes.get("slots"), base=base)
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
+    if "shape" in changes:
+        check_slot_ids({"shape": changes["shape"]}, pointer="/set/shape/slots", base=base)
 
     def pointer(member: str) -> str:
         name, _, axis = member.partition("/")
@@ -553,10 +556,12 @@ characters of printable ASCII, with no space and no colon. A person's own text d
 what a stored definition has is not checked against it."""
 
 
-def check_slot_codes(checks: EditChecks, slots: object) -> None:
+def check_slot_codes(
+    checks: EditChecks, slots: object, *, base: Mapping[str, Any] | None = None
+) -> None:
     """Refuse the first code an edit's `set.slots` binds to a constraint slot that cannot have it
-    (`unknown_codes`). The canonicaliser checks every slot against the definition's
-    family.
+    (`unknown_codes`). A code that the definition `base` binds the slot to is accepted. The
+    canonicaliser checks every slot against the definition's family.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
@@ -564,25 +569,64 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
     if not isinstance(slots, dict) or not slots:
         return
     code_index = checks.code_index
+    held = {} if base is None else bound_slot_ids(base)
     for prop, binding in slots.items():
-        for code in unknown_codes(_slot_codes(binding), prop, index=code_index):
+        codes = set(_slot_codes(binding)) - held.get(prop, frozenset())
+        for code in unknown_codes(codes, prop, index=code_index):
+            at = f"/set/slots/{escaped(prop)}"
+            if prop not in code_index.declarations:
+                raise _no_slot_id(prop, pointer=at)
             raise ProblemError(
                 "requested_option_unavailable",
                 detail=(
                     f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
                     f"{prop} lists the codes the dataset offers."
-                    if prop in code_index.declarations
-                    else f"{prop} takes an id of at most 128 characters of ASCII, with no space "
-                    "and no colon."
                 ),
-                pointer=f"/set/slots/{prop}",
+                pointer=at,
             )
 
 
+def check_slot_ids(
+    definition: Mapping[str, Any], *, pointer: str, base: Mapping[str, Any] | None = None
+) -> None:
+    """Refuse the first id a constraint slot of the new public `definition` is bound to that is not
+    of the form `NODE_ID`, unless the definition `base` that it edits binds that slot to it.
+
+    Raises:
+        ProblemError: `422 requested_option_unavailable` at `pointer`, the slots, and the property.
+    """
+    held = {} if base is None else bound_slot_ids(base)
+    for prop, ids in bound_slot_ids(definition).items():
+        if not all(map(NODE_ID.fullmatch, ids - held.get(prop, frozenset()))):
+            raise _no_slot_id(prop, pointer=f"{pointer}/{escaped(prop)}")
+
+
+def _no_slot_id(prop: str, *, pointer: str) -> ProblemError:
+    return ProblemError(
+        "requested_option_unavailable",
+        detail=(
+            f"{prop} takes an id of at most 128 characters of ASCII, with no space and no colon."
+        ),
+        pointer=pointer,
+    )
+
+
+def bound_slot_ids(definition: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """The ids that the public base `definition` binds each constraint slot to, in any form."""
+    return {
+        prop: frozenset(
+            [binding["exact"]]
+            if isinstance(binding, dict) and "exact" in binding
+            else _facet_refs(binding)
+        )
+        for prop, binding in (definition.get("shape") or {}).get("slots", {}).items()
+    }
+
+
 def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
-    """Those of `codes` that no constraint slot of the property `prop` can have. Where `index` has a
-    code system for it, a slot has a code of that system or a value that states none. Where it has
-    no system, a source can write a literal or a node with no type there, so a slot has any id of
+    """Those of `codes` that no constraint slot of the property `prop` can newly have. Where `index`
+    has a code system for it, a slot has a code of that system or a value that states none. Where it
+    has no system, a source can write a literal or a node with no type there, so a slot has any id of
     the form `NODE_ID`."""
     if (declaration := index.declarations.get(prop)) is None:
         return [code for code in codes if not NODE_ID.fullmatch(code)]
