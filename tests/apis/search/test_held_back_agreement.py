@@ -29,6 +29,7 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, wi
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.retrieval.download import composite_recent_parties, composite_years
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs, window_held_back
 from dfo_apis.search.retrieval.plans.plan_kinds import (
@@ -550,6 +551,11 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
         )
         for dcid, facet, method, years in _composite_rows(unelected=False)
     ]
+    # A count beside the headline's year needs the snapshot to have every member.
+    rows += [
+        (dcid.removeprefix("dcid:"), _composite_doubles._IMPUTED_FACET, "GrantEquivalent", (2025,))
+        for dcid in _composite_doubles._members()["imputed"][1:]
+    ]
     facts = ScopeFacts(
         identity_version="spec1", index=get_index(), coverage=_composite_coverage(rows).snapshot()
     )
@@ -569,14 +575,17 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
         facts=facts,
     )
     headline = mint.headline(None)
-    assert headline is not None and headline.recent_parties is not None
+    assert headline is not None
     assert headline.year == max({2024, *served})
-    beside = headline.recent_parties[headline.year]
-    assert beside == {
+    beside = composite_recent_parties(
+        mint, headline=headline, years=composite_years(mint, conversion=None, catalogue=None)
+    )
+    assert beside is not None
+    assert beside[headline.year] == {
         axis: headline.role_counts.get(role, 0)
         for axis, role in (("origin", "financingProvider"), ("destination", "financingRecipient"))
     }
-    assert all(beside.values())
+    assert all(beside[headline.year].values())
 
 
 def _two_year_sdmx() -> httpx.MockTransport:

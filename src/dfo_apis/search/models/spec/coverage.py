@@ -310,12 +310,14 @@ class Headline(StrictModel):
         exclude=True,
         description=(
             "how many members each flow axis has with data in each of three calendar years, "
-            "by year, newest first, without the group totals a source publishes beside them, "
-            "as `RoleAxisFact.member_count` counts them, whether or "
-            "not the answer's window reaches them: for a latest window ending at the newest "
-            "year with data, otherwise at `year`. None where they were not counted. Only the "
-            "engine sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
-            "serialisation context"
+            "by year, newest first, counted over every pair the dataset has at the answer's "
+            "places, whether or not its window reaches the year: for a latest window ending "
+            "at the newest year with data, otherwise at `year`. Each year counts its members "
+            "as `RoleAxisFact.member_count` does, without the group totals, or the totals "
+            "alone where it has nothing else. A year or an axis with no known member has no "
+            "entry, so no count is 0. None where they were not counted, and on a headline a "
+            "read restated, whose year the counts do not describe. Only the engine sets it, "
+            "and a dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )
 

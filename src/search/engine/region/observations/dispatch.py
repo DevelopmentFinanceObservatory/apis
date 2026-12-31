@@ -420,21 +420,10 @@ def _attach_observations(
     ships_observations = include_points
     if ships_observations:
         update["observations"] = observations
-    if observations.headline is not None and (planned := spec.resolved.headline) is not None:
+    if observations.headline is not None and spec.resolved.headline is not None:
         # No read included the year the plan elected, so the preview served the newest period
         # across the read, as a mint of the Spec does, and the headline states that period.
-        # The planned counts of the years beside it leave out the rows a unit conversion drops,
-        # which the read restating it does not know. A read serving another year than the
-        # planned one found the planned one empty, and every year after the one it serves.
-        restated = observations.headline
-        parties = planned.recent_parties
-        if parties is not None and restated.year != planned.year:
-            parties = {
-                year: counts
-                for year, counts in parties.items()
-                if year <= restated.year and year != planned.year
-            }
-        update["headline"] = restated.model_copy(update={"recent_parties": parties})
+        update["headline"] = observations.headline
     if (
         ships_observations
         and observations.series

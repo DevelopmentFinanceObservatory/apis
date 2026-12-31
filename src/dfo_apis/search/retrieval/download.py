@@ -58,6 +58,7 @@ from dfo_apis.search.retrieval.plans.coverage import (
     coverage_exclusions,
     held_rows,
     latest_election,
+    recent_parties,
 )
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
@@ -103,6 +104,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.observations.party_totals import Retained
 
 
@@ -380,6 +382,63 @@ def answer_years(
     }
     held_years = found_years if rates is None else found_years & rates
     return _years_with_data(held_years, held_years)
+
+
+def answer_recent_parties(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    headline: Headline,
+    conversion: CountConversion,
+    rates: frozenset[int] | Literal["undecided"] | None,
+) -> dict[int, dict[RoleAxis, int]] | None:
+    """`Headline.recent_parties` of the answer `plan` serves under `headline`
+    (`coverage.recent_parties`), for the three calendar years its `recent_years` end at the
+    newest of. Under a unit request each group counts in the years `conversion` keeps, and a year
+    outside `rates` has no entry, as in `answer_years`.
+
+    None for a plan that is not role-bearing or that `read_in_years` narrowed, when the
+    conversion's effect or its rates cannot be read in memory (`UNDECIDED`), and where the
+    index lacks a member the plan reads."""
+    if (
+        plan.roles is None
+        or plan.served_years is not None
+        or conversion == UNDECIDED
+        or rates == UNDECIDED
+        or not headline.recent_years
+        or not all(coverage_index.covers(sv) for sv in plan.members)
+    ):
+        return None
+    counts = recent_parties(
+        plan,
+        coverage_index,
+        end=headline.recent_years[0].year,
+        kept_years=(
+            coverage_kept_years(conversion, plan.roles.role_names)
+            if isinstance(conversion, CountedConversion)
+            else None
+        ),
+    )
+    return {year: held for year, held in counts.items() if rates is None or year in rates}
+
+
+def composite_recent_parties(
+    composite: CompositeMint, *, headline: Headline, years: YearsWithData | None
+) -> dict[int, dict[RoleAxis, int]] | None:
+    """`Headline.recent_parties` of `composite` under `headline`
+    (`CompositeMint.recent_parties`), less each year `years`, its `composite_years`, leaves
+    out, except the headline's own, which a window can opt in to. None where `years` is not
+    known, since the counts read the same rows."""
+    counts = composite.recent_parties(headline) if years is not None else None
+    if years is None or counts is None:
+        return None
+    gaps = years.gap_years or ()
+    return {
+        year: held
+        for year, held in counts.items()
+        if year == headline.year
+        or (years.start_year <= year <= years.end_year and year not in gaps)
+    }
 
 
 def composite_years(

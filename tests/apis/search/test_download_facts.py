@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
+    answer_recent_parties,
     answer_years,
     converted_headline,
     download_facts,
@@ -734,6 +735,75 @@ def test_a_converted_latest_headline_counts_the_rows_the_download_does(
     )
     assert converted is not None
     assert (converted.year, converted.observations, download.rows) == (2006, 1, 1)
+
+
+_BESIDE = [
+    (_FLOW, _FRA, [2003, 2004]),
+    (_FLOW, _DEU, [2003]),
+    (_FLOW, "DACCountriesTotal", [2002, 2003, 2004]),
+    ("Amount_OtherFlow", "country/ITA", [2003]),
+]
+"""Flows to Kenya read for 2004. That year has France alone, and 2003 has Germany beside it and
+Italy under a statistical variable with no point in 2004. 2002 has a group's total alone."""
+
+
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+@pytest.mark.parametrize(
+    ("unit", "rates", "origins"),
+    [
+        pytest.param("no-unit", None, {2004: 1, 2003: 3, 2002: 1}, id="every-pair"),
+        pytest.param("constant-dollars", None, {2004: 1, 2003: 2, 2002: 1}, id="deflated"),
+        pytest.param("no-unit", {2004, 2002}, {2004: 1, 2002: 1}, id="unrated-year"),
+        pytest.param("no-unit", UNDECIDED, None, id="unknown-rates"),
+    ],
+)
+def test_the_years_beside_a_named_one_count_every_pair_the_dataset_has(
+    search_settings, kind: str, unit: str, rates, origins: dict[int, int] | None
+) -> None:
+    """Italy has the deflators any entity without its own takes, and Germany none in 2003."""
+    search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
+    variables = [_FLOW, "Amount_OtherFlow"]
+    index = build_coverage_index(
+        [(sv, "f1", donor, _KEN, years) for sv, donor, years in _BESIDE],
+        role_names=dict.fromkeys(variables, _FLOW_ROLES),
+        facet_metadata={
+            "f1": FacetMetadata(
+                provenance_id=_PROVENANCE,
+                measurement_method="MethodA",
+                unit=_USD,
+                observation_period="P1Y",
+            )
+        },
+    )
+    request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
+    plan = role_plan(
+        [_FLOW],
+        family=variables,
+        member_facts={},
+        names={"destination": "financingRecipient", "origin": "financingProvider"},
+        subject_dcids=[_KEN],
+        origin_dcids=[],
+        bound_roles={"recipient": frozenset({_KEN})},
+        years=role_years(request, index.horizon),
+        coverage_index=index,
+        declared=NO_DECLARED_POLICIES,
+    )
+    headline = answer_headline(plan, index, date_request=request)
+    assert headline is not None
+
+    found = answer_recent_parties(
+        plan,
+        index,
+        headline=headline,
+        conversion=counted_conversion(plan, _UNITS[unit], catalogue=_CONVERSION_CATALOGUE),
+        rates=frozenset(rates) if isinstance(rates, set) else rates,
+    )
+
+    assert found == (
+        None
+        if origins is None
+        else {year: {"origin": count, "destination": 1} for year, count in origins.items()}
+    )
 
 
 _INVARIANT_YEARS = range(1988, 2024)

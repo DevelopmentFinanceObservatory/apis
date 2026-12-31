@@ -16,7 +16,11 @@ from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
-from dfo_apis.search.retrieval.download import composite_facts, composite_years
+from dfo_apis.search.retrieval.download import (
+    composite_facts,
+    composite_recent_parties,
+    composite_years,
+)
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
     CountedConversion,
@@ -155,45 +159,71 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
     assert (kept[2022].observations, whole[2022].observations) == (1, 2)
 
 
+def _beside(mint: CompositeMint) -> dict[int, dict[str, int]] | None:
+    """The counts `build_spec` states beside `mint`'s headline."""
+    headline = mint.headline(None)
+    assert headline is not None
+    years = composite_years(mint, conversion=None, catalogue=_CATALOGUE)
+    return composite_recent_parties(mint, headline=headline, years=years)
+
+
 def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
     """Taiwan keeps no row in 2022, so a dollar answer counts Germany alone there."""
     for base_year, counts in ((2020, [2, 1, 2]), (None, [2, 2, 2])):
-        headline = _headline(_GERMANY, _TAIWAN, base_year=base_year, window=(2023, 2023)).headline(
-            None
-        )
-        assert headline is not None and headline.recent_parties is not None
-        assert [year.year for year in headline.recent_years] == [2023]
-        assert list(headline.recent_parties) == [2023, 2022, 2021]
-        assert [year["origin"] for year in headline.recent_parties.values()] == counts
+        beside = _beside(_headline(_GERMANY, _TAIWAN, base_year=base_year, window=(2023, 2023)))
+        assert beside is not None
+        assert list(beside) == [2023, 2022, 2021]
+        assert [year["origin"] for year in beside.values()] == counts
 
 
-def test_a_latest_composite_counts_the_years_before_its_newest():
-    """Of three donors one alone reaches 2025, and the counts show the two years before it
-    fuller."""
+def _held_from(first: int, *, window: tuple[int, int] | None) -> CompositeMint:
+    """The OECD headline of three donors with data from `first`, of which Germany alone has
+    2025."""
     donors = (_GERMANY, _TAIWAN, _AZERBAIJAN)
     facts = provider._dac1_facts(
         extra=[
-            (member, donor, range(2015, 2026 if donor == _GERMANY else 2025))
+            (member, donor, range(first, 2026 if donor == _GERMANY else 2025))
             for member in (_NET, _GRANT_EQUIVALENT)
             for donor in donors
         ]
     )
-    identity = provider._dac1_identity(provider._DAC1_TOTAL_ODA, donors, window=None, headline=True)
+    identity = provider._dac1_identity(
+        provider._DAC1_TOTAL_ODA, donors, window=window, headline=True
+    )
     document = identity.model_dump(mode="json", exclude_none=True)
-    mint = CompositeMint(
+    return CompositeMint(
         identity=identity,
         spec_id=identity_spec_id(identity),
         served=tuple(served_components(document, facts=facts)),
         facts=facts,
     )
+
+
+@pytest.mark.parametrize(
+    ("first", "window", "origins"),
+    [
+        pytest.param(2015, None, {2025: 1, 2024: 3, 2023: 3}, id="latest"),
+        pytest.param(2024, None, {2025: 1, 2024: 3}, id="a-year-no-component-has"),
+        pytest.param(2015, (2024, 2024), {2024: 3, 2023: 3, 2022: 3}, id="named-year"),
+    ],
+)
+def test_a_composite_counts_the_years_beside_its_own_that_a_component_has(first, window, origins):
+    beside = _beside(_held_from(first, window=window))
+    assert beside is not None
+    assert {year: counts["origin"] for year, counts in beside.items()} == origins
+
+
+def test_a_composite_with_a_component_of_unknown_members_counts_no_year_beside_its_own(
+    monkeypatch,
+):
+    mint = _held_from(2015, window=(2024, 2024))
     headline = mint.headline(None)
-    assert headline is not None and headline.recent_parties is not None
-    assert headline.year == 2025
-    assert [(year, counts["origin"]) for year, counts in headline.recent_parties.items()] == [
-        (2025, 1),
-        (2024, 3),
-        (2023, 3),
-    ]
+    assert headline is not None
+    known, *rest = mint._counted_beside()
+    monkeypatch.setattr(
+        CompositeMint, "_counted_beside", lambda _self: [replace(known, members=None), *rest]
+    )
+    assert mint.recent_parties(headline) is None
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():

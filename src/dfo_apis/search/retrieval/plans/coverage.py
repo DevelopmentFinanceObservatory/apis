@@ -66,7 +66,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.party_kinds import party_counts_by_year, party_split
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_counts, party_split
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
     COVERAGE_ROLE_AXES,
     SeriesSelection,
@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 # Shared label for served-variable coverage.
 MEMBER_VARIABLES_LABEL = "variables"
@@ -426,6 +427,52 @@ def answer_headline(
     )
 
 
+def recent_parties(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    end: int,
+    kept_years: KeptYears | None = None,
+) -> dict[int, dict[RoleAxis, int]]:
+    """How many members each flow axis of a role-bearing `plan` has with data in `end` and in
+    each of the two years before it (`Headline.recent_parties`), read once from the coverage
+    index.
+
+    A plan read under a window has only the pairs and members with a point in it, so the
+    count reads every pair at the plan's places: each member under the facets the plan
+    elected for it, and each member of the family the window left out (`PlanRoles.family`)
+    under any facet the plan elected. The rows a conversion leaves out count for nothing, as in
+    `answer_headline`. A year with no row has no entry."""
+    assert plan.roles is not None
+    elected = {(sv, facet_id) for sv, facet_id, *_ in held_rows(plan)}
+    outside = set(plan.roles.family) - set(plan.members)
+    elected |= {(sv, facet_id) for sv in outside for facet_id in {f for _, f in elected}}
+    variables = [*plan.members, *sorted(outside)]
+    found = coverage_index.headline(
+        variables=variables,
+        bound=plan.roles.bound,
+        served=[(sv, facet_id, None, None) for sv, facet_id in elected],
+        excluded=coverage_exclusions(plan),
+        first_year=end,
+        last_year=end,
+        include=opt_in(plan.years),
+        kept_years=kept_years,
+    )
+    if found is None:
+        return {}
+    index = get_index()
+    datasets = index.statvar_provenances(variables)
+    counts = {
+        year.year: party_counts(
+            {COVERAGE_ROLE_AXES[role]: held for role, held in year.role_members.items()},
+            parties=index.parties,
+            datasets=datasets,
+        )
+        for year in found.recent_years
+    }
+    return {year: held for year, held in counts.items() if held}
+
+
 def latest_missing_year(
     plan: ReadPlan,
     coverage_index: CoverageIndex,
@@ -548,15 +595,6 @@ def headline_from_coverage_index(
             if coverage_role in role_dcid_by_coverage_role
         }
 
-    index = get_index()
-    party_counts = party_counts_by_year(
-        [
-            {COVERAGE_ROLE_AXES[role]: members for role, members in counted.role_members.items()}
-            for counted in result.recent_years
-        ],
-        parties=index.parties,
-        datasets=index.statvar_provenances(variables),
-    )
     return Headline(
         year=result.year,
         year_named=named_window is not None,
@@ -575,8 +613,4 @@ def headline_from_coverage_index(
             )
             for counted in result.recent_years
         ],
-        recent_parties={
-            counted.year: counts
-            for counted, counts in zip(result.recent_years, party_counts, strict=True)
-        },
     )

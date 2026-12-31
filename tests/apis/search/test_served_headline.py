@@ -100,39 +100,6 @@ def test_delivered_series_leave_the_headline_as_coverage_counted_it():
     )
 
 
-@pytest.mark.parametrize(
-    ("served", "kept"),
-    [(2032, [2033, 2032, 2031]), (2031, [2031]), (2033, [2033, 2031])],
-    ids=["planned_year", "earlier_year", "later_year"],
-)
-def test_a_restated_headline_keeps_the_planned_counts_of_the_years_the_read_did_not_find_empty(
-    served: int, kept: list[int]
-):
-    """The planned counts of the years beside it leave out the rows a unit conversion drops,
-    which a read restating the year does not know. The newest year with data can follow the
-    elected one, 2032 here, and stays where the read served the elected one."""
-    spec = _headline_spec()
-    planned = spec.resolved.headline
-    assert planned is not None
-    planned = planned.model_copy(
-        update={"recent_parties": {year: {"origin": 1} for year in (2033, 2032, 2031)}}
-    )
-    spec = spec.model_copy(
-        update={"resolved": spec.resolved.model_copy(update={"headline": planned})}
-    )
-    restated = planned.model_copy(
-        update={
-            "year": served,
-            "observations": 3,
-            "recent_parties": {served: {"origin": 2}},
-        }
-    )
-    attached = _attach_observations(spec, (_observations([]).stating_headline(restated), None), [])
-    assert attached.resolved.headline is not None
-    assert attached.resolved.headline.observations == 3
-    assert attached.resolved.headline.recent_parties == {year: {"origin": 1} for year in kept}
-
-
 def test_headline_is_unchanged_without_delivered_points():
     spec = _headline_spec()
     attached = _attach_observations(

@@ -2788,8 +2788,9 @@ def test_a_part_of_one_year_states_the_years_its_series_hold(
 @pytest.mark.parametrize("unsettled", [False, True])
 def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettled: bool) -> None:
     counts = {
-        str(year): {"origin": parties, "destination": 1}
-        for year, parties in ((2025, 55), (2024, 64), (2023, 0))
+        "2025": {"origin": 55, "destination": 1},
+        "2024": {"origin": 64, "destination": 1},
+        "2023": {"destination": 1},
     }
     coverage = _projected(
         {
@@ -2805,7 +2806,6 @@ def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettle
         else [
             {"year": 2025, "providers": 55},
             {"year": 2024, "providers": 64},
-            {"year": 2023, "providers": 0},
         ]
     )
 

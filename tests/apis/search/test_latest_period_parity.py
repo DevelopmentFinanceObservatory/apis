@@ -34,6 +34,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -837,15 +838,16 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         ),
         stat_vars=dict.fromkeys(ends, ("latestParityAmount", None)),
     )
-    with world_module.door_loop():
+    with world_module.door_loop(), answering(AnswerProfile(counts_recent_parties=True)):
+        planned = world.first([BLAND], DATES["latest"], preview=False, unit_text=None)
         buffered = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+    # The read found 2024 empty, so the index's counts of the years do not describe it.
+    assert planned.specs[0].resolved.headline.recent_parties
     (spec,) = buffered.specs
     stated = spec.resolved.headline
     assert stated is not None and (stated.year, stated.series) == (2023, 5)
     assert stated.recent_years[0].year == 2023
-    # The read found 2024 empty, so no count of it stands beside the year served.
-    assert stated.recent_parties is not None
-    assert list(stated.recent_parties) == [2023, 2022]
+    assert stated.recent_parties is None
 
     buffering = World._options
 
@@ -879,9 +881,7 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         (event,) = world_module.run_to_completion(trailing())
 
     assert isinstance(event, ObservationsEvent)
-    # The counts beside the year reach only `/v2`, which reads the buffered answer.
-    assert event.headline is not None
-    assert event.headline.model_dump() == stated.model_dump()
+    assert event.headline == stated
 
 
 def _minted_by_stat_var(

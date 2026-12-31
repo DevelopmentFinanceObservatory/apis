@@ -3351,8 +3351,6 @@ def test_an_answer_that_left_no_alternate_out_is_cached(monkeypatch) -> None:
     request is served from the cache, even with no worker free."""
     _await_a_free_alternates_presence_pool()
     cache = ResponseCache()
-    # As where `/v2` reads the answers, which then keep all that it projects.
-    cache.row_identities = True
     answered = _resolve_gni_request(monkeypatch, cache)
     with monkeypatch.context() as busy:
         _alternates_presence_workers_busy(busy, refusals=None)

@@ -109,7 +109,7 @@ from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import pinned_refs
 from dfo_data_tools.indexes.code_index.views.party_kinds import (
     PartySplit,
-    party_counts_by_year,
+    party_counts,
     party_split,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -774,13 +774,45 @@ class CompositeMint:
     def headline(self, stated: Headline | None) -> Headline | None:
         """The composite's headline (`_headline`), naming `stated`'s window."""
         with self._reading():
-            return _headline(
-                self.served,
-                stated,
-                in_every_year=self._counted_beside(),
-                latest=self.identity.requested_window.kind == "latest",
-                facts=self.facts,
+            return _headline(self._headline_counts, stated)
+
+    @cached_property
+    def _headline_counts(self) -> list[_CountedYear]:
+        """The counts of the three newest years the composite serves, newest first."""
+        years = sorted({year for item in self.served for year in item.served}, reverse=True)
+        return _headline_years(self.served, years[:HEADLINE_YEARS], facts=self.facts)
+
+    def recent_parties(self, headline: Headline) -> dict[int, dict[RoleAxis, int]] | None:
+        """How many members each flow axis has with data in each of three calendar years
+        (`Headline.recent_parties`), over the components with the window removed: the years
+        ending at the newest they serve for a `latest` window, and at the year of `headline`
+        for any other. A year no component serves has no entry. None where the snapshot does
+        not settle a component's members, whose parties no count has."""
+        with self._reading():
+            beside = self._counted_beside()
+            if not all(item.years.settled and item.members is not None for item in beside):
+                return None
+            end = headline.year
+            if self.identity.requested_window.kind == "latest":
+                end = max((year for item in beside for year in item.served), default=end)
+            years = range(end, end - HEADLINE_YEARS, -1)
+            counted = (
+                {year.year: year for year in self._headline_counts} if beside is self.served else {}
             )
+            unread = [year for year in years if year not in counted]
+            counted |= {
+                year.year: year for year in _headline_years(beside, unread, facts=self.facts)
+            }
+        counts = {
+            year: party_counts(
+                {COVERAGE_ROLE_AXES[role]: held for role, held in counted[year].parties.items()},
+                parties=self.facts.index.parties,
+                datasets=self._datasets,
+            )
+            for year in years
+            if year in counted
+        }
+        return {year: held for year, held in counts.items() if held}
 
     def parties(self, axis: RoleAxis) -> list[str] | None:
         """Return the parties and residual members on `axis` across the components' served
@@ -1283,46 +1315,19 @@ class _CountedYear:
         }
 
 
-def _headline(
-    served: Sequence[ServedComponent],
-    stated: Headline | None,
-    *,
-    in_every_year: Sequence[ServedComponent],
-    latest: bool,
-    facts: ScopeFacts,
-) -> Headline | None:
-    """The composite's headline: the latest year any component serves, counted over the
+def _headline(counted: Sequence[_CountedYear], stated: Headline | None) -> Headline | None:
+    """The composite's headline from `counted`, the newest years it serves, newest first: the
+    latest year any component serves, counted over the
     rows of every component serving it, each under its places and the provenances it
     pins (`_headline_year`), with the same counts for it and the two years before it among
     those the composite serves. A
     component reads its places, so one that binds its destinations to a population
     (`ComponentIdentity.populations`) counts that population alone. The named window is
-    `stated`'s, the request's. Its `recent_parties` count the components `in_every_year`,
-    those of the composite with its window removed, over three calendar years ending at the
-    newest they serve for a `latest` window and at the headline's year for any other. None when
-    no component serves a year or settles its members."""
-    years = sorted({year for item in served for year in item.served}, reverse=True)[:3]
-    counted = _headline_years(served, years, facts=facts)
+    `stated`'s, the request's. None when no component serves a year or settles its
+    members."""
     if not counted:
         return None
     head = counted[0]
-    end = max((year for item in in_every_year for year in item.served), default=head.year)
-    if not latest:
-        end = head.year
-    beside = range(end, end - HEADLINE_YEARS, -1)
-    found = {year.year: year for year in counted} if in_every_year is served else {}
-    unread = [year for year in beside if year not in found]
-    found |= {year.year: year for year in _headline_years(in_every_year, unread, facts=facts)}
-    parties = party_counts_by_year(
-        [
-            {COVERAGE_ROLE_AXES[role]: members for role, members in found[year].parties.items()}
-            if year in found
-            else {}
-            for year in beside
-        ],
-        parties=facts.index.parties,
-        datasets=[item.component.recipe.dataset for item in in_every_year],
-    )
     return Headline(
         year=head.year,
         year_named=stated.year_named if stated is not None else False,
@@ -1339,14 +1344,15 @@ def _headline(
             )
             for year in counted
         ],
-        recent_parties=dict(zip(beside, parties, strict=True)),
     )
 
 
 def _headline_years(
-    served: Sequence[ServedComponent], years: Iterable[int], *, facts: ScopeFacts
+    served: Sequence[ServedComponent], years: Sequence[int], *, facts: ScopeFacts
 ) -> list[_CountedYear]:
     """The counts of each of `years` some component of `served` serves, in their order."""
+    if not years:
+        return []
     if any(item.kept is not None for item in served):
         return _kept_years(served, years, facts=facts)
     counted: list[_CountedYear] = []

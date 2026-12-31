@@ -9,6 +9,8 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
+    Headline,
+    HeadlineYear,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -1034,36 +1036,20 @@ def test_headline_from_coverage_index_role_counts_and_observations_series() -> N
     assert headline.role_counts == {"financingProvider": 2, "financingRecipient": 1}
 
 
-def test_a_headline_year_counts_parties_without_the_groups_totals() -> None:
-    """`role_counts` counts the DAC countries' total as a provider and `recent_parties` leaves
-    it out, also of 2025, which holds nothing else. A plain dump, which `/api` serves, lacks
-    `recent_parties`."""
-    index = build_coverage_index(
-        [
-            ("V1", "f1", "country/FRA", "country/KEN", [2023, 2024]),
-            ("V1", "f1", "country/DEU", "country/KEN", [2023]),
-            ("V1", "f1", "DACCountriesTotal", "country/KEN", [2023, 2024, 2025]),
-        ],
-        role_names={"V1": RoleNames(donor="creditor", recipient="debtor")},
+def test_a_plain_dump_of_a_headline_leaves_the_counts_beside_its_year_out() -> None:
+    """`/api` serves the plain dump, and `/v2` reads the one under `ROW_IDENTITY_CONTEXT`."""
+    headline = Headline(
+        year=2025,
+        year_named=False,
+        observations=1,
+        series=1,
+        role_counts={},
+        recent_years=[HeadlineYear(year=2025, observations=1, series=1, role_counts={})],
+        recent_parties={2025: {"origin": 1}},
     )
-    headline = headline_from_coverage_index(
-        index,
-        variables=["V1"],
-        bound={},
-        role_dcid_by_coverage_role={"donor": "creditor", "recipient": "debtor"},
-        served=[("V1", "f1", None, None)],
-        date_request=None,
-    )
-    assert headline is not None
-    assert [year.role_counts["creditor"] for year in headline.recent_years] == [1, 2, 3]
-    assert headline.recent_parties == {
-        2025: {"origin": 0, "destination": 1},
-        2024: {"origin": 1, "destination": 1},
-        2023: {"origin": 2, "destination": 1},
-    }
     assert "recent_parties" not in headline.model_dump()
     dumped = headline.model_dump(context=ROW_IDENTITY_CONTEXT)
-    assert dumped["recent_parties"]["2025"] == {"origin": 0, "destination": 1}
+    assert dumped["recent_parties"] == {"2025": {"origin": 1}}
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:

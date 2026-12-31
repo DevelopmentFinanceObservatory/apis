@@ -62,6 +62,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.retrieval.units import departures
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.axes.basis import BASIS_RULE
@@ -414,9 +415,6 @@ def test_a_covered_total_answers_the_composite_with_its_components(monkeypatch):
     assert headline is not None
     assert (headline.year, headline.series) == (2020, 4)
     assert [year.year for year in headline.recent_years] == [2020, 2019, 2018]
-    assert headline.recent_parties == {
-        year: {"origin": 1, "destination": 1} for year in (2020, 2019, 2018)
-    }
     components = component_identities(
         get_index(), spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )
@@ -1592,6 +1590,26 @@ def _slot_ref(identity: BaseIdentity, prop: str) -> str | None:
     """The code `identity` binds on `prop` as a value, None when it binds none."""
     binding = next((s.binding for s in identity.slots if s.property == prop), None)
     return binding.ref if isinstance(binding, IdentityBindingValue) else None
+
+
+@pytest.mark.parametrize(
+    ("cell", "composite", "end"),
+    [("donor-only-2019", False, 2019), ("donor-only-2010-2024", True, 2024)],
+)
+def test_an_answer_counts_the_years_beside_its_own_where_its_profile_asks(
+    monkeypatch, cell: str, composite: bool, end: int
+):
+    """`/v2` states the counts of a table and of a composite. `/api` counts none."""
+    plain = _ask_dac1(monkeypatch, cell).resolved
+    with answering(AnswerProfile(counts_recent_parties=True)):
+        counted = _ask_dac1(monkeypatch, cell).resolved
+
+    assert bool(counted.components) is composite
+    assert plain.headline is not None and counted.headline is not None
+    assert plain.headline.recent_parties is None
+    assert counted.headline.recent_parties == {
+        year: {"origin": 1} for year in (end, end - 1, end - 2)
+    }
 
 
 @pytest.mark.parametrize("cell", ["donor-only-2019", "donor-only-2016", "donor-only-2010-2024"])

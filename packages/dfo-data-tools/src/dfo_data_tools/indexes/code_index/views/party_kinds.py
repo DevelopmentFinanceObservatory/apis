@@ -4,7 +4,7 @@ so their counts agree."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.types import AnyAxis, PartyKind, PartyRow
@@ -91,26 +91,17 @@ def party_split(
     return PartySplit(parties=kept, residuals=residuals)
 
 
-def party_counts_by_year(
-    years: Sequence[Mapping[RoleAxis, Collection[str]]],
+def party_counts(
+    members: Mapping[RoleAxis, Collection[str]],
     *,
     parties: Mapping[str, PartyRow],
     datasets: Collection[str],
-) -> list[dict[RoleAxis, int]]:
-    """How many members each axis has in each of `years`, the members with data in it, as
-    `party_split` counts those of all `years` together. A year with a group's total alone
-    therefore counts none where another year has its members. An axis with no member in any of
-    `years` is left out of each, and one with none in a year counts 0 in it."""
-    held: dict[RoleAxis, frozenset[str]] = {}
-    for axis in dict.fromkeys(axis for year in years for axis in year):
-        split = party_split(
-            {member for year in years for member in year.get(axis, ())},
-            axis=axis,
-            parties=parties,
-            datasets=datasets,
-        )
-        held[axis] = frozenset((*split.parties, *split.residuals))
-    return [
-        {axis: len(members.intersection(year.get(axis, ()))) for axis, members in held.items()}
-        for year in years
-    ]
+) -> dict[RoleAxis, int]:
+    """How many of `members` each axis has, as `party_split` counts them: without the group
+    totals, or the totals where the axis has nothing else. An axis with no member is left
+    out, so no count is 0."""
+    return {
+        axis: party_split(held, axis=axis, parties=parties, datasets=datasets).member_count
+        for axis, held in members.items()
+        if held
+    }
