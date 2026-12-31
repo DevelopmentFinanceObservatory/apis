@@ -675,15 +675,15 @@ def first_spellings(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) ->
 
 def place_texts(names: Iterable[str], place_sets: Mapping[str, PlaceSet]) -> dict[str, str]:
     """Use each place's first spelling in `names` (`first_spellings`). Use the set's name
-    for its node and the resolver's name for a group member, whichever Spec binds the place."""
-    return {
-        dcid: (
-            place_sets[name].member_names.get(dcid, dcid)
-            if place_sets[name].kind == "group"
-            else name
-        )
-        for dcid, name in first_spellings(names, place_sets).items()
-    }
+    for its node and the resolver's name for a group member, whichever Spec binds the place.
+    A member without one has no text, so its reader takes the graph's label."""
+    texts: dict[str, str] = {}
+    for dcid, name in first_spellings(names, place_sets).items():
+        place_set = place_sets[name]
+        text = place_set.member_names.get(dcid) if place_set.kind == "group" else name
+        if text is not None:
+            texts[dcid] = text
+    return texts
 
 
 def named_place(place_set: PlaceSet) -> str:
