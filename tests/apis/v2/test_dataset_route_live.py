@@ -339,6 +339,60 @@ def test_an_unregistered_mapped_old_id_answers_308(store, tmp_path: Path, path):
     assert response.headers["location"] == f"/v2/datasets/{_MOVED_TO}{path}"
 
 
+def _hold(store: LiveDatasetStore, old_id: str) -> None:
+    """Record that the importer set `old_id` aside."""
+    with store.transaction() as tx:
+        assert v2.put_held_id(tx, old_id, v2.HeldId("no_family", "0" * 64))
+
+
+@pytest.mark.parametrize("old", ["spec_" + "f" * 32, _OPS], ids=["spec", "ops"])
+@pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])
+def test_an_old_id_that_was_not_carried_over_answers_410(store, tmp_path: Path, path, old):
+    rig = _rig(store, tmp_path)
+    _hold(store, old)
+
+    response = rig.client.get(f"/v2/datasets/{old}{path}")
+
+    assert response.status_code == 410, response.text
+    problem = response.json()
+    assert (problem["code"], problem["action"]) == ("dataset_not_carried_over", "stop")
+
+
+def test_a_registered_old_id_that_was_not_carried_over_answers_410(store, tmp_path: Path):
+    """Its registry row stays, and a version it does not have answers `410` as well."""
+    rig = _rig(store, tmp_path)
+    _hold(store, rig.dataset)
+
+    dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")
+    version = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/cv_{'0' * 32}")
+
+    assert [(r.status_code, r.json()["code"]) for r in (dataset, version)] == [
+        (410, "dataset_not_carried_over")
+    ] * 2
+
+
+def test_a_version_stored_under_an_old_id_that_was_not_carried_over_is_served(
+    store, tmp_path: Path
+):
+    """The version and its rows answer as before, and a new version is refused."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    dataset = f"/v2/datasets/{rig.dataset}"
+    stored = [f"{dataset}/versions/{cv}", f"{dataset}/versions/{cv}/data?format=json"]
+    before = [rig.client.get(url).content for url in stored]
+    _hold(store, rig.dataset)
+
+    after = [rig.client.get(url) for url in stored]
+    build = rig.client.post(f"{dataset}/versions", content="{}", headers=_JSON)
+    drawing = _refresh_client(rig).get(f"{_DRAWING}/{rig.dataset}/versions/cv_{'0' * 32}/drawing")
+
+    assert [response.status_code for response in after] == [200, 200]
+    assert [response.content for response in after] == before
+    assert [(r.status_code, r.json()["code"]) for r in (build, drawing)] == [
+        (410, "dataset_not_carried_over")
+    ] * 2
+
+
 # Route 6
 
 

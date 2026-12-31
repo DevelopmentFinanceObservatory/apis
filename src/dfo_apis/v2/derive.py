@@ -120,6 +120,7 @@ every key column of both sides under one name no `by`.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -159,7 +160,13 @@ from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.datasets import between_parties, stored_definition
-from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
+from dfo_apis.v2.known import (
+    DatasetMoved,
+    DefinitionQuarantined,
+    KnownDefinition,
+    check_moved,
+    definition_at_id,
+)
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_unknown, withdrawal_problem
@@ -403,7 +410,7 @@ def _resolved_input(
     id and a mapped `cv_` by its kept version, after the input's existence and its depth are
     checked."""
     if isinstance(value, str):
-        known = _known(tx, value, pointer=pointer, tree=tree)
+        known = _known(tx, value, pointer=pointer, tree=tree, carried_over=not restored)
         _check_depth(tx, known, pointer=pointer, tree=tree)
         return known.dataset.id
     assert isinstance(value, dict)
@@ -420,18 +427,30 @@ def _resolved_input(
 
 
 def _known(
-    tx: Transaction, value: str | dict[str, str], *, pointer: str, tree: _Tree
+    tx: Transaction,
+    value: str | dict[str, str],
+    *,
+    pointer: str,
+    tree: _Tree,
+    carried_over: bool = False,
 ) -> KnownDefinition:
     """The input dataset, following a move unless a restored version still belongs to it.
+    `carried_over` refuses a dataset that the importer set aside, as a new calculation that
+    follows its latest version is. One over a stored version of it, and a stored calculation,
+    still read it.
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
-            not have among them, at `pointer`.
+            not have among them, and `410 dataset_not_carried_over` for one the importer set
+            aside, where `carried_over` or for an `ops_` id. Each is at `pointer`.
     """
     dataset_id = _dataset_of(value)
-    if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
-        raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
+        if carried_over or re.fullmatch(_OPS_ID, dataset_id):
+            with contextlib.suppress(DatasetMoved):
+                check_moved(tx, dataset_id)
+                if re.fullmatch(_OPS_ID, dataset_id):
+                    raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.")
         return tree.at_id(tx, tree.target(tx, value)[0])
     except ProblemError as problem:
         problem.pointer = pointer

@@ -5334,3 +5334,21 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
     assert saved.payload["parts"][0]["content_version"] == version
     assert saved.payload["version_parts"][0]["spec_id"] == rig.dataset
     assert saved.payload["version_parts"][0].get("content_version") is None
+
+
+def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_version(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    following, fixed = (
+        client.post(_PATH, json={"kind": "table", "source": source}, headers=headers)
+        for source in ({"dataset": rig.dataset}, {"dataset": rig.dataset, "version": version})
+    )
+
+    assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
+    assert fixed.status_code == 201, fixed.text
