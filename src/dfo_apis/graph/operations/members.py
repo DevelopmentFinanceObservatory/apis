@@ -633,7 +633,7 @@ async def _graph_labels(
     unnamed = [item.ref for item in items if isinstance(item, MemberItem) and item.label is None]
     if not unnamed:
         return items, False
-    # Under the caller's own `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs labels alone.
+    # Under the caller's `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs labels alone.
     timeout = GRAPH_NODE_TIMEOUT_SECONDS / 2
     deadline = time.monotonic() + timeout
     try:

@@ -252,7 +252,7 @@ def near_matches(
     """Return up to `_MAX_NEAR_MATCHES` rejected candidates, ordered by confidence then ID and
     deduplicated by dcid. Attach these suggestions to `NotFound`. The graph confirms none of
     them, so `graph_types` is empty; a candidate with no dcid is left out. Each takes its kind
-    by `_unconfirmed_kind`. `Entity.only_alike` marks those that share no word."""
+    by `_unconfirmed_kind`. `Entity.only_alike` marks those without a common word."""
     survivor_ids = {candidate.entity_id for candidate in survivors}
     rejected = sorted(
         (candidate for candidate in candidates if candidate.entity_id not in survivor_ids),

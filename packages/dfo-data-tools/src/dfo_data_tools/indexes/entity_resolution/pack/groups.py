@@ -167,7 +167,7 @@ def _declared_sovereign_from(countries: list[EntityRecord]) -> dict[str, date]:
 
 def _rows(store: EntityStore, group_id: str) -> tuple[tuple[Row, ...], dict[str, str]]:
     """Every `member_of` row that names `group_id`, whatever its dates, and each member's
-    canonical name by dcid. An undated row says nothing of a member that has left, so one
+    canonical name by dcid. An undated row has no end date for a member that has left, so one
     `place_members.json` lists among the group's `past_members` is left out."""
     left = place_members().past.get(to_dcid(group_id), frozenset())
     member_ids = sorted(set(store.get_reverse_relations(group_id, _MEMBER_OF)))

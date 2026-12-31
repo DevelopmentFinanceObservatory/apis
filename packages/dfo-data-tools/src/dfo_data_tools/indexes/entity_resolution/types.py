@@ -97,7 +97,7 @@ class Entity:
 
     `graph_types` are the node's `typeOf` values in the graph's order, empty for a node the
     graph has not confirmed. `kind` is classed over all of them. `only_alike` marks a near match
-    whose names share no word with the text and are no other spelling of it, as Denmark's "Dania"
+    whose names neither have a word of the text nor are another spelling of it, as Denmark's "Dania"
     is of "Narnia"."""
 
     dcid: str
