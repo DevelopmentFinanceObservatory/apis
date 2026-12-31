@@ -171,6 +171,7 @@ class _DeferredRecordingView:
         ttl: timedelta,
         response_type: str,
         response_disposition: str,
+        method: str = "GET",
     ) -> str:
         return self._store.signed_location_url(
             digest,

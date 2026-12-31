@@ -184,7 +184,11 @@ def test_a_reading_states_the_choice_the_question_asked_for_and_it_cannot_count(
     (out,) = _expand(_ambiguous([["a", "b"]]), _fake(answers))["parts"]
     assert "departures" not in out
     first, second = ({w["code"]: w for w in c.get("warnings") or []} for c in out["candidates"])
-    assert first["stated_choice_not_applied"]["params"] == params
+    assert first["stated_choice_not_applied"]["params"] == params | {
+        "axis": "flow_scope",
+        "stated": "flow_scope:multilateral",
+        "served": "flow_scope:all",
+    }
     assert first["stated_choice_not_applied"]["detail"] == warning.message
     assert "stated_choice_not_applied" not in second
 

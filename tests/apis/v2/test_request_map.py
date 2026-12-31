@@ -631,9 +631,9 @@ _ANSWER_REQUEST = jsonschema.Draft202012Validator(
 _CHARS = "aZ09 -/:.é"
 _EDGE_CHARS = ("\u00a0", "\n", "\u2028", "\x7f", " ")
 _PATTERN_SAMPLES = {
-    "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$": [
+    "^(sector|region|measure_basis|flow_scope|donor|recipient):[A-Za-z0-9_+]+$": [
         f"{axis}:{value}"
-        for axis in ("sector", "region", "measure_basis", "provider", "donor", "recipient")
+        for axis in ("sector", "region", "measure_basis", "flow_scope", "donor", "recipient")
         for value in ("net", "a_1+")
     ]
 }

@@ -126,12 +126,15 @@ from dfo_apis.graph.schema.node_view_models import SchemaNodeView
 from dfo_apis.graph.schema.schema_models import SchemaCheckRequest, SchemaTerm, SchemaTerms
 from dfo_apis.graph.wire import cursor, routing
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactStoreError
+from dfo_apis.stores.artifacts.signing import SignedMethod
 from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.head import read_method
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
 from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -220,7 +223,9 @@ def _as_of(value: str | None) -> date | None:
 def _node_id(value: str, parameter: str) -> None:
     if len(value) > routing.DCID_MAX_LENGTH or not re.fullmatch(routing.DCID_PATTERN, value):
         raise _invalid(
-            parameter, f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters."
+            parameter,
+            f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters: "
+            f"{routing.DCID_CHARACTERS}.",
         )
 
 
@@ -265,13 +270,25 @@ def _classify_members(exc: BaseException) -> ProblemError | None:
     return None
 
 
+def _front_door_refused(exc: BaseException) -> bool:
+    link: BaseException | None = exc
+    while link is not None:
+        if isinstance(link, FrontDoorRefused):
+            return True
+        link = link.error if isinstance(link, SchemaReadFailed) else link.__cause__
+    return False
+
+
 @contextmanager
 def _read(
     cell: GraphDepsCell,
     *,
     classifier: Callable[[BaseException], ProblemError | None] = _classify_node,
+    sends_ids: bool = False,
 ) -> Generator[GraphRuntime]:
-    """Bind the same served catalogue and release as v1 for the entire Graph request."""
+    """Bind the same served catalogue and release as v1 for the entire Graph request.
+    `sends_ids` marks a read of the caller's `id`s, whose text the graph's front door can
+    refuse."""
     try:
         runtime = cell.get()
         with runtime.request_scope():
@@ -279,6 +296,8 @@ def _read(
     except TimeoutError:
         raise ProblemError("deadline_exceeded", detail="The graph read timed out.") from None
     except Exception as exc:
+        if sends_ids and _front_door_refused(exc):
+            raise _invalid("id", "The graph refuses the text of an id in this request.") from exc
         spec = classifier(exc)
         if spec is None:
             failure = runtime_failure(exc)
@@ -740,7 +759,7 @@ async def _browse(
     return _summary_page(items, _binding(_PATH, kind, listing=listing), page_token, limit), cut
 
 
-def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
+def _indicator_file(data: bytes, digest: str, store: ArtifactStore, method: SignedMethod) -> str:
     if isinstance(store, RenewingArtifactStore):
         try:
             held = store.renew(f"sha256:{digest}", size_bytes=len(data), within=SIGNED_URL_TTL)
@@ -756,6 +775,7 @@ def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
         ttl=SIGNED_URL_TTL,
         response_type=TABLE_MEDIA_TYPE,
         response_disposition='attachment; filename="indicators.parquet"',
+        method=method,
     )
 
 
@@ -768,7 +788,7 @@ async def _download(
         store = artifacts()
         variables = await variables_of(bind_variables(runtime.deps.coverage))
         url = await asyncio.to_thread(
-            _indicator_file, variables.table.identity, variables.digest, store
+            _indicator_file, variables.table.identity, variables.digest, store, read_method()
         )
     except (DepsNotStarted, ArtifactStoreError) as exc:
         logger.warning("The indicator file could not be served.", exc_info=True)
@@ -1067,7 +1087,7 @@ async def _batch_response(
     request: Request, cell: GraphDepsCell, ids: list[str], *, typed: bool
 ) -> Response:
     _check_ids(ids)
-    with _read(cell, classifier=_classify_detail) as runtime:
+    with _read(cell, classifier=_classify_detail, sends_ids=True) as runtime:
         async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
             body, cut = await _batch(runtime, ids, typed=typed)
             # A first-party answer is kept from shared caches, which cannot check the principal.
@@ -1139,7 +1159,7 @@ def graph_router(
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
-        with _read(cell, classifier=_classify_detail) as runtime:
+        with _read(cell, classifier=_classify_detail, sends_ids=True) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 model = None
                 try:
@@ -1198,7 +1218,7 @@ def graph_router(
             if as_of is not None:
                 raise _invalid("as_of", "as_of requires relation=includes.")
         day = _as_of(as_of)
-        with _read(cell, classifier=_classify_browse) as runtime:
+        with _read(cell, classifier=_classify_browse, sends_ids=True) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 v1_relation = _RELATIONS[relation]
                 if relation == "includes":
@@ -1323,7 +1343,7 @@ def explorer_router(cell: GraphDepsCell, *, principals: Callable[[], Principals]
     @router.get("/internal/graph/schema/node", include_in_schema=False)
     async def get_schema_node(id: str, request: Request) -> Response:
         _node_id(id, "id")
-        with _read(cell, classifier=_classify_schema) as runtime:
+        with _read(cell, classifier=_classify_schema, sends_ids=True) as runtime:
             return _private_response(
                 (await explorer.get_schema_node(id, runtime.deps)).respond(request)
             )

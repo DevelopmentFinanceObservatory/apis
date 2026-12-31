@@ -1361,6 +1361,7 @@ from dfo_apis.maintenance.recipes.restore import (
 from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_golden
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
+    erase_taken_down_shares,
     list_frame_references,
     reference_citers,
     reference_gate,
@@ -1726,7 +1727,22 @@ def build_parser() -> argparse.ArgumentParser:
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)
     withdraw.add_argument("--by", required=True)
+    withdraw.add_argument(
+        "--erase-text",
+        action="store_true",
+        help="also erase, for good, the title, text and choices of every revision of it and of the "
+        "version 1 card it came from",
+    )
     withdraw.set_defaults(run=withdraw_component_command)
+    erase_shares = admin_tasks.add_parser(
+        "erase-taken-down-shares",
+        help="erase, for good, the title and payload of every version 1 share already taken down, "
+        "and the /v2 copies of those with no owner",
+    )
+    erase_shares.add_argument(
+        "--apply", action="store_true", help="erase them; without this, count them"
+    )
+    erase_shares.set_defaults(run=erase_taken_down_shares)
     admin_tasks.add_parser(
         "list-excluded-versions",
         help="list the stored versions with rows of a series the origin registry excludes; "

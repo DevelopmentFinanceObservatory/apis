@@ -400,6 +400,7 @@
     },
     {
      "code": "sums_components",
+     "detail": "Each figure adds up several published series.",
      "severity": "info"
     }
    ]
@@ -784,6 +785,7 @@
     },
     {
      "code": "sums_components",
+     "detail": "Each figure adds up several published series.",
      "severity": "info"
     }
    ]

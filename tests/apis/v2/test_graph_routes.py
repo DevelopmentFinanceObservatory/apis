@@ -27,6 +27,7 @@ from dfo_apis.v2 import graph as graph_routes
 from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -81,6 +82,8 @@ class _Graph(FakeGraphNodeReader):
             raise GraphDeadlineExceededError("fixture deadline")
         if "upstream" in dcids:
             raise GraphReadError("fixture upstream failure", upstream_status=401)
+        if "etc/passwd" in dcids:
+            raise GraphReadError("fixture refusal", upstream_status=403) from FrontDoorRefused()
         return super().node_arcs_many(dcids, properties=properties, **kwargs)
 
 
@@ -108,8 +111,18 @@ class _Store:
         return StoredArtifact(digest, tier, "fixture", digest, len(data), previous)
 
     def signed_location_url(
-        self, digest, *, tier, bucket, object_name, ttl, response_type, response_disposition
+        self,
+        digest,
+        *,
+        tier,
+        bucket,
+        object_name,
+        ttl,
+        response_type,
+        response_disposition,
+        method,
     ) -> str:
+        self.signed_for = method
         assert (tier, bucket, object_name) == (Tier.working, "fixture", digest)
         assert ttl == timedelta(minutes=5)
         assert response_type == TABLE_MEDIA_TYPE
@@ -633,6 +646,27 @@ def test_graph_preserves_retryable_failures(graph_client, dcid, status, code) ->
     assert response.json()["code"] == code
     assert response.headers["Retry-After"]
     assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [_PATH, f"{_PATH}/detail", "/internal/graph/nodes", "/internal/graph/schema/node"],
+)
+def test_graph_ids_the_front_door_refuses_are_the_callers_to_fix(
+    graph_client, path, monkeypatch
+) -> None:
+    client, _, _ = graph_client
+
+    async def refused(*args, **kwargs):
+        error = GraphReadError("fixture refusal", upstream_status=403)
+        error.__cause__ = FrontDoorRefused()
+        raise SchemaReadFailed(error)
+
+    monkeypatch.setattr(explorer, "get_schema_node", refused)
+    response = client.get(path, params={"id": "etc/passwd"}, headers=_FIRST_PARTY)
+    assert response.status_code == 400, response.text
+    problem = response.json()
+    assert (problem["code"], problem["parameter"]) == ("request_invalid", "id")
 
 
 def test_graph_parquet_is_signed_from_the_same_table_and_deduplicated(graph_client) -> None:

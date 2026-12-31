@@ -4238,12 +4238,15 @@ def _take_down(
     )
 
 
-def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
+def withdraw_component_command(
+    *, component_id: str, reason: str, by: str, erase_text: bool = False
+) -> int:
     """Withdraw one component, report the origin tags that could expand it, and name the shares
     that withhold it from then on, on `datasets_component_withdrawal_shares` lines. A share
     withholds a component an operator withdrew. When its owner or a takedown withdrew it first,
     the run takes that withdrawal over, and `earlier_cause` on its line has the cause it replaced.
-    It exits 1 when the shares could not be read, with the component withdrawn."""
+    It exits 1 when the shares could not be read, with the component withdrawn. `erase_text`
+    also erases what its author wrote (`presentation.erase_withdrawn_text`)."""
     if not _ComponentTakedownSettings().dfo_takedown_components:
         emit(
             "datasets_maintenance_failed",
@@ -4254,7 +4257,14 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
             not_done=f"component {component_id} is not withdrawn, and its cached copies are not "
             "purged; no later run reports this",
             next=_REPEAT,
-            command=_command_line("admin", "withdraw", component_id, reason=reason, by=by),
+            command=_command_line(
+                "admin",
+                "withdraw",
+                component_id,
+                reason=reason,
+                by=by,
+                erase_text=erase_text,
+            ),
         )
         return 1
     if not reason.strip() or not by.strip():
@@ -4304,6 +4314,7 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                     component_id=component_id,
                     changed=changed,
                     purge_tags=tags,
+                    text_erased=False,
                     shares_affected=None,
                     # A driver's message can quote a row, so the line has the error's type alone.
                     shares_unread=type(exc).__name__,
@@ -4322,12 +4333,17 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                         shown_in=shown_in,
                         share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
                     )
+            # Last, since a share is found by the title it copied from the card.
+            if erase_text:
+                with presentation.transaction() as tx:
+                    tx.execute("SELECT presentation.erase_withdrawn_text(%s)", (component_id,))
             emit(
                 "datasets_component_withdrawn",
                 component_id=component_id,
                 changed=changed,
                 earlier_cause=row["earlier_cause"],
                 purge_tags=tags,
+                text_erased=erase_text,
                 shares_affected=len(shares.affected),
             )
             return 0

@@ -2106,7 +2106,7 @@ def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_en
     ("method", "path", "allow"),
     [
         ("GET", route.PATH, "POST"),
-        ("POST", f"/v2/datasets/spec_{'0' * 32}/options", "GET"),
+        ("POST", f"/v2/datasets/spec_{'0' * 32}/options", "GET, HEAD"),
     ],
 )
 def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method, path, allow):

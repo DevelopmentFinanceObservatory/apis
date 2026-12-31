@@ -29,6 +29,7 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
+from dfo_apis.datasets.serving.builds.group_members import MEMBERS_LEFT_OUT, left_out_text
 from dfo_apis.datasets.serving.builds.years_not_final import (
     run_entry,
     stated_missing,
@@ -71,6 +72,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_apis.v2.scope_names import public_axis, public_option, public_params
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
@@ -104,7 +106,7 @@ _AXIS_KIND = {
     "method": "method",
 }
 _ROLE_KIND = {"origin": "provider", "destination": "recipient"}
-_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+_GROUP_WARNINGS = (MEMBERS_LEFT_OUT, "group_total_differs")
 _FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
 """Each facet token's kind and the engine's facet axis that holds its node."""
 
@@ -1073,7 +1075,7 @@ def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     if stat_vars.get("sums_one_component"):
         stat_vars.pop("sums_components", None)
     return [
-        {"code": code, "severity": contract.warning_severity(code)}
+        _stated_warning(code, detail=_DETAILS[code])
         for code in ("sums_components", "splices_components")
         if stat_vars.get(code)
     ]
@@ -1196,12 +1198,15 @@ def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
         labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
 
         def option(option_id: str, labels: Mapping[str, Any] = labels) -> dict[str, Any]:
-            return _compact({"id": option_id, "label": labels.get(option_id)})
+            return _compact({"id": public_option(option_id), "label": labels.get(option_id)})
 
         active = choice.get("active")
         out.append(
             _compact(
-                {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
+                {
+                    "code": item.get("code") or "carried_choice_not_applied",
+                    "about": f"{public_axis(axis)}:",
+                }
                 | {"asked": option(option_id), "served": option(active) if active else None}
             )
         )
@@ -1693,13 +1698,10 @@ def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     if res.get("confidence") not in ("medium", "low") or res.get("available_at_place") is False:
         return []
     label = res.get("measure_label") or (res.get("shape") or {}).get("label")
-    params = {"label": label} if label else None
-    return [
-        _compact(
-            {"code": "loose_match", "severity": contract.warning_severity("loose_match")}
-            | {"params": params}
-        )
-    ]
+    detail = (
+        f"The question matches {label or 'this measure'} only loosely. Check it is the one meant."
+    )
+    return [_stated_warning("loose_match", {"label": label} if label else None, detail=detail)]
 
 
 def _groups(res: Mapping[str, Any]) -> list[dict]:
@@ -1746,7 +1748,7 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
             # `left_out` lists the residuals' labels. Their ids come from the code index.
             ids = _residual_ids(group_node(group))
             residuals = [{"id": ids.get(label, label), "label": label} for label in left]
-            out.append(_member_warning("members_left_out", residuals))
+            out.append(_member_warning(MEMBERS_LEFT_OUT, residuals))
         # A group read as its members binds them on its role, beside any residuals.
         members = [
             e["ref"]
@@ -1786,11 +1788,30 @@ def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
-    return {
-        "code": code,
-        "severity": contract.warning_severity(code),
-        "params": {"members": members},
-    }
+    params = {"members": members}
+    left_out = code == MEMBERS_LEFT_OUT
+    detail = left_out_text(params, of="this answer") if left_out else _DETAILS[code]
+    return _stated_warning(code, params, detail=detail)
+
+
+_DETAILS: Mapping[str, str] = {
+    "group_total_differs": "The figures of this group's members do not add up to its published total.",
+    "sums_components": "Each figure adds up several published series.",
+    "splices_components": "The figures join several published series, each for years of its own.",
+    "unit_per_series": (
+        "Each series has its own unit, source or method, so their figures may not compare."
+    ),
+}
+OWN_WARNINGS = frozenset({*_DETAILS, MEMBERS_LEFT_OUT, "loose_match"})
+"""The codes of the warnings the projection raises itself."""
+
+
+def _stated_warning(
+    code: str, params: Mapping[str, Any] | None = None, *, detail: str
+) -> dict[str, Any]:
+    """A warning the projection raises itself, from what the engine resolved."""
+    warning = {"code": code, "severity": contract.warning_severity(code), "detail": detail}
+    return warning | {"params": dict(params)} if params else warning
 
 
 # ---------------------------------------------------------------- alternatives
@@ -1857,12 +1878,13 @@ def _alternatives(
         settled = _settled(choice, record.get("entries") or [])
         options = choice.get("options") or []
         bindings = [option["binding"] for option in options]
+        axis = public_axis(choice["axis"])
         for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
-                    {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
-                    | {"id": option.get("option_id"), "active": active}
+                    {"relation": "scope", "axis": axis, "label": option.get("label")}
+                    | {"id": public_option(option["option_id"]), "active": active}
                     | (settled if active else {})
                     | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
@@ -2143,7 +2165,7 @@ def _scope_option(
     out: dict[str, Any] = {
         "available": availability.get("status") != "unavailable",
         "reason": availability.get("code"),
-        "params": availability.get("detail"),
+        "params": public_params(availability.get("detail") or {}, "entry"),
         "years": [list(span) for span in availability.get("years") or ()],
     }
     if active or not base_id:

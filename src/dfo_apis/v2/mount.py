@@ -69,6 +69,7 @@ from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
+from dfo_apis.v2.head import HeadAsGet
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import check_priced
@@ -457,6 +458,7 @@ def build_v2_app(
     if verifier is not None:
         app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
+    app.add_middleware(HeadAsGet)
     if not shared_class_admission:
         install_class_admission(app)
     install_problem_handlers(app)

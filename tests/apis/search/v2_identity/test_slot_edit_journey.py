@@ -36,6 +36,7 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.scope_names import public_option
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -519,7 +520,11 @@ def test_an_option_states_nothing_of_the_dataset_route_5_gives_for_it_while_that
     stated = stated_picks(spec)
     served = {}
     for axis, value in stated:
-        edit = {"options": [value]} if axis == "scope" else {"set": {"slots": {axis: value}}}
+        edit = (
+            {"options": [public_option(value)]}
+            if axis == "scope"
+            else {"set": {"slots": {axis: value}}}
+        )
         if value == choice.active or axis == "crsTypeOfFlow":
             continue  # the answer itself, which holds the one type of flow there is
         reply = client.post("/v2/datasets", json={"base": stored.spec_id, **edit})

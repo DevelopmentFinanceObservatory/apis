@@ -109,6 +109,16 @@ def fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     _use_fixture_rules(monkeypatch)
 
 
+def _unstated(node: object) -> set[str]:
+    """The code of every warning anywhere in `node` that has no sentence for a reader."""
+    if isinstance(node, list):
+        return set().union(*map(_unstated, node))
+    if not isinstance(node, dict):
+        return set()
+    own = {w["code"] for w in node.get("warnings") or [] if not w.get("detail")}
+    return own.union(*map(_unstated, node.values()))
+
+
 def _panel() -> list[tuple[str, Resolution]]:
     out = []
     for path in sorted(PANEL_DIR.glob("*.jsonl.gz")):
@@ -142,6 +152,7 @@ def test_the_panel_has_every_recorded_answer() -> None:
 @pytest.mark.parametrize(("case", "response"), PANEL, ids=[case for case, _ in PANEL])
 def test_a_panel_answer_projects_onto_the_contract(case: str, response: Resolution) -> None:
     answer = project(response, context=CONTEXT)
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
     assert [p["index"] for p in answer["parts"]] == list(range(len(response.parts)))
     refusals = [answer.get("refusal"), *(p.get("refusal") for p in answer["parts"])]
@@ -248,6 +259,7 @@ def test_an_offline_answer_projects_onto_the_contract(case_id: str) -> None:
     response = _offline(case_id)
     assert response is not None
     answer = project(response, context=CONTEXT)
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
     assert "observations" not in _keys(answer)
 
@@ -404,6 +416,7 @@ def test_a_flagged_no_data_part_warns_that_its_reading_sums_components(sums_one:
     assert "splices_components" in codes
     # A sum of one component adds nothing.
     assert ("sums_components" in codes) is not sums_one
+    assert _unstated(part) == set()
 
 
 @pytest.mark.parametrize(
@@ -1196,6 +1209,7 @@ def test_loose_match_follows_the_weak_score_grade(
     if loose:
         assert loose[0]["severity"] == "info"
         assert loose[0]["params"]["label"]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1537,6 +1551,7 @@ def test_members_left_out_name_each_residual_by_its_id_and_label() -> None:
     assert warning["params"]["members"] == [
         {"id": row.dcid, "label": row.label or row.dcid} for row in rows
     ]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1552,6 +1567,7 @@ def test_a_group_whose_total_differs_names_the_members_its_role_binds() -> None:
     assert warning["params"]["members"] == [
         {"id": e.ref, "label": e.label or e.ref} for e in entities if e.role == role
     ]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1972,8 +1988,9 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     (carried,) = [
         a
         for a in part["alternatives"]
-        if a["relation"] == "scope" and a["axis"] == "provider" and a.get("active")
+        if a["relation"] == "scope" and a["axis"] == "flow_scope" and a.get("active")
     ]
+    assert carried["id"].startswith("flow_scope:")
     assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
 
 
@@ -3052,6 +3069,7 @@ def test_a_unit_per_series_warning_names_twenty_variables_and_counts_more(
     (warning,) = [w for w in _projected(resolved)["warnings"] if w["code"] == "unit_per_series"]
     named = [{"id": m["ref"], "label": m["label"]} for m in members[:20]]
     assert warning["params"] == {"members": named, **total}
+    assert _unstated({"warnings": [warning]}) == set()
 
 
 @pytest.mark.parametrize(("series", "total"), [(44, {"total": 22}), (45, {})])

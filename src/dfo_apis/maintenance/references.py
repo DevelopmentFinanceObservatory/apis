@@ -1120,3 +1120,45 @@ def take_down_share(share_id: str) -> int:
     finally:
         presentation_provider.close_shared_pool()
     return 0
+
+
+_TEXT_LEFT = """
+    s.deleted_at IS NOT NULL AND (
+        s.title IS NOT NULL OR s.payload IS NOT NULL OR (s.owner IS NULL AND EXISTS (
+            SELECT 1 FROM presentation.v2_component_map m
+            JOIN presentation.v2_component c ON c.id = m.comp_id AND c.owner IS NULL
+            JOIN presentation.v2_component_revision r ON r.component_id = c.id
+            WHERE ((m.kind = 'share' AND m.old_id = s.id)
+                OR (m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, s.id || ':')))
+              AND r.editing_state ?| ARRAY['title', 'text', 'legacy_payload']
+        ))
+    )
+"""
+
+
+def erase_taken_down_shares(apply: bool) -> int:
+    """Erase the text of the shares taken down before the store's triggers did
+    (`1012_erase_taken_down_text.sql`), by firing those triggers, or count them."""
+    from dfo_apis.presentation.store import provider as presentation_provider
+
+    presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
+    try:
+        with presentation.transaction() as tx:
+            if apply:
+                found = len(
+                    tx.fetch_all(
+                        "UPDATE presentation.share s SET deleted_at = s.deleted_at WHERE "
+                        + _TEXT_LEFT
+                        + " RETURNING s.id"
+                    )
+                )
+            else:
+                row = tx.fetch_one(
+                    "SELECT count(*) AS n FROM presentation.share s WHERE " + _TEXT_LEFT
+                )
+                assert row is not None
+                found = cast(int, row["n"])
+        emit("presentation_taken_down_shares_erased", shares=found, applied=apply)
+    finally:
+        presentation_provider.close_shared_pool()
+    return 0
