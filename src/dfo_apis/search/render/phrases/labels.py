@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
+    members_phrase,
 )
 
 _CAMEL_BOUNDARY = re.compile(
@@ -262,13 +263,6 @@ def join_labels(labels: list[str]) -> str:
     return ", ".join(labels[:-1]) + ", and " + labels[-1]
 
 
-# Plural nouns a group label can end in that already name its members. Group labels are
-# graph names, so this set follows the labels and stays apart from the rendered role nouns.
-_MEMBER_NOUNS = frozenset(
-    {"countries", "states", "donors", "providers", "recipients", "creditors", "debtors"}
-)
-
-
 def _is_region(dcid: str | None) -> bool:
     """Whether the group node `dcid` is a continent or subregion by the membership policy
     (`MembershipPolicy.holds_region`), whatever its graph type. The places inside one are said
@@ -295,7 +289,7 @@ def group_text(count: int | None, group: EntityGroup) -> str:
     A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the countries
     the membership policy applies for it: "the 54 countries in Africa".
 
-    A label whose last word already names the members keeps its noun (`"the 32 DAC donors"`, "the 27 EU member states"). That word is one of `_MEMBER_NOUNS`, compared as
+    A label whose last word already names the members keeps its noun (`"the 32 DAC donors"`, "the 27 EU member states"). That word is one of `roles.MEMBER_NOUNS`, compared as
     text. The heading and the `entity_unavailable` and `group_read_as_members` departures
     all read this.
 
@@ -304,9 +298,6 @@ def group_text(count: int | None, group: EntityGroup) -> str:
     """
     if group.whole_of:
         return group.label
-    size = "" if count is None else f"{count} "
     if _is_region(group.ref):
-        return f"the {size}countries in {group.label}"
-    last_word = group.label.rsplit(" ", 1)[-1].lower()
-    noun = "" if last_word in _MEMBER_NOUNS else " members"
-    return f"the {size}{group.label}{noun}"
+        return members_phrase(count, group.label, region=True)
+    return members_phrase(count, group.label, region=False)

@@ -2099,56 +2099,56 @@
   {
    "pointer": "/replay/datasets/mint-population-kenya/7/body/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/datasets/mint-population-kenya/7/headers/etag",
    "base": "W/\"808e441e9f8fdc52\"",
-   "head": "W/\"df562bec14e9721b\"",
-   "why": "The ETag is the hash of the body, whose vocabulary revision differs as the other entries for `COMPOSER_VERSION` 12 state."
+   "head": "W/\"ea97b6073d29559d\"",
+   "why": "The ETag is the hash of the body, whose vocabulary revision differs as the other entries for `COMPOSER_VERSION` 13 state."
   },
   {
    "pointer": "/replay/presentation/component/0/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/component/1/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/component/3/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/component/7/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/component/8/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/0/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/5/body/resolved_payload/description/built_from/vocabulary",
    "base": "voc_c7b890027ebd94adcab00be42fead0de",
-   "head": "voc_f0c55f8109ab708da695c5cda99c99b6",
-   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 12 because the names of some calculations change: a difference whose sides differ in more than the party, a share, ratio or sum whose sides keep different members, the ranks by an amount, and equal names in one frame. The words of this reply are the same."
+   "head": "voc_9a069da3511fa52eb938bb3944bf6267",
+   "why": "The vocabulary revision is a hash of the words' sources and `COMPOSER_VERSION`, which rises to 13 because titles name what a ratio is divided by, the parties of a long list and the codes that a definition narrows to, and because the names of some calculations change. The words of this reply are the same."
   },
   {
    "pointer": "/replay/search/json-schema/0/body/request/$defs/ParsedPart/properties/purpose_codes/description",

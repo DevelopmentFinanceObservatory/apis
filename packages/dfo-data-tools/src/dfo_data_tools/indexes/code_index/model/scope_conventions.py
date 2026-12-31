@@ -394,6 +394,14 @@ OPTION_LABELS = OptionLabels(
     provider_rebound="{label}, to {rebound} in place of {spanning}",
 )
 
+PROVIDER_SCOPE_LABELS: Mapping[ProviderScope, str] = {
+    "bilateral": OPTION_LABELS.provider_bilateral,
+    "inclusive": OPTION_LABELS.provider_inclusive,
+    "contributions": OPTION_LABELS.provider_contributions,
+    "multilateral": OPTION_LABELS.provider_multilateral,
+}
+"""The words for what each provider scope counts."""
+
 CONVENTION_CURRENCY = "USD"
 """The currency the datasets the basis conventions read publish their amounts in, which a
 measure-basis option names when no unit request converts the part."""

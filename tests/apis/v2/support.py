@@ -71,7 +71,7 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
     """The stored form of a version's facts: the members that the strict contract declares for a
     version and a build writes, its files as sizes and digests, and `build`."""
     base = "#/components/schemas/VersionFactsBase/properties/"
-    written = ("data_built_at", "release", "sentence", "rows_sha256", "coverage", "series")
+    written = ("data_built_at", "release", "title", "sentence", "rows_sha256", "coverage", "series")
     written += ("series_total", "unit", "preview", "citation", "dimensions", "warnings")
     written += ("party_totals_left_out", "amounts_unit")
     components = _strict_contract()["components"]

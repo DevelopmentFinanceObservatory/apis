@@ -6567,7 +6567,7 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
     assert first.status_code in (200, 201), first.text
     _sql(
         "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
-        json.dumps({"sentence": "Gross disbursements"}),
+        json.dumps({"title": "Gross disbursements"}),
         first.json()["id"],
     )
     ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
@@ -7323,7 +7323,7 @@ def test_an_older_calculation_whose_steps_are_unknown_still_names_its_datasets(r
     assert created.status_code == 201, created.text
     _sql("UPDATE datasets.v2_version SET description = NULL")
     _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{sentence}', '\"Aid (2)\"') "
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{title}', '\"Aid (2)\"') "
         "WHERE dataset_id = %s",
         base,
     )

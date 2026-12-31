@@ -53,6 +53,7 @@ from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settl
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.provider_scope import provider_scope_words
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
@@ -65,6 +66,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 
@@ -2181,10 +2183,30 @@ def _source_alternative(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
         | {"node": key if key and key != "default" else None, "active": current}
         | {"reason": source.get("reason")}
-        | {"about": source.get("measure_label") if source.get("measure_differs") else None}
+        | {"about": _source_about(source, base, identity)}
         | {"caveats": source.get("caveats")}
         | action
     )
+
+
+def _source_about(
+    source: Mapping[str, Any],
+    base: Mapping[str, Any] | edits.EditRefused,
+    identity: Mapping[str, Any] | None,
+) -> str | None:
+    """What the figures of an offered source measure and count, where the part's do not: the measure
+    ("gross disbursements"), then what of a provider's aid it counts ("bilateral flows only"), as a
+    change from DAC1's total ODA to the CRS leaves out the core contributions to multilateral
+    organisations. `base` is the part's public definition and `identity` the source's."""
+    measure = source.get("measure_label") if source.get("measure_differs") else None
+    target = edits.public_of(identity) if identity else None
+    counted = provider_scope_words(target) if target is not None else None
+    if not isinstance(base, edits.EditRefused) and counted == provider_scope_words(base):
+        counted = None
+    if measure and target and (target.get("facets") or {}).get("provenance") in DECLARED_COMPOSITES:
+        # The measure of a source made of several tables says what it counts.
+        counted = None
+    return "; ".join(each for each in (measure, counted) if each) or None
 
 
 _NEW_QUESTION = ("family", "shape")

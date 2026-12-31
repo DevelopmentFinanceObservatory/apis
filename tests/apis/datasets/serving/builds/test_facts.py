@@ -115,8 +115,8 @@ _CONVERTED = {"currency": "USD", "prices": "constant", "base_year": 2023}
         (
             [{"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}],
             {
-                "numerator": {"ref": "USDollar", "label": "US dollars"},
-                "denominator": {"stat_var": "Count_Person", "label": "Population"},
+                "numerator": _DOLLARS,
+                "denominator": {"stat_var": "Count_Person", "label": "person"},
             },
         ),
         (["USDollar", "Percent"], None),

@@ -561,13 +561,15 @@ def year_window(scans: Sequence[TableScan]) -> tuple[int, int] | None:
     return min(start for start, _ in windows), max(end for _, end in windows)
 
 
-def summary_line(scans: Sequence[TableScan], *, codes: Sequence[CodeEntry]) -> str:
+def summary_line(
+    scans: Sequence[TableScan], *, codes: Sequence[CodeEntry], unit: str | None = None
+) -> str:
     """One line of coverage facts, joined by ` · `: rows, variables, the distinct entities per
     role noun, the year window and the unit, such as
     "1,382 rows · 309 variables · 1 provider, 1 recipient · 1973\u20132024 · Unit: US dollar".
 
-    The unit prints its label from `codes` when the files have one unit, and a count when they
-    have several. A fact the files do not include is left out."""
+    When the files have one unit, it prints as `unit`, the words that the caller has for it, else as
+    its label from `codes`. Several print as a count. A fact the files do not include is left out."""
     parts = [_count(sum(scan.rows for scan in scans), "row")]
     variables: set[str] = set()
     by_noun: dict[str, set[str]] = {}
@@ -586,9 +588,9 @@ def summary_line(scans: Sequence[TableScan], *, codes: Sequence[CodeEntry]) -> s
     if (window := year_window(scans)) is not None:
         parts.append(years_text(*window))
     if len(units) == 1:
-        (unit,) = units
+        (code,) = units
         labels = {entry.code: entry.label for entry in codes}
-        parts.append(f"Unit: {labels.get(unit, unit)}")
+        parts.append(f"Unit: {unit or labels.get(code, code)}")
     elif units:
         parts.append(_count(len(units), "unit"))
     return " · ".join(parts)

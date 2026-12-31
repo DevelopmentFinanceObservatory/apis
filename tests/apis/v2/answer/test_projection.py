@@ -3010,3 +3010,33 @@ def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:
         ("dc/p/crs", "served"),
         ("dc/p/iati", "served"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("base_code", "measure", "about"),
+    [
+        ("DAC1AidType1010", None, "bilateral flows only"),
+        ("DAC1AidType1010", "gross disbursements", "gross disbursements; bilateral flows only"),
+        ("DAC1AidType1015", None, None),
+    ],
+)
+def test_a_source_that_counts_less_of_a_providers_aid_says_so(
+    monkeypatch: pytest.MonkeyPatch, base_code: str, measure: str | None, about: str | None
+) -> None:
+    def flow(table: str, **slots: str) -> dict[str, Any]:
+        return {
+            "family": f"provenance/{table}@FinancialFlow|amount|measuredValue|Nominal|",
+            "shape": {"measure": "amount", "slots": slots},
+        }
+
+    monkeypatch.setattr(edits, "public_of", dict)
+    source = {"measure_label": measure, "measure_differs": measure is not None}
+
+    assert (
+        projection._source_about(
+            source,
+            flow("OECDDAC1", dac1AidType=base_code),
+            flow("OECDCreditorReportingSystem"),
+        )
+        == about
+    )

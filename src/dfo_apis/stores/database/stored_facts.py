@@ -137,6 +137,14 @@ class RateFacts(_Member):
     into: RateCurrency | None = None
 
 
+class DivisorFacts(_Member):
+    """The `word` for what the values of the `variables` are divided by, `None` for amounts. The
+    variable `None` is each one of a base version that no entry lists."""
+
+    word: str | None = None
+    variables: tuple[str | None, ...]
+
+
 class StatedFacts(_Member):
     """The prices that the `measurementQualifier` of a base version's variables states: `prices`
     for every variable but those of `variables`, which has each one's own."""
@@ -162,6 +170,7 @@ class AmountsFacts(_Member):
     by_variable: tuple[DeclaredFacts, ...] = ()
     unsure_at: tuple[str, ...] = ()
     not_amounts: tuple[str, ...] = ()
+    per: tuple[DivisorFacts, ...] = ()
     stated: StatedFacts | None = None
 
 
@@ -320,6 +329,7 @@ def stored_facts(
     unit: Mapping[str, object] | None,
     files: Mapping[str, object],
     release: str | None = None,
+    title: str | None = None,
     sentence: str | None = None,
     preview: Sequence[Mapping[str, object]] | None = None,
     citation: Sequence[Mapping[str, object]] | None = None,
@@ -338,6 +348,7 @@ def stored_facts(
     `one_year_members` only where it `has_one_year_members`, `None` included."""
     members: dict[str, object] = {
         "release": release,
+        "title": title or None,
         "sentence": sentence or None,
         "rows_sha256": rows_sha256,
         "coverage": coverage,
