@@ -67,6 +67,7 @@ from tests.apis.datasets._statvar_feed import (
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 REFRESH_DATE = "2026-10-07"
+ATTRIBUTION = "OECD (2026), DAC2A, <https://oecd.example/dac2a>"
 LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
 # The periods the feed holds, a year or a `YYYY-MM` month, and whose years the coverage index
 # holds, a row of value `year - 2014` thousand each.
@@ -134,7 +135,17 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
                 "observationProperties": ("recipient",),
                 "measuredProperty": ("amount",),
             },
-            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            "OECD_DAC2A": {
+                "typeOf": ("Provenance",),
+                "source": ("dc/s/Oecd",),
+                "lastDataRefreshDate": (REFRESH_DATE,),
+                "licenseAttribution": (ATTRIBUTION,),
+                "sourceReleaseFrequency": ("P3M",),
+                "dataTransformationDescription": (
+                    "## Drop the totals\\n\\nNo group is counted twice.",
+                ),
+            },
+            "dc/s/Oecd": {"typeOf": ("Source",), "name": ("OECD",)},
             # The unit and method `_FACET` publishes under, nodes route 5's facet check reads.
             "USD": {"typeOf": ("UnitOfMeasure",)},
             "GrantEquivalent": {"typeOf": ("MeasurementMethodEnum",)},

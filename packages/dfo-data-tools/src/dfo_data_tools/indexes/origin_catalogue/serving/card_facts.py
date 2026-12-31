@@ -239,11 +239,17 @@ def source_documentation_of(children: ChildArcs, publisher: str | None) -> Sourc
     sole_child = next(iter(children.values())) if len(children) == 1 else None
     last_dates = [v for arcs in children.values() for v in arcs.get("lastDataRefreshDate", ())]
     next_dates = [v for arcs in children.values() for v in arcs.get("nextDataRefreshDate", ())]
+    citation = agreed_child_value(children, "licenseAttribution")
     return SourceDocumentation(
         provenances=tuple(children),
         publisher=publisher,
         source_data_url=agreed_child_value(children, "sourceDataUrl"),
-        citation=agreed_child_value(children, "licenseAttribution"),
+        citation=citation,
+        citations={
+            child: stated
+            for child, arcs in children.items()
+            if citation is None and (stated := _sole(arcs.get("licenseAttribution", ())))
+        },
         license_url=agreed_child_value(children, "license"),
         last_update=max(last_dates) if last_dates else None,
         next_expected_update=min(next_dates) if next_dates else None,

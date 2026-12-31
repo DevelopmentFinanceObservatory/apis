@@ -87,6 +87,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.edits import public_base
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text import compose
@@ -96,6 +97,7 @@ from dfo_data_tools.indexes.binding.release import (
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _composite_doubles as composite_mint
@@ -1497,15 +1499,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "85f8673980f37e0612ab2b30d49fbb94047d84d44947068ff9b89b71076c6b22",
+        "a28054c723e0ccb54a9eb9e62b9ed88bf55c9037742718b8ed82672f24ca16d9",
         "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "7d0f1568bdb0ff0aeed33a396eaea98e61a66e6d5b4bad81e80b4fd411227c0d",
+        "4b5039257e51cbf439cb64bf08a5974ac12152d1db1807eb2a399e7bf709a346",
         "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "1fd6328cc9c4f0fb981f48a0cf7351abf4c6b03203d32fe1e6b69fffc359d330",
+        "cdd48b77e196ce3ce81d505efb266ef978e7374ac3b3b72eae7953269eba6a33",
         "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }
@@ -1569,6 +1571,26 @@ def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
         assert stored == {}
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [GraphReadError("down"), GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2)],
+    ids=["failed", "over-the-cap"],
+)
+def test_no_version_is_stored_whose_source_documentation_was_not_read(
+    store, jobs, objects, monkeypatch, raised
+):
+    dataset = register_definition(build_deps(store))
+
+    def read(*_args, **_options):
+        raise raised
+
+    monkeypatch.setattr(provenance_doc, "read_provenance_doc", read)
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.result_version is None and final.status != "succeeded"
+    assert final.problem is None or final.problem["action"] == "retry"
 
 
 @pytest.mark.parametrize("totals", ["kept", "left_out"])
