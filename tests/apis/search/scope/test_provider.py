@@ -1592,24 +1592,27 @@ def _slot_ref(identity: BaseIdentity, prop: str) -> str | None:
     return binding.ref if isinstance(binding, IdentityBindingValue) else None
 
 
-@pytest.mark.parametrize(
-    ("cell", "composite", "end"),
-    [("donor-only-2019", False, 2019), ("donor-only-2010-2024", True, 2024)],
-)
-def test_an_answer_counts_the_years_beside_its_own_where_its_profile_asks(
-    monkeypatch, cell: str, composite: bool, end: int
+@pytest.mark.parametrize("named", [False, True])
+def test_an_answer_counts_an_open_side_in_the_years_beside_its_own_where_its_profile_asks(
+    monkeypatch, named: bool
 ):
-    """`/v2` states the counts of a table and of a composite. `/api` counts none."""
-    plain = _ask_dac1(monkeypatch, cell).resolved
+    """`/api` counts none, and neither does an answer that names its one side."""
+    basis._cover(monkeypatch, tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms))
+    entities = [ParsedEntity(text="United States", role_text="from")] if named else []
+    request = ResolveRequest(
+        input=ParsedInput(
+            parts=[ParsedPart(variable_text="aid", entities=entities, time_text="2019")]
+        )
+    )
+    plain = basis._resolve(request, "aid").resolved
     with answering(AnswerProfile(counts_recent_parties=True)):
-        counted = _ask_dac1(monkeypatch, cell).resolved
+        counted = basis._resolve(request, "aid").resolved
 
-    assert bool(counted.components) is composite
     assert plain.headline is not None and counted.headline is not None
     assert plain.headline.recent_parties is None
-    assert counted.headline.recent_parties == {
-        year: {"origin": 1} for year in (end, end - 1, end - 2)
-    }
+    assert counted.headline.recent_parties == (
+        None if named else {year: {"origin": 1} for year in (2019, 2018, 2017)}
+    )
 
 
 @pytest.mark.parametrize("cell", ["donor-only-2019", "donor-only-2016", "donor-only-2010-2024"])

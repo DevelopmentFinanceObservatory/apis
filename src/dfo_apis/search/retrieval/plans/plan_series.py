@@ -117,7 +117,7 @@ class PlanRoles:
     """A role-bearing read's bound roles in coverage terms (`bound`), and the graph role
     each coverage role names on the wire (`role_names`), which the headline reads. `family`
     has the variables the read confirmed its members from, those with no point in its years
-    included, which `coverage.recent_parties` counts in other years."""
+    included, which `coverage.neighbouring_parties` checks its counts of other years against."""
 
     bound: BoundRoles
     role_names: Mapping[CoverageRole, str]

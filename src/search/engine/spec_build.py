@@ -1824,7 +1824,13 @@ def build_spec(
     download: DownloadFacts | None = None
     years_with_data: YearsWithData | None = None
     beside: dict[int, dict[RoleAxis, int]] | None = None
-    counts_beside = answer_profile.current().counts_recent_parties
+    open_axes = {fact.role for fact in resolved_role_axis_facts or ()}
+    if scope is not None and scope.axis != "observationAbout":
+        open_axes.add(scope.axis)
+    # An answer that names every side states no count of a side.
+    counts_beside = answer_profile.current().counts_recent_parties and bool(
+        open_axes - {entity_role_key(e) for e in entities}
+    )
     conversion_catalogue = current_conversion_catalogue()
     free = window_free(plan) if plan is not None else None
     if composite is not None:
@@ -1833,11 +1839,15 @@ def build_spec(
         converts = isinstance((asked or {}).get("unit"), IdentityFacetValueRequest)
         # The units the rows convert from are those of the plan's facets.
         if scope_settled and (not converts or (free is not None and served_facet_keys(free))):
+            free_conversion = counted_conversion(free, asked, catalogue=conversion_catalogue)
             years_with_data = composite_years(
-                composite,
-                conversion=counted_conversion(free, asked, catalogue=conversion_catalogue),
-                catalogue=conversion_catalogue,
+                composite, conversion=free_conversion, catalogue=conversion_catalogue
             )
+            if counts_beside:
+                # Read before the headline, whose own years are among them.
+                beside = composite_recent_parties(
+                    composite, conversion=free_conversion, catalogue=conversion_catalogue
+                )
     elif plan is not None:
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
         if coverage_index is not None:
@@ -1880,8 +1890,9 @@ def build_spec(
                     plan,
                     coverage_index,
                     headline=headline,
+                    facets=identity_doc.facets,
                     conversion=free_conversion,
-                    rates=rates,
+                    catalogue=conversion_catalogue,
                 )
     unserved = unserved_entities(plan)
     left_out = set(unserved_members(plan))
@@ -1918,8 +1929,6 @@ def build_spec(
         # those plans settle (`composite_answer.with_composite_plans`).
         coverage = composite.coverage()
         headline = composite.headline(headline)
-        if counts_beside and headline is not None:
-            beside = composite_recent_parties(composite, headline=headline, years=years_with_data)
         scope, resolved_role_axis_facts = composite.open_axes(scope, resolved_role_axis_facts)
         resolved_stat_vars = composite.stat_vars(resolved_stat_vars)
         resolved_slots = composite.slots(resolved_slots)

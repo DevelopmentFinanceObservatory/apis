@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -176,6 +177,10 @@ Coverage = Annotated[
 ]
 
 
+type PartiesByYear = Mapping[int, Mapping[RoleAxis, frozenset[str]]]
+"""The parties with data on each flow axis, by calendar year."""
+
+
 class HeadlineYear(StrictModel):
     """The exact counts for one calendar year of a role-bearing answer's served
     population: observations and series with an observation in it, and how many
@@ -310,14 +315,15 @@ class Headline(StrictModel):
         exclude=True,
         description=(
             "how many members each flow axis has with data in each of three calendar years, "
-            "by year, newest first, counted over every pair the dataset has at the answer's "
-            "places, whether or not its window reaches the year: for a latest window ending "
-            "at the newest year with data, otherwise at `year`. Each year counts its members "
-            "as `RoleAxisFact.member_count` does, without the group totals, or the totals "
-            "alone where it has nothing else. A year or an axis with no known member has no "
-            "entry, so no count is 0. None where they were not counted, and on a headline a "
-            "read restated, whose year the counts do not describe. Only the engine sets it, "
-            "and a dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+            "by year, newest first, counted over every pair the answer's variables have at "
+            "its places, whether or not its window reaches the year: for a latest window "
+            "ending at the newest year with data, otherwise at `year`. Each year counts its "
+            "members as `RoleAxisFact.member_count` does, without the group totals, or the "
+            "totals alone where it has nothing else. A year beside `year` in which the dataset "
+            "has a member the count lacks has no entry, nor has a year or an axis with no "
+            "known member, so no count is 0. None where they were not counted. Only the "
+            "engine sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
+            "serialisation context"
         ),
     )
 

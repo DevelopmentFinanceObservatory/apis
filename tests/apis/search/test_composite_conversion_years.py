@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -33,7 +34,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 )
 from dfo_apis.search.scope.composite import (
     CompositeMint,
-    _headline_year,
+    _counted_year,
     served_components,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
@@ -161,10 +162,7 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
 
 def _beside(mint: CompositeMint) -> dict[int, dict[str, int]] | None:
     """The counts `build_spec` states beside `mint`'s headline."""
-    headline = mint.headline(None)
-    assert headline is not None
-    years = composite_years(mint, conversion=None, catalogue=_CATALOGUE)
-    return composite_recent_parties(mint, headline=headline, years=years)
+    return composite_recent_parties(mint, conversion=None, catalogue=_CATALOGUE)
 
 
 def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
@@ -207,8 +205,18 @@ def _held_from(first: int, *, window: tuple[int, int] | None) -> CompositeMint:
         pytest.param(2015, (2024, 2024), {2024: 3, 2023: 3, 2022: 3}, id="named-year"),
     ],
 )
-def test_a_composite_counts_the_years_beside_its_own_that_a_component_has(first, window, origins):
-    beside = _beside(_held_from(first, window=window))
+def test_a_composite_counts_the_years_beside_its_own_that_a_component_has(
+    monkeypatch, first, window, origins
+):
+    """One component serves them all, so one read counts them and the headline's."""
+    mint = _held_from(first, window=window)
+    coverage = mint.facts.coverage.index
+    spy = Mock(wraps=coverage.year_counts)
+    monkeypatch.setattr(coverage, "year_counts", spy)
+    beside = _beside(mint)
+    headline = mint.headline(None)
+    assert headline is not None and headline.year == max(origins)
+    assert spy.call_count == 1
     assert beside is not None
     assert {year: counts["origin"] for year, counts in beside.items()} == origins
 
@@ -217,17 +225,14 @@ def test_a_composite_with_a_component_of_unknown_members_counts_no_year_beside_i
     monkeypatch,
 ):
     mint = _held_from(2015, window=(2024, 2024))
-    headline = mint.headline(None)
-    assert headline is not None
-    known, *rest = mint._counted_beside()
-    monkeypatch.setattr(
-        CompositeMint, "_counted_beside", lambda _self: [replace(known, members=None), *rest]
-    )
-    assert mint.recent_parties(headline) is None
+    known, *rest = mint.counted_beside
+    monkeypatch.setitem(mint.__dict__, "counted_beside", [replace(known, members=None), *rest])
+    assert _beside(mint) is None
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():
-    """Two components read under different opt-ins share Germany, counted once."""
+    """Two components read apart share Germany, counted once. The recipients come first in the
+    answer's JSON."""
     coverage = build_coverage_index(
         [
             ("V1", "f1", _GERMANY, "country/KEN", [2024]),
@@ -237,15 +242,13 @@ def test_a_composite_s_year_counts_a_party_of_two_reads_once():
         ],
         role_names=dict.fromkeys(("V1", "V2"), RoleNames(donor="creditor", recipient="debtor")),
     )
-    places = (("recipient", frozenset({"country/KEN"})),)
-    reads = {
-        (places, None, frozenset[str]()): {"V1"},
-        (places, None, frozenset({"projected"})): {"V2"},
-    }
-    counted = _headline_year(coverage, reads, 2024)
-    assert counted is not None
+    found = [
+        coverage.year_counts(variables=[sv], bound={}, years=[2024], include=frozenset())[2024]
+        for sv in ("V1", "V2")
+    ]
+    counted = _counted_year(2024, found, coverage.role_names["V1"])
     assert counted.series == 4
-    assert counted.role_counts == {"creditor": 3, "debtor": 1}
+    assert list(counted.role_counts.items()) == [("debtor", 1), ("creditor", 3)]
 
 
 def test_an_entity_left_no_row_names_the_years_its_deflators_lack():

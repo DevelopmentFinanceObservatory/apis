@@ -47,6 +47,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
+    binding_admits_value,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -120,7 +121,6 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
-from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
     coverage_cut,

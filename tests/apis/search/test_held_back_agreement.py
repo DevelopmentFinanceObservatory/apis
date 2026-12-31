@@ -29,7 +29,7 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, wi
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.retrieval.download import composite_recent_parties, composite_years
+from dfo_apis.search.retrieval.download import composite_recent_parties
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs, window_held_back
 from dfo_apis.search.retrieval.plans.plan_kinds import (
@@ -520,26 +520,31 @@ def _composite_searched(
     ]
 
 
+_BEFORE_2025 = frozenset(range(2025))
+
+
 @pytest.mark.parametrize(
     ("include", "served"),
     [
         pytest.param(["partial"], {2025}, id="opted-in"),
+        pytest.param(["partial"], {2025, 2026}, id="opted-in-to-two"),
         pytest.param(None, set(), id="default"),
     ],
 )
 def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
     include: list[str] | None, served: set[int]
 ) -> None:
-    """Both components' rows reach 2025, which CRS marks partial and the imputed source does
+    """Both components' rows reach 2025, or 2026, which CRS marks partial and the imputed source does
     not. Under a window naming 2025 that opts in to partial years, as a mint of the
     composite reads its components, the CRS component holds 2025, so the stacked composite
     serves and previews it in both. Under the default window the CRS component holds none
     of it, so neither serves it."""
+    last = max({2025, *served})
     identity = _composite_identity()
     identity["requested_window"] = {
         "kind": "range",
         "start_year": 2019,
-        "end_year": 2025,
+        "end_year": last,
         **({"include": include} if include else {}),
     }
     rows = [
@@ -547,13 +552,13 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
             dcid,
             facet,
             method,
-            (*years, 2025) if facet == _composite_doubles._IMPUTED_FACET else years,
+            tuple(range(min(years), last + 1)),
         )
         for dcid, facet, method, years in _composite_rows(unelected=False)
     ]
     # A count beside the headline's year needs the snapshot to have every member.
     rows += [
-        (dcid.removeprefix("dcid:"), _composite_doubles._IMPUTED_FACET, "GrantEquivalent", (2025,))
+        (dcid.removeprefix("dcid:"), _composite_doubles._IMPUTED_FACET, "GrantEquivalent", (last,))
         for dcid in _composite_doubles._members()["imputed"][1:]
     ]
     facts = ScopeFacts(
@@ -561,7 +566,7 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
     )
 
     found = {
-        item.component.role: (item.served & {2025}, item.preview_years & {2025})
+        item.component.role: (item.served - _BEFORE_2025, item.preview_years - _BEFORE_2025)
         for item in served_components(identity, facts=facts)
     }
 
@@ -577,15 +582,14 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
     headline = mint.headline(None)
     assert headline is not None
     assert headline.year == max({2024, *served})
-    beside = composite_recent_parties(
-        mint, headline=headline, years=composite_years(mint, conversion=None, catalogue=None)
-    )
+    beside = composite_recent_parties(mint, conversion=None, catalogue=None)
     assert beside is not None
     assert beside[headline.year] == {
         axis: headline.role_counts.get(role, 0)
         for axis, role in (("origin", "financingProvider"), ("destination", "financingRecipient"))
     }
     assert all(beside[headline.year].values())
+    assert list(beside) == [headline.year, headline.year - 1, headline.year - 2]
 
 
 def _two_year_sdmx() -> httpx.MockTransport:
