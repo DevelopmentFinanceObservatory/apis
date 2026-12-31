@@ -152,9 +152,10 @@ def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str
             is None
         ):
             return []
+        # In random order, so that accounts waiting for a share do not fill every run.
         rows = tx.fetch_all(
             "SELECT owner FROM presentation.component_subject WHERE owner_kind = 'user' "
-            "AND state = 'deleted' AND text_erased_at IS NULL ORDER BY owner LIMIT %s",
+            "AND state = 'deleted' AND text_erased_at IS NULL ORDER BY random() LIMIT %s",
             (limit,),
         )
     return [cast(str, row["owner"]) for row in rows]

@@ -22,6 +22,7 @@ AS $$
 DECLARE
     guests text[];
     owned text[];
+    shown boolean;
 BEGIN
     PERFORM 1 FROM presentation.component_subject
     WHERE owner_kind = 'user' AND owner = account AND state = 'deleted'
@@ -67,6 +68,10 @@ BEGIN
         OR (w.request #>> '{owner,kind}' = 'user' AND w.request #>> '{owner,subject}' = account)
         OR (w.request #>> '{owner,kind}' = 'guest'
             AND w.request #>> '{owner,subject}' = ANY(guests)));
+    -- Read before the update, which a share taken down between the two would otherwise miss.
+    shown := EXISTS (
+        SELECT 1 FROM presentation.share WHERE owner = account AND deleted_at IS NULL
+    );
     UPDATE presentation.share AS s
     SET title = NULL, payload = NULL
     WHERE s.deleted_at IS NOT NULL
@@ -74,9 +79,7 @@ BEGIN
             SELECT m.old_id FROM presentation.v2_component_map AS m
             WHERE m.comp_id = ANY(owned) AND m.kind = 'share'
       ));
-    IF EXISTS (
-        SELECT 1 FROM presentation.share WHERE owner = account AND deleted_at IS NULL
-    ) THEN
+    IF shown THEN
         RETURN false;
     END IF;
     UPDATE presentation.component_subject SET text_erased_at = now()
