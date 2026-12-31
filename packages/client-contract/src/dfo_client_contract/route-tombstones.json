@@ -776,11 +776,15 @@
       ],
       "path": "/api/graph/schema",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -816,11 +820,23 @@
       ],
       "path": "/api/graph/schema/search",
       "redirect": false,
-      "detail": "v2 has no search of the graph's schema. Find an indicator, place or source by name on GET /v2/graph/node.",
+      "detail": "v2 has no text search of the graph's schema, indicators or sources. Page the listing of the kind you need. GET /v2/graph/node?name= finds a place, organisation, group or code.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=indicator"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=source"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -831,11 +847,15 @@
       ],
       "path": "/api/graph/schema/terms",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -846,11 +866,15 @@
       ],
       "path": "/api/graph/schema/terms/un_system",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -861,11 +885,15 @@
       ],
       "path": "/api/graph/schema/usage",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -876,11 +904,15 @@
       ],
       "path": "/api/graph/schema/usage/base",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
@@ -891,11 +923,15 @@
       ],
       "path": "/api/graph/schema/usage/un_system",
       "redirect": false,
-      "detail": "v2 serves no list of the graph's schema. Read one class or property by its id on GET /v2/graph/node/detail.",
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/openapi.json"
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
         }
       ]
     },
