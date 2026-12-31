@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-party-totals-disagreeing-rejected",
   "description": "The rendering says without_party_totals true and party_totals true, which disagree, so it is not a ref.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

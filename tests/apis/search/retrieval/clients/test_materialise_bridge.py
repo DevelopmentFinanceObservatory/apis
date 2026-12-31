@@ -381,10 +381,8 @@ class TestObservationFacetsViaMaterialise:
         finally:
             gc.enable()
 
-    @pytest.mark.parametrize("cut", [False, True])
-    def test_a_crossed_deadline_stays_one_and_keeps_whether_a_read_budget_cut_it(self, cut):
+    def test_a_crossed_deadline_stays_one_as_a_search_failure(self):
         failure = GraphDeadlineExceededError("late")
-        failure.read_budget_exhausted = cut
 
         class _LateGraphReader(FakeGraphReader):
             def observation_facets_batch_many(self, **_kwargs):
@@ -396,7 +394,7 @@ class TestObservationFacetsViaMaterialise:
                 entities=["country/USA"],
                 materialise_graph=_LateGraphReader(),
             )
-        assert exc_info.value.read_budget_exhausted is cut
+        assert exc_info.value.__cause__ is failure
 
 
 class TestFacetProbeSemaphore:

@@ -180,11 +180,10 @@ def observation_facets_via_materialise(
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
         if isinstance(exc, GraphDeadlineExceededError):
-            # Keep the deadline, and whether a shorter read budget cut the read, beside the
-            # Search infrastructure type.
+            # Keep the deadline beside the Search infrastructure type.
             if isinstance(exc, GraphDeadlineFailure):
                 raise
-            raise GraphDeadlineFailure.from_cut(exc) from exc
+            raise GraphDeadlineFailure(str(exc), upstream_status=exc.upstream_status) from exc
         raise GraphInfraError(str(exc), upstream_status=exc.upstream_status) from exc
 
     return by_stat_var

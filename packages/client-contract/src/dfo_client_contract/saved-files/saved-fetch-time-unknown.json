@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "saved-fetch-time-unknown",
-  "description": "The dataset of saved-answer-party-totals-left-out with a member whose fetch time is unknown, as for an artifact copied from the legacy cache directory, so the file carries no dfo.fetched_at.",
+  "description": "The dataset of saved-answer-party-totals-left-out with a member whose fetch time is unknown, so the file carries no dfo.fetched_at.",
   "metadata": {
     "dfo.format_version": "1",
     "dfo.sentence": "Net disbursements to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",

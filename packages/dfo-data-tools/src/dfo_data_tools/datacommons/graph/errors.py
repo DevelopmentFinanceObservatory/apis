@@ -50,8 +50,6 @@ class GraphDeadlineExceededError(GraphReadError):
     budget remains.
     """
 
-    read_budget_exhausted: bool = False
-
 
 class GraphNotAdvancingError(GraphReadError):
     """A paged read whose `nextToken` repeats, that still reports one at its page cap, or, in

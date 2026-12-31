@@ -1,10 +1,7 @@
 # Preview contract
 
-[openapi.json](../openapi.json) is the v1 document. The app does not serve it. The
-SDK's contract sync copies it.
-
-[openapi.yaml](openapi.yaml) defines the preview routes, schemas and
-limits. Run these commands from this directory after an edit.
+[openapi.yaml](openapi.yaml) defines the preview routes, schemas and limits. Run these
+commands from this directory after an edit.
 
 ```sh
 python gen_identity_schemas.py

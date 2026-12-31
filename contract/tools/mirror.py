@@ -8,11 +8,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-import check_package_data
 from standalone import SIBLINGS as SIBLINGS
 from standalone import standalone_sources
 
-ROOT = check_package_data.CONTRACT.parent
+ROOT = Path(__file__).resolve().parents[2]
 DISTRIBUTIONS = (
     "spec-kit",
     "frame-grammar",
@@ -63,7 +62,6 @@ def stage(target: Path) -> None:
         retired = sorted(set(references).difference(VALIDATORS))
         if retired:
             raise ValueError(f"Retire references to {retired} in {path} before publishing")
-    check_package_data.run()
     paths = {Path("contract", name): Path(name) for name in DIRECTORIES}
     paths.update({Path("packages", name): Path("python", name) for name in DISTRIBUTIONS})
     paths.update({Path("contract/tools", name): Path("tools", name) for name in VALIDATORS})
