@@ -1050,8 +1050,10 @@ def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     """`sums_components` and `splices_components` for a reading whose values sum or splice
-    components. The engine does not say which components."""
-    stat_vars = res.get("stat_vars") or {}
+    components. The engine does not say which components, and a sum of one is no sum."""
+    stat_vars = dict(res.get("stat_vars") or {})
+    if stat_vars.get("sums_one_component"):
+        stat_vars.pop("sums_components", None)
     return [
         {"code": code, "severity": contract.warning_severity(code)}
         for code in ("sums_components", "splices_components")

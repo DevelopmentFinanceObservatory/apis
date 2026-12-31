@@ -261,12 +261,25 @@ class ResolvedStatVars(StrictModel):
         ),
     )
 
+    sums_one_component: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "true beside `sums_components` when one component alone serves years, so the values "
+            "add nothing. Dumped only under `ROW_IDENTITY_CONTEXT`"
+        ),
+    )
+
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
         # the model's serialisation schema.
         data = handler(self)
-        if self.per_series_members and info.context and info.context.get(ROW_IDENTITY):
+        if not (info.context and info.context.get(ROW_IDENTITY)):
+            return data
+        if self.sums_one_component:
+            data["sums_one_component"] = True
+        if self.per_series_members:
             data["per_series_members"] = [
                 {"ref": member.ref, "label": member.label} for member in self.per_series_members
             ]

@@ -389,17 +389,21 @@ def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() ->
     assert refusal["next"] == [{"method": "GET", "href": alternate["dataset"]["href"]}]
 
 
-def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None:
+@pytest.mark.parametrize("sums_one", [False, True])
+def test_a_flagged_no_data_part_warns_that_its_reading_sums_components(sums_one: bool) -> None:
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
     wire["parts"][0]["no_data"]["flagged_match"]["resolved"]["stat_vars"] |= {
         "sums_components": True,
+        "sums_one_component": sums_one,
         "splices_components": True,
     }
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
-    codes = [w["code"] for w in part["warnings"]]
-    assert {"sums_components", "splices_components"} <= set(codes)
+    codes = {w["code"] for w in part["warnings"]}
+    assert "splices_components" in codes
+    # A sum of one component adds nothing.
+    assert ("sums_components" in codes) is not sums_one
 
 
 @pytest.mark.parametrize(
