@@ -199,9 +199,10 @@ def test_a_deletion_that_fails_again_does_not_stop_the_others(
     assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(finished=1)
 
 
-def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, copies):
-    """The text goes from every revision, a component withdrawn before and a moved guest's
-    included, and nothing of another account's does."""
+def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, copies, monkeypatch):
+    """The text goes from every revision and every write, a component withdrawn before, a moved
+    guest's and a create that never committed included, and nothing of another account's does.
+    The account is finished once its last v1 share is taken down."""
     words = {"title": "My title", "text": "My words"}
 
     def wrote(edit: write.Edit) -> str:
@@ -224,17 +225,33 @@ def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, c
         presentation=presentation, datasets=store, component_id=earlier, cause="owner", by="account"
     )
     with presentation.transaction() as tx:
+        # A write whose settlement was cut off, and two creates that never made a component.
+        tx.execute(
+            "UPDATE presentation.component_write SET state = 'committed' WHERE component_id = %s",
+            (own,),
+        )
+        for place, made in enumerate((own, guests)):
+            tx.execute(
+                "INSERT INTO presentation.component_write SELECT (jsonb_populate_record(w, "
+                "to_jsonb(w) || jsonb_build_object('intent_key', %s::text, 'dedup_key', %s::text, "
+                "'batch_id', gen_random_uuid(), 'component_id', %s::text, "
+                "'state', 'refunded', 'result_revision', NULL))).* "
+                "FROM presentation.component_write w WHERE component_id = %s",
+                (str(place) * 64, f"refused-{place}", write.mint_v2_component_id(), made),
+            )
         fence_subject(tx, _GUEST.owner, moved_to=_SOURCE.owner)
         tx.execute(
             "INSERT INTO presentation.share (id, kind, mode, title, payload, owner, deleted_at) "
             "VALUES ('aaaaaaaa', 'canvas', 'live', 'Mine', '{}', 'account', now()), "
-            "('bbbbbbbb', 'canvas', 'live', 'Theirs', '{}', 'another', now())"
+            "('bbbbbbbb', 'canvas', 'live', 'Theirs', '{}', 'another', now()), "
+            "('cccccccc', 'canvas', 'live', 'Shown', '{}', 'account', NULL)"
         )
         erase = "SELECT presentation.erase_account_text('account') AS erased"
         # An account that is not deleted keeps its text, whoever calls the function.
         assert tx.fetch_one(erase) == {"erased": False}
 
-    accounts.delete_account(presentation=presentation, datasets=store, user="account")
+    waiting = accounts.delete_account(presentation=presentation, datasets=store, user="account")
+    assert not waiting.erased
 
     for state in states(own, guests, earlier):
         assert state.keys() <= {"kind", "published"}
@@ -246,7 +263,16 @@ def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, c
         )
         assert requests == [{"component_id": others}]
         shares = tx.fetch_all("SELECT title FROM presentation.share ORDER BY id")
-    assert shares == [{"title": None}, {"title": "Theirs"}]
+        assert shares == [{"title": None}, {"title": "Theirs"}, {"title": "Shown"}]
+        tx.execute("UPDATE presentation.share SET deleted_at = now() WHERE id = 'cccccccc'")
+    for finished in (1, 0):
+        assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(
+            finished=finished
+        )
+    with presentation.transaction() as tx:
+        assert tx.fetch_all("SELECT title FROM presentation.share WHERE id = 'cccccccc'") == [
+            {"title": None}
+        ]
 
 
 def _page(owner: Owner, dedup_key: str, items: list[str]) -> write.Edit:

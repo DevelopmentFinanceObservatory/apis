@@ -39,10 +39,12 @@ class AccountMove:
 
 @dataclass(frozen=True, slots=True)
 class AccountDeletion:
-    """Acknowledged component withdrawals and cancelled account intents."""
+    """Acknowledged component withdrawals and cancelled account intents. `erased` is False while a
+    v1 share of the account is not taken down, and `finish_deletions` returns to it."""
 
     withdrawn: int
     cancelled: int
+    erased: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +120,10 @@ def delete_account(
         raise failure
     component_retention.forget_caller(datasets, user)
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-        tx.fetch_one("SELECT presentation.erase_account_text(%s)", (user,))
-    return AccountDeletion(withdrawn=withdrawn, cancelled=cancelled)
+        row = tx.fetch_one("SELECT presentation.erase_account_text(%s) AS erased", (user,))
+    return AccountDeletion(
+        withdrawn=withdrawn, cancelled=cancelled, erased=row is not None and bool(row["erased"])
+    )
 
 
 def finish_deletions(
@@ -130,8 +134,8 @@ def finish_deletions(
     finished = failed = 0
     for user in _unfinished_deletions(presentation, limit=limit):
         try:
-            delete_account(presentation=presentation, datasets=datasets, user=user)
-            finished += 1
+            deletion = delete_account(presentation=presentation, datasets=datasets, user=user)
+            finished += deletion.erased
         except Exception:
             failed += 1
             logger.exception(

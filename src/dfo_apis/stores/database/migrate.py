@@ -445,7 +445,7 @@ _ROLLBACK_SAFE = {
     # One nullable column and a function the earlier image never names. A deletion it runs keeps
     # the text until `recover` runs on an image with this file.
     (_PRESENTATION_TABLE, "1011_erase_account_text.sql"): RollbackApproval(
-        "4fa7a41b991be27b5a43e8a2f531d771fa735fe214f363d6f3f7b0f309bc556e"
+        "ceec4b3a28611aafb64ead6edb6e275833dbbf48a8786065a2d49dba83afeb09"
     ),
 }
 

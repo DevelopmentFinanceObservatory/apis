@@ -1,13 +1,14 @@
 -- Erases what a person wrote once their account is deleted: the titles, texts and drawing choices
 -- of every revision of their components, those of the guests moved into the account included, the
--- copies of them in closed intents, and the title and payload of their v1 shares.
+-- copies of them in intents, and the title and payload of their v1 shares.
 --
 -- A revision keeps the members below, which say what a mapped component came from. The runtime
 -- login has no UPDATE on the table, and this function erases a deleted account alone. It does
 -- nothing while one of its components is not withdrawn. It runs as the table's owner.
 --
--- `text_erased_at` marks an account that has nothing left to do. A deletion without it is finished
--- by the scheduled `recover` (`accounts.finish_deletions`).
+-- `text_erased_at` marks an account that has nothing left to do. A deletion without it, such as one
+-- whose v1 share is not taken down yet, is finished by the scheduled `recover`
+-- (`accounts.finish_deletions`). A v1 share that names no owner and has no component is not found.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE presentation.component_subject
@@ -19,6 +20,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
+    guests text[];
     owned text[];
 BEGIN
     PERFORM 1 FROM presentation.component_subject
@@ -27,13 +29,13 @@ BEGIN
     IF NOT FOUND THEN
         RETURN false;
     END IF;
+    SELECT array_agg(guest.owner) INTO guests
+    FROM presentation.component_subject AS guest
+    WHERE guest.owner_kind = 'guest' AND guest.moved_to = account;
     SELECT array_agg(c.id) INTO owned
     FROM presentation.v2_component AS c
     WHERE (c.owner_kind = 'user' AND c.owner = account)
-       OR (c.owner_kind = 'guest' AND c.owner IN (
-            SELECT guest.owner FROM presentation.component_subject AS guest
-            WHERE guest.owner_kind = 'guest' AND guest.moved_to = account
-       ));
+       OR (c.owner_kind = 'guest' AND c.owner = ANY(guests));
     IF EXISTS (
         SELECT 1 FROM presentation.v2_component WHERE id = ANY(owned) AND withdrawn_at IS NULL
     ) THEN
@@ -49,14 +51,22 @@ BEGIN
         )
     )
     WHERE r.component_id = ANY(owned);
-    -- The rows stay, since a writer the deletion cut off reads the outcome of its own.
-    UPDATE presentation.component_write
+    -- A refused create has no component, so its intent is found by its owner. The rows stay, since
+    -- settling an intent reads the members kept.
+    UPDATE presentation.component_write AS w
     SET request = jsonb_set(
-        request, '{editing_state}',
-        jsonb_build_object('kind', request -> 'editing_state' -> 'kind')
+        w.request, '{editing_state}',
+        (
+            SELECT COALESCE(jsonb_object_agg(kept.key, kept.value), '{}')
+            FROM jsonb_each(w.request -> 'editing_state') AS kept
+            WHERE kept.key IN ('kind', 'published')
+        )
     )
-    WHERE component_id = ANY(owned) AND state IN ('settled', 'refunded', 'withdrawn')
-      AND jsonb_typeof(request -> 'editing_state') = 'object';
+    WHERE jsonb_typeof(w.request -> 'editing_state') = 'object'
+      AND (w.component_id = ANY(owned)
+        OR (w.request #>> '{owner,kind}' = 'user' AND w.request #>> '{owner,subject}' = account)
+        OR (w.request #>> '{owner,kind}' = 'guest'
+            AND w.request #>> '{owner,subject}' = ANY(guests)));
     UPDATE presentation.share AS s
     SET title = NULL, payload = NULL
     WHERE s.deleted_at IS NOT NULL
@@ -64,6 +74,11 @@ BEGIN
             SELECT m.old_id FROM presentation.v2_component_map AS m
             WHERE m.comp_id = ANY(owned) AND m.kind = 'share'
       ));
+    IF EXISTS (
+        SELECT 1 FROM presentation.share WHERE owner = account AND deleted_at IS NULL
+    ) THEN
+        RETURN false;
+    END IF;
     UPDATE presentation.component_subject SET text_erased_at = now()
     WHERE owner_kind = 'user' AND owner = account;
     RETURN true;
