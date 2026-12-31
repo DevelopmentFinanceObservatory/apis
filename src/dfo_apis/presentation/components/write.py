@@ -842,7 +842,7 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
         legacy.kind == "share"
         and (mapped is None or cast(int, mapped["legacy_revision"]) < legacy.revision)
         and (
-            closed := v2_components.slot_closed_by_takedown(
+            closed := v2_components.withdrawn_live_item(
                 tx, [item.id for item in intent.edit.items if item.revision is None]
             )
         )

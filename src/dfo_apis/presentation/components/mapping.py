@@ -588,7 +588,8 @@ class _Source:
     current: Row | None
     off_page: bool = False
     """Whether it is a slot whose component no page shows, left by a move that stopped before it
-    stored the page. V1 can have refreshed since, so it is compared and stored again."""
+    stored the page, or one that `left_withdrawn` finds. V1 can have refreshed since, so it is
+    compared and stored again."""
     replaces: str | None = None
     """The withdrawn component of a slot that gets a new one."""
 
@@ -976,10 +977,20 @@ class _Mapper:
             source.current is not None
             and source.current["authority"] == "v1"
             and source.current["withdrawn_at"] is None
-            and not self.on_page(source)
+            and (not self.on_page(source) or self.left_withdrawn(source, revision))
         ):
             return replace(source, off_page=True)
         return source
+
+    def left_withdrawn(self, slot: _Source, revision: int) -> bool:
+        """Whether the slot draws a withdrawn version and the page has not stored `revision`. A
+        takedown withdraws a version before it closes the slots that draw it."""
+        drawn = cast(str | None, slot.current and slot.current.get("drawn_on"))
+        return (
+            drawn is not None
+            and not self.page_has(slot.old_id, revision)
+            and self.is_withdrawn(drawn)
+        )
 
     def page_has(self, old_slot: str, revision: int) -> bool:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:

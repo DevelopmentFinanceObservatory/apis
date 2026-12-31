@@ -41,11 +41,11 @@ class LegacyOutOfDate(Exception):
 
 
 class SlotWithdrawn(Exception):
-    """A new revision of a mapped page would show a slot that a takedown closed."""
+    """A new revision of a mapped page would show a withdrawn slot."""
 
     def __init__(self, component_id: str) -> None:
         self.component_id = component_id
-        super().__init__("a slot of the page was closed by a takedown")
+        super().__init__("a slot of the page is withdrawn")
 
 
 def owner_of(row: Row) -> Owner | None:
@@ -441,17 +441,20 @@ def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
     return row is not None
 
 
-def slot_closed_by_takedown(tx: Transaction, component_ids: Sequence[str]) -> str | None:
-    """One of the live items of a v1 share's page that a takedown closed, or `None`. An item counts
-    although its slot has another component by now. The withdrawal of a mapped slot takes the
+def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | None:
+    """One of the live items of a v1 share's page that is withdrawn for a cause a later drawing
+    replaces (`can_replace_withdrawn_slot`), or `None`. An item counts although its slot has another
+    component by now, and one that its owner edited on `/v2` does not: no v1 drawing replaces it. The withdrawal of a mapped slot takes the
     share's lock (`lock_legacy_components`), so the answer holds while the caller has it."""
     rows = tx.fetch_all(
-        "SELECT component_id, cause FROM presentation.component_withdrawal "
-        "WHERE component_id = ANY(%s) ORDER BY component_id",
+        "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
+        "WHERE w.component_id = ANY(%s) AND NOT EXISTS ("
+        "SELECT 1 FROM presentation.v2_component_map m "
+        "WHERE m.comp_id = w.component_id AND m.authority = 'v2') ORDER BY w.component_id",
         (list(component_ids),),
     )
     closed = (
-        cast(str, row["component_id"]) for row in rows if _is_takedown(cast(str, row["cause"]))
+        cast(str, row["component_id"]) for row in rows if can_replace_withdrawn_slot(row["cause"])
     )
     return next(closed, None)
 

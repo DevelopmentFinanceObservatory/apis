@@ -107,7 +107,7 @@ _BY_MIGRATION = {
         "lock_subjects",
         "record_withdrawal",
         "release_withdrawal",
-        "slot_closed_by_takedown",
+        "withdrawn_live_item",
         "subject_active",
     },
     "presentation/reads/retention.py": {"get_withdrawal"},
