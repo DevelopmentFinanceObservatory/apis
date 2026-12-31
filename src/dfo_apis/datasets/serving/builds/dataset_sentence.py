@@ -25,10 +25,13 @@ from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSIT
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import PriceBasis, price_basis_phrase
 from dfo_data_tools.platform.vocabulary.roles import (
+    MEMBER_NOUN,
     PLACE_NOUN,
+    UNNAMED,
     RoleAxis,
     RoleNoun,
     RoleWording,
+    named,
     residual_members_text,
     role_key_axis,
 )
@@ -65,8 +68,13 @@ class DatasetWords:
     left_out: Mapping[str, Sequence[str]] = MappingProxyType({})
 
     def name(self, ref: str) -> str:
-        """The label of the node `ref`, its id where it has none."""
-        return self.vocabulary.label(ref) or ref
+        """The label of the node `ref`, `UNNAMED` where it has none: a definition can state any text
+        as an id."""
+        return self.vocabulary.label(ref) or UNNAMED
+
+    def names(self, refs: Iterable[str], noun: RoleNoun | None = MEMBER_NOUN) -> list[str]:
+        """The labels of `refs`, and after them how many have none, each a `noun`."""
+        return named(self.vocabulary.label, refs, noun=noun)
 
 
 def dataset_sentence(definition: Mapping[str, Any], words: DatasetWords) -> str:
@@ -136,16 +144,16 @@ def _span(start: int, end: int) -> str:
 
 def plain_title(lead: str, definition: Mapping[str, Any], words: DatasetWords) -> str:
     """The title of a dataset that the composer has no words for: `lead`, which says what it
-    measures, then the parties and the codes of the `definition`, those without a name by id."""
+    measures, then the parties and the codes of the `definition`."""
     phrases = [lead]
     for role, refs in (definition.get("roles") or {}).items():
         phrases.append(f"{_noun(role, words).preposition} {_party_list(role, refs, words).text}")
     shape = definition.get("shape") or {}
-    codes = [
-        words.name(code)
+    codes = words.names(
+        code
         for binding in (shape.get("slots") or {}).values()
         for code in ([binding] if isinstance(binding, str) else (binding or {}).get("set", ()))
-    ]
+    )
     if denominator := (shape.get("measurement_denominator") or {}).get("ref"):
         codes.append(f"divided by {words.name(denominator)}")
     return " ".join(phrases) + (f" ({', '.join(codes)})" if codes else "")
@@ -154,13 +162,14 @@ def plain_title(lead: str, definition: Mapping[str, Any], words: DatasetWords) -
 def _party_list(role: str, refs: Sequence[str], words: DatasetWords) -> PartyList:
     listed = party_list(
         refs,
-        name=words.name,
+        name=words.vocabulary.label,
         noun=_noun(role, words),
         axis=_axis(role),
         index=words.vocabulary.index,
         datasets=words.datasets,
+        count_unnamed=True,
     )
-    assert listed is not None, "every member has a name or an id"
+    assert listed is not None, "every member has words"
     return listed
 
 
@@ -197,7 +206,7 @@ def _asked_unit(definition: Mapping[str, Any], words: DatasetWords) -> str:
     if isinstance(native, Mapping):
         if national := native.get("national_currency"):
             return f"The currency of each {_noun(national['role'], words).singular}"
-        return f"{join_names([words.name(ref) for ref in native.get('set', ())])}"
+        return join_names(words.names(native.get("set", ())))
     if isinstance(native, str):
         return _capitalised(words.name(native))
     return ""
@@ -218,14 +227,14 @@ def _members(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str
     for role, refs in (definition.get("roles") or {}).items():
         noun, axis = _noun(role, words), _axis(role)
         if unnamed := _party_list(role, refs, words).unnamed:
-            names = sorted(map(words.name, unnamed))
+            names = words.names(sorted(unnamed, key=words.name), noun)
             yield f"The {noun.plural} not named above are {join_names(names)}"
         if left := words.left_out.get(role):
             assert axis is not None, "only a party has residual members"
             yield (
                 f"{_capitalised(residual_members_text(axis, len(left), noun))} that the published "
                 f"total also counts {'is' if len(left) == 1 else 'are'} left out: "
-                f"{join_names(sorted(words.name(ref) for ref in left))}"
+                f"{join_names(words.names(sorted(left, key=words.name), noun))}"
             )
 
 
@@ -268,7 +277,7 @@ def _property_words(slot: str, words: DatasetWords) -> str:
 def _method(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]:
     method = (definition.get("facets") or {}).get("measurement_method")
     refs = method.get("set", ()) if isinstance(method, Mapping) else [method]
-    if names := [words.name(ref) for ref in refs if ref]:
+    if names := words.names((ref for ref in refs if ref), noun=None):
         yield f"Measurement method: {join_names(names)}"
 
 
