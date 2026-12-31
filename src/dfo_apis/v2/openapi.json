@@ -2891,6 +2891,7 @@
             {
              "id": "country/KEN",
              "kind": "place",
+             "place_type": "country",
              "label": "Kenya",
              "origin": "base"
             },
@@ -2911,6 +2912,7 @@
              "node": {
               "id": "country/KEN",
               "kind": "place",
+              "place_type": "country",
               "label": "Kenya",
               "origin": "base"
              }
@@ -2926,6 +2928,7 @@
             {
              "id": "geoId/002",
              "kind": "place",
+             "place_type": "continent",
              "label": "Africa",
              "origin": "base",
              "count": 54
@@ -3067,6 +3070,7 @@
         "example": {
          "id": "country/KEN",
          "kind": "place",
+         "place_type": "country",
          "label": "Kenya",
          "origin": "base"
         }
@@ -18225,13 +18229,113 @@
      "property"
     ]
    },
+   "PlaceType": {
+    "description": "What kind of place the node is, on every node of kind place and no other. other is any other place, such as a state of a country, the world or an income group. A type the client does not know reads as other.",
+    "anyOf": [
+     {
+      "type": "string",
+      "enum": [
+       "country",
+       "continent",
+       "subregion",
+       "continental_union",
+       "other"
+      ]
+     },
+     {
+      "type": "string"
+     }
+    ]
+   },
    "NodeOrigin": {
+    "description": "The Data Commons that serves the node. A publisher served by several names the first of them, dfo before base, and each of its datasets and provenances names its own.",
     "type": "string",
     "enum": [
      "base",
      "dfo",
      "un_system"
     ]
+   },
+   "PublisherDataset": {
+    "description": "A dataset of a publisher, as its catalogue entry lists it. One with no Dataset node has its provenance's id and label.",
+    "type": "object",
+    "required": [
+     "ref",
+     "label",
+     "origin",
+     "provenances"
+    ],
+    "properties": {
+     "ref": {
+      "$ref": "#/components/schemas/NodeId"
+     },
+     "label": {
+      "type": "string"
+     },
+     "origin": {
+      "$ref": "#/components/schemas/NodeOrigin"
+     },
+     "provenances": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "ref",
+        "label",
+        "origin"
+       ],
+       "properties": {
+        "ref": {
+         "$ref": "#/components/schemas/NodeId"
+        },
+        "label": {
+         "type": "string"
+        },
+        "origin": {
+         "$ref": "#/components/schemas/NodeOrigin"
+        }
+       }
+      }
+     },
+     "description": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "licence_type": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "license_type": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "deprecated": true,
+      "description": "The same value as licence_type."
+     },
+     "update_cadence": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "years_covered": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "source_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
    },
    "Node": {
     "type": "object",
@@ -18247,6 +18351,9 @@
      },
      "kind": {
       "$ref": "#/components/schemas/NodeKind"
+     },
+     "place_type": {
+      "$ref": "#/components/schemas/PlaceType"
      },
      "label": {
       "type": "string"
@@ -18396,6 +18503,9 @@
      "kind": {
       "$ref": "#/components/schemas/NodeKind"
      },
+     "place_type": {
+      "$ref": "#/components/schemas/PlaceType"
+     },
      "label": {
       "type": "string"
      },
@@ -18427,7 +18537,7 @@
          "datasets": {
           "type": "array",
           "items": {
-           "type": "object"
+           "$ref": "#/components/schemas/PublisherDataset"
           }
          },
          "exclusions": {
@@ -18941,6 +19051,15 @@
           },
           "node": {
            "$ref": "#/components/schemas/Node"
+          },
+          "near_matches": {
+           "type": "array",
+           "description": "Nodes with a similar name. Omitted when there is none.",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "$ref": "#/components/schemas/Node"
+           }
           }
          }
         }
@@ -18980,6 +19099,9 @@
         "kind": {
          "$ref": "#/components/schemas/NodeKind"
         },
+        "place_type": {
+         "$ref": "#/components/schemas/PlaceType"
+        },
         "label": {
          "type": "string"
         },
@@ -19010,7 +19132,7 @@
           "datasets": {
            "type": "array",
            "items": {
-            "type": "object"
+            "$ref": "#/components/schemas/PublisherDataset"
            }
           },
           "exclusions": {

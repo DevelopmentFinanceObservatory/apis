@@ -1046,7 +1046,7 @@ paths:
                   value:
                     mode: batch
                     items:
-                      - { id: country/KEN, kind: place, label: Kenya, origin: base }
+                      - { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
                       - { id: unknown, status: not_held }
                 name:
                   value:
@@ -1054,13 +1054,13 @@ paths:
                     items:
                       - name: Kenya
                         status: found
-                        node: { id: country/KEN, kind: place, label: Kenya, origin: base }
+                        node: { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
                 browse:
                   value:
                     mode: browse
                     kind: place
                     items:
-                      - { id: geoId/002, kind: place, label: Africa, origin: base, count: 54 }
+                      - { id: geoId/002, kind: place, place_type: continent, label: Africa, origin: base, count: 54 }
         "302":
           description: The complete indicator table as Parquet. The signed destination expires after five minutes.
           x-cache-class: no-store
@@ -1116,7 +1116,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NodeDetail" }
-              example: { id: country/KEN, kind: place, label: Kenya, origin: base }
+              example: { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -8573,9 +8573,40 @@ components:
       type: string
       enum: [place, group, organisation, indicator, source, code, class, property]
 
+    PlaceType:
+      description: What kind of place the node is, on every node of kind place and no other. other is any other place, such as a state of a country, the world or an income group. A type the client does not know reads as other.
+      anyOf:
+        - { type: string, enum: [country, continent, subregion, continental_union, other] }
+        - { type: string }
+
     NodeOrigin:
+      description: The Data Commons that serves the node. A publisher served by several names the first of them, dfo before base, and each of its datasets and provenances names its own.
       type: string
       enum: [base, dfo, un_system]
+
+    PublisherDataset:
+      description: A dataset of a publisher, as its catalogue entry lists it. One with no Dataset node has its provenance's id and label.
+      type: object
+      required: [ref, label, origin, provenances]
+      properties:
+        ref: { $ref: "#/components/schemas/NodeId" }
+        label: { type: string }
+        origin: { $ref: "#/components/schemas/NodeOrigin" }
+        provenances:
+          type: array
+          items:
+            type: object
+            required: [ref, label, origin]
+            properties:
+              ref: { $ref: "#/components/schemas/NodeId" }
+              label: { type: string }
+              origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: [string, "null"] }
+        licence_type: { type: [string, "null"] }
+        license_type: { type: [string, "null"], deprecated: true, description: The same value as licence_type. }
+        update_cadence: { type: [string, "null"] }
+        years_covered: { type: [string, "null"] }
+        source_url: { type: [string, "null"] }
 
     Node:
       type: object
@@ -8583,6 +8614,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/NodeId" }
         kind: { $ref: "#/components/schemas/NodeKind" }
+        place_type: { $ref: "#/components/schemas/PlaceType" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
@@ -8622,6 +8654,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/NodeId" }
         kind: { $ref: "#/components/schemas/NodeKind" }
+        place_type: { $ref: "#/components/schemas/PlaceType" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
@@ -8633,7 +8666,7 @@ components:
               properties:
                 source: { type: object }
                 data_commons: { type: object }
-                datasets: { type: array, items: { type: object } }
+                datasets: { type: array, items: { $ref: "#/components/schemas/PublisherDataset" } }
                 exclusions: { type: array, items: { type: object } }
             - type: object
               required: [details, licence, scope_and_units, methodology, data_notes, usage, transformation_log, version_history, gaps, document_errors]
@@ -8803,6 +8836,12 @@ components:
                   name: { type: string }
                   status: { const: not_held }
                   node: { $ref: "#/components/schemas/Node" }
+                  near_matches:
+                    type: array
+                    description: Nodes with a similar name. Omitted when there is none.
+                    minItems: 1
+                    maxItems: 5
+                    items: { $ref: "#/components/schemas/Node" }
 
     NodePage:
       type: object
@@ -8818,6 +8857,7 @@ components:
             properties:
               id: { $ref: "#/components/schemas/NodeId" }
               kind: { $ref: "#/components/schemas/NodeKind" }
+              place_type: { $ref: "#/components/schemas/PlaceType" }
               label: { type: string }
               origin: { $ref: "#/components/schemas/NodeOrigin" }
               count: { type: integer, minimum: 0, description: The number of entries under a browse root. }
@@ -8828,7 +8868,7 @@ components:
                 properties:
                   source: { type: object }
                   data_commons: { type: object }
-                  datasets: { type: array, items: { type: object } }
+                  datasets: { type: array, items: { $ref: "#/components/schemas/PublisherDataset" } }
                   exclusions: { type: array, items: { type: object } }
         next_page_token: { type: string }
 
