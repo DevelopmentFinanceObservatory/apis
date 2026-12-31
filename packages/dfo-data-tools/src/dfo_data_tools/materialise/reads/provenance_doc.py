@@ -707,7 +707,7 @@ def _documented(
         description=card.description,
         source_url=card.source_url,
         source_data_url=documentation.source_data_url,
-        citation=documentation.citation,
+        citation=documentation.citations.get(dcid, documentation.citation),
         license_type=card.license_type,
         license_url=documentation.license_url,
         update_cadence=card.update_cadence,

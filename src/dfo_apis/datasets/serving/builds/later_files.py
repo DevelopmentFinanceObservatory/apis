@@ -67,7 +67,7 @@ import json
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, BinaryIO, Protocol, cast
 
@@ -321,8 +321,24 @@ def _sources(
             if (source.ref == entry["ref"] if "ref" in entry else source.name == entry["source"])
         ]
         for source in matched or [_stated_source(entry)]:
-            sources.setdefault(source.ref, source)
+            sources.setdefault(source.ref, _as_stated(source, entry))
     return tuple(sources.values())
+
+
+def _as_stated(source: SourceProvenance, entry: Mapping[str, str]) -> SourceProvenance:
+    """`source` with the name, publisher and attribution of the citation `entry`, where it states
+    them. An input that was built again since can record others."""
+    documentation = source.documentation
+    if attribution := entry.get("attribution"):
+        documentation = replace(documentation or SourceDocumentation(), attribution=attribution)
+    if documentation is not None and "publisher" in entry:
+        documentation = replace(documentation, publisher=entry["publisher"])
+    return replace(
+        source,
+        name=entry["source"],
+        publisher=entry.get("publisher", source.publisher),
+        documentation=documentation,
+    )
 
 
 def _stated_source(entry: Mapping[str, str]) -> SourceProvenance:

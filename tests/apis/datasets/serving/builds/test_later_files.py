@@ -172,6 +172,8 @@ def test_a_bundle_keeps_every_source_its_version_cites():
     for facts, texts in (
         (cited, {"a": "Cite A.", "b": "Cite B."}),
         ([{"source": "New name"}], {"a": "Cite A."}),
+        # The input was built again since with another text.
+        ([{"source": "Aid", "ref": "a", "attribution": "As cited."}], {"a": "As cited."}),
     ):
         sources = _sources({"citation": facts}, recorded)
         assert {each.ref: each.documentation.attribution for each in sources} == texts
