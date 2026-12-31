@@ -396,6 +396,28 @@ def test_one_part_reads_the_message_and_takes_every_carried_entry():
     assert [e.option_id for e in intake.entries] == [_NET, _INCLUSIVE]
 
 
+@pytest.mark.parametrize(
+    ("message", "part_text", "carried", "entries", "total"),
+    [
+        ("APD nette au Kenya", "net ODA", [], [_NET], False),
+        ("Gesamte Netto-ODA für Kenia", "total net ODA", [], [_NET], True),
+        ("AOD bilateral neta a Kenia", "net bilateral ODA", [], [_BILATERAL, _NET], False),
+        # An axis the message speaks of is the message's, one naming two options included.
+        ("net or gross ODA to Kenya", "net ODA", [], [], False),
+        ("aid from multilateral donors", "multilateral ODA", [], [], False),
+        # The choice the conversation made stands over the reader's words.
+        ("et au Ghana ?", "ODA plus imputed multilateral", [_CARRIED], [_INCLUSIVE], False),
+    ],
+)
+def test_what_the_message_does_not_mention_is_read_from_the_part(
+    message, part_text, carried, entries, total
+):
+    (intake,) = part_scope_intakes(message=message, part_texts=[part_text], carried=carried)
+
+    assert sorted(e.option_id for e in intake.entries) == sorted(entries)
+    assert intake.total is total
+
+
 def test_one_part_without_a_message_reads_its_own_text():
     (intake,) = part_scope_intakes(message=None, part_texts=["total gross health ODA"])
 
