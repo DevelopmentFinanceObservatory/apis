@@ -36,7 +36,7 @@ from tests.apis.v2.answer import test_question_privacy as privacy
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
 from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.test_components_routes import Store
-from tests.fixtures import FakeGraph, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = [
     pytest.mark.live,
@@ -69,8 +69,26 @@ def rig(store, tmp_path):
 
 
 @pytest.fixture
+def component_store() -> object:
+    return Store()
+
+
+@pytest.fixture
+def model() -> FakeLLM:
+    return QuestionLLM()
+
+
+@pytest.fixture
 def client(
-    composed, rig, issuer, serve_catalogue, monkeypatch, request, _shared_resolvekit_pack
+    composed,
+    rig,
+    issuer,
+    component_store,
+    model,
+    serve_catalogue,
+    monkeypatch,
+    request,
+    _shared_resolvekit_pack,
 ) -> Iterator[TestClient]:
     """The composed service with its key issuer, models, graph and storage replaced. Its callers,
     limits, counts and logs are its own."""
@@ -87,7 +105,7 @@ def client(
             **kwargs,
             graph=reader,
             resolver=make_resolver(reader),
-            llm=QuestionLLM(),
+            llm=model,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             conversion_catalogue=ConversionCatalogueService(),
             materialise_graph=member_walk_reader(reader),
@@ -126,7 +144,7 @@ def client(
     monkeypatch.setattr(datasets, "open_deps", open_deps)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     monkeypatch.setattr(
-        mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=Store())
+        mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=component_store)
     )
     monkeypatch.setattr(mount, "api_key_verifier", lambda: ApiKeyVerifier((SECRET,), issuer))
     monkeypatch.setattr(spend, "shared_pool", lambda: rig.store.connections)
