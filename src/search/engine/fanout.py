@@ -41,7 +41,7 @@ from dfo_apis.search.runtime.budgets.deadline import (
     gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import (
@@ -413,12 +413,19 @@ async def _stream_one_variable(
         attempt = HeldEvents(emit)
         region = await _run(own, part, attempt.emit)
         # Another refusal is none that other years would lift.
-        if region.status != "no_data" or region.no_data_reason not in NO_DATA_REASONS:
+        reasons = NO_DATA_REASONS | {"rate_coverage_gap"}
+        if region.status != "no_data" or region.no_data_reason not in reasons:
             await attempt.release()
             return part, region
         await cancel_trailing_tasks([region])
         forecast = with_forecast(part)
-        return forecast, await _run(own, forecast, emit)
+        answer = await _run(own, forecast, emit)
+        # A read lost in the first attempt may have been of the projection.
+        return forecast, dataclasses.replace(
+            answer,
+            degraded=answer.degraded or region.degraded,
+            llm_usage=sum_usage(region.llm_usage, answer.llm_usage),
+        )
 
     try:
         if sem is not None:

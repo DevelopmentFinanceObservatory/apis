@@ -258,8 +258,6 @@ _AT_2015 = {"prices": "constant", "base_year": 2015}
         ("in 2022 inflation adjusted", _2022_AS_BASE, None, ("constant", None, "2022")),
         ("in 2022 constant dollars", _2022_AS_BASE, None, ("constant", 2022, None)),
         ("in 2022 constant prices", _2022_AS_BASE, None, ("constant", 2022, None)),
-        # A base year that the question does not write.
-        ("below $6.85 a day", {**_AT_2015, "currency": "USD"}, None, (None, None, None)),
         ("2022 (2015 constant US$)", _AT_2015, None, ("constant", 2015, "2022")),
         # Two years that a reader wrote for each other, or of which it lost one.
         ("in 2022 at 2015 prices", _2022_AS_BASE, 2015, ("constant", 2015, "2022")),
@@ -323,6 +321,76 @@ def test_a_reading_with_its_years_apart_stays(query, unit, starts) -> None:
     [found] = _parts(query, _gdp("Kenya", unit) | {"dates": dates})
     read = found.unit.model_dump(exclude_none=True) if found.unit is not None else None
     assert (read, [date.start for date in found.dates or ()]) == (unit, starts)
+
+
+@pytest.mark.parametrize(
+    ("query", "unit", "span"),
+    [
+        ("GDP of Kenya since 2010 in US dollars", _USD_2015 | {"base_year": 2010}, (2010, None)),
+        ("GDP of Kenya since 2010 in 2015 dollars", _USD_2015, (2010, None)),
+        (
+            "GDP of Kenya in 2021 and 2022 in US dollars",
+            _USD_2015 | {"base_year": 2022},
+            (2022, 2022),
+        ),
+        ("PIB du Kenya entre 2010 en dollars constants de 2015", _USD_2015, None),
+    ],
+)
+def test_a_year_that_bounds_the_data_is_no_single_year(query, unit, span) -> None:
+    [found] = _parts(query, _gdp("Kenya", unit))
+    read = [
+        (date.start, date.end or (date.start if date.kind == "point" else None))
+        for date in found.dates or ()
+    ]
+    assert read == ([span] if span else [])
+
+
+def test_the_years_of_a_range_are_no_base_years() -> None:
+    for query in (
+        "aid to Kenya in 2010-2020 in constant prices",
+        "PIB de Kenia a precios constantes de 2010 a 2020",
+    ):
+        dates = [{"kind": "range", "start": "2010", "end": "2020"}]
+        [found] = _parts(query, _gdp("Kenya", _CONSTANT) | {"dates": dates})
+        assert found.unit == ParsedUnit(prices="constant"), query
+        assert [(date.start, date.end) for date in found.dates or ()] == [(2010, 2020)], query
+
+
+def test_the_current_of_a_measure_leaves_constant_prices() -> None:
+    query = "current health spending of Kenya in 2022 in constant US dollars"
+    [found] = _parts(query, _gdp("Kenya", _2022_AS_BASE) | {"measure": "current health spending"})
+    assert found.unit == ParsedUnit(currency="USD", prices="constant")
+
+
+def test_the_year_of_a_measure_of_prices_is_its_own() -> None:
+    for words in ("maize prices of 2022", "2022 prices of maize"):
+        part = _gdp("Kenya", {"currency": "USD", "prices": "constant"}) | {
+            "measure": "maize prices",
+            "dates": [{"kind": "point", "start": "2022", "end": "2022"}],
+        }
+        [found] = _parts(f"{words} in constant dollars in Kenya", part)
+        assert found.unit == ParsedUnit(currency="USD", prices="constant"), words
+        assert [date.start for date in found.dates or ()] == [2022], words
+
+
+def test_each_part_keeps_to_the_base_year_of_its_own_prices() -> None:
+    aid, gdp = _parts(
+        "Compare aid to Kenya in 2015 prices and GDP in constant prices",
+        _gdp("Kenya", _AT_2015) | {"measure": "aid"},
+        _gdp("Kenya", _CONSTANT),
+    )
+    assert (aid.unit, gdp.unit) == (
+        ParsedUnit(prices="constant", base_year=2015),
+        ParsedUnit(prices="constant"),
+    )
+
+
+def test_the_base_year_of_a_shared_currency_word_is_no_date() -> None:
+    dates = [{"kind": "point", "start": str(year), "end": str(year)} for year in (2020, 2015)]
+    [found] = _parts(
+        "GDP of Kenya in 2020 in constant 2015 dinars", _gdp("Kenya", _AT_2015) | {"dates": dates}
+    )
+    assert [date.start for date in found.dates or ()] == [2020]
 
 
 def test_constant_local_currency_keeps_both() -> None:
