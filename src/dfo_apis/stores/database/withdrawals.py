@@ -112,6 +112,22 @@ def withdrawal_of_rows(
     return found[0] if row is not None and row["known"] else None
 
 
+def block_of_rows(tx: Transaction, rows_sha256: str, *, read_at: datetime | None) -> str | None:
+    """The version taken down that refuses a build with the digest `rows_sha256` to every dataset,
+    or `None`: one that `has_figures`, has the digest, and whose block refuses a build that began
+    reading at `read_at` (`dataset_blocks.refusing_block`). A definition that leaves a facet
+    unstated reads the same rows as the one that states it, and no id or name links the two."""
+    row = tx.fetch_one(
+        "SELECT v.id FROM datasets.v2_version v JOIN datasets.dataset_block b ON b.version_id = v.id "
+        "WHERE v.facts ->> 'rows_sha256' = %s "
+        f"AND {has_figures("(v.facts -> 'coverage')", "(v.manifest -> 'trace')")} "
+        "AND (b.lifted_at IS NULL OR b.lifted_at >= %s::timestamptz) "
+        "ORDER BY b.set_at DESC, v.id LIMIT 1",
+        (rows_sha256, read_at),
+    )
+    return None if row is None else cast(str, row["id"])
+
+
 def purged_within(tx: Transaction, within: timedelta) -> list[str]:
     """The versions whose purge listing began less than `within` ago on the database clock, by
     `cv_`."""

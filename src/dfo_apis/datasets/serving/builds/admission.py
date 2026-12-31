@@ -15,6 +15,7 @@ from datetime import datetime
 from dfo_apis.datasets.identities.dataset_ids import build_block
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 
@@ -40,12 +41,14 @@ def build_refusal(
     build: takedown_causes.Build | None = None,
     sources: Collection[str] | None = None,
     by_content: bool = True,
+    rows_sha256: str | None = None,
 ) -> BuildRefusal | None:
     """Why no build of `dataset_id` may give a version, or `None` where one may. In this order:
 
     1. A block on the dataset (`dataset_ids.build_block`). It answers `version_withdrawn` for a
        replaced version too, since a client reads `version_replaced` from a build as a period the
-       source dropped.
+       source dropped. Then the block of a version with the same rows, the digest
+       `rows_sha256`, under any dataset (`withdrawals.block_of_rows`).
     2. The withdrawal of `version_id`, unless `build` may end it (`takedown_causes.may_end`).
     3. The withdrawal of the first of `inputs` by id, then of an id of `uncut`, those the rows had
        before a cut, that no lift named (`takedown_causes.uncut_withdrawal`).
@@ -63,8 +66,11 @@ def build_refusal(
         if by_content
         else dataset_blocks.refusing_block(tx, dataset_id, read_at=read_at)
     )
-    if block is not None:
-        return BuildRefusal(_withdrawn_problem(block.version_id), own)
+    blocked = None if block is None else block.version_id
+    if blocked is None and rows_sha256 is not None:
+        blocked = block_of_rows(tx, rows_sha256, read_at=read_at)
+    if blocked is not None:
+        return BuildRefusal(_withdrawn_problem(blocked), own)
     if own is not None and not (
         build is not None and takedown_causes.may_end(tx, own.version_id, build)
     ):

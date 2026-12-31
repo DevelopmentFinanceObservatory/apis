@@ -114,12 +114,16 @@ def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = Non
     )
 
 
-def lock_components(tx: Transaction, component_ids: Sequence[str]) -> dict[str, Row]:
-    """Lock component rows in the order used by a batch edit."""
+def lock_components(
+    tx: Transaction, component_ids: Sequence[str], *, withdraws: bool = False
+) -> dict[str, Row]:
+    """Lock component rows in the order used by a batch edit. A batch that `withdraws` also waits
+    for each write that puts one of them on a page, which its foreign key locks."""
     if not component_ids:
         return {}
     rows = tx.fetch_all(
-        "SELECT * FROM presentation.v2_component WHERE id = ANY(%s) ORDER BY id FOR NO KEY UPDATE",
+        "SELECT * FROM presentation.v2_component WHERE id = ANY(%s) ORDER BY id "
+        f"FOR {'' if withdraws else 'NO KEY '}UPDATE",
         (list(component_ids),),
     )
     return {cast(str, row["id"]): row for row in rows}
@@ -131,8 +135,14 @@ def lock_legacy(tx: Transaction, old_ids: Sequence[str]) -> None:
         tx.execute("SELECT presentation.lock_component_legacy(%s)", (old_id,))
 
 
-def guard_legacy_write(tx: Transaction, old_id: str) -> None:
-    """Refuse a legacy mutation after the component or share's authority moved."""
+_AUTHORS = "(m.authority = 'v1' OR c.owner_kind IS NULL)"
+"""The mapped components that the author of a v1 share takes down with it."""
+
+
+def guard_legacy_write(tx: Transaction, old_id: str, *, deletes: bool = False) -> None:
+    """Refuse a legacy mutation after the component or share's authority moved. A write that
+    `deletes` goes on where no v2 owner could delete it (`_AUTHORS`): a curator's edit moves the
+    authority of a page without an owner too."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
         is None
@@ -140,9 +150,12 @@ def guard_legacy_write(tx: Transaction, old_id: str) -> None:
         return
     lock_legacy(tx, [old_id])
     moved = tx.fetch_one(
-        "SELECT comp_id FROM presentation.v2_component_map "
-        "WHERE authority = 'v2' AND (old_id = %s OR (kind = 'slot' AND starts_with(old_id, %s))) "
-        "ORDER BY (old_id = %s) DESC, old_id LIMIT 1",
+        "SELECT m.comp_id FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.authority = 'v2' "
+        "AND (m.old_id = %s OR (m.kind = 'slot' AND starts_with(m.old_id, %s))) "
+        f"{f'AND NOT {_AUTHORS} ' if deletes else ''}"
+        "ORDER BY (m.old_id = %s) DESC, m.old_id LIMIT 1",
         (old_id, old_id + ":", old_id),
     )
     if moved is not None:
@@ -273,20 +286,21 @@ def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
     page = tx.fetch_one(
         "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
         "JOIN presentation.v2_component c ON c.id = m.comp_id "
-        "WHERE m.old_id = %s AND m.kind = 'share' AND m.authority = 'v1' "
+        f"WHERE m.old_id = %s AND m.kind = 'share' AND {_AUTHORS} "
         "AND c.withdrawn_at IS NULL FOR NO KEY UPDATE OF c",
         (share_id,),
     )
-    if page is None:
-        # The mapper can commit live slots before their page is first visible.
-        _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_deleted", by="v1")
-        return
-    record_withdrawal(
-        tx,
-        component_id=cast(str, page["id"]),
-        state_seq=cast(int, page["state_seq"]) + 1,
-        cause="legacy_share_deleted",
-        by="v1",
+    # The mapper can commit live slots before their page is first visible.
+    if page is not None:
+        record_withdrawal(
+            tx,
+            component_id=cast(str, page["id"]),
+            state_seq=cast(int, page["state_seq"]) + 1,
+            cause="legacy_share_deleted",
+            by="v1",
+        )
+    _record_legacy_slot_withdrawals(
+        tx, share_id, cause="legacy_share_deleted", by="v1", which=_AUTHORS
     )
 
 
@@ -311,11 +325,13 @@ def record_legacy_snapshot_slots(tx: Transaction, share_id: str) -> None:
         _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_snapshotted", by="v1")
 
 
-def _record_legacy_slot_withdrawals(tx: Transaction, share_id: str, *, cause: str, by: str) -> None:
+def _record_legacy_slot_withdrawals(
+    tx: Transaction, share_id: str, *, cause: str, by: str, which: str = "m.authority = 'v1'"
+) -> None:
     slots = tx.fetch_all(
         "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
         "JOIN presentation.v2_component c ON c.id = m.comp_id "
-        "WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s) "
+        f"WHERE m.kind = 'slot' AND {which} AND starts_with(m.old_id, %s) "
         "AND c.withdrawn_at IS NULL ORDER BY c.id FOR NO KEY UPDATE OF c",
         (share_id + ":",),
     )

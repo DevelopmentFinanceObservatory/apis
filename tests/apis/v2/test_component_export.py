@@ -9,10 +9,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from dfo_apis.v2.component_export import (
     _font,
+    _Point,
     _roles,
     _segments,
     _series,
     _short_labels,
+    _step,
     _table,
     component_csv,
     component_png,
@@ -44,11 +46,17 @@ def test_a_line_breaks_at_an_absent_period_and_keeps_distinct_series():
     ]
     series = _series(rows, selected="recipient")
     assert list(series) == ["Kenya", "Uganda"]
-    assert [[point.label for point in line] for line in _segments(series["Kenya"])] == [
+    assert [[point.label for point in line] for line in _segments(series["Kenya"], step=1)] == [
         ["2020", "2021"],
         ["2023"],
         ["2025"],
     ]
+    apart = [
+        [_Point(label=str(year), tick=year, value=1.0) for year in years]
+        for years in ((2018, 2019), (2018, 2023), (2013, 2018, 2023))
+    ]
+    lines = [_segments(points, step=_step(points, chart=apart)) for points in apart]
+    assert [len(line) for line in lines] == [1, 2, 1]
     image = component_png({"kind": "line", "payload": {"rows": rows}})
     different = component_png({"kind": "line", "payload": {"rows": rows[:-1]}})
     assert image != different
@@ -111,7 +119,10 @@ def test_line_segments_follow_coarser_grain_and_keep_interval_endpoints():
         for period, value in (("2023-03", 12), ("2023-06", 15), ("2023-09", 17), ("2024-03", 20))
     ]
     (points,) = _series(rows, selected=None).values()
-    assert [[point.label for point in line] for line in _segments(points)] == [
+    assert [
+        [point.label for point in line]
+        for line in _segments(points, step=_step(points, chart=[points]))
+    ] == [
         ["2023-03", "2023-06", "2023-09"],
         ["2024-03"],
     ]

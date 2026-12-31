@@ -1131,6 +1131,47 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_the_author_of_an_ownerless_share_deletes_it_after_a_curator_listed_it(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "anonShrA", owner=None, mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "anonShrA")
+    assert page
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all("SELECT id, kind, state_seq FROM presentation.v2_component")
+    for row in rows:
+        write_component(
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            edit=Edit(
+                actor_key="user:curator",
+                dedup_key=f"list-{row['id']}",
+                component_id=row["id"],
+                base_seq=row["state_seq"],
+                editing_state={"kind": row["kind"], "published": True},
+                listed=True,
+            ),
+        )
+
+    LiveShareStore(store=presentation).delete_share(share_id="anonShrA")
+
+    with presentation.transaction() as tx:
+        left = tx.fetch_all(
+            "SELECT m.old_id FROM presentation.v2_component c "
+            "LEFT JOIN presentation.v2_component_map m ON m.comp_id = c.id "
+            "WHERE c.withdrawn_at IS NULL"
+        )
+    assert len(rows) == 3
+    # The card is a component of its own, not the share's.
+    assert [row["old_id"] for row in left] == [_CARD]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
 def test_legacy_store_deletion_updates_the_map_and_releases_the_page(
     presentation, store, copies, mode
