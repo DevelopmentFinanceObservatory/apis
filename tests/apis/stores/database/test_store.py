@@ -54,7 +54,6 @@ def test_a_store_states_the_bounds_it_was_configured_with():
     store = LiveDatasetStore(connections=source, borrow_timeout=5.0)
 
     assert store.bounds == TransactionBounds(borrow=5.0, connect=7.0)
-    assert store.bounds.stall.total_seconds() == 19.0
 
 
 def test_commit_once_on_clean_exit():

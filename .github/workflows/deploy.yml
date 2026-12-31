@@ -978,9 +978,10 @@ jobs:
       # which skips that route. A candidate without its tagged URL is an
       # error, since no other URL reaches it. The probe reads `GET /v2`, which
       # must answer 200 in every environment, and the `/readyz/v2/` routes when
-      # Search and Graph also mount. A revision with DFO_V2_MOUNT_SERVICE off is
-      # an error. A rollback to an image that serves `/api` probes that image's
-      # own routes. See .github/scripts/deploy_warm.sh.
+      # Search and Graph also mount. A rollback to an image with the setting
+      # DFO_V2_MOUNT_SERVICE reads it from the revision, and one that serves
+      # `/api` probes that image's own routes. See
+      # .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm
         if: steps.decide.outputs.deploy == 'true'

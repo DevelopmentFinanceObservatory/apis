@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
@@ -40,25 +39,20 @@ _HEADERS = {
 }
 
 
-def _mounted_app(monkeypatch, *, admission: str):
+def _mounted_app(monkeypatch):
     for flag in (
         "DFO_WORKER_SURFACE",
         "DFO_WARM_BEFORE_READY",
-        "DFO_V2_MOUNT_SERVICE",
-        "DFO_V2_MOUNT_JOBS",
-        "DFO_V2_MOUNT_SEARCH",
-        "DFO_V2_MOUNT_GRAPH",
-        "DFO_V2_MOUNT_COMPONENTS",
+        "DFO_GRAPH_SURFACE",
+        "DFO_PRESENTATION_SURFACE",
         "DATASETS_SERVICE_TOKEN_AUDIENCE",
     ):
         monkeypatch.delenv(flag, raising=False)
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_DATASETS", "true")
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "test-caller-proof")
     monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "test-caller-digest")
     monkeypatch.setenv("DFO_TRUSTED_PROXY_HOPS", "1")
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-    monkeypatch.setenv("DFO_ADMISSION", admission)
     surface = Surface(
         name="test",
         prefix="/api/test",
@@ -68,6 +62,8 @@ def _mounted_app(monkeypatch, *, admission: str):
         classify=lambda exc: None,
     )
     monkeypatch.setattr(entrypoint, "deployed_surfaces", lambda **_: [surface])
+    # The search group's startup needs the Search surface, which the line above leaves out.
+    monkeypatch.setattr(entrypoint, "v2_route_groups", lambda: ("datasets",))
 
     parquet = BytesIO()
     pq.write_table(
@@ -172,9 +168,8 @@ def _mounted_app(monkeypatch, *, admission: str):
     return entrypoint.create_app(), reads, fail_file
 
 
-@pytest.mark.parametrize("admission", ("modules", "classes"))
-def test_public_delivery_counts_and_caller(monkeypatch, caplog, admission):
-    app, reads, fail_file = _mounted_app(monkeypatch, admission=admission)
+def test_public_delivery_counts_and_caller(monkeypatch, caplog):
+    app, reads, fail_file = _mounted_app(monkeypatch)
     caplog.set_level("INFO", logger=logger.name)
     definition = f"/v2/datasets/{_DATASET}"
     version = f"{definition}/versions/{_CV}"

@@ -729,7 +729,6 @@ jobs:
             -v "$(pwd)/tests/fixtures/origin_catalogue:/origin-catalogue/${format_root}:ro" \
             -p 8080:8080 \
             -e DFO_GRAPH_SURFACE=1 \
-            -e DFO_V2_MOUNT_GRAPH=1 \
             -e GRAPH_DCP_BASE_URL=http://dcp.invalid \
             -e GEMINI_API_KEY=ci-not-a-real-key \
             -e SEARCH_BINDER=gemini \

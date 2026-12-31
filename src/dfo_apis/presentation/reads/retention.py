@@ -10,8 +10,7 @@ stopped loading. A collapse or cut version states its frame's retention and neve
 version's, since a card loads only its frame.
 
 A frame v1 does not record, read through a live snapshot reader, states its
-`datasets.v2_version` row's retention (`frame_record.resolve_frame`, whatever `DFO_V2_KEEPING`
-says): a withdrawn version has none, a version with no `expires_at`, kept under a live `hold` row
+`datasets.v2_version` row's retention (`frame_record.resolve_frame`): a withdrawn version has none, a version with no `expires_at`, kept under a live `hold` row
 or cited, states `pinned`, and any other states `held_until` its `expires_at`.
 
 Retention is advisory on a read, a create, a render and a share history: a reply states `None`
@@ -60,7 +59,7 @@ def frame_retention(
     Raises:
         RetentionUnreadable: The version has no record, is revoked or withdrawn, or links no
             stored frame.
-        V2RecordUnreadable: The keyed v2 read after a v1 miss failed while a v2 setting is on.
+        V2RecordUnreadable: The keyed v2 read after a v1 miss failed.
     """
     if snapshot_reader is None:
         return None

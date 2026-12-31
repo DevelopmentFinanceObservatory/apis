@@ -52,4 +52,4 @@ The Creditor Reporting System (CRS) is the OECD Development Assistance Committee
 ### Full documentation
 
 - https://site.example/data/sources/provenance/OECDCreditorReportingSystem
-- https://site.example/api/graph/documentation/provenance/OECDCreditorReportingSystem
+- https://site.example/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem

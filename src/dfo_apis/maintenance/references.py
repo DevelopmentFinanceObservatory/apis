@@ -264,7 +264,6 @@ def stored_disposition(
             datasets,
             version_id=content_version,
             dataset_ids=(spec_id,),
-            strict=True,
         )
     except SnapshotNotFound:
         if not derived:

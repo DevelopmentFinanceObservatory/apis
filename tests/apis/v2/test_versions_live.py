@@ -27,6 +27,7 @@ from dfo_frame_grammar import frame_sha256
 from fastapi.testclient import TestClient
 
 from dfo_apis.contract import code_rules
+from dfo_apis.datasets.admission.classes import ClassAdmission, WorkClass, current_classes
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
@@ -85,7 +86,7 @@ from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
-from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -118,6 +119,7 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.token_support import ADDRESS, install_signer
+from tests.class_admission import class_admission, every_seat_taken
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -188,6 +190,16 @@ class _Rig:
     deps: DefinitionDeps
     dataset: str
 
+    @property
+    def admission(self) -> ClassAdmission:
+        """The app's class admission while its lifespan runs, else the one the test binds."""
+        return self.client.app.state.class_admission or current_classes()  # type: ignore[attr-defined]
+
+    @property
+    def builds_running(self) -> int:
+        """The build seats taken: one for each inline build that has not ended."""
+        return self.admission.busy(WorkClass.build)
+
     def post(self, query: str = "", headers: dict[str, str] | None = None, body: str = "{}"):
         return self.client.post(
             f"/v2/datasets/{self.dataset}/versions{query}",
@@ -222,20 +234,14 @@ class _Rig:
 _INLINE_BUILD_JOIN_SECONDS = 10.0
 
 
-def inline_builds_left(timeout: float = _INLINE_BUILD_JOIN_SECONDS) -> list[str]:
-    """Join the inline build threads route 8 started (`builds._start_inline`, named
-    `build-<job id>`) for up to `timeout` seconds in all, and return the names of those
-    still running, so a test that leaves one is named at its own teardown, before the thread
-    reads the database of the next test."""
+def inline_builds_left(timeout: float = _INLINE_BUILD_JOIN_SECONDS) -> int:
+    """Wait up to `timeout` seconds for the inline builds route 8 started to give back their
+    seats, and return how many still run, so a test that leaves one is named at its own
+    teardown, before the build reads the database of the next test."""
     deadline = time.monotonic() + timeout
-    for thread in threading.enumerate():
-        if thread.name.startswith("build-"):
-            thread.join(max(0.0, deadline - time.monotonic()))
-    return [
-        thread.name
-        for thread in threading.enumerate()
-        if thread.name.startswith("build-") and thread.is_alive()
-    ]
+    while (running := current_classes().busy(WorkClass.build)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return running
 
 
 @pytest.fixture
@@ -254,7 +260,6 @@ def _rig(
     tmp_path: Path,
     *,
     sync_budget_rows: int = 100_000,
-    slots: int = 4,
     dataset: str | None = None,
     graph: OriginGraphClient | None = None,
     deps: DefinitionDeps | None = None,
@@ -294,7 +299,6 @@ def _rig(
         principals=Principals(
             header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
         ),
-        slots=InlineSlots(slots),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
         buckets=MinuteBuckets(clock=lambda: 1_000 * 10**9),
     )
@@ -342,9 +346,6 @@ def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
     )
     rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
-    request.addfinalizer(identity_runtime.opens_new_definitions.cache_clear)
 
 
 def _promotable() -> tuple[str, dict]:
@@ -418,7 +419,7 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert facts["files"]["csv"]["href"] == (
         f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=csv"
     )
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0
 
     stored = rig.post()
 
@@ -546,13 +547,12 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     )
 
 
-def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
+def test_a_version_is_built_in_the_bounded_worker_and_gets_a_class_page(
     store, tmp_path, monkeypatch
 ):
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
     observed = []
     original = builds.run_build_job
@@ -562,12 +562,12 @@ def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
         return original(**kwargs)
 
     monkeypatch.setattr(builds, "run_build_job", record_build)
-    rig = _rig(store, tmp_path, slots=0)
+    rig = _rig(store, tmp_path)
     with rig.client as client:
         ready = rig.post()
         assert ready.status_code == 201, ready.text
         assert observed and observed[0].startswith("class-build")
-        assert rig.runtime.slots.busy == 0
+        assert rig.builds_running == 0
         href = ready.json()["files"]["csv"]["href"]
         assert client.get(href).status_code == 302
         class_admission = client.app.state.class_admission
@@ -601,9 +601,9 @@ def test_a_stalled_read_in_an_inline_build_ends_at_the_wait_deadline_and_is_hand
     started = time.monotonic()
     try:
         accepted = rig.post(headers={"Prefer": "wait=1"})
-        # The stopped thread frees its slot once its read ends, at most
+        # The stopped build frees its seat once its read ends, at most
         # `builds.INLINE_STOP_SECONDS` past the wait.
-        while rig.runtime.slots.busy and time.monotonic() - started < 15:
+        while rig.builds_running and time.monotonic() - started < 15:
             time.sleep(0.01)
         elapsed = time.monotonic() - started
         job = rig.client.get(accepted.headers["location"]).json()
@@ -615,7 +615,7 @@ def test_a_stalled_read_in_an_inline_build_ends_at_the_wait_deadline_and_is_hand
     assert job["status"] == "queued"
     # The SDMX client's own timeout is 30 s; the wait deadline ends the read well before it.
     assert elapsed < 15
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
@@ -990,15 +990,11 @@ def test_a_dataset_whose_one_version_is_withdrawn_builds_no_figures_in_a_wrong_u
     assert _sql("SELECT id FROM datasets.v2_version") == [(stored,)]
 
 
-def test_a_stored_version_2_row_is_built_with_identity_version_2_off(
-    store, tmp_path, v2_identity, monkeypatch
-):
+def test_a_stored_version_2_row_is_built(store, tmp_path, v2_identity):
     rig = _rig(store, tmp_path)
     v2_identity()
     dataset_id, definition = _promotable()
     _store_definition(store, dataset_id, definition)
-    monkeypatch.delenv("DFO_V2_IDENTITY")
-    identity_runtime.opens_new_definitions.cache_clear()
 
     response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
@@ -1227,10 +1223,9 @@ def test_a_job_whose_definition_the_build_cannot_read_fails_with_its_422_and_a_l
 
 def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
-    rig.runtime.waits.instance_limit = 0
-
-    accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=20"})
-    read = rig.client.get(accepted.headers["location"], headers={"Prefer": "wait=20"})
+    with every_seat_taken(current_classes(), WorkClass.wait):
+        accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=20"})
+        read = rig.client.get(accepted.headers["location"], headers={"Prefer": "wait=20"})
 
     assert accepted.status_code == 202, accepted.text
     assert read.json()["status"] == "queued"
@@ -1455,7 +1450,7 @@ def test_a_caller_at_the_daily_build_limit_reads_and_joins_and_starts_nothing(st
     assert refused.headers["retry-after"] == refused.headers["x-ratelimit-reset"]
     started = "SELECT count(*) FROM datasets.operation WHERE dataset = %s"
     assert _sql(started, unbuilt.dataset) == [(0,)]
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0
 
     queued = unbuilt.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
     # A slot is free, so this request would build inline were there no job to join.
@@ -1477,21 +1472,30 @@ def test_a_request_that_joins_a_job_inserted_since_its_look_gives_its_build_back
 def test_an_anonymous_build_meets_the_kept_slot_and_queues_and_a_signed_in_one_takes_it(
     store, tmp_path
 ):
-    rig = _rig(store, tmp_path, slots=2)
-    assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
+    rig = _rig(store, tmp_path)
+    with class_admission(build_seats=2) as admission:
+        assert admission.take(WorkClass.build, Tier.SIGNED_IN)
 
-    anonymous = rig.post(headers={"Prefer": "wait=1"})
+        anonymous = rig.post(headers={"Prefer": "wait=1"})
 
-    assert (anonymous.status_code, anonymous.json()["status"]) == (202, "queued"), anonymous.text
-    assert rig.tasks.queues == ["background"]
-    other = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
-    assert other.post(headers=_FIRST_PARTY).status_code == 201
+        assert (anonymous.status_code, anonymous.json()["status"]) == (202, "queued"), (
+            anonymous.text
+        )
+        assert rig.tasks.queues == ["background"]
+        other = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
+        assert other.post(headers=_FIRST_PARTY).status_code == 201
+
+
+@pytest.fixture
+def one_build_seat() -> Iterator[None]:
+    with class_admission(build_seats=1):
+        yield
 
 
 def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
-    store, tmp_path, monkeypatch
+    store, tmp_path, monkeypatch, one_build_seat
 ):
-    rig = _rig(store, tmp_path, slots=1)
+    rig = _rig(store, tmp_path)
     started, joined, release = threading.Event(), threading.Event(), threading.Event()
     build_and_publish = v2_jobs.build_and_publish
     join_live = LiveJobStore.join_live
@@ -1668,11 +1672,10 @@ def test_guests_at_their_share_of_the_backlog_leave_a_place_for_a_repair(
 def test_an_anonymous_join_with_every_slot_busy_moves_a_queued_background_build_forward(
     store, tmp_path
 ):
-    rig = _rig(store, tmp_path, slots=2)
-    assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
+    rig = _rig(store, tmp_path)
     background = rig.post(body=_BACKGROUND, headers=_SIGNED_IN)
-
-    joined = rig.post(headers={"Prefer": "wait=0"})
+    with every_seat_taken(current_classes(), WorkClass.build):
+        joined = rig.post(headers={"Prefer": "wait=0"})
 
     assert joined.status_code == 202, joined.text
     assert (joined.json()["id"], joined.json()["status"]) == (background.json()["id"], "queued")
@@ -3487,14 +3490,15 @@ def test_route_9_leaves_a_withdrawn_or_replaced_version_out(store, tmp_path, rep
     assert (since.status_code, since.json()["items"]) == (200, [])
 
 
-def test_route_11_answers_capacity_exhausted_past_the_instance_page_reads(store, tmp_path):
+def test_route_11_answers_capacity_exhausted_past_the_instance_page_reads(
+    store, tmp_path, monkeypatch
+):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     url = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json"
-    reads = rig.runtime.page_reads
+    monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
 
-    with ExitStack() as held:
-        assert all(held.enter_context(reads.holding()) for _ in range(reads.limit))
+    with every_seat_taken(current_classes(), WorkClass.page):
         refused = rig.client.get(url)
 
     assert refused.status_code == 503

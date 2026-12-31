@@ -1,5 +1,4 @@
-"""Tests the byte ledger (`dfo_apis.datasets.admission.ledger`) and the work seats by caller class
-(`dfo_apis.datasets.admission.class_executor.ClassSeats`): the caps every grant keeps, arrival order, the
+"""Tests the byte ledger (`dfo_apis.datasets.admission.ledger`): the caps every grant keeps, arrival order, the
 refused ask above a class cap, the slot refused inside a held reservation, and a default-sized
 service that keeps a Studio build free while outside mints fill their share.
 """
@@ -20,7 +19,6 @@ import pytest
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
 )
-from dfo_apis.datasets.admission.class_executor import ClassSeats
 from dfo_apis.datasets.admission.ledger import (
     LEDGER_RELEASED_TWICE,
     LEDGER_RETURN_FAILED,
@@ -1060,27 +1058,27 @@ def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
     [
         ("conversation:" + "ab" * 16, "vouched", DeliverySurface.studio, _STUDIO),
         ("ip:203.0.113.7", "vouched", DeliverySurface.studio, _OUTSIDE),
-        ("user:" + "cd" * 16, "vouched", DeliverySurface.studio, _OUTSIDE),
+        ("user:" + "cd" * 16, "vouched", DeliverySurface.unknown, _STUDIO),
         ("conversation:" + "ab" * 16, "address", DeliverySurface.direct, _OUTSIDE),
         (None, "none", DeliverySurface.unknown, _OUTSIDE),
     ],
     ids=[
         "vouched-conversation",
         "vouched-ip-naming-studio",
-        "vouched-user-naming-studio",
+        "vouched-account",
         "unvouched",
         "unresolved",
     ],
 )
-def test_only_a_vouched_conversation_caller_is_charged_as_studio(
+def test_only_a_vouched_conversation_or_account_is_charged_as_studio(
     caller: str | None,
     source: CallerSource,
     surface: DeliverySurface,
     expected: CallerClass,
 ) -> None:
-    """The Studio class may hold the whole budget and every work seat, so it goes to a vouched
-    `conversation:` caller alone. A vouched address or account that names the Studio surface in
-    `x-dfo-surface` is charged as outside."""
+    """The Studio class may hold the whole budget, so it goes to a vouched `conversation:`
+    caller and to a vouched account, whose tier is signed in. A vouched address that names the
+    Studio surface in `x-dfo-surface` is charged as outside."""
     token = set_delivery_identity(
         dataclasses.replace(
             UNRESOLVED_IDENTITY, caller=caller, caller_source=source, surface=surface
@@ -1201,39 +1199,6 @@ def test_an_interrupted_swap_wait_leaves_no_exclusive_ask_queued(
     assert ledger.queued() == 0
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
     held.release()
-
-
-@pytest.mark.parametrize(
-    ("caller", "held", "taken"),
-    [
-        pytest.param(_OUTSIDE, {_OUTSIDE: 3}, True, id="outside-within-its-seats"),
-        pytest.param(_OUTSIDE, {_OUTSIDE: 2, _BACKGROUND: 2}, False, id="outside-seats-full"),
-        pytest.param(_BACKGROUND, {_OUTSIDE: 1, _BACKGROUND: 1}, True, id="background-free"),
-        pytest.param(_BACKGROUND, {_BACKGROUND: 2}, False, id="background-seats-full"),
-        pytest.param(_BACKGROUND, {_OUTSIDE: 4}, False, id="background-in-outside-seats"),
-        pytest.param(_STUDIO, {_OUTSIDE: 2, _BACKGROUND: 2, _STUDIO: 5}, True, id="studio-any"),
-    ],
-)
-def test_class_seats_keep_outside_and_background_callers_to_their_share(
-    caller: CallerClass, held: dict[CallerClass, int], taken: bool
-) -> None:
-    """Four outside seats, two of them open to background callers, and Studio bound by
-    nothing but the executor."""
-    seats = ClassSeats(outside=4, background=2)
-    for held_class, count in held.items():
-        for _ in range(count):
-            assert seats.take(held_class)
-    assert seats.take(caller) is taken
-    expected = dict.fromkeys(CallerClass, 0) | held
-    if taken:
-        expected[caller] += 1
-        seats.give(caller)
-        expected[caller] -= 1
-    assert seats.held() == expected
-
-
-# The default-sized service: six work threads, four outside seats, a ledger of three builds
-# with one kept for Studio.
 
 
 def _within(condition, *, seconds: float = 5.0) -> bool:

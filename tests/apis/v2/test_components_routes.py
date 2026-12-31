@@ -265,7 +265,6 @@ def test_mounted_component_reads_share_the_class_page_capacity(legacy_card, monk
     from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WorkClass
     from dfo_apis.v2.callers import Tier
 
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
     monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
     with _client(legacy_card) as client:
         path = path.format(component_id=NOTE)
@@ -376,7 +375,7 @@ def test_request_bodies_are_compared_by_value(one, other, equal):
     assert (request_key(one) == request_key(other)) is equal
 
 
-def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_path, monkeypatch):
+def test_owner_and_listed_queries_are_exclusive(tmp_path, monkeypatch):
     headers = install_signer(tmp_path, monkeypatch)
     client = _client(Store())
     path = "/v2/components"
@@ -392,7 +391,6 @@ def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_
         invalid = encode_page_token({"mode": "listed", "created": timestamp, "id": PAGE})
         response = client.get(path, params={"listed": "true", "page_token": invalid})
         assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
-    assert client.post(path, json={}).status_code == 405
 
 
 def test_listing_loads_revision_and_page_metadata_in_two_queries(tmp_path, monkeypatch):

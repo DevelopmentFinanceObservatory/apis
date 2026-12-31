@@ -11,10 +11,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import FastAPI
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.datasets.admission.class_executor import ClassExecutor, Seat, build_class_executor
@@ -47,12 +46,6 @@ class WorkClass(StrEnum):
     background = "background"
 
 
-class AdmissionSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    admission: Literal["modules", "classes"] = "modules"
-
-
 def instance_vcpus() -> int:
     """The process's available vCPUs, using affinity where the platform exposes it."""
     affinity = getattr(os, "sched_getaffinity", None)
@@ -61,10 +54,8 @@ def instance_vcpus() -> int:
     return os.cpu_count() or 1
 
 
-def build_class_executors(settings: AdmissionSettings) -> Mapping[WorkClass, ClassExecutor]:
-    """Build the six class executors when class admission is enabled."""
-    if settings.admission == "modules":
-        return {}
+def build_class_executors() -> Mapping[WorkClass, ClassExecutor]:
+    """Build one executor for each work class."""
     background = build_class_executor(BACKGROUND_LIMIT, "background", surface="class", no_wait=True)
     vcpus = instance_vcpus()
     return {
@@ -129,6 +120,10 @@ class ClassAdmission:
         seat first."""
         return self.executors[work].has_thread(class_for_work(work, tier))
 
+    def busy(self, work: WorkClass) -> int:
+        """The seats of `work` taken now."""
+        return self.executors[work].busy
+
     @contextmanager
     def waiting(self, key: str, tier: Tier) -> Generator[bool]:
         """Take one instance wait seat while the caller has fewer than three."""
@@ -161,12 +156,19 @@ class ClassAdmission:
             waiter.shutdown(wait=False)
 
 
-_current: ContextVar[ClassAdmission | None] = ContextVar("class_admission", default=None)
+_current: ContextVar[ClassAdmission] = ContextVar("class_admission")
 
 
-def current_classes() -> ClassAdmission | None:
-    """The shared class admission enabled in the current app's request scope."""
-    return _current.get()
+def current_classes() -> ClassAdmission:
+    """The class admission bound in the current app's lifespan or request scope.
+
+    Raises:
+        RuntimeError: None is bound, as outside an app that `install_class_admission` ran on.
+    """
+    admission = _current.get(None)
+    if admission is None:
+        raise RuntimeError("no class admission is bound: install_class_admission binds one")
+    return admission
 
 
 @contextmanager
@@ -196,15 +198,12 @@ class _BindAdmission:
 
 def install_class_admission(app: FastAPI) -> None:
     """Run the executors around the app's lifespan and bind them to each request."""
-    settings = AdmissionSettings()
-    if settings.admission == "modules":
-        return
     outer = app.router.lifespan_context
     app.state.class_admission = None
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
-        admission = ClassAdmission(build_class_executors(settings))
+        admission = ClassAdmission(build_class_executors())
         started = False
         with using_classes(admission):
             try:

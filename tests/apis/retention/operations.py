@@ -544,7 +544,7 @@ def _slot_switch_failing_draw(env: SlotEnv) -> object:
 
 
 def _slot_settle(env: SlotEnv) -> object:
-    return settle_slot(env.share_id, 1, env.deps.slots)
+    return settle_slot(env.share_id, 1, env.deps.slots).job
 
 
 def _slot_takedown(env: SlotEnv) -> object:

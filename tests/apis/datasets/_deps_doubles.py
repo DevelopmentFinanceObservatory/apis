@@ -15,7 +15,6 @@ from dfo_apis.datasets.execution.deps import (
     Deps,
     DepsCell,
     build_ledger,
-    build_work_executor,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -42,8 +41,8 @@ def fake_deps(**overrides: object) -> Deps:
     """A `Deps` of offline doubles. The head store and the other writers are the null implementations, the version writer and snapshot reader follow
     `offline_version_pair`, the task client is a `FakeTaskClient`, no keeping deps or v2 files are bound, and every other client or
     store is `Unwired` unless `overrides` names it. A `dfo_data_tools.indexes.code_index` override serves every read,
-    and without one each read takes `get_index()`. No breadth reader is bound, `now` defaults to
-    `utc_now`, and the work executor follows `settings`."""
+    and without one each read takes `get_index()`. No breadth reader is bound, and `now` defaults
+    to `utc_now`."""
     settings = overrides.pop("settings", None) or DatasetsBuildSettings.from_env()
     assert isinstance(settings, DatasetsBuildSettings)
     given_index = overrides.pop("code_index", None)
@@ -61,7 +60,6 @@ def fake_deps(**overrides: object) -> Deps:
         "now": utc_now,
         "variable_breadth": None,
         "materialise_ledger": build_ledger(settings),
-        "work_executor": build_work_executor(settings),
         "keeping": None,
     }
     defaults.update(

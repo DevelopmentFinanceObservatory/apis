@@ -142,6 +142,81 @@ class PinnedPair(NamedTuple):
     version_id: str
 
 
+def pairs_of_versions(tx: Transaction, versions: Set[str]) -> set[tuple[str, str]]:
+    """Every v1 pair the map binds to one of `versions`."""
+    rows = tx.fetch_all(
+        "SELECT old_dataset, old_version FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s)",
+        (sorted(versions),),
+    )
+    return {(cast(str, row["old_dataset"]), cast(str, row["old_version"])) for row in rows}
+
+
+def versions_of_pairs(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[str]:
+    """Every v2 version the map binds to one of the v1 `pairs`."""
+    rows = tx.fetch_all(
+        f"SELECT m.new_version FROM datasets.pinned_version_map m JOIN {_PAIRS} "
+        "ON m.old_dataset = n.dataset AND m.old_version = n.version",
+        _columns(pairs),
+    )
+    return {cast(str, row["new_version"]) for row in rows}
+
+
+def names_of(tx: Transaction, versions: Set[VersionReference]) -> set[VersionReference]:
+    """`versions`, with every other v1 pair that names one of them, as a card or a recipe can: one
+    the map binds to it, that pair under the v2 dataset id, and either under a posted id bound to its
+    dataset (`datasets.spec_alias`). `withdrawn_references` withholds each with the version."""
+    v2 = sorted(each for each in versions if isinstance(each, str))
+    bound = tx.fetch_all(
+        "SELECT old_version, ARRAY[old_dataset, dataset_id] AS datasets "
+        "FROM datasets.pinned_version_map WHERE new_version = ANY(%s)",
+        (v2,),
+    )
+    pairs = {each for each in versions if not isinstance(each, str)}
+    pairs |= {
+        (dataset, cast(str, row["old_version"]))
+        for row in bound
+        for dataset in cast("list[str]", row["datasets"])
+    }
+    rows = tx.fetch_all(
+        f"SELECT a.posted_spec_id, n.version FROM datasets.spec_alias a JOIN {_PAIRS} "
+        "ON a.served_spec_id = n.dataset",
+        _columns(pairs),
+    )
+    posted = {(cast(str, row["posted_spec_id"]), cast(str, row["version"])) for row in rows}
+    return {*versions, *pairs, *posted}
+
+
+def groupings_of(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Every v1 version recorded as a grouping or a cut of one of the v1 `pairs`."""
+    rows = tx.fetch_all(
+        f"SELECT r.subject_id, r.content_version FROM datasets.version_record r JOIN {_PAIRS} "
+        "ON r.subject_id = n.dataset AND r.base_content_version = n.version",
+        _columns(pairs),
+    )
+    return {(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in rows}
+
+
+def is_recorded(tx: Transaction, pair: tuple[str, str]) -> bool:
+    """Whether the v1 `pair` has a record or a revocation."""
+    row = tx.fetch_one(
+        "SELECT 1 AS known FROM datasets.version_record "
+        "WHERE subject_id = %s AND content_version = %s "
+        "UNION ALL SELECT 1 FROM datasets.version_revocation "
+        "WHERE subject_id = %s AND content_version = %s LIMIT 1",
+        (*pair, *pair),
+    )
+    return row is not None
+
+
+_PAIRS = "unnest(%s::text[], %s::text[]) AS n(dataset, version)"
+
+
+def _columns(pairs: Set[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    named = sorted(pairs)
+    return [dataset for dataset, _ in named], [version for _, version in named]
+
+
 def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> list[PinnedPair]:
     """Write the v1 revocation (`datasets.version_revocation`) of every v1 pair the map maps to
     `version_id`, and return the pairs this call revoked. A pair revoked before keeps its row.
@@ -282,11 +357,16 @@ __all__ = [
     "PinnedMapping",
     "PinnedPair",
     "get_pinned_mapping",
+    "groupings_of",
     "insert_pinned_mapping",
+    "is_recorded",
+    "names_of",
+    "pairs_of_versions",
     "pinned_version_under",
     "pinned_versions_under",
     "revoke_pairs",
     "revoke_pinned_pairs",
     "revoked_pairs",
     "revoked_unwithdrawn",
+    "versions_of_pairs",
 ]

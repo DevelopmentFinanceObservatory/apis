@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 from collections.abc import Callable
 from typing import cast
@@ -15,7 +14,7 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_apis.datasets.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
-    stored_frame_rows,
+    stored_frame_table,
 )
 from dfo_data_tools.assembler.testing.frames import build_frame_doc, malaria_ethiopia_rows
 from dfo_data_tools.materialise.output import formats
@@ -97,9 +96,8 @@ def test_a_stored_frame1s_rows_read_in_grammar_order():
     assert reversed_frame == read_stored_frame1(data, digest="d")
 
 
-def _read_rows(data: bytes, *, media_type: str, digest: str) -> object:
-    columns, rows = stored_frame_rows(data, media_type=media_type, digest=digest)
-    return columns, list(rows)
+def _read_table(data: bytes, *, media_type: str, digest: str) -> object:
+    return stored_frame_table(data, media_type=media_type, digest=digest)
 
 
 _CANONICAL_CELLS: dict[str, pa.Array] = {
@@ -153,7 +151,7 @@ def _flipped(offset: int) -> Callable[[], bytes]:
     return damaged
 
 
-@pytest.mark.parametrize("read", [read_stored_frame, _read_rows])
+@pytest.mark.parametrize("read", [read_stored_frame, _read_table])
 @pytest.mark.parametrize(
     "stored",
     [
@@ -191,8 +189,7 @@ def test_a_stored_canonical_frame_that_does_not_decode_refuses_unreadable(
 
 
 @pytest.mark.parametrize("media_type", [FRAME1_MEDIA_TYPE, CANONICAL_FRAME_MEDIA_TYPE])
-def test_a_stored_frames_rows_stream(media_type: str):
-    """Either stored form's rows are built a slice at a time, never all up front."""
+def test_a_stored_frame_reads_as_a_table_without_its_status(media_type: str):
     frame = Frame.build(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     data = (
         canonical_frame_bytes(frame)
@@ -200,12 +197,10 @@ def test_a_stored_frames_rows_stream(media_type: str):
         else canonical_frame_parquet((frame,))
     )
 
-    columns, rows = stored_frame_rows(data, media_type=media_type, digest="d")
+    table = stored_frame_table(data, media_type=media_type, digest="d")
 
-    assert inspect.isgenerator(rows)
-    assert [dict(zip(columns, row, strict=True))["value"] for row in rows] == [
-        row["value"] for row in malaria_ethiopia_rows()
-    ]
+    assert "status" not in table.column_names
+    assert table["value"].to_pylist() == [row["value"] for row in malaria_ethiopia_rows()]
 
 
 @pytest.mark.parametrize("raised", DECODE_FAILURES)
@@ -216,6 +211,6 @@ def test_a_stored_frame_that_does_not_decode_refuses_unreadable_on_both_readers(
     monkeypatch.setattr(formats, "read_canonical_frame", raises(raised))
     monkeypatch.setattr(formats, "read_canonical_frame_table", raises(raised))
 
-    for read in (read_stored_frame, _read_rows):
+    for read in (read_stored_frame, _read_table):
         with pytest.raises(StoredFrameUnreadable):
             read(b"", media_type=CANONICAL_FRAME_MEDIA_TYPE, digest="d")

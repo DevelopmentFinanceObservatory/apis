@@ -631,9 +631,6 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     taxonomy = runtime.Taxonomy(families=())
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.opens_new_definitions.cache_clear()
-    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
     store = FakeDatasetStore()
     database = cast(DatasetStore, store)
     registry = LiveSpecRegistry(store=database)
@@ -666,12 +663,6 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert store.state.v2_dataset == {served.spec_id: "2"}
     assert recompute_identity(dict(inserted.identity)) == served
     assert recompute_identity(dict(rows[old_id].identity)).spec_id == old_id
-    monkeypatch.delenv("DFO_V2_IDENTITY")
-    runtime.opens_new_definitions.cache_clear()
-    assert reader.read_definitions([old_id, served.spec_id]) == rows
-    assert reader.read_served_spec_ids(old_id) == (served.spec_id,)
-    assert reader.read_served_spec_ids(served.spec_id) == ()
-    assert recompute_identity(dict(inserted.identity)) == served
     with pytest.raises(identity.IdentityError):
         registry.register_definition(
             identity_definition=dict(inserted.identity),

@@ -18,12 +18,10 @@ from dfo_apis.stores.artifacts.inventory import (
     ArtifactLocation,
     InventoryBatch,
 )
-from dfo_apis.stores.artifacts.named import GcsNamedObjects
+from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects
 from dfo_apis.stores.artifacts.store import (
     ArtifactSink,
     ArtifactStore,
-    CopyBounds,
-    ExistsRead,
     StoredArtifact,
     Tier,
 )
@@ -90,8 +88,6 @@ class FakeArtifactStore:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
         return self._objects[key]
 
-    copy_lands_within = CopyBounds().lands_within
-
     def signed_location_url(
         self,
         digest: str,
@@ -110,7 +106,7 @@ class FakeArtifactStore:
         self.signings.append((digest, tier, object_name, ttl))
         return f"fake://artifact/{tier.value}/{object_name}"
 
-    def exists(self, digest: str, *, tier: Tier, read: ExistsRead = ExistsRead.short) -> bool:
+    def exists(self, digest: str, *, tier: Tier) -> bool:
         return (digest, tier.value) in self._objects
 
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
@@ -178,3 +174,12 @@ class RecordingArtifactStore:
         """The named-object access to `tier`'s bucket: a client-less stand-in that serves
         construction and reads nothing."""
         return GcsNamedObjects(client=None, bucket=self.buckets[tier], tier=tier.value)  # type: ignore[arg-type]
+
+    def named_copies(self, *, source: Tier, target: Tier) -> GcsNamedCopies:
+        """The copies between two buckets, as client-less a stand-in as `named_objects`."""
+        return GcsNamedCopies(
+            client=None,  # type: ignore[arg-type]
+            source=self.buckets[source],
+            target=self.buckets[target],
+            target_tier=target.value,
+        )

@@ -273,6 +273,7 @@ CREATED_BY: Mapping[str, str] = MappingProxyType(
         "datasets.version_sum_refusal": "0057_version_root_reads.sql",
         "datasets.version_write": "1017_v2_version_write.sql",
         "datasets.takedown_cause": "1032_v2_takedown_cause.sql",
+        "datasets.takedown_search": "1044_v2_takedown_search.sql",
         "datasets.withdrawal": "1002_v2_versions.sql",
         "datasets.withdrawal_ended": "1032_v2_takedown_cause.sql",
         "datasets.withdrawal_purge": "1012_v2_withdrawal_purge.sql",

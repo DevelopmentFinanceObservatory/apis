@@ -82,13 +82,10 @@ def forward_request_ids(app):
 
 def check_launch() -> None:
     from dfo_apis.app import v2_route_groups
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
 
     missing = {"service", "datasets", "search"} - set(v2_route_groups())
     if missing:
         raise RuntimeError(f"Native eval requires the v2 route groups {', '.join(sorted(missing))}")
-    if not opens_new_definitions():
-        raise RuntimeError("Native eval requires DFO_V2_IDENTITY for new questions and parts")
 
 
 def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:

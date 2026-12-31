@@ -18,7 +18,6 @@ from dfo_apis.stores.artifacts.errors import (
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
 from dfo_apis.stores.artifacts.store import (
     CopyBounds,
-    ExistsRead,
     LiveArtifactStore,
     Tier,
 )
@@ -775,30 +774,21 @@ def test_a_pinned_dedupe_without_a_location_row_reads_no_object_metadata():
 
 
 @pytest.mark.parametrize("stored", [True, False], ids=["present", "absent"])
-@pytest.mark.parametrize(
-    ("read", "attempt", "deadline"),
-    [({}, 5, 5), ({"read": ExistsRead.long}, 60, 60)],
-    ids=["short-by-default", "long"],
-)
-def test_an_existence_read_bounds_its_attempts_and_retries_as_its_read_says(
-    stored: bool, read: dict[str, ExistsRead], attempt: int, deadline: int
-):
-    """A settle holds a work permit through the short read, and the sweep, holding none, takes
-    the library's own 60 s attempts within 60 s."""
+def test_an_existence_read_bounds_its_attempts_and_retries(stored: bool):
+    """A caller has a work permit through the read, so it takes seconds, where the library's
+    defaults take a minute."""
     client = FakeGCSClient()
     store = _store(client, RecordingArtifactInventory())
     bucket = client.bucket(_BUCKETS[Tier.pinned])
     if stored:
         bucket.objects["sha256:a"] = b"bytes"
 
-    assert store.exists("sha256:a", tier=Tier.pinned, **read) is stored
-    assert bucket.get_blob_options["timeout"] == attempt
-    assert bucket.get_blob_options["retry"]._timeout == deadline
+    assert store.exists("sha256:a", tier=Tier.pinned) is stored
+    assert bucket.get_blob_options["timeout"] == 5
+    assert bucket.get_blob_options["retry"]._timeout == 5
 
 
-def test_a_copy_names_the_bounds_its_lease_counts_on():
-    """Library defaults cannot move `copy_lands_within`, since the copy names every bound the
-    store is configured with."""
+def test_a_copy_names_every_bound_the_store_is_configured_with():
     client = FakeGCSClient()
     store = LiveArtifactStore(
         buckets=_BUCKETS,
@@ -821,4 +811,3 @@ def test_a_copy_names_the_bounds_its_lease_counts_on():
 
     assert seen["timeout"] == (1.0, 2.0)
     assert seen["retry"]._timeout == 4.0
-    assert store.copy_lands_within == timedelta(seconds=7)

@@ -83,11 +83,8 @@ class _EmptyStore:
         self.statements.append(sql)
 
 
-def test_a_frame_no_store_records_makes_three_reads_with_every_setting_off(monkeypatch):
-    """The v1 version read, the keyed `datasets.v2_version` read and the withdrawal check: a card
-    on a v2 version states its retention after a v2 setting is turned off."""
-    for name in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
-        monkeypatch.delenv(name, raising=False)
+def test_a_frame_no_store_records_makes_three_reads():
+    """The v1 version read, the keyed `datasets.v2_version` read and the withdrawal check."""
     store = _EmptyStore()
     reader = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)  # ty: ignore[invalid-argument-type]
 

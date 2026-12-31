@@ -16,13 +16,16 @@ from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.render.render_and_store import render_and_store_canonical_frame
-from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    ReferenceWrite,
+)
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -92,54 +95,12 @@ class _ArtifactStore(_MintFakeArtifactStore):
 
 
 class NoOpReferenceWriter:
-    """Stub reference writes, which `load()` does not call."""
+    """Stub reference calls, which `load()` does not make."""
 
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
+    def claim_reference_unless_revoked(self, **_: object) -> ReferenceWrite:
         raise NotImplementedError("not exercised by load()")
 
-    def record_reference_unless_revoked(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        raise NotImplementedError("not exercised by load()")
-
-    def claim_reference_unless_revoked(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> ReferenceWrite:
-        raise NotImplementedError("not exercised by load()")
-
-    def remove_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> None:
+    def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
         raise NotImplementedError("not exercised by load()")
 
 

@@ -579,7 +579,7 @@ def _source_block(source: SourceProvenance, *, context: BundleContext) -> str:
     if documentation.version_history:
         blocks.append(_releases(documentation))
     if source.ref is not None:
-        documentation_path = source_documentation_path(source.ref, v2=context.emit_v2_paths)
+        documentation_path = source_documentation_path(source.ref)
         blocks.append(
             "### Full documentation\n\n"
             f"- {site_path(context, f'/data/sources/{source.ref}')}\n"

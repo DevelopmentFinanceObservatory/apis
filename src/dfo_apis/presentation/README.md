@@ -46,8 +46,8 @@ A share is a page of slots, each showing a card or a part of a saved answer. The
 
 - **Kinds.** A `card` share has one card, a `canvas` or `conversation` share up to 24, and a `search` share none. A live share draws at most 20 cards with data (`MAX_LIVE_SHARE_DATA_CARDS`).
 - **Write token.** A create sends a `write_token`, and the store keeps its digest alone. A retry with the same token and body answers the share already made. A snapshot and a deletion need the token in `x-dfo-write-token`.
-- **Answers.** While `DFO_V2_ANSWER_SHARES` is on, a create also takes a saved `/v2` answer (`shares/search_parts.py`). Turn it on before the website sends one.
-- **Live slots.** While `DFO_V2_LIVE_SLOT_PASS` is on, a live slot over a v2 version keeps the version it draws, and a job moves the slot to each newer one (`shares/slot_pass.py`). It needs `DFO_V2_KEEPING`, which keeps the versions that cards and shares draw.
+- **Answers.** A create also takes a saved `/v2` answer (`shares/search_parts.py`).
+- **Live slots.** A live slot over a v2 version keeps the version it draws, and a job moves the slot to each newer one (`shares/slot_pass.py`).
 - **Withdrawn data.** A read leaves out what a stored payload shows of a withdrawn version (`shares/withdrawn_cards.py`), and a slot on one is refused.
 
 Each caller may write `DATASETS_SHARE_DAILY_ALLOWANCE` shares a UTC day.

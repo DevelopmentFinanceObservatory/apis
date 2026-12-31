@@ -450,7 +450,6 @@ def _run_recover(
     """Run Dataset recovery over an empty bucket and capture its count and event lines."""
     # This fixture provisions only the Dataset store, even if the caller configures Presentation.
     monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
-    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "false")
     lines: list[dict[str, object]] = []
     monkeypatch.setattr(
         upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})

@@ -90,7 +90,6 @@ def test_cors_preflight_carries_the_hsts_header():
 
 @pytest.fixture
 def _static_route_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.delenv("DFO_GRAPH_SURFACE", raising=False)
     monkeypatch.delenv("DFO_PRESENTATION_SURFACE", raising=False)
     from dfo_apis.app import create_v2_app as create_deployed_app

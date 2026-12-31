@@ -267,6 +267,19 @@ LINEAGE_PREFIX = "lineage:"
 derived from: `lineage:<root cv>`, the version the takedown named. An operator's name never
 starts with it (`takedown.take_down` refuses one)."""
 
+ROWS_PREFIX = "rows:"
+"""The prefix of `withdrawn_by` on the withdrawal of a version that has a source row withdrawn with
+another one (`takedown.withdraw_matches`): `rows:<root>`, the version the takedown named."""
+
+INHERITED = (LINEAGE_PREFIX, ROWS_PREFIX)
+"""The prefixes of a withdrawal that the takedown of another version brought."""
+
+
+def takedown_root(withdrawn_by: str) -> str | None:
+    """The version whose takedown brought a withdrawal, `None` for the version it named itself."""
+    prefix = next((each for each in INHERITED if withdrawn_by.startswith(each)), None)
+    return None if prefix is None else withdrawn_by.removeprefix(prefix)
+
 
 @dataclass(frozen=True)
 class Withdrawal:
@@ -1074,16 +1087,19 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
-def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+def mark_stale_where_latest(
+    tx: Transaction, version_ids: Sequence[str], *, datasets: Collection[str] = ()
+) -> list[str]:
     """Mark stale now (`_MARKED`) every dataset whose `latest_version` is one of `version_ids`, and
-    return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
+    those of `datasets` that have a latest version, and return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
     5's input locks and the daily delete take dataset rows."""
-    if not version_ids:
+    if not version_ids and not datasets:
         return []
     rows = tx.fetch_all(
         "SELECT dataset_id FROM datasets.v2_dataset WHERE latest_version = ANY(%s) "
+        "OR (dataset_id = ANY(%s) AND latest_version IS NOT NULL) "
         "ORDER BY dataset_id FOR NO KEY UPDATE",
-        (sorted(set(version_ids)),),
+        (sorted(set(version_ids)), sorted(set(datasets))),
     )
     dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
     if dataset_ids:
@@ -1161,8 +1177,9 @@ def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
     `latest_version` for one of `/v2`, and `api_heads.api_latest` for one a takedown blocked behind
     `/api`, whose versions are in no v2 table. It is the one statement of which datasets' figures
     Search does not show. A dataset leaves the set when its block is lifted and a clean version
-    becomes its latest, or on `/v2` by that version alone. Behind `/api` the clean version can be
-    that of the id the dataset is served under since, when an export of the code index moved it.
+    becomes its latest, or on `/v2` by that version alone. For one behind `/api` that can be the
+    clean version of the `/v2` dataset an id row leads to, built after the takedown, or of the id
+    the dataset is served under since, when an export of the code index moved it.
     Search withholds a figure while any dataset of the set has its content
     (`search.families.dataset_content`), so the figure returns when a clean version is the latest of
     every one taken down.
@@ -1305,15 +1322,7 @@ def _withheld_walk(*, with_blocks: bool) -> str:
             UNION
             SELECT other.id, withdrawn.root
               FROM withdrawn CROSS JOIN LATERAL (
-                  SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = withdrawn.id
-                  UNION ALL
-                  SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = withdrawn.id
-                  UNION ALL
-                  SELECT a.posted_spec_id FROM datasets.spec_alias a
-                   WHERE a.served_spec_id = withdrawn.id
-                  UNION ALL
-                  SELECT a.served_spec_id FROM datasets.spec_alias a
-                   WHERE a.posted_spec_id = withdrawn.id
+                  {api_heads.OTHER_IDS.format(of="withdrawn.id")}
               ) AS other(id)
              WHERE other.id IS NOT NULL
                AND NOT {_clean_latest("other.id")}
@@ -1701,6 +1710,38 @@ def release_hold(
             (version_id, holder_kind, holder_id),
         )
     )
+
+
+def live_hold_rows(
+    tx: Transaction, holders: Collection[tuple[HolderKind, str]]
+) -> list[tuple[int, str, HolderKind, str]]:
+    """The live `hold` rows of `holders`, each a kind and an id, in row id order: the row's id, its
+    version, and the holder's kind and id."""
+    if not holders:
+        return []
+    named = sorted(set(holders))
+    rows = tx.fetch_all(
+        "SELECT h.id, h.version_id, h.holder_kind, h.holder_id "
+        "FROM unnest(%s::text[], %s::text[]) AS w(kind, id) "
+        "JOIN datasets.hold h ON h.holder_kind = w.kind AND h.holder_id = w.id "
+        "WHERE h.released_at IS NULL ORDER BY h.id",
+        ([kind for kind, _ in named], [holder_id for _, holder_id in named]),
+    )
+    return [
+        (
+            cast(int, row["id"]),
+            cast(str, row["version_id"]),
+            cast(HolderKind, row["holder_kind"]),
+            cast(str, row["holder_id"]),
+        )
+        for row in rows
+    ]
+
+
+def end_hold_rows(tx: Transaction, hold_ids: Collection[int]) -> int:
+    """End the `hold` rows of `hold_ids` that are live, refunding as `_end_holds` does, and return
+    how many. The caller locks their version rows first (`lock_versions`)."""
+    return _end_holds(tx, "h.id = ANY(%s)", (sorted(hold_ids),)) if hold_ids else 0
 
 
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
@@ -2247,9 +2288,8 @@ _INPUT_OF_LIVE_DERIVE = (
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
 # version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet),
-# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what its rows were
-# and what it was made of, by which a repeat of the takedown finds what still has the figures
-# (`takedown_closure.standing_versions`).
+# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what it was made of,
+# by which a repeat of the takedown finds what is made from it (`takedown.take_down`).
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "

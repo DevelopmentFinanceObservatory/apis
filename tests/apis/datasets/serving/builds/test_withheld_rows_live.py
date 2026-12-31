@@ -1,5 +1,5 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""The source rows an operator names with `admin withhold-rows`, and the builds that read one,
+"""The source rows an operator names with `admin takedown --rows`, and the builds that read one,
 against a migrated Postgres clone. The feed holds `_STAT_VAR` for Kenya in 2015 and 2016."""
 
 from __future__ import annotations
@@ -8,11 +8,10 @@ import hashlib
 import io
 import json
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
+from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -20,12 +19,12 @@ from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
-from dfo_apis.maintenance import cli, upkeep, withhold_rows
+from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
-from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE
+from dfo_data_tools.materialise.output.formats import write_canonical_frame
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     _built,
@@ -51,7 +50,6 @@ from tests.apis.datasets.serving.builds.test_dataset_block_live import (
 )
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
-    connect_live,
     live_database,  # noqa: F401 (fixture)
 )
 
@@ -77,7 +75,7 @@ def _block() -> None:
 
 
 def _name(store, *, variable: str = _STAT_VAR, periods: str = "2016") -> None:
-    rows = withhold_rows.named_rows(_NAMED.format(variable=variable, periods=periods))
+    rows = named_rows(_NAMED.format(variable=variable, periods=periods))
     with store.transaction() as tx:
         v2_versions.lock_retention(tx, exclusive=True)
         withheld_rows.replace_rows(
@@ -197,15 +195,20 @@ def _store_v1(store, objects, dataset: str) -> None:
     Kenya rows for 2015 and 2016."""
     LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
     _count_rows()
-    table = pa.table(
+    rows = [
         {
-            "stat_var": [_STAT_VAR] * 2,
-            "recipient": ["country/KEN"] * 2,
-            "time_period": ["2015", "2016"],
+            "stat_var": f"dcid:{_STAT_VAR}",
+            "recipient": "dcid:country/KEN",
+            "time_period": period,
+            "unit": "dcid:USDollar",
+            "measurementMethod": "dcid:GrantEquivalent",
+            "provenance": "dcid:OECD_DAC2A",
+            "value": 1.0,
         }
-    )
+        for period in ("2015", "2016")
+    ]
     sink = io.BytesIO()
-    pq.write_table(table, sink)
+    write_canonical_frame((Frame.build(role_keys=["recipient"], rows=rows),), sink=sink)
     digest = f"sha256:{hashlib.sha256(sink.getvalue()).hexdigest()}"
     objects.root.mkdir(parents=True, exist_ok=True)
     (objects.root / digest).write_bytes(sink.getvalue())
@@ -307,60 +310,6 @@ def test_a_row_named_while_a_v1_calculation_is_compared_refuses_it(store, object
     monkeypatch.setattr(version_store, "refused_input", named_after)
     with pytest.raises(SnapshotRevoked):
         writer.record_version(_analysis("a", _V1))
-
-
-def test_the_command_replaces_the_rows_of_a_blocked_version(store, monkeypatch):
-    emitted: list[tuple[str, dict]] = []
-    monkeypatch.setattr(withhold_rows, "shared_pool", lambda: None)
-    monkeypatch.setattr(withhold_rows, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(withhold_rows, "LiveDatasetStore", lambda connections: store)
-    for module in (withhold_rows, upkeep):
-        monkeypatch.setattr(module, "emit", lambda event, **fields: emitted.append((event, fields)))
-
-    def run(*options: str) -> tuple[int, str]:
-        status = cli.main(["admin", "withhold-rows", _TAKEN_DOWN, *options, "--by", "Ada"])
-        return status, emitted[-1][0]
-
-    def stored() -> list[tuple]:
-        return _sql("SELECT stat_var, first_period, set_by FROM datasets.withheld_rows ORDER BY 2")
-
-    in_2015 = ("--rows=variable=SV;periods=2015",)
-    in_2016 = ("--rows=variable=SV;periods=2016",)
-    assert run(*in_2015, "--apply") == (1, "datasets_maintenance_failed")
-    _block()
-    assert run(*in_2015) == (0, "datasets_rows_withhold_planned")
-    assert stored() == []
-    assert run(*in_2015, "--apply") == (0, "datasets_rows_withheld")
-    assert run(*in_2016, *in_2016, "--apply") == (0, "datasets_rows_withheld")
-    assert stored() == [("SV", "2016", "Ada")]
-    with store.transaction() as tx:
-        assert withheld_rows.standing(tx) == withheld_rows.of_version(tx, _TAKEN_DOWN)
-    assert [each["periods"] for each in emitted[-1][1]["replaces"]] == [["2015", "2015"]]
-    # A publication that has not ended holds the lock.
-    monkeypatch.setattr(withhold_rows, "TAKEDOWN_TIME_LIMIT", timedelta(milliseconds=200))
-    holder = connect_live()
-    try:
-        holder.cursor().execute(
-            f"SELECT pg_advisory_xact_lock_shared({v2_versions._RETENTION_KEY})"
-        )
-        assert run("--clear", "--apply") == (1, "datasets_maintenance_failed")
-    finally:
-        holder.rollback()
-        holder.close()
-    assert emitted[-1][1]["waited_on"] == "the retention lock"
-    assert stored() == [("SV", "2016", "Ada")]
-    monkeypatch.setattr(withhold_rows, "TAKEDOWN_TIME_LIMIT", timedelta(seconds=25))
-    assert run("--clear", "--apply") == (0, "datasets_rows_withheld")
-    assert stored() == []
-
-    trace = {
-        "facets": [{"axis": "provenance", "ref": CRS_INCLUSIVE}],
-        "components": [{"provenance": CRS}],
-    }
-    monkeypatch.setattr(v2_versions, "recorded_traces", lambda tx, pairs: [(_TAKEN_DOWN, trace)])
-    sources = (CRS_INCLUSIVE, CRS, "misspelt")
-    assert run(*(f"--rows=variable=SV;source={each}" for each in sources))[0] == 0
-    assert emitted[-1][1]["sources_not_read"] == ["misspelt"]
 
 
 def test_a_lift_names_the_rows_that_another_block_keeps_in_force(store, lift):

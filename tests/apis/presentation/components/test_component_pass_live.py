@@ -109,10 +109,8 @@ def _component(presentation, store, copies, owner, *, drawn_on=_A, series="regio
     ids=["account", "guest", "guest-unpublished", "tokenless"],
 )
 def test_independent_publication_switches_twice_and_records_fallback(
-    presentation, store, copies, owner, published, monkeypatch
+    presentation, store, copies, owner, published
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     assert _publish(store, copies, jobs, _A).component_pass_job is None
     item = _component(presentation, store, copies, owner, published=published)
@@ -147,17 +145,13 @@ def test_independent_publication_switches_twice_and_records_fallback(
     assert _holders(store, _D) == _holders(store, _E) == set()
 
 
-def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies, monkeypatch):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies):
     jobs = LiveJobStore(store=store, backlog_max=20)
     old_worker = LiveJobStore(store=store, backlog_max=20, kinds=_OLD_KINDS)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
-    assert _publish(store, copies, jobs, _B, step=1).component_pass_job is None
     tasks = FakeTaskClient()
     assert run_refresh_live_components(store=store, task_client=tasks, job_store=jobs) == (0, 0)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     with store.transaction() as tx:
         v2.mark_stale(tx, _DATASET)
     assert run_refresh_live_components(store=store, task_client=tasks, job_store=jobs) == (1, 0)
@@ -191,12 +185,10 @@ def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies,
 
 
 def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
-    presentation, store, copies, monkeypatch, tmp_path
+    presentation, store, copies, tmp_path
 ):
     """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends,
     the card stays on the earlier version, and its card and rows read as before."""
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     owner = Owner(kind="guest", subject="visitor")
@@ -255,7 +247,6 @@ def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
 def test_an_old_pass_cannot_move_a_later_drawing_backwards(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, None)
@@ -268,9 +259,7 @@ def test_an_old_pass_cannot_move_a_later_drawing_backwards(
     assert [entry["version"] for entry in row["history"]] == [_C, _A]
 
 
-def test_rollback_precondition_requires_draining_component_passes(
-    presentation, store, copies, monkeypatch
-):
+def test_rollback_precondition_requires_draining_component_passes(presentation, store, copies):
     from dfo_apis.stores.database.migrate import (
         MIGRATIONS_DIR,
         migration_manifest,
@@ -278,7 +267,6 @@ def test_rollback_precondition_requires_draining_component_passes(
     )
     from tests.apis.stores.database.live_database import connect_live
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     name = "1021_v2_live_components.sql"
     # The older image lacks the file and every later one.
     other = {
@@ -295,7 +283,6 @@ def test_rollback_precondition_requires_draining_component_passes(
     _publish(store, copies, jobs, _A)
     _component(presentation, store, copies, None)
     publication = _publish(store, copies, jobs, _B, step=1)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
     assert refusals() == [("precondition_rows", name, 1)]
     _run(presentation, store, copies, jobs, publication)
     assert refusals() == []
@@ -304,7 +291,6 @@ def test_rollback_precondition_requires_draining_component_passes(
 def test_pass_skips_expired_fallback_and_updates_later_subscription(
     presentation, store, copies, monkeypatch, caplog
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     expired = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
@@ -344,7 +330,6 @@ def test_pass_skips_expired_fallback_and_updates_later_subscription(
 def test_a_fallback_keeps_the_frame_it_draws_after_an_input_expires(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
@@ -369,7 +354,6 @@ def test_a_fallback_keeps_the_frame_it_draws_after_an_input_expires(
 def test_pass_retries_transient_keep_without_advancing_cursor(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
@@ -403,7 +387,6 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
 def _cards(presentation, store, copies, monkeypatch, *, owners):
     """A job claimed for the pass to `_B` over a live component drawn on `_A` for each of
     `owners`, one per batch."""
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(component_pass, "_BATCH", 1)
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
@@ -882,7 +865,6 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
 def test_pass_does_not_skip_an_expired_target_after_validating_its_frame(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))

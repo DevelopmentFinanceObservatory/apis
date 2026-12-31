@@ -4,7 +4,7 @@ not known (`absent_codes`), and the caution of a value that adds two organisatio
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -38,7 +38,6 @@ from dfo_apis.datasets.analysis.builds.variable_measures import distinct_cells
 from dfo_apis.datasets.analysis.counted_twice import series_facts
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.stores.specs import runtime
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
@@ -76,14 +75,6 @@ _LINES = {
         base=True,
     )
 }
-
-
-@pytest.fixture(autouse=True)
-def _identity_version_2(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.opens_new_definitions.cache_clear()
-    yield
-    runtime.opens_new_definitions.cache_clear()
 
 
 def _definition(*steps: dict[str, Any], **other: InputVersion) -> dict[str, Any]:

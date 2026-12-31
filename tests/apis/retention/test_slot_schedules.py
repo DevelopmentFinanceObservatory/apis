@@ -10,7 +10,7 @@ under the slot's lock before a B that takes it. Every schedule reads invariant 1
 (`invariants.gate_sound`) and the lock order of A's transactions.
 
 The cited-frames schedules backfill a switched slot: with the slot pass on, a switch, the
-share's delete, the component's `pins.release_pin` and both expiry passes then end every `hold` row; with it
+share's delete, the end of the component's hold and both expiry passes then end every `hold` row; with it
 off, or with a card frame the slot pass does not keep, `reconcile-slot-holds` ends the slot's
 holds and the gate still passes every pair.
 """
@@ -47,7 +47,6 @@ from tests.apis.presentation.shares.test_slot_pass_live import (
     _DATASET,
     _O,
     World,
-    _KeepingPins,
 )
 from tests.apis.retention.invariants import gate_sound, slot_violations
 from tests.apis.retention.operations import SLOT_OPERATIONS, SlotEnv
@@ -228,7 +227,7 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
 
 def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
     """The open of the settle's fenced transaction: its keep and the transaction that reads
-    the slot's other holds (`_end_other_holds`) have committed. In the unsettled state the
+    the slot's other holds (`_settle_holds`) have committed. In the unsettled state the
     keep finds the slot's hold and commits twice, and the holds read once."""
     commits = [s for s in steps if s.kind == "commit"]
     return steps[-1].kind == "open" and len(commits) == 3
@@ -401,8 +400,8 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     """A slot switched from its card's frame to A cites A under its holder, which already
     keeps it, and its card's frame, which a read draws `stale`, under the card's component. The
     backfill keeps the card's frame for the component, and the gate passes both. Every `hold`
-    row it placed has an end: after a switch to B, the share's delete, `pins.release_pin`'s
-    end of the component's hold and both expiry passes, no version of the dataset has a live
+    row it placed has an end: after a switch to B, the share's delete, the end of the
+    component's hold and both expiry passes, no version of the dataset has a live
     `hold` row, and each kept one is marked for delete."""
     [holder] = world.live_slots(1)
     component = Holder(kind="component", id=world.component(holder))
@@ -421,8 +420,7 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert world.holds()[holder] == [_B]
     share_id, _, slot = holder.rpartition(":")
     world.shares.delete_share(share_id=share_id)
-    assert settle_slot(share_id, int(slot), world.deps.slots) is None
-    # The component's hold ends as `pins.release_pin` ends it.
+    assert settle_slot(share_id, int(slot), world.deps.slots).job is None
     keeping.release(world.store, version_id=_O, holder=component)
     with world.store.transaction() as tx:
         tx.execute(
@@ -448,21 +446,17 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert kept == []
 
 
-@pytest.mark.parametrize("unkept", ["setting-off", "v1-card-frame"])
 def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_holds(
-    world: World, monkeypatch: pytest.MonkeyPatch, unkept: str
+    world: World, monkeypatch: pytest.MonkeyPatch
 ):
-    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot:
-    with the setting off, or a card frame the slot pass reads as no v2 version. The slot's
+    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot,
+    whose card frame it reads as no v2 version. The slot's
     served frame is then cited under no holder of its own and kept for `cited-frames`. After
     `reconcile-slot-holds` ends the slot's holds, the gate still passes every pair."""
     [holder] = world.live_slots(1)
     job = world.publish(_A, minutes=1).pass_job
     assert job is not None and world.run(job).completed
-    if unkept == "setting-off":
-        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "0")
-    else:
-        monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
+    monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
 
     backfill = _backfill(world)
 
@@ -473,7 +467,6 @@ def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_ho
         copies=world.copies,
         task_client=FakeTaskClient(),
         presentation=world.presentation,
-        pins=lambda: _KeepingPins(world),
         job_store=world.jobs,
     )
     assert world.holds()[holder] == []

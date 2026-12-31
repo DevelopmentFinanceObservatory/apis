@@ -38,15 +38,11 @@ answer. The buffered body is the `result` event's data, or the problem with its 
 
 The run is a task outside the request, so it writes its definition rows after a client
 disconnects. Every instance bounds two things apart from v1's streams and the version request's open
-waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
+waits. One is the answers whose work runs (`WorkClass.answer`), buffered and streamed alike. Every
 answer keeps its permit until its run's events end, a run whose client has gone included, and until
 every worker thread the run started has ended, one cut at a deadline included
 (`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open
-answer streams (`OpenStreams`), a stream taking a slot until its socket closes.
-
-An answer to a question or parts stores the definitions it names, so while `DFO_V2_IDENTITY`
-is off (`stores.specs.runtime.opens_new_definitions`) the route answers those bodies `503
-service_unavailable` and answers a `base` alone.
+answer streams (`WorkClass.stream`), a stream taking a slot until its socket closes.
 
 Before any work the route screens the caller (`admission.Admission.screen`): `401 unauthenticated`
 for a caller principal that fails its check, and `429 rate_limited` for an empty per-minute bucket,
@@ -77,7 +73,6 @@ import contextlib
 import functools
 import json
 import logging
-import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping, Sequence
 from contextlib import aclosing
@@ -90,13 +85,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from dfo_apis.contract import code_rules, document
-from dfo_apis.datasets.admission.classes import (
-    ANSWER_LIMIT,
-    STREAM_LIMIT,
-    WorkClaims,
-    WorkClass,
-    current_classes,
-)
+from dfo_apis.datasets.admission.classes import WorkClaims, WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.request import ParsedInput, ResolveRequest
@@ -104,7 +93,6 @@ from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, QuestionUnread
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
 from dfo_apis.v2.answer.expand import expand_candidates, withheld
@@ -160,16 +148,7 @@ logger = logging.getLogger(__name__)
 
 PATH = "/v2/search/resolve"
 KEEPALIVE_S = 15.0
-OPEN_STREAMS_PER_INSTANCE = STREAM_LIMIT
-"""Open streams an instance serves at once, the version request's figure for open waits
-(`runtime.OPEN_WAITS_PER_INSTANCE`)."""
-ACTIVE_ANSWERS_PER_INSTANCE = ANSWER_LIMIT
-"""Answers whose work an instance runs at once, buffered and streamed together, the same
-figure as its open streams."""
 RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
-_CLOSED_RETRY_AFTER_S = 3600
-"""Seconds the refusal of a question asks a caller to wait while `DFO_V2_IDENTITY` is off, which
-a deployment alone changes."""
 
 _ROUTE_CODES = frozenset(
     document()["paths"][PATH]["post"]["x-problem-codes"],
@@ -566,30 +545,6 @@ _RUNS: set[asyncio.Task[None]] = set()
 """Runs in flight, held so a run whose request has gone is not collected."""
 
 
-class ActiveAnswers:
-    """The answers whose work runs in this process, at most `instance_limit`, buffered and
-    streamed alike. An answer keeps its permit (`WorkClaims`) from `try_acquire`, before any
-    count is charged, until the route has answered and its run's events and every worker
-    thread the run started have ended, a run whose client has gone included."""
-
-    def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
-        self.instance_limit = instance_limit
-        self.active = 0
-        self._lock = threading.Lock()
-
-    def try_acquire(self) -> WorkClaims | None:
-        """A permit, or `None` when `instance_limit` answers are running."""
-        with self._lock:
-            if self.active >= self.instance_limit:
-                return None
-            self.active += 1
-        return WorkClaims(self._release)
-
-    def _release(self) -> None:
-        with self._lock:
-            self.active -= 1
-
-
 @dataclass(slots=True)
 class Delivery:
     """The parts of one answer its response has delivered, and whether the response is done.
@@ -770,29 +725,8 @@ def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object
     }
 
 
-class OpenStreams:
-    """The answer streams open in this process, at most `instance_limit`. A stream has its
-    slot from `try_open` until `close`; route 4 closes through `_Slot`, which closes once."""
-
-    def __init__(self, instance_limit: int = OPEN_STREAMS_PER_INSTANCE) -> None:
-        self.instance_limit = instance_limit
-        self.open = 0
-        self._lock = threading.Lock()
-
-    def try_open(self) -> bool:
-        with self._lock:
-            if self.open >= self.instance_limit:
-                return False
-            self.open += 1
-            return True
-
-    def close(self) -> None:
-        with self._lock:
-            self.open -= 1
-
-
 class _Slot:
-    """One open stream's slot in `streams`, given back by the first `release`."""
+    """One open stream's seat, given back by the first `release`."""
 
     def __init__(self, release: Callable[[], None]) -> None:
         self._release = release
@@ -904,8 +838,6 @@ class AnswerServices:
     checks: Callable[[], EditChecks] | None = None
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
-    streams: OpenStreams = field(default_factory=OpenStreams)
-    answers: ActiveAnswers = field(default_factory=ActiveAnswers)
 
     @property
     def admission(self) -> Admission:
@@ -1171,44 +1103,19 @@ def answer_router(
             caller = services.admission.screen(request, metered)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
-        if not reads and not identity_runtime.opens_new_definitions():
-            return _problem(
-                ProblemError(
-                    "service_unavailable",
-                    detail="New questions are not answered now. A stored dataset is, by its `base`.",
-                    retry_after=_CLOSED_RETRY_AFTER_S,
-                ),
-                _headers({}),
-            )
         classes = current_classes()
         slot: _Slot | None = None
         if streamed:
-            if classes is not None:
-                stream_seat = classes.take(WorkClass.stream, caller.tier)
-                if stream_seat is None:
-                    return _problem(class_full(WorkClass.stream), _headers({}))
-                slot = _Slot(stream_seat.release)
-            elif services.streams.try_open():
-                slot = _Slot(services.streams.close)
-            else:
-                return _problem(
-                    ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
-                    _headers({}),
-                )
-        answer_seat = classes.take(WorkClass.answer, caller.tier) if classes is not None else None
-        if classes is None:
-            permit = services.answers.try_acquire()
-        else:
-            permit = WorkClaims(answer_seat.release) if answer_seat is not None else None
+            stream_seat = classes.take(WorkClass.stream, caller.tier)
+            if stream_seat is None:
+                return _problem(class_full(WorkClass.stream), _headers({}))
+            slot = _Slot(stream_seat.release)
+        answer_seat = classes.take(WorkClass.answer, caller.tier)
+        permit = WorkClaims(answer_seat.release) if answer_seat is not None else None
         run: _Run | None = None
         try:
-            if permit is None:
-                return _problem(
-                    class_full(WorkClass.answer)
-                    if classes is not None
-                    else ProblemError("capacity_exhausted", detail="Too many answers are running."),
-                    _headers({}),
-                )
+            if answer_seat is None or permit is None:
+                return _problem(class_full(WorkClass.answer), _headers({}))
             try:
                 admitted = await services.admission.admit(
                     request, metered, count_daily=False, caller=caller
@@ -1242,11 +1149,7 @@ def answer_router(
             events = bound_events(
                 checked, mapped, spend, record, definitions, user_agent, dropped_edits
             )
-            with (
-                admitting_as(answer_seat.caller)
-                if answer_seat is not None
-                else contextlib.nullcontext()
-            ):
+            with admitting_as(answer_seat.caller):
                 run = _Run(
                     events,
                     permit,

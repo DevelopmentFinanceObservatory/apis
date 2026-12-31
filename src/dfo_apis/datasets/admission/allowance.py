@@ -11,66 +11,24 @@ takes one unit, or refuses `AllowanceExhausted` (429 `allowance_exhausted`) with
 counting the seconds to the next UTC midnight, when every limit and budget resets.
 `AllowanceLedger.refund` gives one unit back, and `spending` spends one around a write and
 refunds it when the write fails, so a failed write costs its caller nothing. A new pinned copy's
-units are spent together onto a claim, all or none, refusing naming the first spent out, and stay
-spent when its copy stands and a later step fails.
+units are spent together in one transaction, all or none, refusing naming the first spent out
+(`retention_admission`).
 
-Every new pinned copy runs under one row of `datasets.copy_claim`: an export prepare's
-under its export id, so one prepare runs across every instance, and a pin's under a separate key
-(`retention_admission.copy_to_pinned`). A unit on the row is a unit spent:
-
-| State     | Units   | Means                                                      |
-| :-------- | :------ | :--------------------------------------------------------- |
-| `open`    | none    | A copy's caller has the claim and has spent nothing.     |
-| `held`    | spent   | Units are spent ahead of a render. No copy has begun.      |
-| `copying` | spent   | A copy of `digest` began on them. Its outcome is unknown.  |
-| `landed`  | paid    | The object of `digest` stands, so they stay spent.         |
-
-| Transition       | From                                     | To        | Units                   |
-| :--------------- | :--------------------------------------- | :-------- | :---------------------- |
-| `claim`          | no row                                   | `open`    | none                    |
-| `claim`          | stale `open`, stale `held`               | `open`    | refunded from `held`    |
-| `claim`          | stale `copying`, stale `landed`          | the same  | kept                    |
-| `begin_pin_copy` | no row                                   | `copying` | spent                   |
-| `hold_claim`     | live `open`                              | `held`    | spent                   |
-| `begin_copy`     | live `held`, live `landed` of the digest | `copying` | kept                    |
-| `settle_copy`    | `copying`, landed                        | `landed`  | kept, claim's lease     |
-| `settle_copy`    | `copying`, not landed                    | `open`    | refunded, claim's lease |
-| `reopen_claim`   | `landed`                                 | `open`    | kept for the old digest |
-| `free_claim`     | any                                      | the same  | kept, lease ended       |
-| `close_claim`    | any                                      | no row    | refunded unless landed  |
-
-Every write gives the row a new random `generation`, so a value never comes back, even after the
-row is deleted and claimed again. `claim` matches a stale `expires_at`, and every other transition
-names the generation the writer read. A stale writer, displaced holder or sweep with an older
-generation cannot change the row or refund units. `expires_at` moves only with
-the generation, so the lease a writer read stays true while its generation stands, and any refund
-reads the units from the row inside its transaction. A claim pays for one digest: a retry that
-renders another reopens the claim and spends for itself. `landed` rests on an existence read,
-which says the object stands and not who paid it, so a pin landing first leaves two sets spent.
-
-A limit-reached spend reads the claims inside its transaction, whose skipped upsert keeps the
-day's row locked, so no refund can land between the failed spend and the verdict. A unit on a
-`held` or `copying` claim of that day may come back, whether its lease runs or not, and so may
-one charged that day to a live `hold` row on a version with no `kept_at` (a keep that has not
-finished, whose `hold` refunds its charge when it ends unkept), read only while `DFO_V2_KEEPING`
-or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`). Either raises
-`AllowanceExhausted` with `held_for` set: `RUNNING_CLAIM_RETRY_SECONDS` while a claim's lease
-runs or such a `hold` is live, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
-settles it. Spends and refunds lock rows in one order (`_in_lock_order`), and a claim's
-row before any of its units.
+A limit-reached spend reads inside its transaction, whose skipped upsert keeps the day's row
+locked, so no refund can land between the failed spend and the verdict. A unit charged that day
+to a live `hold` row on a version with no `kept_at` may come back: the keep has not finished, and
+its `hold` refunds its charge when it ends unkept. The spend then raises
+`AllowanceExhausted` with `held_for` set to `UNFINISHED_KEEP_RETRY_SECONDS`. Spends and refunds
+lock rows in one order (`_in_lock_order`).
 
 `LiveAllowanceLedger` spends each unit with one upsert that adds one to the day's row only while
-it is below the limit, so spends racing on one row cannot pass it. A claim's units are upserted in
-the claim's transaction, which rolls them all back when one finds its row at the limit. A
-refund locks the day's row, then takes one from it or deletes the row it would leave at zero, so
-a spend racing the refund waits for its commit. `hold_claim`, `begin_copy` and `begin_pin_copy`
-read the time for a lease inside their transaction after its row locks, so the waits for a
-connection and a lock sit outside the lease each writes and the lease check it makes.
+it is below the limit, so spends racing on one row cannot pass it. A refund locks the day's row,
+then takes one from it or deletes the row it would leave at zero, so a spend racing the refund
+waits for its commit.
 """
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 from collections.abc import Generator, Iterable, Mapping, Sequence
@@ -79,16 +37,11 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Protocol, cast
-from uuid import uuid4
+from typing import Protocol
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.runtime.v2_serving import v2_serving_enabled
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.allowance_units import LOCK_ORDER, refund_units
-from dfo_apis.stores.database.bounds import (
-    TransactionBounds,
-)
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.database.connection import (
     default_is_broken,
@@ -124,26 +77,6 @@ class Spend:
     kind: AllowanceKind
 
 
-class ClaimState(StrEnum):
-    open = "open"
-    held = "held"
-    copying = "copying"
-    landed = "landed"
-
-
-@dataclass(frozen=True, kw_only=True)
-class CopyClaim:
-    """One read of a row of `datasets.copy_claim`. See the module docstring."""
-
-    key: str
-    generation: str
-    state: ClaimState
-    expires_at: datetime
-    spends: tuple[Spend, ...] = ()
-    spent_at: datetime | None = None
-    digest: str | None = None
-
-
 def seconds_to_reset(now: datetime) -> int:
     """Whole seconds from `now` to the next UTC midnight, at least 1."""
     midnight = datetime.combine(now.astimezone(UTC).date() + timedelta(days=1), time(), UTC)
@@ -153,8 +86,8 @@ def seconds_to_reset(now: datetime) -> int:
 class AllowanceExhausted(Refusal):
     """The caller has spent today's limit of one kind. Maps to 429 with `retryable: false`,
     since a client that waits for the reset has a request open for hours, and `Retry-After`
-    naming the reset at the next UTC midnight. `held_for` says a pin claim has a unit, so
-    the limit can free again today, and how many seconds to wait on it."""
+    naming the reset at the next UTC midnight. `held_for` says a keep that has not finished has
+    a unit, so the limit can free again today, and how many seconds to wait on it."""
 
     code = "allowance_exhausted"
     retryable = False
@@ -227,34 +160,9 @@ def spending(
 
 
 class SharedAllowanceLedger(AllowanceLedger, Protocol):
-    @property
-    def bounds(self) -> TransactionBounds:
-        """The bounds the ledger's transactions run under, as its store is configured."""
-        ...
-
-    def read_claim(self, key: str) -> CopyClaim | None:
-        """The claim `key` has, or `None`.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be read.
-        """
-        ...
-
-    def claim(self, key: str, *, now: datetime, expires_at: datetime) -> CopyClaim | None:
-        """Take the claim of `key` until `expires_at`, or return `None` while a live
-        prepare has it. A stale claim passes on as the module docstring's table indicates.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def hold_claim(
-        self, claim: CopyClaim, spends: Sequence[Spend], *, clock: Clock
-    ) -> CopyClaim | None:
-        """Move `claim` from `open` to `held`, spending one unit of each of `spends` onto it, all
-        or none, for the UTC day `clock` reads inside the transaction. Return `None` when its
-        generation is gone or its lease has passed, with nothing spent.
+    def spend_units(self, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        """Spend one unit of each of `spends`, all or none, for the UTC day of a read of `clock`,
+        and return that read, which `refund_units` takes.
 
         Raises:
             AllowanceExhausted: The first of `spends` whose day's limit is reached.
@@ -262,92 +170,23 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         """
         ...
 
-    def begin_copy(
-        self, claim: CopyClaim, digest: str, *, clock: Clock, lease: timedelta
-    ) -> CopyClaim | None:
-        """Move `claim` to `copying` for `digest`, its lease `lease` on from the time `clock`
-        reads inside the transaction once the row is locked, or return `None` when its
-        generation is gone, its lease has passed at that time, or it paid for another digest.
-        The wait for a connection and the row lock sit outside the new lease.
+    def refund_units(self, spends: Sequence[Spend], *, spent_at: datetime) -> None:
+        """Give back one unit of each of `spends`, spent for the UTC day of `spent_at`.
 
         Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def settle_copy(
-        self, claim: CopyClaim, *, landed: bool, expires_at: datetime
-    ) -> CopyClaim | None:
-        """Move `claim` from `copying` to `landed`, or to `open` with its units refunded, ending
-        the copy's lease at the `expires_at` set by `prepare_copy`. Return `None` when its generation is
-        gone.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def reopen_claim(self, claim: CopyClaim) -> CopyClaim | None:
-        """Move `claim` from `landed` to `open`, leaving its units spent on the object they paid
-        for. Return `None` when its generation is gone.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def free_claim(self, claim: CopyClaim, now: datetime) -> None:
-        """End `claim`'s lease at `now` and keep the row, for a retry or the sweep to settle.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def begin_pin_copy(
-        self, key: str, spends: Sequence[Spend], digest: str, *, clock: Clock, lease: timedelta
-    ) -> CopyClaim:
-        """Spend one unit of each of `spends`, all or none, and write a `copying` claim of them
-        under `key` for `digest`, in one transaction. A read of `clock` before the spends names
-        their day and `spent_at`, and the `lease` runs from a read once they have their rows, so
-        the waits for a connection and for those rows sit outside it. A pin knows its digest before it spends, so its
-        claim begins its copy.
-
-        Raises:
-            AllowanceExhausted: The first of `spends` whose day's limit is reached. Nothing is
-                written.
-            DatasetsStoreUnavailable: The units could not be written.
+            DatasetsStoreUnavailable: The ledger could not be written.
         """
         ...
 
     def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
-        """Spend one unit of each of `spends` in `tx`, a transaction of the ledger's database,
-        with no claim, for the UTC day of a read of `clock`, and return that read. The units
-        commit or roll back with `tx`. A keep of a v2 version spends this way, in the
-        transaction that writes its `hold` row, which records the units and that read as its
-        charge (`retention_admission.spend_keep_units`).
+        """`spend_units` in `tx`, a transaction of the ledger's database. The units commit or roll
+        back with `tx`. A keep of a v2 version spends this way, in the transaction that writes its
+        `hold` row, which records the units and the instant returned as its charge
+        (`retention_admission.spend_keep_units`).
 
         Raises:
             AllowanceExhausted: The first of `spends` whose day's limit is reached. Raised out
                 of `tx`, it rolls the units back with it.
-        """
-        ...
-
-    def close_claim(self, claim: CopyClaim, *, landed: bool = False) -> bool:
-        """Delete `claim`, refunding the units of a `held` or `copying` row unless `landed` says
-        its copy stands, and return whether its generation still stood.
-
-        Raises:
-            DatasetsStoreUnavailable: The claim could not be written.
-        """
-        ...
-
-    def expired_claims(self, now: datetime) -> list[CopyClaim]:
-        """Every claim whose lease has passed at `now`, each `copying` one after every other, so
-        a slow bucket read cannot have up a refund that needs none.
-
-        Raises:
-            DatasetsStoreUnavailable: The claims could not be read.
         """
         ...
 
@@ -362,10 +201,6 @@ class _LimitReached(Exception):
         self.held_for = held_for
 
 
-class _ClaimLost(Exception):
-    """Rolls back a transition whose generation or state has gone."""
-
-
 _LOCK_ORDER = {AllowanceKind(kind): rank for rank, kind in enumerate(LOCK_ORDER)}
 
 
@@ -378,13 +213,9 @@ def utc_day(now: datetime) -> date:
     return now.astimezone(UTC).date()
 
 
-SWEEP_INTERVAL_SECONDS = 300
-"""How often Cloud Scheduler runs `maintenance`'s `sweep-export-claims`, and so the wait on a
-claim whose lease has passed."""
-
-RUNNING_CLAIM_RETRY_SECONDS = 10
-"""The wait on a claim whose lease runs. A prepare takes about 6 s, so a typical one settles
-before the retry, and a long render is polled every 10 s."""
+UNFINISHED_KEEP_RETRY_SECONDS = 10
+"""The wait on a keep that has not finished. One takes a few seconds, so a typical one finishes
+before the retry."""
 
 
 class LiveAllowanceLedger:
@@ -393,10 +224,6 @@ class LiveAllowanceLedger:
     def __init__(self, *, store: DatasetStore, limits: Mapping[AllowanceKind, int]) -> None:
         self._store = store
         self._limits = dict(limits)
-
-    @property
-    def bounds(self) -> TransactionBounds:
-        return self._store.bounds
 
     def spend(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
         with self._spending(f"spending {kind} of {caller.key!r}") as tx:
@@ -413,7 +240,7 @@ class LiveAllowanceLedger:
         try:
             with self._store.transaction(deadline=None) as tx:
                 yield tx
-        except (_LimitReached, _ClaimLost):
+        except _LimitReached:
             raise
         except Exception as exc:
             failure = f"{doing} failed: {safe_diagnostics(exc)}"
@@ -441,36 +268,16 @@ class LiveAllowanceLedger:
                 raise _LimitReached(spend, now=now, held_for=self._held_for(tx, spend, now))
 
     def _held_for(self, tx: Transaction, spend: Spend, now: datetime) -> int | None:
-        """The shortest wait on a claim, or a live `hold` row of an unfinished keep, with a unit
-        of `spend` for `now`'s UTC day, or `None` when none has one."""
+        """The wait on a live `hold` row of an unfinished keep with a unit of `spend` for `now`'s
+        UTC day, or `None` when none has one."""
         midnight = datetime.combine(utc_day(now), time(), UTC)
-        if v2_serving_enabled():
-            unkept = tx.fetch_one(
-                "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
-                "WHERE h.charge ->> CAST(%s AS text) = %s AND h.charged_at >= %s "
-                "AND h.charged_at < %s AND h.released_at IS NULL AND v.kept_at IS NULL LIMIT 1",
-                (spend.kind.value, spend.key, midnight, midnight + timedelta(days=1)),
-            )
-            if unkept is not None:
-                return RUNNING_CLAIM_RETRY_SECONDS
-        rows = tx.fetch_all(
-            "SELECT expires_at FROM datasets.copy_claim "
-            "WHERE spends ->> CAST(%s AS text) = %s AND spent_at >= %s AND spent_at < %s "
-            "AND state IN (%s, %s)",
-            (
-                spend.kind.value,
-                spend.key,
-                midnight,
-                midnight + timedelta(days=1),
-                ClaimState.held.value,
-                ClaimState.copying.value,
-            ),
+        unkept = tx.fetch_one(
+            "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
+            "WHERE h.charge ->> CAST(%s AS text) = %s AND h.charged_at >= %s "
+            "AND h.charged_at < %s AND h.released_at IS NULL AND v.kept_at IS NULL LIMIT 1",
+            (spend.kind.value, spend.key, midnight, midnight + timedelta(days=1)),
         )
-        if not rows:
-            return None
-        if any(cast(datetime, row["expires_at"]) > now for row in rows):
-            return RUNNING_CLAIM_RETRY_SECONDS
-        return SWEEP_INTERVAL_SECONDS
+        return None if unkept is None else UNFINISHED_KEEP_RETRY_SECONDS
 
     @contextmanager
     def _spending(self, doing: str) -> Generator[Transaction]:
@@ -495,143 +302,18 @@ class LiveAllowanceLedger:
         )
 
     def refund(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        with self._transaction(f"refunding {kind} of {caller.key!r}") as tx:
-            self._refund_in(tx, [Spend(caller.key, kind)], now)
+        self.refund_units([Spend(caller.key, kind)], spent_at=now)
 
-    def _refund_in(self, tx: Transaction, spends: Sequence[Spend], now: datetime) -> None:
-        refund_units(tx, [(spend.key, spend.kind.value) for spend in spends], now)
+    def refund_units(self, spends: Sequence[Spend], *, spent_at: datetime) -> None:
+        units = [(spend.key, spend.kind.value) for spend in spends]
+        with self._transaction(f"refunding {units}") as tx:
+            refund_units(tx, units, spent_at)
 
-    def _refund_row(self, tx: Transaction, row: Mapping[str, Any]) -> None:
-        """Refund the units in the claim row read by this transaction."""
-        if row["spent_at"] is not None:
-            self._refund_in(tx, _spends(row["spends"]), row["spent_at"])
-
-    def read_claim(self, key: str) -> CopyClaim | None:
-        with self._transaction(f"reading the claim of {key!r}") as tx:
-            row = tx.fetch_one(
-                f"SELECT {_CLAIM_COLUMNS} FROM datasets.copy_claim WHERE claim_key = %s",
-                (key,),
-            )
-        return None if row is None else _claim(row)
-
-    def claim(self, key: str, *, now: datetime, expires_at: datetime) -> CopyClaim | None:
-        with self._transaction(f"claiming {key!r}") as tx:
-            ended = tx.fetch_one(
-                "DELETE FROM datasets.copy_claim WHERE claim_key = %s "
-                "AND state IN (%s, %s) AND expires_at <= %s RETURNING spends, spent_at",
-                (key, ClaimState.open.value, ClaimState.held.value, now),
-            )
-            if ended is not None:
-                self._refund_row(tx, ended)
-            row = tx.fetch_one(
-                "INSERT INTO datasets.copy_claim (claim_key, generation, expires_at) "
-                "VALUES (%s, %s, %s) ON CONFLICT (claim_key) DO NOTHING "
-                f"RETURNING {_CLAIM_COLUMNS}",
-                (key, uuid4().hex, expires_at),
-            )
-            if row is None:
-                # A stale row left here began a copy, which only a settle can judge.
-                row = tx.fetch_one(
-                    "UPDATE datasets.copy_claim "
-                    "SET generation = %s, expires_at = %s "
-                    "WHERE claim_key = %s AND expires_at <= %s "
-                    f"RETURNING {_CLAIM_COLUMNS}",
-                    (uuid4().hex, expires_at, key, now),
-                )
-        return None if row is None else _claim(row)
-
-    def _lock(self, tx: Transaction, claim: CopyClaim, *states: ClaimState) -> Mapping[str, Any]:
-        """The row of `claim`, locked, while it stays at this generation and in `states`."""
-        row = tx.fetch_one(
-            "SELECT state, expires_at, spends, spent_at, artifact_digest "
-            "FROM datasets.copy_claim "
-            "WHERE claim_key = %s AND generation = %s FOR UPDATE",
-            (claim.key, claim.generation),
-        )
-        if row is None or row["state"] not in states:
-            raise _ClaimLost
-        return row
-
-    def _move(
-        self, tx: Transaction, claim: CopyClaim, assignments: str, params: Sequence[object]
-    ) -> CopyClaim:
-        """Write `assignments` on `claim`'s row, moving its generation."""
-        row = tx.fetch_one(
-            "UPDATE datasets.copy_claim "
-            f"SET generation = %s, {assignments} "
-            f"WHERE claim_key = %s AND generation = %s RETURNING {_CLAIM_COLUMNS}",
-            (uuid4().hex, *params, claim.key, claim.generation),
-        )
-        if row is None:
-            raise _ClaimLost
-        return _claim(row)
-
-    def hold_claim(
-        self, claim: CopyClaim, spends: Sequence[Spend], *, clock: Clock
-    ) -> CopyClaim | None:
-        try:
-            with self._spending(f"holding units on {claim.key!r}") as tx:
-                row = self._lock(tx, claim, ClaimState.open)
-                now = clock()
-                if row["expires_at"] <= now:
-                    raise _ClaimLost
-                self._spend_in(tx, spends, now)
-                return self._move(
-                    tx,
-                    claim,
-                    "state = %s, spends = %s, spent_at = %s",
-                    (
-                        ClaimState.held.value,
-                        {spend.kind.value: spend.key for spend in spends},
-                        now,
-                    ),
-                )
-        except _ClaimLost:
-            return None
-
-    def begin_copy(
-        self, claim: CopyClaim, digest: str, *, clock: Clock, lease: timedelta
-    ) -> CopyClaim | None:
-        try:
-            with self._transaction(f"beginning the copy of {claim.key!r}") as tx:
-                row = self._lock(tx, claim, ClaimState.held, ClaimState.landed)
-                now = clock()
-                if row["expires_at"] <= now or (
-                    row["state"] == ClaimState.landed and row["artifact_digest"] != digest
-                ):
-                    raise _ClaimLost
-                return self._move(
-                    tx,
-                    claim,
-                    "state = %s, artifact_digest = %s, expires_at = %s",
-                    (ClaimState.copying.value, digest, now + lease),
-                )
-        except _ClaimLost:
-            return None
-
-    def begin_pin_copy(
-        self, key: str, spends: Sequence[Spend], digest: str, *, clock: Clock, lease: timedelta
-    ) -> CopyClaim:
-        with self._spending(f"beginning the pin copy {key!r}") as tx:
-            # This read names the day whose rows the spends lock, so it comes before them. The
-            # lease starts from a read after them, so their lock waits sit outside it.
+    def spend_units(self, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        with self._spending("spending the units of a pinned copy") as tx:
             now = clock()
             self._spend_in(tx, spends, now)
-            row = tx.fetch_one(
-                "INSERT INTO datasets.copy_claim (claim_key, generation, state, expires_at, "
-                "spends, spent_at, artifact_digest) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                f"RETURNING {_CLAIM_COLUMNS}",
-                (
-                    key,
-                    uuid4().hex,
-                    ClaimState.copying.value,
-                    clock() + lease,
-                    {spend.kind.value: spend.key for spend in spends},
-                    now,
-                    digest,
-                ),
-            )
-        return _claim(cast(Mapping[str, Any], row))
+        return now
 
     def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
         now = clock()
@@ -641,99 +323,13 @@ class LiveAllowanceLedger:
             raise self._exhausted(reached) from None
         return now
 
-    def settle_copy(
-        self, claim: CopyClaim, *, landed: bool, expires_at: datetime
-    ) -> CopyClaim | None:
-        try:
-            with self._transaction(f"settling the copy of {claim.key!r}") as tx:
-                row = self._lock(tx, claim, ClaimState.copying)
-                if landed:
-                    return self._move(
-                        tx,
-                        claim,
-                        "state = %s, expires_at = %s",
-                        (ClaimState.landed.value, expires_at),
-                    )
-                self._refund_row(tx, row)
-                return self._move(
-                    tx,
-                    claim,
-                    f"{_REOPENED}, expires_at = %s",
-                    (ClaimState.open.value, {}, expires_at),
-                )
-        except _ClaimLost:
-            return None
-
-    def reopen_claim(self, claim: CopyClaim) -> CopyClaim | None:
-        try:
-            with self._transaction(f"reopening the claim of {claim.key!r}") as tx:
-                self._lock(tx, claim, ClaimState.landed)
-                return self._move(tx, claim, _REOPENED, (ClaimState.open.value, {}))
-        except _ClaimLost:
-            return None
-
-    def free_claim(self, claim: CopyClaim, now: datetime) -> None:
-        with (
-            contextlib.suppress(_ClaimLost),
-            self._transaction(f"freeing the claim of {claim.key!r}") as tx,
-        ):
-            self._move(tx, claim, "expires_at = %s", (now,))
-
-    def close_claim(self, claim: CopyClaim, *, landed: bool = False) -> bool:
-        with self._transaction(f"closing the claim of {claim.key!r}") as tx:
-            row = tx.fetch_one(
-                "DELETE FROM datasets.copy_claim "
-                "WHERE claim_key = %s AND generation = %s RETURNING state, spends, spent_at",
-                (claim.key, claim.generation),
-            )
-            if (
-                row is not None
-                and not landed
-                and row["state"] in (ClaimState.held, ClaimState.copying)
-            ):
-                self._refund_row(tx, row)
-        return row is not None
-
-    def expired_claims(self, now: datetime) -> list[CopyClaim]:
-        with self._transaction("reading the expired claims") as tx:
-            rows = tx.fetch_all(
-                f"SELECT {_CLAIM_COLUMNS} FROM datasets.copy_claim "
-                "WHERE expires_at <= %s ORDER BY state = %s, expires_at",
-                (now, ClaimState.copying.value),
-            )
-        return [_claim(row) for row in rows]
-
-
-_REOPENED = "state = %s, spends = %s, spent_at = NULL, artifact_digest = NULL"
-
-_CLAIM_COLUMNS = "claim_key, generation, state, expires_at, spends, spent_at, artifact_digest"
-
-
-def _spends(spends: Mapping[str, str]) -> tuple[Spend, ...]:
-    return tuple(Spend(key, AllowanceKind(kind)) for kind, key in spends.items())
-
-
-def _claim(row: Mapping[str, Any]) -> CopyClaim:
-    return CopyClaim(
-        key=row["claim_key"],
-        generation=row["generation"],
-        state=ClaimState(row["state"]),
-        expires_at=row["expires_at"],
-        spends=_spends(row["spends"]),
-        spent_at=row["spent_at"],
-        digest=row["artifact_digest"],
-    )
-
 
 __all__ = [
     "BUDGET_KEY",
-    "RUNNING_CLAIM_RETRY_SECONDS",
-    "SWEEP_INTERVAL_SECONDS",
+    "UNFINISHED_KEEP_RETRY_SECONDS",
     "AllowanceExhausted",
     "AllowanceKind",
     "AllowanceLedger",
-    "ClaimState",
-    "CopyClaim",
     "LiveAllowanceLedger",
     "SharedAllowanceLedger",
     "Spend",

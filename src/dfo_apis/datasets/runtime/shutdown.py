@@ -1,8 +1,8 @@
 """Share one 5-second drain deadline across a surface's executors.
 
-The Datasets surface drains its analysis, work and read executors one after the
-other (`dfo_apis.datasets.execution.deps.open_deps`). One shared deadline caps the drains at 5
-seconds together. Presentation's doors use it too.
+The API process drains its class executors one after the other
+(`dfo_apis.datasets.admission.classes`). One shared deadline caps the drains at 5
+seconds together. Presentation's shares doors use it too.
 """
 
 from __future__ import annotations
