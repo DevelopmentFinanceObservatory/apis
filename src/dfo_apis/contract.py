@@ -70,6 +70,23 @@ def served_openapi_bytes(operations: Collection[tuple[str, str]]) -> bytes:
     return (json.dumps(cut, indent=1, ensure_ascii=False) + "\n").encode()
 
 
+def request_headers(operations: Collection[tuple[str, str]]) -> frozenset[str]:
+    """The header parameters the contract documents on `operations`, `(method, path)` pairs."""
+    served = {(method.lower(), _template(path)) for method, path in operations}
+    shared = document()["components"]["parameters"]
+    names = set()
+    for path, item in document()["paths"].items():
+        for method in _METHODS & item.keys():
+            if (method, _template(path)) not in served:
+                continue
+            for parameter in item[method].get("parameters", ()):
+                if ref := parameter.get("$ref"):
+                    parameter = shared[ref.rpartition("/")[2]]
+                if parameter["in"] == "header":
+                    names.add(parameter["name"])
+    return frozenset(names)
+
+
 @functools.cache
 def document() -> Mapping[str, Any]:
     """The packaged contract document, parsed."""
