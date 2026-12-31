@@ -16,7 +16,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pyarrow as pa
-from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_from_json
+from dfo_frame_grammar import (
+    UNIT_COLUMN,
+    VALUE_COLUMN,
+    Frame,
+    unit_cell_array,
+    unit_cell_from_json,
+)
 
 from dfo_apis.datasets.analysis.builds.variable_names import (
     frame_codes,
@@ -94,7 +100,8 @@ def read_enrichment(
 def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     """`rows`, rows of a frame document (`formats.canonical_frame_document`), such as a chart's
     drawn rows, in the form the Parquet stores them (`selection.read_rows`): each `unit` its
-    canonical struct (`unit_cell_array`) and not its JSON form."""
+    canonical struct (`unit_cell_array`) and not its JSON form, and each `value` a float, where
+    the document writes a whole number as an integer that Arrow may refuse beside a fraction."""
     structs: dict[bytes, object] = {}
 
     def struct(cell: object) -> object:
@@ -103,10 +110,15 @@ def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]
             structs[key] = unit_cell_array(unit_cell_from_json(cell), 1).to_pylist()[0]
         return structs[key]
 
-    return [
-        {**row, UNIT_COLUMN: struct(row[UNIT_COLUMN])} if UNIT_COLUMN in row else dict(row)
-        for row in rows
-    ]
+    def stored(row: Mapping[str, object]) -> dict[str, object]:
+        cells = dict(row)
+        if UNIT_COLUMN in cells:
+            cells[UNIT_COLUMN] = struct(cells[UNIT_COLUMN])
+        if isinstance(value := cells.get(VALUE_COLUMN), int):
+            cells[VALUE_COLUMN] = float(value)
+        return cells
+
+    return [stored(row) for row in rows]
 
 
 def saved_card_rows(shown: ShownRows) -> list[dict[str, object]]:
