@@ -324,7 +324,7 @@ from search.engine.region.place_roles import (
     without_open_axis_gaps,
     without_unasked_axes,
 )
-from search.engine.region.place_spans import outside_places, place_spans, provider_texts
+from search.engine.region.place_spans import PlaceSpan, outside_places, place_spans, provider_texts
 from search.engine.region.qualifier_readings import (
     answer_reads_measure,
     match_query_readings,
@@ -356,7 +356,7 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
-from search.engine.sector_choices import CHOICE_WORDS, choice_sectors, name_words
+from search.engine.sector_choices import CHOICE_WORDS, choice_sectors, name_words, names_read
 
 logger = logging.getLogger(__name__)
 
@@ -3214,6 +3214,7 @@ def _read_sources(
     query_text: str | None = None,
     places: Iterable[str] = (),
     providers: Collection[str] = (),
+    posted: Collection[str] = (),
     vocabularies: Iterable[frozenset[str]],
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
 ) -> _SourceReadings:
@@ -3222,7 +3223,8 @@ def _read_sources(
     the rows of its `datasets` entry (`qualifier_match.read_by_vocabulary`). The query's
     reading has no code naming only some of the words of one of `places`, the part's
     place names, or all of the words of one of `providers`, those it directs to the origin
-    end (`place_spans.outside_places`)."""
+    end (`place_spans.outside_places`), nor one within a name that the purposes `posted` are
+    read from (`sector_choices.names_read`)."""
     texts = [variable, *([query_text] if query_text else []), *dropped_qualifier_phrases]
     read = read_by_vocabulary(
         texts,
@@ -3232,7 +3234,10 @@ def _read_sources(
         datasets=datasets,
     )
     if query_text:
-        spans = place_spans(query_text, places, providers=providers)
+        spans = (
+            *place_spans(query_text, places, providers=providers),
+            *(PlaceSpan(*run, whole=True) for run in names_read(query_text, posted)),
+        )
         read = (read[0], outside_places(read[1], spans), *read[2:])
     return _SourceReadings(texts=read, owned=1 + bool(query_text))
 
@@ -3242,8 +3247,8 @@ def _part_sources(
 ) -> _SourceReadings:
     """The part's texts read in every code system and in each vocabulary of `shapes`,
     each binding codes within the rows of its shapes' datasets (`vocabulary_datasets`,
-    `_read_sources`): its variable, the raw query `query_text` with the part's places and
-    providers, and its dropped phrases."""
+    `_read_sources`): its variable, the raw query `query_text` with the part's places,
+    providers and posted codes, and its dropped phrases."""
     scopes = vocabulary_datasets(shapes)
     return _read_sources(
         state.variable,
@@ -3251,6 +3256,7 @@ def _part_sources(
         query_text=query_text,
         places=state.entity_texts,
         providers=provider_texts(state),
+        posted=[match.code_dcid for q in state.qualifiers or () if (match := q.posted)],
         vocabularies=scopes,
         datasets=scopes,
     )
@@ -4653,6 +4659,11 @@ def _menu_choices(
     though it lies under 410. 15180, "ending violence against women and girls", chosen for
     "girls education" reads nothing, because it lies outside 110 and has no "education",
     so "education" keeps 110 and "girls" stays unread.
+
+    A code below a hit that a term of the variable outside the phrase names is that term's, and
+    reads nothing here: 14031 is "basic drinking water supply" in "basic drinking water supply
+    and sanitation", so "sanitation" stays unread. A hit of the menu reads both phrases, as
+    130 reads "population policies" beside "reproductive health".
     """
     menus = _candidate_menus(state, shape)
     if not menus:
@@ -4674,6 +4685,13 @@ def _menu_choices(
             if not any(dcid in index.descendants(hit) for hit in menu.hits):
                 continue
             match = _code_match(_broadest_reading(row, menu, index), menu)
+            if dcid not in menu.hits and any(
+                term.code_dcid == dcid
+                and term.start is not None
+                and not _reads_in_place_of(match, term)
+                for term in terms
+            ):
+                continue
             if not all(
                 match.code_dcid in index.descendants(term.code_dcid)
                 or _holds_every_word(index, match.code_dcid, term.matched_text)

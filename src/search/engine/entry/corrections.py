@@ -31,6 +31,7 @@ from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.interpreted import ReaderContext, Reading
+from search.engine.entry.listed_sectors import sectors_left_out, with_listed_sectors
 from search.engine.entry.operations import read_operations
 from search.engine.entry.parsed_fields import (
     extracted_dates,
@@ -45,6 +46,7 @@ from search.engine.entry.parser_parts import with_open_sides, with_sides_asked
 from search.engine.entry.part_caps import most_parts, within_caps
 from search.engine.entry.question_words import PLAIN_WORDS, QuestionWords, question_words
 from search.engine.entry.sector_words import (
+    asks_for_aid,
     compared_sectors,
     with_compared_apart,
     with_sector_words,
@@ -125,7 +127,10 @@ def _currencies(words: QuestionWords, reading: Reading) -> Reading:
 
 
 def _sectors(words: QuestionWords, reading: Reading) -> Reading:
-    parts, unapplied, left = with_sector_words(words, reading.parts)
+    parts, unapplied, left = with_sector_words(words, with_listed_sectors(words, reading.parts))
+    missing = sectors_left_out(words, parts, [text for own in (*unapplied, *left) for text in own])
+    for part, own in zip(parts, left, strict=True):
+        own += missing if asks_for_aid(part) else []
     return dataclasses.replace(
         reading,
         parts=parts,

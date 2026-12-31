@@ -1171,6 +1171,7 @@ def query_reads(
     exclusions = parsed_exclusions(list(parts), query=inp.raw_query or "")
     scope_intakes = part_scope_intakes(
         message=_intake_message(inp, exclusions),
+        unblanked=inp.user_message,
         part_texts=[scope_text(part) for part in parts],
         carried=inp.carried_entries or (),
     )

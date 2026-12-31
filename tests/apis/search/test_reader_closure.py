@@ -63,7 +63,7 @@ _GAPS = {
     # role text states its direction.
     "stated roles": 350,
     # Scope words the query writes outside every field of the part.
-    "scope entries": 26,
+    "scope entries": 24,
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 10,
