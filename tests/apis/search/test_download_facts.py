@@ -755,21 +755,25 @@ def _beside_plan(
     rows: Sequence[tuple],
     family: Iterable[str],
     members: Sequence[str] = (_FLOW,),
-    unit: str | None = _USD,
+    provenance: str | None = _PROVENANCE,
 ) -> tuple[ReadPlan, CoverageIndex]:
-    """The plan of `members` to Kenya under `years` over `_BESIDE` and `rows`, whose facets `f1`
-    and `f2` differ in method alone."""
+    """The plan of `members` to Kenya under `years` over `_BESIDE` and `rows`, whose facet `f2`
+    differs from `f1` in method alone and `f3` in unit alone."""
     index = build_coverage_index(
         [(sv, facet_id, donor, _KEN, held) for sv, facet_id, donor, held in (*_BESIDE, *rows)],
         role_names=dict.fromkeys((_FLOW, _OTHER_FLOW), _FLOW_ROLES),
         facet_metadata={
             facet_id: FacetMetadata(
-                provenance_id=_PROVENANCE,
+                provenance_id=provenance,
                 measurement_method=method,
                 unit=unit,
                 observation_period="P1Y",
             )
-            for facet_id, method in (("f1", "MethodA"), ("f2", "MethodB"))
+            for facet_id, method, unit in (
+                ("f1", "MethodA", _USD),
+                ("f2", "MethodB", _USD),
+                ("f3", "MethodA", "Euro"),
+            )
         },
     )
     plan = role_plan(
@@ -845,6 +849,18 @@ _BESIDE_CATALOGUE = replace(
             id="the-party-has-another-method-than-the-one-named",
         ),
         pytest.param(
+            (_FLOW, "f3", "country/ITA", [2003]),
+            None,
+            {2004: 1, 2002: 1},
+            id="lacks-a-party-of-another-unit",
+        ),
+        pytest.param(
+            (_FLOW, "f3", "country/ITA", [2003]),
+            {"unit": IdentityBindingValue(ref=_USD)},
+            {2004: 1, 2003: 2, 2002: 1},
+            id="the-party-has-another-unit-than-the-one-named",
+        ),
+        pytest.param(
             _GERMANY_OUTSIDE,
             _UNITS["constant-dollars"],
             {2004: 1, 2003: 1, 2002: 1},
@@ -862,7 +878,7 @@ def test_a_year_beside_a_named_one_is_counted_where_no_party_of_the_dataset_is_m
 ) -> None:
     """A row of the family's other variable, or of a facet the plan did not elect, counts for
     nothing, and one of a party the count lacks leaves its year out, unless the question names
-    a method the row does not have. Germany has no deflator
+    a method or unit the row does not have. Germany has no deflator
     in 2003, and a group's total no currency of its own."""
     search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
     request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
@@ -908,17 +924,17 @@ def test_a_plan_narrowed_to_a_window_counts_no_member_without_a_point_in_it(
 
 
 @pytest.mark.parametrize(
-    ("unit", "family"),
+    ("provenance", "family"),
     [
-        pytest.param(None, [_FLOW], id="unknown-unit"),
-        pytest.param(_USD, [_FLOW, _OTHER_FLOW], id="variable-without-coverage"),
+        pytest.param(None, [_FLOW], id="unknown-dataset"),
+        pytest.param(_PROVENANCE, [_FLOW, _OTHER_FLOW], id="variable-without-coverage"),
     ],
 )
 def test_no_year_beside_a_named_one_is_counted_where_the_rest_of_the_dataset_is_not_known(
-    unit: str | None, family: list[str]
+    provenance: str | None, family: list[str]
 ) -> None:
     request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
-    plan, index = _beside_plan(request, rows=[], family=family, unit=unit)
+    plan, index = _beside_plan(request, rows=[], family=family, provenance=provenance)
     headline = answer_headline(plan, index, date_request=request)
     assert headline is not None
     found = answer_recent_parties(

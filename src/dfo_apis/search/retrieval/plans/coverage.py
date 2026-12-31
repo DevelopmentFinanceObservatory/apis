@@ -51,6 +51,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityFacetBinding,
     IdentityFacetValueAbsent,
     binding_admits_value,
 )
@@ -437,12 +438,41 @@ def answer_headline(
     )
 
 
+def bound_facet_ids(
+    facets: Mapping[str, IdentityFacetBinding] | None, coverage_index: CoverageIndex
+) -> frozenset[str] | None:
+    """The coverage facet ids whose unit and method the ref, set and null-ref bindings of
+    `facets` on those axes admit (`binding_admits_value`, the rule a pinned read serves by).
+    It is `None` where neither axis has such a binding. A unit request or national-currency unit
+    converts across units and filters nothing."""
+    bindings = {
+        axis: binding
+        for axis, binding in (facets or {}).items()
+        if axis in ("unit", "measurementMethod")
+        and isinstance(
+            binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent
+        )
+    }
+    if not bindings:
+        return None
+    return frozenset(
+        facet_id
+        for facet_id, metadata in coverage_index.facet_metadata.items()
+        if all(
+            binding_admits_value(
+                binding, metadata.unit if axis == "unit" else metadata.measurement_method
+            )
+            for axis, binding in bindings.items()
+        )
+    )
+
+
 def neighbouring_parties(
     plan: ReadPlan,
     coverage_index: CoverageIndex,
     *,
     headline: Headline,
-    method: IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent | None,
+    facets: Mapping[str, IdentityFacetBinding] | None,
     kept_years: KeptYears | None,
 ) -> tuple[PartiesByYear, PartiesByYear]:
     """The parties a role-bearing `plan` counts in the three calendar years ending at the
@@ -451,20 +481,21 @@ def neighbouring_parties(
 
     A year counts the parties of the variables with a point in the plan's window, under the
     facets the plan elected, at every pair of its places. The rest is every other variable of
-    the family (`PlanRoles.family`), and any facet the plan did not elect that has an elected
-    provenance and unit and a method `method`, the identity's binding of that axis, admits. It
-    is read where there is any. The rows a conversion leaves out count for nothing, as in
-    `answer_headline`. The headline's year alone is counted where the rest is not known: the
-    index has no elected provenance or unit, or no row of a variable of the family."""
+    the family (`PlanRoles.family`), and any facet of an elected dataset the plan did not
+    elect, whatever its unit and method, less those the identity's `facets` rule out
+    (`bound_facet_ids`). It is read where there is any. The rows a conversion leaves out count
+    for nothing, as in `answer_headline`. The headline's year alone is counted where the rest
+    is not known: the index has no elected provenance, or no row of a variable of the
+    family."""
     assert plan.roles is not None
     bound = plan.roles.bound
     family = tuple(dict.fromkeys((*plan.members, *plan.roles.family)))
     metadata = coverage_index.facet_metadata
 
     @cache
-    def dataset_unit(facet_id: str) -> tuple[str | None, str | None]:
+    def dataset(facet_id: str) -> str | None:
         facet = metadata.get(facet_id)
-        return (None, None) if facet is None else (provenance_axis(facet), facet.unit)
+        return None if facet is None else provenance_axis(facet)
 
     def read(rows: Collection[tuple[str, str]], years: Sequence[int]) -> PartiesByYear:
         if not rows or not years:
@@ -488,9 +519,10 @@ def neighbouring_parties(
         # A plan narrowed to a window keeps the members with a point in the wider one alone.
         with_points = stat_vars_with_points(plan)
         elected = {row for row in elected if row[0] in with_points}
-    datasets = {dataset_unit(facet_id) for _, facet_id in elected}
-    if any(None in dataset for dataset in datasets) or not all(map(coverage_index.covers, family)):
+    datasets = {dataset(facet_id) for _, facet_id in elected}
+    if None in datasets or not all(map(coverage_index.covers, family)):
         return read(elected, [headline.year]), {}
+    admitted = bound_facet_ids(facets, coverage_index)
     end = headline.recent_years[0].year
     years = range(end, end - HEADLINE_YEARS, -1)
     unelected = [
@@ -498,8 +530,8 @@ def neighbouring_parties(
         for sv in family
         for facet_id in coverage_index.facet_summary.facet_ids(sv)
         if (sv, facet_id) not in elected
-        and dataset_unit(facet_id) in datasets
-        and (method is None or binding_admits_value(method, metadata[facet_id].measurement_method))
+        and dataset(facet_id) in datasets
+        and (admitted is None or facet_id in admitted)
     ]
     return read(elected, years), read(unelected, [year for year in years if year != headline.year])
 

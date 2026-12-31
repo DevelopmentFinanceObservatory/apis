@@ -52,10 +52,7 @@ from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
-    IdentityBindingSet,
-    IdentityBindingValue,
     IdentityFacetBinding,
-    IdentityFacetValueAbsent,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
@@ -413,14 +410,11 @@ def answer_recent_parties(
     if plan.roles is None or plan.served_years is not None or conversion == UNDECIDED:
         return None
     names = plan.roles.role_names
-    method = (facets or {}).get("measurementMethod")
     counted, uncounted = neighbouring_parties(
         plan,
         coverage_index,
         headline=headline,
-        method=method
-        if isinstance(method, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent)
-        else None,
+        facets=facets,
         kept_years=(
             coverage_kept_years(conversion, names)
             if isinstance(conversion, CountedConversion)
