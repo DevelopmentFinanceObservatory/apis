@@ -30,6 +30,21 @@ A pull request needs passing CI, tests for new behaviour, and updated docs where
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `chore:`, and so on.
 
+## Comments and documentation
+
+The default is to write none. Names, types and tests say what the code does, and prose that repeats them goes out of date.
+
+**Write** what a reader cannot get from the code: why it is done this way when another way looks better, an invariant a change could break, a limit and its reason, a trap in an upstream service, or what a caller must handle.
+
+**Leave out** the steps the code takes, who calls it, how another module works, measurements, build ids, dates and history. A figure stays only when it is the reason for a limit.
+
+- A docstring is one line where possible and ten at most. A function whose name and signature are clear has none.
+- A decision is written once: beside the code when it concerns one module, and under "Decisions" in the package's README when it concerns more. Give the reason in a sentence or two, and do not repeat it elsewhere.
+- A new document needs a reader and a moment they would open it: a package README, the API guide, or a runbook for an operation that will happen again. Delete the runbook of a one-off operation once it has run everywhere.
+- The API's behaviour is stated in `contract/v2/openapi.yaml` and its tests. Do not restate it in prose.
+
+**Some text is behaviour, so change it as you would code**: prompts, `Field` descriptions, the docstrings of pydantic models, enums and typed dicts, the module docstrings a script prints as its help, and everything in `contract/`. The origin catalogue and graph release jobs hash their own source, so an edit to a comment in those modules starts a full build.
+
 ## Add a package or route
 
 - A new top-level package under `src/` must be registered in the root `pyproject.toml`, or it does not reach the built image. [docs/development.md](docs/development.md) has the steps.
