@@ -50,6 +50,12 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 - `kept_unheld`: its version is kept and servable as for `kept`, and a holder its citers need
   has no live `hold` row on it.
 
+It also repairs `live_unpinned`: a live share slot serves the pair, whose v1 frame is in the
+working bucket alone. A share that stays on its v1 page reads that frame, a kept v2 version or
+not, and falls back to the figures its card was made with once the copy is past
+`WORKING_TIER_RETENTION`. A pair is judged so once its other class is `kept`, `derived_frame` or
+`dataset_unmapped`.
+
 A pair is excluded, by rule, as:
 
 - `derived_frame`: an `ops_` (or any non-`spec_`) subject, or a v1 rendering derived from a
@@ -120,6 +126,7 @@ from pydantic import ValidationError
 from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
     is_frame1_rendering,
+    servable_frame_location,
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_digest
@@ -148,7 +155,7 @@ from dfo_apis.maintenance.pin_migration import (
     spec_v1_mappings,
 )
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
-from dfo_apis.maintenance.upkeep import MaintenanceSettings
+from dfo_apis.maintenance.upkeep import MaintenanceSettings, revoking_ids
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -159,8 +166,12 @@ from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
+    SnapshotInputsUnknown,
+    SnapshotNotFound,
     SnapshotReader,
+    SnapshotRevoked,
     StoredArtifactLocation,
+    read_servable_version,
     working_tier_expired,
 )
 from dfo_data_tools.platform.publication.jobs import emit
@@ -197,6 +208,7 @@ class GateClass(StrEnum):
     IMPORTED = "imported"
     V2_VERSION = "v2_version"
     KEPT_UNHELD = "kept_unheld"
+    LIVE_UNPINNED = "live_unpinned"
     DERIVED_FRAME = "derived_frame"
     REVOKED = "revoked"
     DATASET_UNMAPPED = "dataset_unmapped"
@@ -248,16 +260,18 @@ type AcceptEntry = tuple[str, str, str]
 class CitingReference(NamedTuple):
     """A live reference: the pair it draws and the holder of its own `hold` row, the card's
     `component` holder for a card head and the slot's holder (`share_holds.slot_holder`) for a
-    live share slot. `None` names no holder."""
+    live share slot. `None` names no holder. `shown` says that a live share slot serves the pair."""
 
     pair: FramePair
     holder: Holder | None = None
+    shown: bool = False
 
 
 @dataclass
 class Sources:
     """Which sources name a pair: a pin with a live holder, a pin with none, the live
-    references, the roles the export gives it, and the live holders of its pins."""
+    references, the roles the export gives it, the live holders of its pins, and whether a live
+    share slot serves it (`CitingReference.shown`)."""
 
     held_pin: bool = False
     orphan_pin: bool = False
@@ -265,6 +279,7 @@ class Sources:
     roles: frozenset[Role] = frozenset()
     pin_holders: frozenset[Holder] = frozenset()
     reference_holders: tuple[Holder | None, ...] = ()
+    shown: bool = False
 
     @property
     def live(self) -> bool:
@@ -554,6 +569,7 @@ def cited_sources(
         named = sources.setdefault(cited.pair, Sources())
         named.referenced = True
         named.reference_holders = (*named.reference_holders, cited.holder)
+        named.shown = named.shown or cited.shown
     for pair in exported:
         named = sources.setdefault(pair.pair, Sources())
         named.roles = named.roles | pair.roles
@@ -592,6 +608,14 @@ def classify(
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
         gate_class, detail = GateClass.ERROR, failure_text(exc)
+    if named.shown and gate_class in _V1_READ:
+        try:
+            if _shown_unpinned(store, pair, gate_class, snapshots=snapshots, working=working):
+                gate_class = GateClass.LIVE_UNPINNED
+                detail = "a live share shows its v1 frame, and only the working bucket has it"
+        except Exception as exc:
+            logger.exception("judging the shown frame %s@%s raised", spec_id, content_version)
+            gate_class, detail = GateClass.ERROR, failure_text(exc)
     return Judged(spec_id, content_version, gate_class, detail, kept)
 
 
@@ -800,6 +824,43 @@ def _judge_read(
     return (
         GateClass.PINNED_IN_APIS,
         f"gs://{pinned.bucket}/{location.object_name} has its frame and it has no map row",
+    )
+
+
+_V1_READ = frozenset({GateClass.KEPT, GateClass.DERIVED_FRAME, GateClass.DATASET_UNMAPPED})
+"""The classes the backfill leaves a pair in while a share on its v1 page can still show it."""
+
+
+def _shown_unpinned(
+    store: DatasetStore,
+    pair: FramePair,
+    gate_class: GateClass,
+    *,
+    snapshots: SnapshotReader,
+    working: NamedReads,
+) -> bool:
+    """Whether a live share slot can draw the v1 frame of `pair`, which the working bucket alone
+    has. A frame that is withdrawn, has expired or has lost its object is drawn by no slot."""
+    # An empty id map says nothing of what v2 can keep (`baseline_refusals`).
+    if gate_class is GateClass.DATASET_UNMAPPED and not spec_v1_mappings(store):
+        return False
+    spec_id, content_version = pair
+    if (revoked_under := revoking_ids(store, spec_id)) is None:
+        return False
+    now = datetime.now(UTC)
+    try:
+        found = read_servable_version(
+            snapshots,
+            subject_id=spec_id,
+            content_version=content_version,
+            now=now,
+            revoked_under=revoked_under,
+        )
+    except (SnapshotNotFound, SnapshotInputsUnknown, SnapshotRevoked):
+        return False
+    frame = servable_frame_location(found.servable, now=now)
+    return (
+        frame is not None and frame.tier != Tier.pinned.value and working.exists(frame.object_name)
     )
 
 

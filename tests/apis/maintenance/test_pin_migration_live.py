@@ -553,6 +553,13 @@ def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_fram
 
     assert expiry.mark_expired(store) == 0
     _sql("UPDATE datasets.artifact_reference SET removed_at = now()")
+    # The pin of a frame a live share slot shows has no end, and keeps no v2 version.
+    _sql(
+        "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
+        "content_version, reference_kind, created_at) SELECT DISTINCT 'maintenance:cited-frames', "
+        "artifact_digest, subject_id, content_version, 'live_share', now() "
+        "FROM datasets.artifact_reference"
+    )
     assert expiry.mark_expired(store) == 1
 
     # A v1 reference placed between the passes keeps the version too.

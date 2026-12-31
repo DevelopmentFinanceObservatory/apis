@@ -26,6 +26,7 @@ from typing import cast
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import lock_version_links
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,
@@ -299,8 +300,9 @@ class LiveArtifactReferenceWriter:
             with self._store.transaction() as tx:
                 row = tx.fetch_one(
                     "SELECT 1 FROM datasets.artifact_reference "
-                    "WHERE subject_id = %s AND content_version = %s LIMIT 1",
-                    (subject_id, content_version),
+                    "WHERE subject_id = %s AND content_version = %s "
+                    "AND reference_kind <> %s LIMIT 1",
+                    (subject_id, content_version, LIVE_SHARE_REFERENCE_KIND),
                 )
         except Exception as exc:
             failure = (
