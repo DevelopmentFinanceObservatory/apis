@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-one-member",
-  "description": "A ref to one bare long Parquet version fetched with party_totals=True, whose rendering records no without_party_totals, the member of fetch-spec-party-totals-kept.",
-  "scenario": "fetch-spec-party-totals-kept",
+  "description": "A ref to one bare long Parquet version fetched with party_totals=True, whose rendering records no without_party_totals.",
   "ref": {
     "format_version": 1,
     "members": [

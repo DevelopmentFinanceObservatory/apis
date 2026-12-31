@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-root-groupby-op-rejected",
   "description": "A root's groupby sums, so any other op is not a ref.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-artifact-groupby-rejected",
   "description": "An artifact's rendering selects a file and names no groupby: only a derived member's root records the sum it was read with.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

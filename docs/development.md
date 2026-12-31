@@ -59,7 +59,7 @@ just check          # lint, type check, workflow lint, the full suite, and the s
 
 ### Contract checks
 
-`just test-all`, `just check`, and CI include the contract checks. The incremental `just test` loop leaves them to `just contract-test`. The identity and unit vectors live in `contract/vectors/`. Frame, description, and provenance vectors stay in the packages that distribute them.
+`just test-all`, `just check`, and CI include the contract checks. The incremental `just test` loop leaves them to `just contract-test`. The identity, unit and version id vectors live in `contract/vectors/`. The frame, rolling, description and provenance document vectors live in the packages that distribute them.
 
 ### Invariant grids
 
@@ -74,15 +74,12 @@ uv run python -m tests.apis.search.support._answer_invariants_record write --bra
 
 ### Changing what the clients read
 
-`tests/apis/contract/test_client_contract.py` checks the app against the client contract spec-kit
-ships as `dfo-spec-kit-client-contract`. Each recorded scenario's requests and responses must
-validate against the app's OpenAPI document, every required member `strict-fields.json` lists
-must stay required and non-nullable, every enum value it lists must stay admitted, and every
-problem code a response includes must stay registered on its route at its status. When the test
-fails for an intended wire change, capture the amended OpenAPI and affected scenarios with
-`contract/tools/capture_client_contract.py`. Use `openapi --dfo-apis <checkout>` on a clean
-checkout and `record --base-url http://127.0.0.1:8083/api` on its local app. Include the
-updated client contract in the same API pull request.
+The clients read `packages/client-contract/src/dfo_client_contract/`: the caller's next step for
+each refusal code, the codes a client raises itself, the ref, saved-file and provenance formats
+with their examples, and the client rules with their vectors. Edit the files there, which are the
+only copy. `contract/tools/validate_client_contract.py`, which `just contract-test` runs, checks
+them against their schemas, the code registry and the `/v2` document. The clients read the wire
+format of `/v2` from `contract/v2/openapi.strict.json`.
 
 ### Reading the dev graph locally
 

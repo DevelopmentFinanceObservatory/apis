@@ -1,7 +1,7 @@
 """Every edit a recorded answer offers is one route 5 stores, and every source a recorded
 answer offers is a ready action.
 
-Each answer of the contract's recorded client scenarios is projected as route 4 projects it,
+Each answer of the recorded client exchanges is projected as route 4 projects it,
 and each edit its parts offer posts to route 5 over a store holding the recorded bases, all
 spec1, under the packaged taxonomy. A `set` and `clear` edit applies to the base's import,
 and a scope option edit (`options`) compiles over the coverage of the release the tests
@@ -38,7 +38,7 @@ from tests.apis.v2.options_support import StoredDatasets
 
 
 def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
-    """The spec1 bases of the recorded scenario answers, as the registry stores them, and the
+    """The spec1 bases of the recorded answers, as the registry stores them, and the
     edits their projected answers offer."""
     stored: dict[str, StoredDefinition] = {}
     offered: list[dict[str, Any]] = []
@@ -51,7 +51,7 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
             dataset_id, document = named_dataset(part_v1.spec)
             recomputed = recompute_identity(document)
             if recomputed.spec_id != dataset_id:
-                # A scenario with a placeholder id, which no store holds.
+                # A recording with a placeholder id, which no store holds.
                 continue
             stored[dataset_id] = StoredDefinition(
                 spec_id=dataset_id,

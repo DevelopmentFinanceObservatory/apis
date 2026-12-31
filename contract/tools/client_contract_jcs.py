@@ -1,20 +1,11 @@
-"""RFC 8785 (JCS) text of recorded JSON, shared by the client-contract
-validator and recorder."""
+"""RFC 8785 (JCS) text of a JSON value, for the client-contract validator."""
 
 from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
-
-
-def same_request(sent: Mapping[str, Any], earlier: Mapping[str, Any]) -> bool:
-    """Whether two recorded requests are the same request a client sends
-    again: the same JSON text under RFC 8785 (JCS), so a body holding `1`
-    differs from one holding `true`, which Python equality equates."""
-    return jcs_text(sent) == jcs_text(earlier)
 
 
 def jcs_text(value: Any) -> str:
