@@ -711,15 +711,20 @@ class _Mapper:
     def share_revisions(self, source: _Source) -> str:
         old_id = source.old_id
         follows = not source.includes(source.head) and self.follows_calculations(source)
+        if not source.includes(source.head) and (unshown := self.unshown(old_id)):
+            raise MappingDeferred("slot_not_shown", unshown)
+        if source.mapped_revision + 1 < source.head and source.deleted_at is None:
+            # An earlier revision shows its saved cards. Stored before a head that is refused, it
+            # would leave the page without its live slots.
+            row, slots = self.read_share_revision(old_id, source.head)
+            if row["mode"] == "live":
+                self.saved_items(source, slots, live=True, follows=follows)
         while not source.includes(source.head):
-            if unshown := self.unshown(old_id):
-                raise MappingDeferred("slot_not_shown", unshown)
             revision = min(source.head, source.mapped_revision + 1)
             row, slots = self.read_share_revision(old_id, revision)
             live = row["mode"] == "live" and revision == source.head and source.deleted_at is None
-            items, saved_items, versions = self.page_items(
-                source, slots, live=live, follows=follows
-            )
+            saved_items, versions = self.saved_items(source, slots, live=live, follows=follows)
+            items = self.live_items(source, slots) if live else saved_items
             state: dict[str, object] = {
                 "kind": "page",
                 "items": [item.id for item in items],
@@ -767,10 +772,8 @@ class _Mapper:
 
     def follows_calculations(self, source: _Source) -> bool:
         """Whether `source` is a live share, whose saved cards can keep the calculation they were
-        made on. All that its head shows is compared before a card is stored where it shows a
-        calculation, since a card stored without an intent is of no use to a share that stays on
-        v1, and where an earlier revision is due too, since a page stored for that one would leave
-        its live slots while the head waits.
+        made on. Where it shows a calculation, all that its head shows is compared before a card
+        is stored, since a card stored without an intent is of no use to a share that stays on v1.
 
         Raises:
             MappingDeferred: `/v2` does not draw a card as v1 shows it now.
@@ -785,8 +788,7 @@ class _Mapper:
             for slot in slots
             if slot["component_id"] is not None and (frame := _frame(slot))
         ]
-        only_head = source.mapped_revision + 1 == source.head
-        if only_head and not any(_calculated(frame) for _, *frames in shown for frame in frames):
+        if not any(_calculated(frame) for _, *frames in shown for frame in frames):
             return True
         for slot, saved, served in shown:
             record, kind = self.saved_card(
@@ -847,14 +849,18 @@ class _Mapper:
                 deadline=bounded_deadline(None),
             )
 
-    def page_items(
+    def saved_items(
         self, source: _Source, slots: Sequence[Row], *, live: bool, follows: bool
-    ) -> tuple[tuple[PageItem, ...], tuple[PageItem, ...], set[str]]:
-        items = []
+    ) -> tuple[tuple[PageItem, ...], set[str]]:
+        """The cards of a share revision as it was saved, each mapped, with the versions they are
+        drawn on. With `live`, the drawing of each live slot is checked too, and none is stored, so
+        a page that stays on v1 leaves none behind.
+
+        Raises:
+            MappingDeferred: The page cannot show a card.
+        """
         saved_items = []
         versions = set()
-        # Every drawing is checked before the first live slot is stored, so a page that stays on
-        # v1 leaves none behind.
         for slot in slots:
             card_id = cast(str | None, slot["component_id"])
             if card_id is None:
@@ -900,8 +906,11 @@ class _Mapper:
                 target = self.slot_source(_slot_id(source, slot), source.head, served)
                 if not target.includes(source.head):
                     self.slot_drawing(target, record, kind, served)
-        if not live:
-            return tuple(saved_items), tuple(saved_items), versions
+        return tuple(saved_items), versions
+
+    def live_items(self, source: _Source, slots: Sequence[Row]) -> tuple[PageItem, ...]:
+        """The live slots of the share's head, each stored."""
+        items = []
         for slot in slots:
             old_slot = _slot_id(source, slot)
             if (card_id := cast(str | None, slot["component_id"])) is None:
@@ -912,7 +921,7 @@ class _Mapper:
             items.append(
                 PageItem(id=self.slot(old_slot, source.head, card_id, card_revision, slot))
             )
-        return tuple(items), tuple(saved_items), versions
+        return tuple(items)
 
     def draws_unchecked(self, component_id: str, revision: int, frame: Frame) -> bool:
         """Whether a read would draw the stored revision from its intent on a frame where that
@@ -1157,10 +1166,13 @@ class _Mapper:
         record: RevisionRecord,
         kind: str,
         drawn_on: Sequence[tuple[Frame, v2_versions.Version]],
+        *,
+        values: Mapping[str, object] | None = None,
     ) -> dict[str, object] | None:
         """The card's intent, once `/v2` draws it as v1 does on every one of its frames, or
         `None` for a kind that draws no rows and for a card with a frame that can no longer be
-        kept, whose drawing there cannot be compared.
+        kept, whose drawing there cannot be compared. `values` are its original values where v1 no
+        longer reads them.
 
         Raises:
             MappingDeferred: `/v2` draws the card differently on a frame.
@@ -1179,7 +1191,12 @@ class _Mapper:
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
-                        record, kind=kind, intent=intent, frame=FrameRef(*frame), version=version
+                        record,
+                        kind=kind,
+                        intent=intent,
+                        frame=FrameRef(*frame),
+                        version=version,
+                        values=values,
                     )
                 except MappingDeferred as exc:
                     drawings[named] = exc.code, str(exc)
@@ -1352,8 +1369,8 @@ class _Mapper:
         the component draws now."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one(
-                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version, "
-                f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values FROM presentation.v2_component_map m "
+                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version "
+                "FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
                 "WHERE m.old_id = %s AND m.kind = %s "
@@ -1362,6 +1379,31 @@ class _Mapper:
                 "ORDER BY r.revision DESC LIMIT 1",
                 (old_id, kind, card_id, str(revision)),
             )
+
+    def original_values(self, old_slot: str, record: RevisionRecord) -> Mapping[str, object] | None:
+        """The original values of a card made on a v1 calculation: those that the slot's component
+        stored for any card made on the same frame, since v1's frame can be gone when a slot is
+        mapped again, else those v1 reads (`Originals`)."""
+        if (frame := _calculated(_own_frame(record))) is None:
+            return None
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            row = tx.fetch_one(
+                f"SELECT r.editing_state->'{ORIGINAL_VALUES}' AS original_values "
+                "FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component_revision r ON r.component_id = m.comp_id "
+                "JOIN presentation.component_revision card "
+                "ON card.component_id = r.editing_state->>'legacy_component_id' "
+                "AND card.revision = (r.editing_state->>'legacy_revision')::int "
+                "WHERE m.old_id = %s AND m.kind = 'slot' "
+                "AND card.stored_intent->'frame_ref'->>'spec_id' = %s "
+                "AND card.stored_intent->'frame_ref'->>'content_version' = %s "
+                f"AND r.editing_state->'{ORIGINAL_VALUES}' IS NOT NULL "
+                "ORDER BY r.revision DESC LIMIT 1",
+                (old_slot, *frame),
+            )
+        if row is not None:
+            return cast("Mapping[str, object]", row["original_values"])
+        return self.originals(record)
 
     def card_frames(self, record: RevisionRecord) -> list[Frame]:
         """The card revision's own frame, then those that shares show it on."""
@@ -1413,12 +1455,8 @@ class _Mapper:
                 state[key] = stored[key]
         if intent is not None:
             state["select"] = {"intent": intent}
-        if live and _calculated(_own_frame(record)):
-            # V1's frame can be gone when a slot is mapped again.
-            kept = self.stored_drawing(source.old_id, "slot", card_id, card_revision)
-            values = (kept and kept["original_values"]) or self.originals(record)
-            if values:
-                state[ORIGINAL_VALUES] = values
+        if live and (values := self.original_values(source.old_id, record)):
+            state[ORIGINAL_VALUES] = values
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}
@@ -1541,7 +1579,8 @@ class _Mapper:
             if (moved := self.moved_to(slot, exc.dataset_id)) is None:
                 raise
             drawn_on = (moved.dataset_id, moved.version_id)
-            return moved, self.selection(record, kind, [(drawn_on, moved)])
+            values = self.original_values(slot.old_id, record)
+            return moved, self.selection(record, kind, [(drawn_on, moved)], values=values)
         try:
             return version, self.selection(record, kind, [(frame, version)])
         except MappingDeferred:

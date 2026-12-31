@@ -814,6 +814,35 @@ def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(presentation, 
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_live_page_keeps_its_slots_while_a_later_head_is_refused(presentation, store, copies):
+    """The head's card draws alike on the share's frame and differs on its own."""
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    items = _page_items(presentation, "liveOneA")
+    _share(presentation, "liveOneA", revision=2)
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "liveOneA", revision=3, card_revision=2)
+
+    def differs(_record, *, version, **_):
+        if version.version_id == _OTHER:
+            raise mapping.MappingDeferred("values_differ", "a value differs")
+        return frozenset()
+
+    assert _outcome(presentation, store, copies, check=differs) == ("deferred", "values_differ")
+    with presentation.transaction() as tx:
+        page = mapping._current(tx, "liveOneA")
+        shown = tx.fetch_all(
+            "SELECT item_id FROM presentation.v2_page_item WHERE page_id = %s AND page_revision = %s",
+            (page["id"], page["current_revision"]),
+        )
+    assert page["legacy_revision"] == 1
+    assert [row["item_id"] for row in shown] == items == [_slot_component(presentation)]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_the_runtime_login_can_add_a_missing_intent_to_a_mapped_card_and_nothing_else(
     presentation, store, copies
 ):
@@ -1918,6 +1947,12 @@ def _outcome(presentation, store, copies, **options):
     return outcome.result, outcome.code
 
 
+def _slot_component(presentation):
+    """The slot's component, whether or not the share's head is past it."""
+    with presentation.transaction() as tx:
+        return mapping._current(tx, "liveOneA:1")["id"]
+
+
 def _slot(presentation):
     slot = mapping.mapped_component_id(presentation, "liveOneA:1")
     assert slot
@@ -2186,8 +2221,10 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
     _card_revision(presentation, 1, saved[1], dataset=saved[0])
     shared = {"mode": "live", "dataset": saved[0], "version": saved[1]}
     _share(presentation, "liveOneA", **shared)
+    originals = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
     with nullcontext() if on_page else _stopping_at_the_page(monkeypatch):
-        assert _map(presentation, store, copies, after="cmp_z").deferred == (not on_page)
+        first = _map(presentation, store, copies, after="cmp_z", originals=lambda _: originals)
+    assert first.deferred == (not on_page)
     slot = _slot(presentation)
     if passed:
         _latest(store, _OTHER)
@@ -2197,7 +2234,9 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
         _card_revision(presentation, 2, saved[1], dataset=saved[0])
     _share(presentation, "liveOneA", revision=2, card_revision=card_revision, **shared)
 
-    def states_differently(*_, **__):
+    def states_differently(_record, *, values, **_):
+        # V1 refuses the frame of the withdrawn calculation, so they come from the slot.
+        assert values == originals
         return frozenset({"warnings_differ"})
 
     [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
@@ -2206,6 +2245,7 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
     # before the page was stored.
     compared = card_revision == 2 or (passed and not on_page)
     assert outcome.stated == (("warnings_differ",) if compared else ())
+    assert _bars(presentation)[0]["editing_state"][ORIGINAL_VALUES] == originals
     assert _page_items(presentation, "liveOneA") == [slot]
     component = writer_fixtures._component(presentation, slot)
     assert (component["drawn_on"], component["withdrawn_at"]) == (_OTHER, None)
