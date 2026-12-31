@@ -1083,8 +1083,9 @@ def _check_members(
 ) -> None:
     """Refuse a period to keep that is none, and a member to keep or to leave out that neither the
     bound release nor its graph has, since the definition would else state whatever a caller wrote
-    there. The texts of its versions quote no id that has no name (`Words.defined_ref`). An id that a definition under the step's input binds the column
-    to, by the `bound` of each input, is accepted as it is, since the data can hold it."""
+    there. The texts of its versions quote no id that has no name. An id that a definition under
+    the step's input binds the column to, by the `bound` of each input, is accepted as it is,
+    since the data can hold it."""
     stated: list[_Stated] = []
     held = dict(bound)
     aliases = enabled_rules().aliases
