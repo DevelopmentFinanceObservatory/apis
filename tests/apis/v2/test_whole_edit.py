@@ -21,6 +21,7 @@ from dfo_apis.search.models.request import ResubmitIdentityEntry, WholeRequest
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
+from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
@@ -203,14 +204,16 @@ def _asked_part(*, published: bool) -> Callable[[pytest.MonkeyPatch], _WholeCase
                 },
             )
             row = basis_fixture._CELLS["donor-only-2019"]
-            spec = basis_fixture._ask(
-                row.variable, time=row.time, recipient=row.recipient, identity_version=2
-            )
+            with answering(V2):
+                spec = basis_fixture._ask(
+                    row.variable, time=row.time, recipient=row.recipient, identity_version=2
+                )
         else:
             basis_fixture._cover(monkeypatch, basis_fixture._DAC1_MEMBERS)
-            spec = basis_fixture._ask(
-                "health aid", time="2023", recipient=False, identity_version=2
-            )
+            with answering(V2):
+                spec = basis_fixture._ask(
+                    "health aid", time="2023", recipient=False, identity_version=2
+                )
         scope = spec.resolved.scope_choices
         assert scope is not None
         coverage = search_core.get_coverage_service().snapshot()
