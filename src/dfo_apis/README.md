@@ -68,6 +68,6 @@ The `/v2` route groups mount by their own settings, listed in the [API reference
 | `DFO_DATASETS_SURFACE` | `false` | Set to `1` or `true` to load the Datasets surface. |
 | `DFO_GRAPH_SURFACE` | `false` | Set to `1` or `true` to load the Graph surface. |
 | `DFO_PRESENTATION_SURFACE` | `false` | Set to `1` or `true` to load the Presentation surface. |
-| `K_SERVICE` | Set by Cloud Run | Present on every Cloud Run service. Search then resolves one fixed question at startup, before the app serves, so the first visitor finds its tables in memory. Leave it unset elsewhere. |
+| `K_SERVICE` | Set by Cloud Run | Present on every Cloud Run service. Search then resolves one fixed question at startup, before the app serves, so the first visitor finds its tables in memory, and the API service does not start without `DATASETS_SERVICE_TOKEN_AUDIENCE` and an account in `DATASETS_PRINCIPAL_ACCOUNTS` with a grant other than `records`. Leave it unset elsewhere. |
 | `DFO_CORS_ORIGINS` | `""` | Comma-separated list of allowed CORS origins. Dev leaves it empty, which disables CORS headers outside the public reads. Every `/v2` and `/v` `GET` allows any origin whatever it lists. See the `infra` repository's `infra/dfo-dev/apis/README.md` for dev deployment configuration. |
 | `DFO_EXECUTOR_MAX_WORKERS` | `32` | Worker thread capacity for the platform-wide asynchronous thread executor

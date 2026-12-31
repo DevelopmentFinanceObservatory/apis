@@ -9,8 +9,9 @@ from collections import Counter
 import httpx
 import pytest
 
+from dfo_apis.datasets.admission.principals import Grant
 from search.eval import runner
-from search.eval.apis_auth import ApisAuth, ApisAuthError, apis_auth
+from search.eval.apis_auth import SERVICE_TOKEN_HEADER, ApisAuth, apis_auth, auth_error
 from search.eval.cases import Case, validate_case
 from search.eval.runner import (
     CaseRun,
@@ -21,6 +22,7 @@ from search.eval.runner import (
     modal_sample,
     run_cases,
 )
+from tests.service_accounts import accepting_test_tokens, principal_environment, service_headers
 
 _RESUBMIT = {
     "variable_text": "debt disbursements from the IMF, 2015 to 2024",
@@ -628,12 +630,22 @@ def test_the_runner_names_the_eval_and_sends_the_apis_token():
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infra(status):
-    """Cloud Run's refusal is an HTML page, which the runner would otherwise score as an
-    infrastructure failure. It has to stop the run."""
+@pytest.mark.parametrize(
+    ("url", "refusal", "proof"),
+    [
+        ("https://apis.example", {"text": "<html>Forbidden</html>"}, "token"),
+        ("http://localhost:8080", {"json": {"code": "service_token_invalid"}}, None),
+    ],
+    ids=["cloud-run", "proxied"],
+)
+def test_a_service_refusing_the_caller_stops_the_run_unscored(url, refusal, proof, status):
+    """The runner would otherwise score Cloud Run's HTML page as an infrastructure failure, and
+    the problem document of a service behind the local proxy as a wrong answer."""
+    proofs = []
 
     def refuse(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, text="<html>Forbidden</html>")
+        proofs.append(request.headers.get(SERVICE_TOKEN_HEADER))
+        return httpx.Response(status, **refusal)
 
     async def go() -> None:
         auth = ApisAuth(static_token="token")
@@ -641,7 +653,7 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
         async with httpx.AsyncClient(transport=transport, auth=auth) as client:
             await run_cases(
                 [_case()],
-                url="https://apis.example",
+                url=url,
                 samples=1,
                 concurrency=1,
                 client=client,
@@ -650,7 +662,8 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
 
     with pytest.raises(ExceptionGroup) as raised:
         asyncio.run(go())
-    assert raised.group_contains(ApisAuthError)
+    assert auth_error(raised.value) is not None
+    assert proofs == [proof]
 
 
 def test_the_vote_distinguishes_candidate_sets_refusals_and_steps():
@@ -683,19 +696,17 @@ def test_the_vote_distinguishes_candidate_sets_refusals_and_steps():
     assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
 
 
-@pytest.mark.parametrize(
-    ("setting", "tier"),
-    [("DATASETS_FIRST_PARTY_PRINCIPAL", "first-party"), ("RECORDS_PRINCIPAL", "anonymous")],
-)
+@pytest.mark.parametrize(("grant", "tier"), [("publish", "first-party"), ("records", "anonymous")])
 def test_the_app_under_measure_counts_the_question_at_the_credentials_rate(
-    setting, tier, monkeypatch
+    grant, tier, monkeypatch
 ):
     """The credential the gate gives its apps is one they read as a first-party caller's."""
     from starlette.requests import Request
 
     from dfo_apis.v2.answer.route import AnswerCallers
 
-    monkeypatch.setenv(setting, "test-credential")
+    for name, value in principal_environment({"caller": Grant(grant)}).items():
+        monkeypatch.setenv(name, value)
     callers = AnswerCallers.from_env()
     tiers = []
 
@@ -711,11 +722,12 @@ def test_the_app_under_measure_counts_the_question_at_the_credentials_rate(
                 url="http://app",
                 samples=1,
                 concurrency=1,
-                principal="test-credential",
+                headers=service_headers("caller"),
                 client=client,
             )
 
-    asyncio.run(exercise())
+    with accepting_test_tokens():
+        asyncio.run(exercise())
     assert tiers == [tier]
 
 
@@ -733,13 +745,13 @@ def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
                 url="http://app",
                 samples=1,
                 concurrency=1,
-                principal="test-first-party",
+                headers={"x-dfo-service-token": "test-first-party"},
                 client=client,
             )
 
     runs = asyncio.run(exercise())
     assert [str(request.url) for request in seen] == ["http://app/v2/search/resolve"]
-    assert seen[0].headers["x-dfo-principal"] == "test-first-party"
+    assert seen[0].headers["x-dfo-service-token"] == "test-first-party"
     assert json.loads(seen[0].content) == {"question": "population of Kenya"}
     assert runs["case-1"].modal.body == _definite()
 

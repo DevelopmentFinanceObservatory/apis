@@ -39,6 +39,13 @@ A key's caller is its account, exactly as the account's user token names it, so 
 their components, scopes and, unless the account has raised limits, their counts
 (`limits.ledger.class_count_keys`).
 
+A caller's model spend counts under `V2Caller.spend_keys`, which can differ from the keys of its
+other counts. An account's is the `user:` digest a relay names it by, computed here from its id
+with `DFO_CALLER_HMAC_KEY`, so its keys, its website token and the questions Studio relays for it
+share one row. Without that setting the account's id is the key, and relayed questions have a
+row of their own. Conversations that name no end caller share one row (`UNNAMED_CONVERSATIONS`),
+since anyone can open another.
+
 A visitor credential that fails its check answers `401` (`access.verify_bearer`), and so does a key
 the website does not know. A request
 whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` answers `401
@@ -54,7 +61,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -62,7 +69,6 @@ from fastapi import Request
 
 from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Grant, Principal, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.v2.access import (
     ADDRESS_KEY,
     USER_SCOPES,
@@ -82,11 +88,14 @@ from dfo_data_tools.platform.wire.caller import (
     VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
+    account_key,
     resolve_address_key,
     resolve_caller,
 )
 
 UNRESOLVED_CALLER = "unresolved"
+UNNAMED_CONVERSATIONS = "conversation:unnamed"
+"""The spend key of every conversation that names no end caller."""
 IPV6_PREFIX = 56
 END_CALLER_HEADER = "x-dfo-end-caller"
 
@@ -123,8 +132,8 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         Credential.FIRST_PARTY_TOKEN: Tier.FIRST_PARTY,
         # A key whose tag this service verified and whose account the website named.
         Credential.API_KEY: Tier.SIGNED_IN,
-        # A Datasets principal with any grant: an `x-dfo-principal` secret, or in account mode
-        # a verified `x-dfo-service-token` of an allowlisted service account.
+        # A Datasets principal with any grant: a verified `x-dfo-service-token` of an allowlisted
+        # service account.
         Credential.DATASETS_GRANT: Tier.FIRST_PARTY,
         # A `user:` digest in `x-dfo-caller`, vouched by `x-dfo-caller-principal`.
         Credential.RELAYED_ACCOUNT: Tier.SIGNED_IN,
@@ -141,7 +150,7 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         Credential.ADDRESS: Tier.ANONYMOUS,
     }
 )
-"""The tier each credential yields, in both principal modes. Changing a trust rule is one row
+"""The tier each credential yields. Changing a trust rule is one row
 here and its rows in `tests/apis/v2/test_caller_resolution.py`."""
 
 _TOKEN_CREDENTIALS: Mapping[str, Credential] = MappingProxyType(
@@ -210,6 +219,8 @@ class V2Caller:
     credential: Credential = Credential.ADDRESS
     keyed: KeyedAccount | None = None
     """The account and limits of the API key that proved the caller, when one did."""
+    spend_key: str | None = None
+    """The key its model spend counts under in place of `key`, when the two differ."""
 
     @property
     def count_keys(self) -> tuple[str, ...]:
@@ -217,6 +228,11 @@ class V2Caller:
         if self.address_key is None or self.address_key == self.key:
             return (self.key,)
         return self.key, self.address_key
+
+    @property
+    def spend_keys(self) -> tuple[str, ...]:
+        """The distinct keys whose model spend must each admit the request (module docstring)."""
+        return tuple(dict.fromkeys((self.spend_key or self.key, *self.count_keys[1:])))
 
     def may(self, scope: str) -> bool:
         """Whether the visitor or legacy tier grants this scope."""
@@ -282,7 +298,7 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
         match source:
             case Source.API_KEY:
                 if account := presented_key(request):
-                    return _keyed_caller(request, account)
+                    return _keyed_caller(request, account, caller)
             case Source.VISITOR_TOKEN:
                 if visitor := _verified_visitor(request):
                     return _visitor_caller(request, visitor, inputs)
@@ -331,7 +347,9 @@ def _vouched_caller(request: Request, caller: CallerSettings) -> V2Caller:
         ) from None
     match resolved.kind:
         case "conversation":
-            return _end_caller(request) or _proved(Credential.CONVERSATION, resolved.key)
+            return _end_caller(request) or replace(
+                _proved(Credential.CONVERSATION, resolved.key), spend_key=UNNAMED_CONVERSATIONS
+            )
         case "account":
             return _proved(Credential.RELAYED_ACCOUNT, resolved.key)
         case _:
@@ -370,7 +388,13 @@ def _address(request: Request, settings: CallerSettings) -> V2Caller:
     return _proved(Credential.ADDRESS, key)
 
 
-def _keyed_caller(request: Request, account: KeyedAccount) -> V2Caller:
+def _account_spend_key(account: str, settings: CallerSettings) -> str | None:
+    """The key a relay names `account` by, or `None` when no HMAC key is set to compute it."""
+    hmac_key = settings.caller_hmac_key.get_secret_value()
+    return account_key(account, hmac_key=hmac_key) if hmac_key else None
+
+
+def _keyed_caller(request: Request, account: KeyedAccount, settings: CallerSettings) -> V2Caller:
     setattr(
         request.state,
         VERIFIED_VISITOR_LOG_FIELDS,
@@ -384,6 +408,7 @@ def _keyed_caller(request: Request, account: KeyedAccount) -> V2Caller:
         token=True,
         credential=Credential.API_KEY,
         keyed=account,
+        spend_key=_account_spend_key(account.account, settings),
     )
 
 
@@ -425,6 +450,9 @@ def _visitor_caller(request: Request, visitor: Visitor, inputs: _Inputs) -> V2Ca
         address_key=address,
         token=True,
         credential=credential,
+        spend_key=(
+            _account_spend_key(visitor.sub, inputs.caller) if tier is Tier.SIGNED_IN else None
+        ),
     )
 
 
@@ -490,25 +518,19 @@ def admit_operation(
 ) -> Principal:
     """Return the service principal if it has the requested grant.
 
-    `DATASETS_PRINCIPAL_SOURCE` selects which credential to check, either the
-    `x-dfo-principal` secret or the `x-dfo-service-token`. A relay header or
-    visitor token cannot authorise the operation. The component drawing route
-    checks the visitor separately through `resolve` at `Site.ROUTE`.
+    The `x-dfo-service-token` alone proves it. A relay header or visitor token cannot
+    authorise the operation. The component drawing route checks the visitor separately
+    through `resolve` at `Site.ROUTE`.
 
     Raises:
-        ProblemError: `401 unauthenticated` for a request with no principal proof that passes
-            its check (no secret that matches a configured one, or no verified service account),
-            and `403 forbidden` for a proof without the requested grant.
+        ProblemError: `401 unauthenticated` for a request with no verified service account, and
+            `403 forbidden` for one without the requested grant.
     """
     principal = principals.parse(request)
-    proved = (
-        principal.service_account is not None
-        if principal.source is PrincipalSource.ACCOUNT
-        else bool(principal.grants)
-    )
-    if not proved:
+    if principal.service_account is None:
         raise ProblemError(
-            "unauthenticated", detail="This operation needs a first-party principal proof."
+            "unauthenticated",
+            detail="This operation needs a service account's ID token in x-dfo-service-token.",
         )
     if grant not in principal.grants:
         raise ProblemError("forbidden", detail=f"This operation needs the {grant} grant.")
@@ -530,6 +552,7 @@ __all__ = [
     "IPV6_PREFIX",
     "SITE_RULES",
     "TRUST_RULES",
+    "UNNAMED_CONVERSATIONS",
     "UNRESOLVED_CALLER",
     "Credential",
     "Site",

@@ -28,10 +28,10 @@ _SITE = {"x-dfo-service-token": identities._TOKEN}
 _MOVE = {"guest": "guest_" + "a" * 26, "user": "account"}
 
 
-def _client(*, grant="component_accounts", source="account", ledger=None):
+def _client(*, grant="component_accounts", audience=identities._AUDIENCE, ledger=None):
     principals = Principals.resolve(
         settings=identities._settings(
-            principal_source=source, principal_accounts={grant: [identities._ACCOUNT]}
+            service_token_audience=audience, principal_accounts={grant: [identities._ACCOUNT]}
         )
     )
     runtime = SimpleNamespace(
@@ -50,14 +50,15 @@ def _client(*, grant="component_accounts", source="account", ledger=None):
 
 @pytest.mark.parametrize("path", [DELETE_ACCOUNT, KEY_USAGE, MOVE_GUEST, RESET_KEY_USAGE])
 def test_account_grant_precedes_body_parsing(verify_accounts, path):
-    for client, headers in (
-        (_client(), {}),
-        (_client(grant="pin"), _SITE),
-        (_client(source="secret"), _SITE),
-        (_client(), {"x-dfo-service-token": "other.service.token"}),
+    for client, headers, refusal in (
+        (_client(), {}, (401, "unauthenticated")),
+        (_client(), {"x-dfo-service-token": "bad.token.value"}, (401, "unauthenticated")),
+        (_client(audience=""), _SITE, (401, "unauthenticated")),
+        (_client(grant="pin"), _SITE, (403, "forbidden")),
+        (_client(), {"x-dfo-service-token": identities._UNLISTED}, (403, "forbidden")),
     ):
         refused = client.post(path, content=b"bad", headers=headers)
-        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden"), refused.text
+        assert (refused.status_code, refused.json()["code"]) == refusal, refused.text
         assert refused.headers["cache-control"] == "no-store"
 
 

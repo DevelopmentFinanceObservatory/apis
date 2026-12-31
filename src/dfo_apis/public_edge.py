@@ -36,8 +36,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from dfo_apis.datasets.admission.principals import SERVICE_TOKEN_HEADER, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSettings, PrincipalSource
+from dfo_apis.datasets.admission.principals import (
+    SERVICE_TOKEN_HEADER,
+    Principals,
+    check_first_party_callers,
+)
+from dfo_apis.datasets.runtime.config import PrincipalSettings
 from dfo_apis.serving_refresh import REFRESH_PATH
 from dfo_apis.v2.callers import END_CALLER_HEADER
 from dfo_apis.v2.problems import problem_response
@@ -62,16 +66,13 @@ PUBLIC_PREFIXES = ("/v2", "/v")
 ROBOTS_HEADER = "X-Robots-Tag"
 
 
-def check_settings(*, principals: PrincipalSettings | None, caller: CallerSettings) -> None:
+def check_settings(*, principals: PrincipalSettings, caller: CallerSettings) -> None:
     """Refuse a public address that could not tell its callers apart.
 
     Raises:
         RuntimeError: naming the setting at fault.
     """
-    if principals is None or principals.principal_source is not PrincipalSource.ACCOUNT:
-        raise RuntimeError("DFO_PUBLIC_EDGE needs DATASETS_PRINCIPAL_SOURCE=account")
-    if not any(principals.principal_accounts.values()):
-        raise RuntimeError("DFO_PUBLIC_EDGE needs an account in DATASETS_PRINCIPAL_ACCOUNTS")
+    check_first_party_callers(principals, needed_by="DFO_PUBLIC_EDGE", record_reads=True)
     if not caller.caller_hmac_key.get_secret_value():
         raise RuntimeError("DFO_PUBLIC_EDGE needs DFO_CALLER_HMAC_KEY")
     if caller.trusted_proxy_hops:

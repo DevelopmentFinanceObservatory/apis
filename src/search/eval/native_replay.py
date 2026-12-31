@@ -12,9 +12,15 @@ from typing import Any
 
 from search.eval.v2_requests import described_identity
 
-_PRINCIPAL_HEADER = "x-dfo-principal"
-_PRINCIPAL = "replay-first-party"
-HEADERS = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
+_CALLER = "replay"
+
+
+def request_headers() -> dict[str, str]:
+    """The headers of a replayed question, from the one first-party account `native_app` admits.
+    Its token comes from the repository's tests, so a replay runs from the repository root."""
+    from tests.service_accounts import service_headers
+
+    return {"accept": "application/json", **service_headers(_CALLER)}
 
 
 @dataclass(slots=True)
@@ -40,13 +46,14 @@ def native_app(cell: Any) -> Any:
     full on each request, since the replay posts faster than any limit."""
     import itertools
 
-    from dfo_apis.datasets.admission.principals import Grant, Principals
+    from dfo_apis.datasets.runtime.config import Grant
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
     from dfo_apis.v2.edit_checks import edit_checks
     from dfo_apis.v2.limits.minute import MinuteBuckets
     from dfo_apis.v2.mount import RouteGroup, build_v2_app
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.platform.runtime.config import CallerSettings
+    from tests.service_accounts import granting
 
     def case() -> _V2Case:
         current = _CASE.get()
@@ -68,7 +75,7 @@ def native_app(cell: Any) -> Any:
     minutes = itertools.count(step=60 * 10**9)
     services = AnswerServices(
         callers=AnswerCallers(
-            principals=Principals(header=_PRINCIPAL_HEADER, secrets=((_PRINCIPAL, Grant.publish),)),
+            principals=granting({_CALLER: Grant.publish}),
             caller=CallerSettings(),
         ),
         ledger=lambda: case().ledger,

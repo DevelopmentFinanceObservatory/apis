@@ -98,6 +98,30 @@ gcloud auth application-default login --impersonate-service-account=<service acc
 
 You need `roles/iam.serviceAccountTokenCreator` on the service account, and the account needs `roles/run.invoker` on the service.
 
+### First-party calls to a local app
+
+A caller holds a grant on a local app as it does on a deployed one: it sends a Google ID token of a service account in `x-dfo-service-token`. Name an audience and an account you may impersonate in `.env`, then start `just dev`:
+
+```bash
+DATASETS_SERVICE_TOKEN_AUDIENCE=http://localhost:8083
+DATASETS_PRINCIPAL_ACCOUNTS={"publish": ["<service account>"], "refresh": ["<service account>"]}
+```
+
+Mint the token the website or assistant on your machine sends, which lasts an hour:
+
+```bash
+gcloud auth print-identity-token --impersonate-service-account=<service account> \
+  --audiences=http://localhost:8083 --include-email
+```
+
+You need `roles/iam.serviceAccountTokenCreator` on the account. Without one, start `just dev-test-accounts` in place of `just dev`. It takes the unsigned tokens of `tests/service_accounts.py`, one test account per grant, and refuses to start on Cloud Run:
+
+```bash
+uv run python -c 'from tests.service_accounts import service_headers; print(service_headers("refresh"))'
+```
+
+The evaluation reads a deployed service's first-party routes through `gcloud run services proxy` when `DFO_APIS_AUDIENCE` names that service's own URL. It then sends the token of your Application Default Credentials, or the one in `DFO_APIS_ID_TOKEN`, to `http://localhost`.
+
 ### SDMX live tests
 
 `tests/data_tools/datacommons/sdmx/` runs offline against recorded wire fixtures. `test_live.py` calls a real Data Commons deployment and is skipped unless `DFO_SDMX_LIVE_BASE` is set.
@@ -138,9 +162,9 @@ A run record contains one trial per case, its modal sample, with every check's v
 ```bash
 just corpus-check                                  # validate cases, list those that cannot gate
 just eval-app 8100                                 # serve an app with the eval profile (no response cache, no LLM memo)
-just eval-run http://127.0.0.1:8100 --file crs     # score eligible cases; or --case <id>, repeatable
-just eval-run http://127.0.0.1:8100 --records runs  # also write a dfo-evals run record under runs/apis-search/
-just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha>   # head against base
+just eval-run http://127.0.0.1:8100 --test-accounts --file crs     # score eligible cases; or --case <id>, repeatable
+just eval-run http://127.0.0.1:8100 --test-accounts --records runs  # also write a dfo-evals run record under runs/apis-search/
+just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha> --test-accounts   # head against base
 ```
 
 ### The paired gate

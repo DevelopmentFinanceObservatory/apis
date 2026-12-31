@@ -262,11 +262,14 @@ class ScoreContext:
     """The parser server that counts each request's calls. None when the run has none by
     design, as against a deployed app, whose parser the eval cannot reach."""
     source_url: str | None = None
-    records_principal: str = field(default="", repr=False)
-    first_party_principal: str = field(default="", repr=False)
-    """The credential the app under measure answers at the first-party rate, sent with every v2
-    question. Empty asks as a guest, as against a deployed app. The records credential proves
-    no first-party caller (``Principals.resolve``)."""
+    records_headers: Mapping[str, str] | None = field(default=None, repr=False)
+    """The proof of the ``records`` grant for a test app. A deployed app takes the
+    token ``apis_auth`` sends."""
+    first_party_headers: Mapping[str, str] | None = field(default=None, repr=False)
+    """The proof of the ``publish`` grant for a test app, sent with every question.
+    A deployed app takes the token ``apis_auth`` sends. The ``records`` grant proves no
+    first-party caller (``Principals.resolve``), so an account that holds it alone asks as a
+    guest, which a daily cap on model spend stops."""
 
     members: MembersReader | None = None
     """The responding app's member read (``v2_members.members_reader``): the wire states how
@@ -287,7 +290,7 @@ class ScoreContext:
         return replace(
             self,
             datasets=dataset_reader(self.source_url),
-            members=members_reader(self.source_url, principal=self.records_principal),
+            members=members_reader(self.source_url, headers=self.records_headers),
         )
 
 

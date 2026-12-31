@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from scripts import eval_v2_app
 from scripts.stage_eval_resubmits import seed
 from search.eval.bank_cli import case_requests
+from tests.service_accounts import service_headers, undoing_local_accounts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,7 +41,9 @@ def test_native_launch_requires_search_routes(monkeypatch):
         ({"members": [{"ref": "statVar/control"}], "served_count": 2}, httpx.RemoteProtocolError),
     ],
 )
-def test_members_control_reads_the_seeded_case(body, error):
+def test_members_control_reads_the_seeded_case(body, error, monkeypatch):
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "base-records-secret")
+    headers = eval_v2_app.records_proof()
     registered = {}
 
     class Registry:
@@ -72,15 +75,17 @@ def test_members_control_reads_the_seeded_case(body, error):
                 },
             )
         assert request.url.path == f"/internal/datasets/records/{dataset_id}/members"
-        assert request.headers.get_list("x-dfo-principal") == ["local-records-grant"]
+        assert request.headers.get_list("x-dfo-principal") == ["base-records-secret"]
+        sent = request.headers.get_list("x-dfo-service-token")
+        assert sent == list(service_headers("records").values())
         return httpx.Response(200, json=body)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         if error is None:
-            eval_v2_app.check_reads(8101, principal="local-records-grant", client=client)
+            eval_v2_app.check_reads(8101, headers=headers, client=client)
         else:
             with pytest.raises(error):
-                eval_v2_app.check_reads(8101, principal="local-records-grant", client=client)
+                eval_v2_app.check_reads(8101, headers=headers, client=client)
     assert requests == ["/v2/openapi.json", f"/internal/datasets/records/{dataset_id}/members"]
 
 
@@ -164,6 +169,7 @@ def test_the_replay_app_refuses_tasks_and_replays_the_fallback(monkeypatch, tmp_
     shared_client = parser_service._client
     monkeypatch.setattr(parser_service, "_client", shared_client)  # restored after the test
     with (
+        undoing_local_accounts(),
         patch.object(reader_bank, "fallback_reads", return_value=nullcontext()) as fallback,
         patch.object(surface, "datasets_surface", wraps=surface.datasets_surface) as built,
     ):

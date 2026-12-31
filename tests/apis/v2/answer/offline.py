@@ -148,9 +148,7 @@ def offline_app(
             definition_deps=lambda: SimpleNamespace(code_index=get_index(), graph=walk),
         )
         services = AnswerServices(
-            callers=AnswerCallers(
-                principals=Principals(header="x-dfo-principal", secrets=()), caller=CallerSettings()
-            ),
+            callers=AnswerCallers(principals=Principals(), caller=CallerSettings()),
             ledger=Ledger,  # type: ignore[arg-type]
             release_id=lambda: RELEASE,
             # A clock a minute on at each read, so every bucket is full again for the next request.

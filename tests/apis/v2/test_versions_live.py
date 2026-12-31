@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.classes import ClassAdmission, WorkClass, current_classes
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
@@ -125,6 +125,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.data_tools.release.support import release_with
+from tests.service_accounts import granting, service_headers
 
 pytestmark = [
     pytest.mark.live,
@@ -134,7 +135,7 @@ pytestmark = [
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "identity-v2"
-_FIRST_PARTY = {"x-dfo-principal": "first-party-secret"}
+_FIRST_PARTY = service_headers("first-party-secret")
 _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
 _JSON = {"Content-Type": "application/json"}
 _BACKGROUND = '{"priority": "background"}'
@@ -296,9 +297,7 @@ def _rig(
         task_client=tasks,
         request_scope=nullcontext,
         settings=settings,
-        principals=Principals(
-            header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
-        ),
+        principals=granting({"first-party-secret": Grant.publish}),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
         buckets=MinuteBuckets(clock=lambda: 1_000 * 10**9),
     )
@@ -2966,7 +2965,7 @@ def test_route_11_counts_each_file_an_anonymous_caller_is_sent_up_to_the_daily_l
 ):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
-    first_party = {"x-dfo-principal": "first-party-secret"}
+    first_party = service_headers("first-party-secret")
     data = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
 
     assert _data(rig, cv, "json").status_code == 200

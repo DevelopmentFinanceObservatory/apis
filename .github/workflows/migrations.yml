@@ -436,7 +436,8 @@ jobs:
             tests/apis/stores/database/test_v2_schema_live.py \
             tests/apis/stores/database/test_id_map_pinned_move_live.py \
             tests/apis/v2/test_component_write_routes_live.py \
-            tests/apis/v2/test_guest_snapshot_transfer_live.py | tee component.log
+            tests/apis/v2/test_guest_snapshot_transfer_live.py \
+            tests/apis/v2/test_threats_live.py | tee component.log
           if grep "^SKIPPED" component.log; then
             echo "live tests skipped"
             exit 1

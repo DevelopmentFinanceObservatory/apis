@@ -169,6 +169,7 @@ from tests.apis.v2.test_versions_live import (
     inline_builds_left,
 )
 from tests.data_tools.release.support import release_with
+from tests.service_accounts import service_headers
 from tests.version_2 import with_no_admission_policy
 
 pytestmark = [
@@ -5312,7 +5313,7 @@ def test_saved_frame_timing_uses_fixed_input_after_its_file_expires(rig):
     )
     client = reference_client(rig.store)
     route = f"/internal/presentation/datasets/{derived}/versions/{held['id']}/reference"
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     response = client.get(route, params={"expand": "timing"}, headers=headers)
     assert response.status_code == 200, response.text
     assert response.json() == {
@@ -7339,7 +7340,7 @@ def test_saved_frame_uses_recorded_growth_periods(rig, explicit_end, rank, expec
     response = reference_client(rig.store).get(
         f"/internal/presentation/datasets/{dataset}/versions/{version}/reference",
         params={"expand": "timing"},
-        headers={"x-dfo-principal": "refresh"},
+        headers=service_headers("refresh"),
     )
     assert response.status_code == 200, response.text
     assert response.json()["timing"]["periods"] == expected

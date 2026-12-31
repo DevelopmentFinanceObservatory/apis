@@ -13,6 +13,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.answer import route
+from dfo_apis.v2.callers import UNRESOLVED_CALLER
 from dfo_apis.v2.limits.ledger import Reservation, SpendLedger
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.limits.spend import RequestSpend
@@ -43,7 +44,7 @@ class _CountingLedger(Ledger):
         super().__init__()
         self.settled = 0
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(self, reservation: Reservation, actual_cost_micros: int, **_: object) -> None:
         self.settled += 1
 
 
@@ -187,7 +188,11 @@ def test_every_way_an_answer_ends_settles_its_reservations_to_their_cost(exit, m
     charged = scope.spent_micros + scope.open_micros
     assert charged > 0
     assert (scope.open_micros > 0) is (exit in ("exception", "cancellation", "deadline"))
-    assert {row["caller_key"] for row in rows} == {"tier:anonymous", "tier:total"}
+    assert {row["caller_key"] for row in rows} == {
+        "tier:anonymous",
+        "tier:total",
+        UNRESOLVED_CALLER,
+    }
     assert all(row["held"] == 0 for row in rows), rows
     assert all(row["spend_micros"] == charged for row in rows), rows
     # The question read's parts reach the scope, which tops up any past those asked.

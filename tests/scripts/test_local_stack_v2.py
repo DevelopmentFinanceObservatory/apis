@@ -10,6 +10,8 @@ import httpx
 import pytest
 from jsonschema import Draft202012Validator
 
+from tests.service_accounts import service_headers, undoing_local_accounts
+
 _LOCAL = Path(__file__).parents[2] / "scripts" / "local-stack"
 
 
@@ -29,7 +31,6 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
     component = "comp_" + "0" * 26
     share = "AbCd1234"
     calls = []
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh-test")
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-test")
     monkeypatch.setattr(
         smoke,
@@ -72,7 +73,7 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
             body = json.loads(request.content)
             schema = smoke._absolute_refs(smoke.SPEC["components"]["schemas"]["StoredShareCreate"])
             assert not list(Draft202012Validator(schema, registry=smoke.REGISTRY).iter_errors(body))
-            assert request.headers["x-dfo-principal"] == "refresh-test"
+            assert request.headers.items() >= service_headers("refresh").items()
             assert body["latest"] is False and body["kind"] == "search"
             assert body["answer"]["parts"] == [
                 {"part_index": 0, "dataset": spec, "version": version}
@@ -81,7 +82,7 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
                 201, headers=headers, json={"id": share, "write_token": body["write_token"]}
             )
         if (request.method, path) == ("GET", f"/internal/presentation/shares/{share}"):
-            assert request.headers["x-dfo-principal"] == "refresh-test"
+            assert request.headers.items() >= service_headers("refresh").items()
             return httpx.Response(
                 200,
                 headers=headers,
@@ -211,10 +212,12 @@ def test_local_app_mounts_the_route_groups_of_its_surfaces(monkeypatch):
         lambda groups, **kwargs: captured.append((groups, kwargs)) or FastAPI(),
     )
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets", "components"))
-    module.create_app()
+    with undoing_local_accounts():
+        module.create_app()
     assert module.RouteGroup.COMPONENTS in captured[0][0]
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets"))
-    module.create_app()
+    with undoing_local_accounts():
+        module.create_app()
     assert module.RouteGroup.COMPONENTS not in captured[1][0]
 
 

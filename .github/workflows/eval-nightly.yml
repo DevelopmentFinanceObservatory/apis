@@ -30,13 +30,26 @@ name: Eval nightly
 # warning and the job passes. With it on, either fails the job, and an unmarked
 # failure opens one issue, or updates its body when it is already open. A run
 # that ends as 1 or 3 without a run record judged no case, as when the
-# service, its v2 routes or RECORDS_PRINCIPAL is missing before the first
-# question, and it fails the job whether or not alerting is on.
+# service or its v2 routes are missing before the first question, or when the
+# service does not count a question as a first-party caller's, and it fails the
+# job whether or not alerting is on.
 #
-# Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
-# from the service is a crash (2), which fails the job. An eval the service
-# refuses measures nothing.
+# Every request to the service carries a Cloud Run ID token that its own
+# account mints and refreshes for the run (search.eval.apis_auth). Its questions
+# and its reads of dataset members also carry the token in x-dfo-service-token
+# for the service, whose DATASETS_PRINCIPAL_ACCOUNTS gives that account the
+# publish and records grants. Without publish the service counts the questions
+# as a guest's, which a daily cap on model spend stops, so the run ends with 3 at
+# the first such answer.
+#
+# Three calls check the service before the first question. Each exits:
+#   GET /v2/openapi.json: 2 on a 401 or 403, or when no token can be had, and 3
+#     on any other HTTP or network failure.
+#   GET /v2: the same.
+#   GET /internal/datasets/records/{id}/members: the same. A missing records
+#     grant is such a 403.
+# A 401 or 403 to a question exits 2. Each of these fails the job: an exit of 2
+# always does, and an exit of 3 here leaves no run record.
 #
 # Native v2 samples the served release from /v2 and needs proof of the served
 # origin catalogue to skip. The service document currently omits that build.
@@ -111,14 +124,17 @@ jobs:
       # this account. The checks also read the graph service, which admits only
       # callers holding roles/run.invoker. For each *.run.app host,
       # dfo_data_tools.platform.cloud_run_auth mints an ID token from this step's workload
-      # identity credentials as the eval reader, which holds
+      # identity credentials as the nightly's own account, which holds
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
       # before it expires.
-      - name: Authenticate to Google Cloud as the eval reader
+      # The account is not the one pull requests use, because it can also read dataset
+      # members (the `records` grant) and ask as a first-party caller (`publish`). Only
+      # this workflow on `dev` can use it.
+      - name: Authenticate to Google Cloud as the nightly's account
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
-          service_account: ${{ secrets.EVAL_WIF_SA }}
+          service_account: ${{ secrets.EVAL_NIGHTLY_WIF_SA }}
 
       # Every event restores it: a dispatch never skips, but carries the last judged
       # ids forward where it cannot pin what the service serves.
@@ -263,7 +279,6 @@ jobs:
         id: eval
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
-          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}

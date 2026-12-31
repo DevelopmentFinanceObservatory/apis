@@ -4,10 +4,12 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.runtime.config import PrincipalSettings
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.mount import RequestLine
 from dfo_apis.v2.problems import install_problem_handlers
@@ -23,19 +25,23 @@ from tests.apis.stores.database.test_v2_versions_live import (
     pytestmark,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.service_accounts import accepting_test_tokens, principal_settings, service_headers
 
 _BASE = f"/internal/datasets/records/{_DATASET}"
 _DRAWN = f"{_BASE}/versions/{_cv(2)}"
-_RECORDS = {"x-dfo-principal": "records"}
-_VERIFY = {"x-dfo-principal": "verify"}
+_RECORDS = service_headers("records")
+_VERIFY = service_headers("verify")
+
+
+@pytest.fixture(autouse=True)
+def _test_tokens():
+    with accepting_test_tokens():
+        yield
 
 
 def _client(db, *, verify=None, **options):
-    from dfo_apis.datasets.runtime.config import PrincipalSettings
-
-    settings = PrincipalSettings(
-        live_refresh_principal="refresh", verify_principal="verify", records_principal="records"
-    )
+    held = {name: Grant(name) for name in ("refresh", "verify", "records")}
+    settings = PrincipalSettings(**principal_settings(held))
     principals = Principals.resolve(settings=settings)
     deps = SimpleNamespace(deadline=None, **options)
     runtime = cast(
@@ -65,12 +71,12 @@ def test_record_access_does_not_authorise_replay(store):  # noqa: F811
             ("POST", f"{_DRAWN}/verify"),
         ):
             assert client.request(method, path).status_code == 401
-            refused = client.request(method, path, headers={"x-dfo-principal": "refresh"})
+            refused = client.request(method, path, headers=service_headers("refresh"))
             assert refused.status_code == 403
             assert refused.json()["code"] == "forbidden"
         denied = client.post(f"{_DRAWN}/verify", headers=_RECORDS)
-        assert denied.status_code == 401
-        assert denied.json()["code"] == "unauthenticated"
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "forbidden"
         missing = client.get(f"{_BASE}/members", headers=_RECORDS)
         assert missing.status_code == 404
         assert missing.json()["code"] == "dataset_unknown"

@@ -42,8 +42,9 @@ import os
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from importlib.util import find_spec
+from importlib.util import find_spec, module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 sys.path.insert(0, os.getcwd())
@@ -73,8 +74,26 @@ _SHARE_IMPORT = _PUBLIC_SHARE + "/{share_id}/import"
 """The one public share route an earlier stripped image still mounts."""
 _PRIVATE_SHARE = "/internal/presentation/shares"
 _SHARE_PRINCIPAL = "rehearsal-shares"
+"""The shared secret of the share routes on an earlier stripped image."""
 _LEGACY_ROUTES_MODULE = "dfo_apis.datasets.doors.meta"
 _V1_RUNNER_MODULE = "dfo_apis.datasets.doors.worker.runner"
+
+
+def service_accounts() -> ModuleType:
+    """The rehearsing checkout's test accounts, by path, since another tree can lack them."""
+    path = Path(__file__).resolve().parents[2] / "tests" / "service_accounts.py"
+    spec = spec_from_file_location("rehearsal_service_accounts", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"{path} does not load")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def share_proof() -> dict[str, str]:
+    """The headers that open the private share routes of a stripped image: the test account's
+    token, and the secret an earlier one reads."""
+    return {**service_accounts().service_headers("refresh"), "x-dfo-principal": _SHARE_PRINCIPAL}
 
 
 def is_stripped_image() -> bool:
@@ -266,12 +285,14 @@ def deployed_client(*, stripped: bool = False) -> Any:
     from dfo_data_tools.platform.web.app import create_app
 
     offline_task_queue()
+    if stripped:
+        service_accounts().serve_local_accounts()
+        os.environ["LIVE_REFRESH_PRINCIPAL"] = _SHARE_PRINCIPAL
     settings = DatasetsBuildSettings.from_env()
     link = None
     if stripped:
         from dfo_apis.app import datasets_link
 
-        settings = settings.model_copy(update={"live_refresh_principal": _SHARE_PRINCIPAL})
         link = datasets_link()
         enabled = deployed_surfaces(datasets_settings=settings, datasets=link)
     else:
@@ -360,6 +381,7 @@ def smoke(state_path: Path, tree: str) -> int:
         unfinished = {pending["id"] for pending in state["pending"]}
 
         with deployed_client(stripped=stripped) as client:
+            proof = share_proof() if stripped else {}
             if stripped:
                 from dfo_data_tools.assembler.core.write_token import (
                     SHARE_WRITE_TOKEN_PREFIX,
@@ -392,7 +414,7 @@ def smoke(state_path: Path, tree: str) -> int:
                 created = client.post(
                     _PRIVATE_SHARE,
                     json={**SHARE_BODY, "write_token": token},
-                    headers={"X-DFO-Principal": _SHARE_PRINCIPAL, "X-Forwarded-For": CLIENT},
+                    headers={**proof, "X-Forwarded-For": CLIENT},
                 )
                 answered("POST", _PRIVATE_SHARE, created.status_code, 201)
                 if created.status_code == 201:
@@ -428,7 +450,7 @@ def smoke(state_path: Path, tree: str) -> int:
             for share in state["shares"]:
                 if stripped:
                     path = f"{_PRIVATE_SHARE}/{share['id']}"
-                    read = client.get(path, headers={"X-DFO-Principal": _SHARE_PRINCIPAL})
+                    read = client.get(path, headers=proof)
                 else:
                     path = f"{_PUBLIC_SHARE}/{share['id']}"
                     read = client.get(path)

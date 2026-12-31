@@ -75,7 +75,7 @@ async def _probe() -> dict[str, Any]:
     from dfo_apis.v2 import edit_checks as checks_module
     from dfo_apis.v2.mount import mount_v2
     from search.engine.deps import SearchDepsCell
-    from search.eval.native_replay import HEADERS, native_app, replay_case
+    from search.eval.native_replay import native_app, replay_case, request_headers
     from search.eval.v2_requests import route_4_body
     from tests.class_admission import class_admission
     from tests.fixtures import FakeLLM
@@ -104,7 +104,7 @@ async def _probe() -> dict[str, Any]:
                 reply = await client.post(
                     "/v2/search/resolve",
                     json=body,
-                    headers=HEADERS,
+                    headers=request_headers(),
                 )
     engine = cell.get().graph
     return {
