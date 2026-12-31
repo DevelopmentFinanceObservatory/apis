@@ -35,7 +35,11 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
     YearCount,
 )
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead, series_keys
+from dfo_data_tools.indexes.series_coverage.reads.latest import (
+    LatestRead,
+    MissingGroups,
+    series_keys,
+)
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -749,6 +753,74 @@ def _served_keys(
     return pa.concat_tables(tables) if tables else series_keys(())
 
 
+def _read_of(
+    result: LatestServedFacts, *, requests: Sequence[MaterialisationRequest], index: CoverageIndex
+) -> tuple[SeriesSelection, LatestRead, dict[Role, str | None]] | None:
+    """The observation groups that the runs of `requests` read, those they served, and the graph
+    name of each role. `None` where the statistical variables have several pairs of role names."""
+    variables = [bare_stat_var_ref(request.stat_var) for request in requests]
+    names = index.role_names.get(variables[0])
+    bound = bound_roles(requests[0], index=index)
+    read = result.read_series
+    if names is None or any(
+        index.role_names.get(variable) != names
+        or set(names.declared) != set(request.declared_roles)
+        or bound_roles(request, index=index) != bound
+        or request.stat_var not in read
+        for variable, request in zip(variables, requests, strict=True)
+    ):
+        return None
+    labels: dict[Role, str | None] = {"donor": names.donor, "recipient": names.recipient}
+    coverage_role = {label: role for role, label in labels.items()}
+    served = [
+        (variable, facet_id, None, None)
+        for variable, request in zip(variables, requests, strict=True)
+        for facet_id in read[request.stat_var].facet_ids
+    ]
+    excluded = [
+        (variable, coverage_role[role], entity)
+        for variable, request in zip(variables, requests, strict=True)
+        for role, entity in read[request.stat_var].omitted
+        if role in coverage_role
+    ]
+    selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
+    # A mint reads every observation group it selects, so an observation group it did not serve is absent.
+    latest_read = LatestRead(
+        served=_served_keys(
+            result.latest_served, recipient=labels["recipient"], donor=labels["donor"]
+        )
+    )
+    return selection, latest_read, labels
+
+
+def groups_left_out(
+    result: LatestServedFacts,
+    *,
+    requests: Sequence[MaterialisationRequest],
+    index: CoverageIndex | None,
+) -> tuple[MissingGroups, SeriesSelection, dict[Role, str | None]] | None:
+    """The observation groups that `year_members` counts in `missing_year`, those the runs read, and
+    the graph name of each role. `None` where a `latest` read left none out of its one year, and for other reads."""
+    window = result.coverage.window or {}
+    year = window.get("start_year")
+    if (
+        index is None
+        or requests[0].window.kind != "latest"
+        or not isinstance(year, int)
+        or window.get("end_year") != year
+        or (read := _read_of(result, requests=requests, index=index)) is None
+    ):
+        return None
+    selection, latest_read, labels = read
+    found = index.missing_groups_at(
+        selection=selection,
+        latest_read=latest_read,
+        year=year,
+        include=requests[0].window.include,
+    )
+    return None if found is None else (found, selection, labels)
+
+
 def year_members(
     result: LatestServedFacts,
     *,
@@ -810,38 +882,11 @@ def year_members(
         or not (latest or named)
     ):
         return {}
-    variables = [bare_stat_var_ref(request.stat_var) for request in requests]
-    names = index.role_names.get(variables[0])
-    bound = bound_roles(requests[0], index=index)
-    read = result.read_series
-    if names is None or any(
-        index.role_names.get(variable) != names
-        or set(names.declared) != set(request.declared_roles)
-        or bound_roles(request, index=index) != bound
-        or request.stat_var not in read
-        for variable, request in zip(variables, requests, strict=True)
-    ):
+    if (read := _read_of(result, requests=requests, index=index)) is None:
         return {}
-    labels: dict[Role, str | None] = {"donor": names.donor, "recipient": names.recipient}
-    coverage_role = {label: role for role, label in labels.items()}
-    served = [
-        (variable, facet_id, None, None)
-        for variable, request in zip(variables, requests, strict=True)
-        for facet_id in read[request.stat_var].facet_ids
-    ]
-    excluded = [
-        (variable, coverage_role[role], entity)
-        for variable, request in zip(variables, requests, strict=True)
-        for role, entity in read[request.stat_var].omitted
-        if role in coverage_role
-    ]
-    selection = SeriesSelection(variables=variables, bound=bound, served=served, excluded=excluded)
-    # A mint reads every observation group it selects, so an observation group it did not serve is absent.
-    latest_read = LatestRead(
-        served=_served_keys(
-            result.latest_served, recipient=labels["recipient"], donor=labels["donor"]
-        )
-    )
+    selection, latest_read, labels = read
+    variables, bound = selection.variables, selection.bound
+    served, excluded = selection.served, selection.excluded
     elected: dict[str, int] = {}
     if latest:
         for variable, request in zip(variables, requests, strict=True):

@@ -12056,7 +12056,7 @@
       "items": {
        "type": "string"
       },
-      "description": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with."
+      "description": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with or a latest version serves. A version of a definition with party_totals left_out does not count the group totals."
      },
      "held_back_runs": {
       "type": "array",
@@ -12088,6 +12088,38 @@
         "source": {
          "$ref": "#/components/schemas/NodeId",
          "description": "The provenance that marks or continues these years."
+        },
+        "source_name": {
+         "type": "string",
+         "description": "The name of that source. Absent when it has none."
+        },
+        "reported_share": {
+         "type": "object",
+         "required": [
+          "basis",
+          "share",
+          "against"
+         ],
+         "description": "How much of start_year the source has reported, of a run of partial years. Absent on a part, for projected years, and when it is not known.",
+         "properties": {
+          "basis": {
+           "type": "string",
+           "enum": [
+            "value",
+            "series"
+           ],
+           "description": "What the share is of. value is the reported amount, series the number of series with a figure."
+          },
+          "share": {
+           "type": "number",
+           "minimum": 0,
+           "description": "The share, 0.12 for 12%. Above 1 where start_year already exceeds the year before."
+          },
+          "against": {
+           "type": "integer",
+           "description": "The year compared with, the one before start_year."
+          }
+         }
         }
        }
       }
@@ -17443,7 +17475,7 @@
        },
        "left_out": {
         "type": "array",
-        "description": "The series that hold no value at the period.",
+        "description": "The series that hold no value at the period. A version that is no calculation names a variable without any value there once, and then up to 100 other series, those with the newest last_year first. coverage.held_back counts them all.",
         "items": {
          "type": "object",
          "required": [
@@ -17456,6 +17488,10 @@
           },
           "label": {
            "type": "string"
+          },
+          "last_year": {
+           "type": "integer",
+           "description": "The newest year before the period in which the series has a value. Absent in a derived version, and on a variable without any value at the period."
           }
          }
         }

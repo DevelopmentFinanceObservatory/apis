@@ -539,7 +539,12 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     keys = ("kind", "served", "source", "start_year", "end_year")
     assert [{key: run[key] for key in keys} for run in recorded] == expected
     stated = part["coverage"].get("held_back_runs", [])
-    assert built["coverage"].get("held_back_runs", []) == stated
+    of_version = built["coverage"].get("held_back_runs", [])
+    # Only a build reads the amounts that a share is of.
+    assert [run.pop("reported_share") for run in of_version] == [
+        {"basis": "value", "share": 1.0, "against": 2024} for _ in expected
+    ]
+    assert of_version == stated
     assert stated == [
         {
             "partial": run["kind"] == "partial",
@@ -547,6 +552,7 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
             "source": run["source"],
             "start_year": run["start_year"],
             "end_year": run["end_year"],
+            "source_name": run["source_name"],
         }
         for run in recorded
     ]
