@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-bare-definition-rejected",
   "description": "A member's definition is the server's whole definition, with its schema_version and identity beside its spec_id.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

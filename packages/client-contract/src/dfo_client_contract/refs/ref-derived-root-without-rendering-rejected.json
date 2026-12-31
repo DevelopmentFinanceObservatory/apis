@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-root-without-rendering-rejected",
   "description": "Each root records the rendering the recipe read, since a cut with party totals left out and a plain one are two inputs.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

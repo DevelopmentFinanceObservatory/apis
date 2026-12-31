@@ -19,13 +19,11 @@ from dfo_apis.search.models.outcomes import (
     NoData,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -58,6 +56,8 @@ from search.engine.events import (
 )
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
@@ -162,15 +162,7 @@ def _hmac(text: str, *, key: str = _KEY) -> str:
 _RAW = make_request(f"  {_ECHOED_WORD.title()} Rate in KENYA ")
 _RAW_HMAC = _hmac(f"{_ECHOED_WORD} rate in kenya")
 _PARSED = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=_ECHOED_WORD)]))
-_RESUBMIT = ResolveRequest(
-    input=DatasetResubmitInput(
-        entries=[
-            ResubmitPlaceholderEntry(
-                variable_text=_ECHOED_WORD, status="no_data", reason="variable_not_resolved"
-            )
-        ]
-    )
-)
+_DESCRIBE = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
 
 
 def _row(
@@ -258,7 +250,7 @@ def _row(
         ),
         _row("no_key", "no_response", None, key="", query_hmac=None),
         _row("parsed_door", "no_response", None, request=_PARSED, query_hmac=None),
-        _row("resubmit_door", "no_response", None, request=_RESUBMIT, query_hmac=None),
+        _row("describe", "no_response", None, request=_DESCRIBE, query_hmac=None),
         _row(
             "inner_whitespace",
             "no_response",

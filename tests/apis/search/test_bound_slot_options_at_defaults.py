@@ -8,7 +8,7 @@ import asyncio
 
 import pytest
 
-import search.engine.region.promote_shape as promote_shape
+import search.engine.region.definition_shape as definition_shape
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
@@ -35,7 +35,7 @@ def test_a_v1_resubmit_reads_no_other_value_of_a_bound_slot(monkeypatch: pytest.
         calls.append(args)
         raise AssertionError("read_bound_options ran on a v1 resubmit")
 
-    monkeypatch.setattr(promote_shape, "read_bound_options", forbidden)
+    monkeypatch.setattr(definition_shape, "read_bound_options", forbidden)
 
     _region, _menus, reader = _describe(_WOMEN_AND_MEN, {"gender": "Female"})
 

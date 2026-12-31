@@ -9,7 +9,6 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -21,11 +20,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.region import phase_answer, promote_finalize
+from search.engine.region import definition_finalize, phase_answer
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
@@ -112,9 +112,9 @@ def _fresh() -> tuple[object, list]:
 
 
 def _resubmit() -> tuple[object, list]:
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
-        inp=cast(ResubmitIdentityPayload, None),
+        inp=cast(DefinitionPayload, None),
         graph=_GRAPH,
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
@@ -125,12 +125,12 @@ def _resubmit() -> tuple[object, list]:
         coverage=empty_coverage_snapshot(),
     )
     state.unit_coverage = _OMITTED
-    return promote_finalize._bound_unit_refusal(state, _mat_result()), state.warnings
+    return definition_finalize._bound_unit_refusal(state, _mat_result()), state.warnings
 
 
 @pytest.mark.parametrize(
     ("module", "gate"),
-    [(phase_answer, _fresh), (promote_finalize, _resubmit)],
+    [(phase_answer, _fresh), (definition_finalize, _resubmit)],
     ids=["fresh", "resubmit"],
 )
 def test_a_passing_gate_that_omits_entities_warns_once(monkeypatch, module, gate):
@@ -158,7 +158,7 @@ def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_s
     monkeypatch.setattr(phase_answer, "_gate_carve_out", lambda *_args: False)
     monkeypatch.setattr(
         phase_answer,
-        "_answer_observation_entities",
+        "answer_observation_entities",
         lambda *_args: ({"financingRecipient": [KEN], "financingProvider": [DONOR]}, None),
     )
 

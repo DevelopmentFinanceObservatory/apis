@@ -1,4 +1,4 @@
-"""A dataset_resubmit of a composite, and a fresh part whose read elected one, mint the Spec
+"""A describe of a composite, and a fresh part whose read elected one, mint the Spec
 as the composite (`spec_build.build_spec` with a `scope.composite.CompositeMint`), so each
 states the composite's spec_id, warnings and counts with no restatement of the table answer
 it read.
@@ -15,17 +15,13 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
 from dfo_apis.search.models.spec.coverage import YearsWithData
-from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
@@ -35,6 +31,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
@@ -48,13 +45,13 @@ from tests.apis.search.test_dac2a_destination_populations import (
     VARIABLE,
     answer,
     base_identity,
+    definition_request,
     fake_sdmx,
     graph_with_parties,
     materialise,
     patched_coverage,
     resolve_fresh,
     resolve_resubmit,
-    resubmit_request,
 )
 from tests.apis.search.test_promote_shape_sample import (
     HEADLINE,
@@ -107,7 +104,7 @@ def dac2a(
     def resubmitted() -> DefinitePart:
         return _part(
             offline_resolve(
-                resubmit_request(identity),
+                definition_request(identity),
                 graph=graph_with_parties(),
                 llm=ScriptedLLM(VARIABLE),
                 sdmx=fake_sdmx(held),
@@ -136,7 +133,6 @@ def _headline(
     origin: str = USA,
     label: str = "United States",
     years: tuple[int, int] = (2015, 2020),
-    scope_entries: list[Entry] | None = None,
 ) -> Callable[[], DefinitePart]:
     """The OECD headline from `origin` over `years`, net flows to 2017 and grant equivalents
     from 2018."""
@@ -155,17 +151,7 @@ def _headline(
             **{row.dcid: member_node(row) for row in get_index().statvars},
         }
     )
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="official development assistance",
-                    identity=BaseIdentity.model_validate(document),
-                    scope_entries=scope_entries,
-                )
-            ]
-        )
-    )
+    request = describe_request(BaseIdentity.model_validate(document))
     return lambda: _part(
         offline_resolve(
             request,
@@ -211,11 +197,10 @@ def test_a_composite_resubmit_previews_its_components_under_its_own_id(
     patched_coverage(monkeypatch, HELD)
     composite = base_identity(DAC2A_INCLUSIVE)
     materialise_graph, materialise_sdmx = materialise()
-    request = resubmit_request(composite, observations=True)
-    options = request.response_options.model_copy(update={"include_option_coverage": True})
+    options = ResolveOptions(include_observations=True, include_option_coverage=True)
 
     response = offline_resolve(
-        request.model_copy(update={"response_options": options}),
+        describe_request(composite, options),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
@@ -351,7 +336,7 @@ def test_the_oecd_headline_of_years_on_one_side_of_2018_is_resubmitted(
     component that covers them, and its choice holds that component's basis. Its years with data are
     those of both components, and so are the variables it serves."""
     whole = _headline(monkeypatch)().spec.resolved.served_variables
-    part = _headline(monkeypatch, years=years, scope_entries=[])()
+    part = _headline(monkeypatch, years=years)()
     assert whole is not None
     assert len(whole) == 2
     assert part.spec.resolved.served_variables == whole

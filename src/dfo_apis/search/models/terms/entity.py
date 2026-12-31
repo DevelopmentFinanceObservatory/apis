@@ -155,8 +155,8 @@ class EntityGroup(StrictModel):
     the residuals the group's total counts that the members leave out in `left_out`, and
     whether the source publishes its own figure for the group in `sum_differs`
     (`spec_build.with_members_left_out`). A Spec serves its groups on
-    `ResolvedSpec.entity_groups`, and a resubmit posts them beside the identity
-    (`ResubmitIdentityEntry.entity_groups`, `ResubmitCandidate.entity_groups`)."""
+    `ResolvedSpec.entity_groups`, and a merge's preview posts them beside the identity
+    (`DefinitionPayload.entity_groups`)."""
 
     ref: IdentityString | None = Field(
         default=None,

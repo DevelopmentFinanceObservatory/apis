@@ -25,7 +25,7 @@ describe.
 The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
 composite datasets limit the engine's reads
-(`search.engine.region.resubmit_request.payload_definition_plan`). A plan that leaves party
+(`search.engine.region.definition_request.posted_definition_plan`). A plan that leaves party
 totals out has the engine leave the group totals of the open party roles out of the groups
 the preview reads, before it ranks or counts them
 (`search.engine.region.observations.party_totals`). The preview and its counts then read only

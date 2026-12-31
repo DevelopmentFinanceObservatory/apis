@@ -12,12 +12,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
+from dfo_apis.search.models.request import ResolveOptions
 from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
@@ -34,8 +29,8 @@ from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
-    offline_resolve,
 )
+from tests.apis.search.support._merged import answered_together
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_dac2a_destination_populations import (
     AGENCY,
@@ -103,21 +98,9 @@ def _graph_holding_net() -> FakeGraph:
     return graph
 
 
-def _request(*identities: BaseIdentity, observations: bool = False) -> ResolveRequest:
-    return ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(variable_text=VARIABLE, identity=identity)
-                for identity in identities
-            ]
-        ),
-        response_options=ResolveOptions(include_observations=observations),
-    )
-
-
-def _resubmit(*identities: BaseIdentity) -> Any:
-    return offline_resolve(
-        _request(*identities),
+def _merge(*identities: BaseIdentity) -> Any:
+    return answered_together(
+        identities,
         graph=_graph_holding_net(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(_NET_HELD),
@@ -134,12 +117,12 @@ def test_a_merged_bilateral_composite_answers_as_a_resubmit_of_its_definition(
     patched_coverage(monkeypatch, _NET_HELD)
     bilateral = base_identity(BILATERAL)
     reads = table_reads(monkeypatch)
-    gross, net = _parts(_resubmit(_netting(bilateral, "Gross"), _netting(bilateral, "Net")))
+    gross, net = _parts(_merge(_netting(bilateral, "Gross"), _netting(bilateral, "Net")))
 
     assert counted(reads) == [("resubmit", True), ("resubmit", True)]
 
     assert gross.spec == net.spec
-    (again,) = _parts(_resubmit(gross.spec.definition.identity))
+    (again,) = _parts(_merge(gross.spec.definition.identity))
     assert again.spec.spec_id == gross.spec.spec_id
     assert answer(gross.spec, gross) == answer(again.spec, again)
     scope = gross.spec.resolved.scope
@@ -176,7 +159,7 @@ def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_n
             for (sv, donor, recipient), value in held.items()
         }
     )
-    real = composite_answer.resolve_spec_resubmit
+    real = composite_answer.resolve_definition
     previewed: list[int] = []
 
     def resolve(**given: Any) -> Any:
@@ -185,19 +168,17 @@ def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_n
             previewed.append(len(getattr(slots["nettingBasis"], "refs", ("one",))))
         return real(**given)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", resolve)
+    monkeypatch.setattr(composite_answer, "resolve_definition", resolve)
     bilateral = base_identity(BILATERAL)
 
     def merged(profile: AnswerProfile) -> tuple[ResolvedSpec, list[dict[str, Any]]]:
         """The merged part and its `unit_per_series` warnings, answered under `profile`."""
         previewed.clear()
-        request = _request(
-            _netting(bilateral, "Gross"), _netting(bilateral, "Net"), observations=True
-        )
         with answering(profile):
             part, _ = _parts(
-                offline_resolve(
-                    request,
+                answered_together(
+                    [_netting(bilateral, "Gross"), _netting(bilateral, "Net")],
+                    ResolveOptions(include_observations=True),
                     graph=_graph_holding_net(),
                     llm=ScriptedLLM(VARIABLE),
                     sdmx=fake_sdmx(held),

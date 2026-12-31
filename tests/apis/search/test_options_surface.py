@@ -50,7 +50,7 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_v
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
-from search.engine.region.resubmit_request import options_definition_plan
+from search.engine.region.definition_request import options_definition_plan
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,

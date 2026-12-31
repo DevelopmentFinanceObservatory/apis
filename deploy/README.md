@@ -174,6 +174,8 @@ Once an apis image without the v1 routes serves, restore an image that has them 
 
 The worker and maintenance commands work without the v1 routes. Verify callers and the rollback window before retiring either of them.
 
+`GET /v2/openapi.json` lists public operations alone. An `ai` release whose harness has `probe_readers` (`services/harness/src/harness/wiring.py`) looks for ten `/internal/` operations in that document and refuses to start when one is absent. While an apis image that serves the public document is live, do not roll the assistant back to such a release. Before this image first serves, the assistant must run a release without `probe_readers`.
+
 ### Roll back
 
 Dispatch the environment's caller (**Deploy dev**, **Deploy v2** or **Deploy prod**) from its branch tip with **rollback** selected and `target_sha` the commit to roll back to, an ancestor of the tip:
@@ -755,7 +757,7 @@ The `datasets_pins_migrated` line has `found`, `completed`, `left` and a count f
 | `derived_frame` | The pin is of an analysis, `ops_...`, which `admin prove-ops` maps and this command does not keep | Accept it |
 | `derived_rendering` | The pin is of a grouped version, or of one without party totals. The id map has no place for either | Accept it |
 | `dataset_blocked` | The dataset, or one with the same content, has or had a [takedown block](takedown.md#import-an-old-table-of-a-blocked-dataset) | Compare the rows with the withdrawn ones. If they have a withdrawn figure, take the pinned version down with [`admin takedown`](takedown.md), which leaves nothing to keep. That sets a block again on a dataset whose block was lifted, so give `--source-corrected` when the source is right, or lift the block afterwards. If they have none, take the pin with `--accept-blocked`, naming it by the `subject_id` and `content_version` of its line |
-| `frame1_only` | The pinned bucket has the version in an older format alone | Run [`backfill-frame1`](#frame1-conversion-before-the-decode-cap), then this command again. If the pin stays, treat it as `objects_missing` |
+| `frame1_only` | The pinned bucket has the version in an older format alone | Run `backfill-frame1` in the build that serves v1 and v2 (see [Row digests](#row-digests)), then this command again. If the pin stays, treat it as `objects_missing` |
 | `keep_in_flight` | Another run is copying the same version | Run the command again |
 | `objects_missing`, `rows_unproven` | The pinned rows are gone, or do not give the old version's id | Run [`admin backfill-cited-frames`](#cited-frames) with `--dry-run` and the inputs that section gives, and read `action` on the pair's `datasets_cited_frame_skipped` line. `backfilled` means that the real run keeps the version from `ai`'s copy. For any other action, stop and find out what happened to the version. No option of this command accepts either outcome |
 | `no_manifest_facts` | There is no record of what the pinned rows are | Stop, and find out what happened to the version. The backfill refuses it as well, and no option accepts it |
@@ -778,6 +780,18 @@ The command exits 0 only when each pin is kept, out of scope or accepted. It als
 - `nothing_proven`: it kept no pin, and an accepted outcome covers one.
 - `graph_release_unavailable`: it could not open the served graph release.
 - `datasets_maintenance_failed` with an `error`: a setting could not be read, or the run stopped before its count.
+
+### Row digests
+
+A takedown finds the versions with equal rows by the digest of their rows.
+
+Every `/v2` version has one, `rows_sha256` in the `facts` of `datasets.v2_version`. Migration `1043_v2_version_rows_digest_required.sql` makes the database refuse a version without it. The build that serves v1 and v2 writes the digest with every version too, so it can run and write beside the migration. The migration stops the deploy when a stored version has none: the log of the `JOB_DATASETS_MIGRATE` execution names the constraint `v2_version_rows_digest_check`, and the earlier image goes on serving. No image writes such a version, so list them and find out what did before you change a row. A takedown keeps the row, so it does not clear the way. Run the deploy again once the list is empty:
+
+```sql
+SELECT id, dataset_id, built_at FROM datasets.v2_version WHERE facts ->> 'rows_sha256' IS NULL;
+```
+
+An old `/api` version keeps its digest in `frame_sha256` of `datasets.version_record`, and an early one can have none. `datasets-maintenance backfill-frame1`, in the build that serves v1 and v2, reads the stored canonical frame of each such version and fills the column. It gives a version whose frame is stored in the older format alone a canonical frame first. This build has no such command, so run it, and then its `--verify`, before this build replaces that one. The `datasets_frame1_backfill_verified` line has to report `versions`, `unconvertible` and `hashless` at 0. Versions it counts as `unhashable` or `unpresentable` can stay without a digest: their frame is gone from its bucket, or has too many rows to read. So can one with no stored frame, which it does not count. A takedown that needs the digest of one [ends with exit 4](takedown.md#exit-4-something-is-left-for-you) and names it.
 
 ### Definition rows stored in another form
 
@@ -1427,6 +1441,31 @@ The image builds the six spec-kit distributions from the API workspace.
 
 The runtime container uses `debian:bookworm-slim` with installed CA certificates and runs as an unprivileged `app` user (`UID 1000`) on port `8080`.
 
+## Settled values and the load test
+
+### Limits check
+
+Each metered `/v2` request counts against its caller's limits in the database. A statement of that check waits at most 500 ms for a lock and runs for at most 550 ms, that wait included (`LOCK_TIMEOUT` and `STATEMENT_TIMEOUT` in `src/dfo_apis/v2/limits/ledger.py`).
+
+These bounds are settled. Over 14 days, the checks of 2,430 `/v2` search requests in the `v2` environment took:
+
+| Share of requests | Time in the check |
+| --- | --- |
+| Half | Within 10 ms |
+| 95% | Within 113 ms |
+| 99% | Within 281 ms |
+| Longest | 1.1 s |
+
+One call went uncounted. The time includes the wait for a connection and each further try, so it can pass the bound of one statement.
+
+### What the load test has to settle
+
+Traffic this low says nothing of these three settings, which `infra` holds. The load test has to give each a value:
+
+- **Warm before ready.** Whether an instance takes requests only once its documents are loaded. 8% of `/v2` searches met an instance less than a minute old. Their median first byte came after 2.46 s, against 1.22 s on an older one.
+- **CPU always allocated.** Whether an instance has its CPU between requests, which its background work needs, such as loading a new release.
+- **Requests per instance.** Production has 160 in `infra`, and the design says 250.
+
 ## Infrastructure & Persistence Boundary
 
 `apis` and `infra` divide deployment responsibilities:
@@ -1448,6 +1487,6 @@ The runtime container uses `debian:bookworm-slim` with installed CA certificates
 
 `DFO_EMIT_V2_PATHS` defaults to true. Leave it unset, or set it to true, on the API, worker and any maintenance Job that renders bundles: with false, links name `/api` routes, which the service does not serve. New source documentation links use the node detail's documentation member.
 
-Version and computed version links name `/v2` routes, and a dimension's values link names its version's. A saved card's bundle links its rows as CSV (`GET /v2/components/{id}?revision=&format=csv`) once the card is mapped to a component, and names no address before. It names no reproducing call, because no route serves that bundle again. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.
+Version and computed version links name `/v2` routes, and a dimension's values link names its version's. A saved card's bundle links its rows as CSV (`GET /v2/components/{id}?revision=&format=csv`) once the card is mapped to a component, and names no address before. It names no reproducing call, because no route serves that bundle again. Bundles already issued keep their original URLs. The client contract's [retired route table](../packages/client-contract/README.md#retired-website-routes) documents the recovery response for those links.
 
 The deploy's warm probe reads `GET /v2` in place of `/api/skills` whenever the staged revision sets `DFO_V2_MOUNT_SERVICE=true`, and requires a 200 (see the stage list). For an image with the `/api` routes, the Explorer schema and UN-term reads continue to warm their existing responses.

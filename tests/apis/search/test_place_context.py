@@ -41,6 +41,7 @@ from dfo_data_tools.materialise.reads.place_scope import (
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.region import place_context as place_context_module
+from search.engine.region.definition_read import resolve_definition
 from search.engine.region.observations.bulk_scope import bulk_scope_for
 from search.engine.region.phase_place_materialise import (
     _await_alternates_presence,
@@ -54,7 +55,6 @@ from search.engine.region.place_context import (
     stamp_offered_place_warnings,
 )
 from search.engine.region.place_roles import PlaceAssignment, PlaceRoles
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_resubmit_place_scope_default as placeless_resubmit
 from tests.apis.search.support._builders import flow_place_roles, subject_place_roles
@@ -619,7 +619,7 @@ class TestDefaultScopeStatVars:
         )
 
         with pytest.raises(DefaultScopeIndexSourcedError):
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=placeless_resubmit.entity_less_input(),
                 graph=graph,

@@ -16,9 +16,6 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityFacetValueRequest,
@@ -54,8 +51,9 @@ from search.engine.region.convertibility import (
     decide_spec_unit,
     elected_unit_refs,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._base_identity import make_identity, subject_entity
@@ -853,10 +851,10 @@ def resubmit(
         # Post provenance refs directly on the identity facet.
         facets["provenance"] = IdentityBindingSet(refs=list(provenance_refs))
     base_identity = make_identity(shape, slots=[], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(update={"facets": facets}) if facets else base_identity,
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -922,7 +920,7 @@ def test_resubmit_native_currency_is_definite():
 def test_resubmit_no_unit_request_makes_no_decision_call():
     """No unit binding at all (a plain resubmit) makes no decision call."""
     with patch(
-        "search.engine.region.promote_ground.decide_spec_unit",
+        "search.engine.region.definition_ground.decide_spec_unit",
         side_effect=AssertionError("decide_spec_unit must not be called with no unit request"),
     ) as spy:
         region = resubmit(
@@ -955,7 +953,7 @@ def test_resubmit_decides_a_native_request_over_a_facet_carrying_no_provenance(m
     """Promote-door mirror: the unit decision resolves the unbound provenance axis of a facet
     carrying none to the null ref (`absent_on_selected_facet`), and the resubmit answers.
     The spy wraps the real decision to read its selections."""
-    from search.engine.region import promote_ground
+    from search.engine.region import definition_ground
 
     decided: list[Mapping[str, tuple[Mapping[str, FacetSelection], ...]]] = []
 
@@ -964,7 +962,7 @@ def test_resubmit_decides_a_native_request_over_a_facet_carrying_no_provenance(m
         decided.append(elected)
         return elected
 
-    monkeypatch.setattr(promote_ground, "decide_spec_unit", spy)
+    monkeypatch.setattr(definition_ground, "decide_spec_unit", spy)
     result = resubmit(
         request=IdentityUnitRequest(currency="USD", prices="current"),
         obs_facets=[obs_facet(unit="CurrencyUSD", provenance_id=None)],
@@ -1555,9 +1553,9 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     from dfo_apis.search.models.spec.coverage import CoverageBare
     from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
     from dfo_apis.search.retrieval.materialise.results import Materialised
+    from search.engine.region.definition_ground import _phase_ground_build
+    from search.engine.region.definition_state import _DefinitionState
     from search.engine.region.place_context import place_context
-    from search.engine.region.promote_ground import _phase_ground_build
-    from search.engine.region.promote_state import _PromoteState
     from tests.apis.search.support._builders import subject_place_roles
 
     obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
@@ -1571,7 +1569,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     )
     entities = [subject_entity(_ENTITY)]
     base_identity = make_identity(_SHAPE, slots=[], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request)}}
         ),
@@ -1587,7 +1585,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
         slot_keys=(),
         declared_roles=("observationAbout",),
     )
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
         inp=inp,
         graph=None,

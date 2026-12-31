@@ -23,8 +23,8 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
+from search.engine.region.definition_request import _facet_filter_from_bindings
 from search.engine.region.facets import FacetAdmission
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from tests.apis.search.support._harness import lead_selected
 from tests.apis.search.support._role_candidates import role_candidate
 from tests.fixtures import FakeGraph
@@ -73,7 +73,7 @@ def _role_index() -> dict[str, list[RoleFacetCandidate]]:
 
 def _served_facet_after(bindings, candidates: list[RoleFacetCandidate]) -> str | None:
     """The facet a bulk plan over `candidates` serves once the posted `bindings` narrow it
-    (`resubmit_request._facet_filter_from_bindings`, `facets.FacetAdmission`)."""
+    (`definition_request._facet_filter_from_bindings`, `facets.FacetAdmission`)."""
     merged = merge_role_candidates({"sv_a": candidates}, ["sv_a"])
     plan = BulkPlan(
         members=("sv_a",),

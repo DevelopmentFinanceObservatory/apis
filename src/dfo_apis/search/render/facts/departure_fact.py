@@ -47,18 +47,6 @@ class UndirectedReading:
     listed_by: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class StatedDirection:
-    """The `direction_inferred` departure an answer states, with what a rebuilt part needs to
-    state it again (`engine.asked.restated_direction`): the places the answer binds for the
-    words it names (`RegionResult.entity_refs`), and the datasets, by dcid, that declare them
-    a provider where the reading is `declaration` (`UndirectedReading.listed_by`)."""
-
-    fact: DepartureFact
-    places: tuple[str, ...]
-    listed_by: tuple[str, ...] = ()
-
-
 @dataclass(frozen=True)
 class UnservedMembers:
     """The members of one set the request named that the data has no values for, on a

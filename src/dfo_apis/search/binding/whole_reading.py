@@ -7,7 +7,7 @@ reads one total, or the members of one whole total set, against those markers, a
 `whole_groups_over_identity` restricts that reading to the roles a door reads: a first answer
 the roles its request named or was offered a whole population on
 (`spec_build.answer_identity`), a resubmit the roles it posts a whole group or no group on
-(`resubmit_request.resubmit_named_groups`). The candidates, departures and warnings built on
+(`definition_request.definition_named_groups`). The candidates, departures and warnings built on
 it live in `region.whole_totals`.
 """
 
@@ -235,7 +235,7 @@ def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
 def unread_whole_group(group: NamedGroup, dcids: Collection[str]) -> NamedGroup | None:
     """A whole population (`group.whole_of`) whose identity does not read the role binding
     `dcids` whole, as both doors state it (`spec_build._restate_whole_groups`, and
-    `resubmit_request.resubmit_named_groups` for a posted group): `None` where the group
+    `definition_request.definition_named_groups` for a posted group): `None` where the group
     stands for one whole total, which the role then binds as a party, and otherwise the
     plain named set of the role's parties (`plain_whole_set`)."""
     return None if group.total is not None else plain_whole_set(dcids)
@@ -261,7 +261,7 @@ def whole_groups_over_identity(
     by role key. Both doors read a role whole through it: a first answer on the roles its
     request named or was offered a whole population on (`spec_build.answer_identity`), and a
     resubmit on the roles it posts a whole group on or posts no group on
-    (`resubmit_request.resubmit_named_groups`). A role outside `roles` gains no whole
+    (`definition_request.definition_named_groups`). A role outside `roles` gains no whole
     population."""
     asked = set(roles)
     return {role: group for role, group in identity_whole_groups(identity).items() if role in asked}

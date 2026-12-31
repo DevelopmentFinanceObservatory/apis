@@ -56,11 +56,8 @@ def _candidates(query: str) -> CandidatesPart:
 def _check_invariants(response: CandidatesPart, *, query: str, max_count: int = 6) -> None:
     """Assert the two candidates invariants: count and distinct spec_ids.
 
-    Ordering itself is not asserted here: it depends on which of the two
-    CandidateSet.ordering values this golden's own query hits (broadest_first,
-    descending member_count, when the near-neighbor gate stays quiet;
-    intent_rank, bind's own preference order, when it fires -- see
-    assemble_candidates), which is per-golden, not a shared invariant.
+    Ordering itself is not asserted here: it is bind's own preference order, which is
+    per-golden, not a shared invariant.
     """
     specs = response.candidates.specs
     count = len(specs)

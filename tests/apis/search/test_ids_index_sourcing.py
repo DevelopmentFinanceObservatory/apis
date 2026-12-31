@@ -36,9 +36,6 @@ from dfo_apis.search.families.values.walked_members import (
     ResubmitWalk,
     query_phrases_read,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
@@ -62,15 +59,16 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.options import population as options_population_module
-from search.engine.region import promote_reread as promote_reread_module
+from search.engine.region import definition_reread as promote_reread_module
+from search.engine.region.definition_edits import _phase_detect_edits
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_reread import _elected_members, _phase_reread_arcs
+from search.engine.region.definition_shape import _phase_build_shape
+from search.engine.region.definition_state import _DefinitionState
+from search.engine.region.definition_survivors import _phase_resolve_survivors
+from search.engine.region.definition_validate import _phase_validate
 from search.engine.region.phase_rank_bind import _rank_key
-from search.engine.region.promote_edits import _phase_detect_edits
-from search.engine.region.promote_reread import _elected_members, _phase_reread_arcs
-from search.engine.region.promote_shape import _phase_build_shape
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.promote_survivors import _phase_resolve_survivors
-from search.engine.region.promote_validate import _phase_validate
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.eval.cases import CandidatesExpect, Case, load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
@@ -497,12 +495,12 @@ def _flow_identity(slots: list[Slot]) -> tuple[str, BaseIdentity]:
     return make_base(shape, slots, entities=[destination_entity(_KEN)])
 
 
-def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _PromoteState:
+def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _DefinitionState:
     """A resubmit's state over `graph`, whose StatVars the member walk reads."""
     _spec_id, identity = _flow_identity(slots)
-    return _PromoteState(
+    return _DefinitionState(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=cast(Any, graph),
         sdmx=cast(Any, None),
         deadline=None,
@@ -599,9 +597,9 @@ def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
     _spec_id, identity = _flow_identity(
         [_slot("financialFlowType", None), _slot("guaranteeStatus", None)]
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(),
         coverage=FakeCoverageService(coverage).snapshot(),
@@ -844,14 +842,14 @@ def test_an_ids_shape_id_is_the_same_whether_or_not_crs_rows_were_recalled():
     assert crs_shape().shape_id == crs.shape_id == "financialflow_amount_measuredvalue_nominal"
 
 
-def _ids_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
+def _ids_no_op_resubmit() -> tuple[ShapeDraft, _DefinitionState]:
     _, ids = _mixed_shapes()
     graph = _graph({_IDS_DEBT_SERVICE: _ids_arcs("ServicingPayment")})
     slots = [_slot("financialFlowType", "ServicingPayment"), _slot("guaranteeStatus", _PPG)]
     return ids, _promote_state(graph, slots)
 
 
-def _crs_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
+def _crs_no_op_resubmit() -> tuple[ShapeDraft, _DefinitionState]:
     rows = _crs_rows()
     graph = _graph({row.dcid: crs_arcs(row) for row in rows})
     return crs_shape(), _promote_state(graph, _crs_identity_slots())

@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from time import perf_counter
 from typing import Final, Literal
@@ -13,17 +13,14 @@ import httpx
 
 from dfo_data_tools.datacommons.graph.errors import (
     CapErrorFactory,
+    GraphDeadlineExceededError,
     GraphReadError,
     ReadErrorFactory,
 )
-from dfo_data_tools.datacommons.graph.read_policy import (
-    UNBOUNDED,
-    ReadPolicy,
-    read_finished,
-    watching_read,
-)
 from dfo_data_tools.datacommons.graph.read_tally import note_answered, note_sent
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 from dfo_data_tools.platform.telemetry.timings import count
 from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
@@ -44,6 +41,10 @@ _TALLIED = "dfo_read_tally"
 
 
 NODE_PATH: Final[str] = "/v2/node"
+
+
+_TIMED_PATHS: Final = frozenset({NODE_PATH, "/v2/observation", "/v2/resolve"})
+"""The paths the request metrics name. A read of any other is timed as `other`."""
 
 
 DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -135,25 +136,6 @@ def _log_response(response: httpx.Response) -> None:
         )
 
 
-class _WatchedBody(httpx.SyncByteStream):
-    """Stop reading a losing response even if bytes keep arriving before each socket timeout."""
-
-    def __init__(self, stream: httpx.SyncByteStream, error: ReadErrorFactory) -> None:
-        self.stream = stream
-        self.error = error
-
-    def __iter__(self) -> Generator[bytes]:
-        if read_finished():
-            raise self.error(DEADLINE_EXCEEDED_DETAIL)
-        for chunk in self.stream:
-            if read_finished():
-                raise self.error(DEADLINE_EXCEEDED_DETAIL)
-            yield chunk
-
-    def close(self) -> None:
-        self.stream.close()
-
-
 class GraphTransport:
     """The one `httpx.Client` a `GraphClient` reads through, and the rules every request
     follows: retries, deadlines, byte caps, the lone-read doubling (`_sent_payload`) and the
@@ -166,7 +148,6 @@ class GraphTransport:
         base_url: str,
         token: str | None,
         un_system: bool = False,
-        interactive_reads: bool = False,
         timeout: float,
         transport: httpx.BaseTransport | None,
         user_agent: str | None,
@@ -184,10 +165,6 @@ class GraphTransport:
         if token:
             headers[_TOKEN_HEADER] = token
 
-        def watch_body(response: httpx.Response) -> None:
-            if watching_read() and isinstance(response.stream, httpx.SyncByteStream):
-                response.stream = _WatchedBody(response.stream, deadline_error_cls)
-
         self._client = httpx.Client(
             base_url=_base,
             headers=headers,
@@ -200,10 +177,9 @@ class GraphTransport:
             ),
             event_hooks={
                 "request": [_count_request, _continue_trace],
-                "response": [_log_response, watch_body],
+                "response": [_log_response],
             },
         )
-        self._policy = ReadPolicy(slots=pool_slots) if interactive_reads else UNBOUNDED
         self._origin = "un" if un_system else ""
         self._timeout = timeout
         self._max_attempts = max_attempts
@@ -214,7 +190,6 @@ class GraphTransport:
 
     def close(self) -> None:
         """Close the underlying httpx client. Safe to call more than once."""
-        self._policy.close()
         self._client.close()
 
     def source_key(self) -> str:
@@ -316,8 +291,8 @@ class GraphTransport:
         includes a `nextToken` is read again as given, and that answer stands. The reread counts
         as an attempt of the same `max_attempts` budget, and always runs once, so a failed
         reread is retried only while attempts remain."""
-        return self._policy.for_request().run(
-            self._origin + path,
+        return self._timed(
+            path,
             deadline,
             lambda end: self._request(
                 method,
@@ -327,9 +302,14 @@ class GraphTransport:
                 deadline=end,
                 front_door_refusals=front_door_refusals,
             ),
-            self._deadline_error_cls,
-            admission_timeout=self._timeout,
         )
+
+    def _timed[T](self, path: str, deadline: float | None, read: Callable[[float | None], T]) -> T:
+        """`read` under `deadline`, or the bound request deadline where that is earlier, timed on
+        the request's metrics under its endpoint. The UN System client's paths start with `un`."""
+        endpoint = self._origin + path if path in _TIMED_PATHS else "other"
+        with timed_read(endpoint, cut_by=GraphDeadlineExceededError):
+            return read(bounded_deadline(deadline))
 
     def _request(
         self,
@@ -427,8 +407,8 @@ class GraphTransport:
         read whose answer includes a `nextToken` follow `request`. The discarded doubled answer
         counts towards no cap, and only the reread's bytes are returned.
         """
-        return self._policy.for_request().run(
-            self._origin + path,
+        return self._timed(
+            path,
             deadline,
             lambda end: self._request_capped(
                 method,
@@ -440,8 +420,6 @@ class GraphTransport:
                 already_read=already_read,
                 front_door_refusals=front_door_refusals,
             ),
-            self._deadline_error_cls,
-            admission_timeout=self._timeout,
         )
 
     def _request_capped(
@@ -557,7 +535,7 @@ class GraphTransport:
         return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
 
     def _await_retry(self, attempt: int, deadline: float | None) -> bool:
-        if read_finished() or attempt >= self._max_attempts:
+        if attempt >= self._max_attempts:
             return False
         backoff = RETRY_BACKOFF_SECONDS[min(attempt - 1, len(RETRY_BACKOFF_SECONDS) - 1)]
         if deadline is not None:
@@ -565,7 +543,7 @@ class GraphTransport:
             if remaining <= backoff:
                 return False
         time.sleep(backoff)
-        return not read_finished()
+        return True
 
 
 def _sent_payload(path: str, payload: dict | None) -> dict | None:

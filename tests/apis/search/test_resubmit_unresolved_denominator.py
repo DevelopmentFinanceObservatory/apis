@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -28,7 +28,7 @@ _UNRESOLVED_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_PerUnreso
 # The display shape_id derive_shapes mints for this five-tuple (kept for the
 # wire Shape.shape_id assertion below); the identity shape is _UNRESOLVED_SHAPE.
 _UNRESOLVED_SHAPE_ID = "economicactivity_amount_measuredvalue_per_unresolved"
-# Mirrors _UNRESOLVED_DENOM_ARCS below -- resolve_spec_resubmit's standard
+# Mirrors _UNRESOLVED_DENOM_ARCS below -- resolve_definition's standard
 # path re-derives the shape from the posted resolved_stat_var_dcids' real
 # arcs and requires it to match the posted shape structurally.
 _UNRESOLVED_SHAPE: dict = {
@@ -75,10 +75,10 @@ class TestUnresolvedDenominatorPromote:
 
     def test_unresolved_denominator_promote_is_accepted(self):
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
@@ -99,22 +99,22 @@ class TestUnresolvedDenominatorShapeDraftFlag:
     meas_denom_unresolved=True for an unresolved-denominator five-tuple."""
 
     def test_shape_draft_carries_meas_denom_unresolved(self, monkeypatch):
-        import search.engine.region.promote_shape as promote_shape
+        import search.engine.region.definition_shape as definition_shape
 
         captured: dict[str, object] = {}
-        real_shape_draft_from = promote_shape.shape_draft_from
+        real_shape_draft_from = definition_shape.shape_draft_from
 
         def _recording_shape_draft_from(*args, **kwargs):
             captured["meas_denom_unresolved"] = kwargs.get("meas_denom_unresolved")
             return real_shape_draft_from(*args, **kwargs)
 
-        monkeypatch.setattr(promote_shape, "shape_draft_from", _recording_shape_draft_from)
+        monkeypatch.setattr(definition_shape, "shape_draft_from", _recording_shape_draft_from)
 
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),

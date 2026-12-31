@@ -197,13 +197,12 @@ chose it (see `models.asked.AskedMeasure`)."""
 WindowAskedKind = Literal["named", "latest", "all"]
 """What a request asked of its answer's years: a stated year or range, the most recent year
 with data, or no date (see `models.asked.PartAsked`)."""
-SourceKind = Literal["default", "equivalent", "same_series"]
-"""What one row of a part's sources is (see `models.response.PartSource`): the publisher
-the origin's election reads, after a same-series switch pinned another, a dataset the code
-index declares to publish the answer's quantity, or another publisher of the answer's own
-StatVars."""
+SourceKind = Literal["equivalent", "same_series"]
+"""What one row of a part's sources is (see `models.response.PartSource`): a dataset
+the code index declares to publish the answer's quantity, or another publisher of the answer's
+own StatVars."""
 SourceStatus = Literal["offered", "greyed"]
-"""Whether a row of a part's sources carries a request or says why it cannot."""
+"""Whether a row of a part's sources can answer the question or says why it cannot."""
 SourceGreyReason = Literal[
     "source_excluded",
     "role_not_published",
@@ -214,7 +213,7 @@ SourceGreyReason = Literal[
     "no_data",
     "mint_failed",
 ]
-"""Why a dataset of an answer's quantity offers no request, in the order they are checked:
+"""Why a dataset of an answer's quantity is greyed, in the order they are checked:
 the question excludes its table; it publishes no figure on a side the answer binds a place or party on, or on a side the
 question asked to break down by member; a bound code reads as a concept its code systems
 declare absent, or as no concept declared for them; the question named a measure value it
@@ -311,7 +310,7 @@ facet, then timed_out, which only a part whose search did not finish carries: on
 request's deadline cut short, or one a data source that did not answer might have filled. When several reasons could apply, the first
 one in this order is what `reason` reports. This documents the contract sequence; it is not the
 enforcement mechanism. Each failure site in the pipeline returns immediately
-(region/pipeline.py, region/resubmit.py), so this constant can drift from
+(region/pipeline.py, region/definition_read.py), so this constant can drift from
 actual behaviour if a check is reordered without updating it. Every site that picks one
 reason from several applies it through `elect_no_data_reason`."""
 
@@ -353,7 +352,7 @@ not every reason in this category shares that suffix: source_ambiguous, the thre
 source_code_* reasons, entity_ambiguous, entity_set_too_large and entity_role_not_admitted
 do not."""
 Confidence = Literal["high", "medium", "low"]
-Ordering = Literal["broadest_first", "intent_rank"]
+Ordering = Literal["intent_rank"]
 CandidateBasis = Literal["structural", "nominated", "twin", "direction", "breakdown"]
 """Why the status rule offers a reading as a candidate beside the elected one:
 `structural`, a reading of the same population type and measured property that differs

@@ -159,10 +159,9 @@ from search.engine.region.observations.dispatch import (
 )
 from search.engine.region.observations.entities import (
     _flat_obs_entities,
-    _observation_entities,
+    answer_observation_entities,
     coverage_probe_role_entities,
     open_role_axis,
-    scope_axis_dcids,
 )
 from search.engine.region.observations.party_totals import (
     minted_party_totals,
@@ -312,14 +311,8 @@ async def _decide_bound_unit_convertibility(
             "bound unit request's own convertibility"
         )
     # Reuse discovered members so unit decisions and observation fetches probe the same scope.
-    _decision_destination_dcids, _decision_origin_dcids = scope_axis_dcids(
-        mat_result, state.place.probe_places
-    )
-    _decision_role_bindings, _ = _observation_entities(
-        state.shape_draft,
-        destination_dcids=_decision_destination_dcids,
-        destination_dcid=state.place.roles.obs_destination_dcid,
-        origin_dcids=_decision_origin_dcids or state.place.roles.origin_dcids,
+    _decision_role_bindings, _ = answer_observation_entities(
+        state.shape_draft, mat_result, state.place
     )
     # With no probe entity, the later bound-unit gate returns ``facet_not_available``.
     if not _decision_role_bindings:
@@ -577,23 +570,6 @@ def _gate_carve_out(state: ResolveState, mat_result: Materialised) -> bool:
     )
 
 
-def _answer_observation_entities(
-    state: ResolveState, mat_result: Materialised
-) -> tuple[dict[str, list[str]], Warning | None]:
-    """The entities the answer's observations bind by role, discovered members on their
-    declared flow axis, with the warning their derivation raises (`_observation_entities`)."""
-    roles = state.place.roles
-    scope_destination_dcids, scope_origin_dcids = scope_axis_dcids(
-        mat_result, state.place.probe_places
-    )
-    return _observation_entities(
-        state.shape_draft,
-        destination_dcids=scope_destination_dcids,
-        destination_dcid=roles.obs_destination_dcid,
-        origin_dcids=scope_origin_dcids or roles.origin_dcids,
-    )
-
-
 def _runs_unit_conversion(
     state: ResolveState, mat_result: Materialised, plan: ReadPlan | None
 ) -> bool:
@@ -605,7 +581,7 @@ def _runs_unit_conversion(
         return False
     if _gate_carve_out(state, mat_result):
         return False
-    obs_entities, _warning = _answer_observation_entities(state, mat_result)
+    obs_entities, _warning = answer_observation_entities(state.shape_draft, mat_result, state.place)
     gate = unit_gate(
         mat_result,
         plan,
@@ -934,7 +910,9 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
     destination_dcids = state.place.probe_places
     roles = state.place.roles
     # Build observation entities before coverage tasks so their fetch can overlap.
-    obs_entities, obs_entities_warn = _answer_observation_entities(state, mat_result)
+    obs_entities, obs_entities_warn = answer_observation_entities(
+        state.shape_draft, mat_result, state.place
+    )
     if obs_entities_warn is not None:
         state.warnings.append(obs_entities_warn)
     # Option probes use a narrower entity set than observations and exclude discovered-scope

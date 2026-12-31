@@ -30,7 +30,6 @@ import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -43,7 +42,8 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.deps import SearchDepsCell, search_deps
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.withheld_options import Picks
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.scope import test_basis as basis
@@ -414,9 +414,9 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
         entities=[destination_entity(kenya)],
     )
     with bound_release(origin_release({dcid: node["arcs"] for dcid, node in nodes.items()})):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version=2,
-            inp=ResubmitIdentityPayload(identity=identity),
+            inp=DefinitionPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=search_core.get_coverage_service().snapshot(),

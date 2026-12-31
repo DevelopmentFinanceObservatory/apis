@@ -78,7 +78,7 @@ def _warnings(response: ResolveResponse) -> list[str]:
         ),
         pytest.param(lambda d: d.first_answer(WDI, "Kenya"), 1, True, id="one"),
         pytest.param(
-            lambda d: d.resubmit(WDI, d.identity(WDI, {"observationAbout": [GHA, KEN, TZA]}), None),
+            lambda d: d.resubmit(d.identity(WDI, {"observationAbout": [GHA, KEN, TZA]})),
             3,
             False,
             id="resubmitted",

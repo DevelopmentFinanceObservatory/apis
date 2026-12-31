@@ -37,10 +37,10 @@ from search.engine.region import candidate_grounding
 from search.engine.region.candidate_grounding import _prepare_candidate_context
 from search.engine.region.candidates import _Candidate
 from search.engine.region.convertibility import survivor_declared_roles
+from search.engine.region.definition_ground import _decide_unit_convertibility
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.phase_answer import _decide_bound_unit_convertibility
 from search.engine.region.place_context import PlaceContext, place_context
-from search.engine.region.promote_ground import _decide_unit_convertibility
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._builders import flow_place_roles, place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -215,7 +215,7 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
     inp = SimpleNamespace(
         identity=SimpleNamespace(facets={"unit": IdentityFacetValueRequest(request=unit_request)})
     )
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
         inp=cast(Any, inp),
         graph=cast(Any, None),

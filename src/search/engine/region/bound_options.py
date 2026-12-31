@@ -34,7 +34,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding, reverse_request
 from dfo_data_tools.indexes.statvar_members.role_elections import confirm_member, read_alone
 from dfo_data_tools.platform.runtime.executor import map_in_threads
-from search.engine.region.promote_state import _PromoteState
+from search.engine.region.definition_state import _DefinitionState
 
 type BoundOptions = dict[str, dict[str, dict[str, MemberFacts] | None]]
 """By bound property and option value, the members a pick of the value reads, or None for a
@@ -42,7 +42,7 @@ value whose members are undecided."""
 
 
 def read_bound_options(
-    state: _PromoteState, query: FamilyQuery, axes: Sequence[str], walks: RoleClassWalks
+    state: _DefinitionState, query: FamilyQuery, axes: Sequence[str], walks: RoleClassWalks
 ) -> BoundOptions:
     """The values each bound slot of `axes` offers beside `query`'s other bindings
     (`_offered_values`), and the members the mint resolves for a pick of each
@@ -92,7 +92,7 @@ def read_bound_options(
     return options
 
 
-def _offered_values(state: _PromoteState, query: FamilyQuery, axis: str) -> list[str] | None:
+def _offered_values(state: _DefinitionState, query: FamilyQuery, axis: str) -> list[str] | None:
     """The values of `axis` that a variable of `query`'s five-tuple includes together with
     its other bound slots, or None when more than `resubmit_axis_sample` variables may.
 
@@ -155,7 +155,7 @@ def _offered_values(state: _PromoteState, query: FamilyQuery, axis: str) -> list
 
 
 def _option_members(
-    state: _PromoteState, query: FamilyQuery, axis: str, value: str, walks: RoleClassWalks
+    state: _DefinitionState, query: FamilyQuery, axis: str, value: str, walks: RoleClassWalks
 ) -> dict[str, MemberFacts] | None:
     """The members the mint resolves for `query` with `axis` bound to `value`
     (`RoleClassWalks.family`), as a resubmit of that pick resolves them. None when the walk

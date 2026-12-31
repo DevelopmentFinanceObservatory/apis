@@ -15,7 +15,7 @@ import copy
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Self, TypeGuard
+from typing import Self
 
 import httpx
 from fastapi.exceptions import RequestValidationError
@@ -122,7 +122,7 @@ class EngineInfraError(Exception):
 
 class MintedQueryMismatch(Exception):
     """An answer whose member query differs from that of the identity it is minted as
-    (`ResubmitIdentityPayload.minted_as`): the engine read another dataset than the one the
+    (`DefinitionPayload.minted_as`): the engine read another dataset than the one the
     Spec would name, so it answers no Spec. `spec_id` is the dataset's id and `members` the
     identity members whose reading differs. No refusal maps it, so it is an internal error."""
 
@@ -204,7 +204,7 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
             log=f"Answer placed in no dataset family: {exc}",
             log_level=logging.WARNING,
         )
-    if isinstance(exc, EngineInfraError) or graph_read_cut(exc):
+    if isinstance(exc, EngineInfraError):
         # Upstream 4xx responses (e.g. graph returned 404) map to 502 Bad Gateway
         # so callers can distinguish client-side upstream errors from transient failures.
         upstream_status = getattr(exc, "upstream_status", None)
@@ -322,22 +322,6 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
     def __init__(self, *args: object, upstream_status: int | None = None) -> None:
         Exception.__init__(self, *args)
         self.upstream_status = upstream_status
-
-    @classmethod
-    def from_cut(cls, exc: graph_errors.GraphDeadlineExceededError) -> GraphDeadlineFailure:
-        """Report a data-tools deadline failure as a Search infrastructure failure, cut where
-        `exc` is."""
-        if isinstance(exc, cls):
-            return exc
-        failure = cls(str(exc), upstream_status=exc.upstream_status)
-        failure.read_budget_exhausted = exc.read_budget_exhausted
-        failure.__cause__ = exc
-        return failure
-
-
-def graph_read_cut(exc: BaseException) -> TypeGuard[graph_errors.GraphDeadlineExceededError]:
-    """Whether the transport cut the read before the caller's deadline."""
-    return isinstance(exc, graph_errors.GraphDeadlineExceededError) and exc.read_budget_exhausted
 
 
 def may_answer_later(exc: BaseException) -> bool:

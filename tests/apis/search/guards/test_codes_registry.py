@@ -70,11 +70,6 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
 # scope cannot see).
 _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
     {
-        # Rewrites a caught EngineInputError's pointer onto this candidate's
-        # own slot in the request; the code travels unchanged.
-        ("engine/entry/dataset_entries.py", "exc.code"),
-        # Same rewrite, for the dataset_resubmit door's own entries.
-        ("engine/entry/dataset_resubmit.py", "exc.code"),
         # Re-wraps an EngineInputError this module already built, onto a
         # renamed pointer; the code travels unchanged.
         ("engine/facet_refusals.py", "refusal.code"),
@@ -83,10 +78,10 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         # (dfo_data_tools.materialise.rates.recipes, outside src/search).
         ("engine/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
-        ("engine/region/promote_ground.py", "exc.code"),
+        ("engine/region/definition_ground.py", "exc.code"),
         # Rewrites a caught EngineInputError's pointer onto the nested
         # identity contract; the code travels unchanged.
-        ("engine/region/resubmit.py", "exc.code"),
+        ("engine/region/definition_read.py", "exc.code"),
         # Raises the code `scope.compile` fixed on the refusal, one of the two
         # `RefusalCode` literals, both registered in `engine.codes`.
         ("dfo_apis/search/scope/build.py", "refusal.code"),

@@ -6,9 +6,7 @@ import dataclasses
 from collections.abc import Sequence
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import Entry, PartScope
-from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_apis.search.scope.axes.basis import identity_basis_record
@@ -61,34 +59,15 @@ def read_stored_scope(
     """What the scope of the stored definition `identity` is built over, under `coverage`."""
     basis = identity_basis_record(identity, get_index(), ())
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = part_scope_facts(identity, coverage, identity_version=identity_version)
-    facts = dataclasses.replace(
-        facts, part=dataclasses.replace(facts.part, regions_by_members=True)
-    )
-    tables = part_tables(base=identity, records=records, facts=facts)
-    return StoredScope(identity=identity, records=records, facts=facts, tables=tables)
-
-
-def part_scope_facts(
-    identity: BaseIdentity,
-    coverage: CoverageSnapshot,
-    *,
-    identity_version: IdentityVersion,
-    operations: tuple[Operation, ...] = (),
-    groups: dict[str, EntityGroup] | None = None,
-    excluded: frozenset[str] = frozenset(),
-) -> ScopeFacts:
-    """The facts a scope of `identity` is built over: the code index, `coverage`, the
-    dataset `identity` reads, and the part's `operations`, `groups` and `excluded` sources."""
     dataset = identity_dataset(identity)
-    return ScopeFacts(
+    facts = ScopeFacts(
         identity_version=identity_version,
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
-            operations=operations,
-            entity_groups=groups or {},
             datasets=() if dataset is None else (dataset,),
-            excluded=excluded,
+            regions_by_members=True,
         ),
     )
+    tables = part_tables(base=identity, records=records, facts=facts)
+    return StoredScope(identity=identity, records=records, facts=facts, tables=tables)

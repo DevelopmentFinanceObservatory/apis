@@ -10,9 +10,6 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
@@ -49,16 +46,17 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from search.engine.region import candidate_grounding as candidate_grounding_module
 from search.engine.region import candidate_unit_election as candidate_unit_election_module
 from search.engine.region import convertibility as convertibility_module
+from search.engine.region import definition_ground as definition_ground_module
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import pipeline as pipeline_module
-from search.engine.region import promote_ground as promote_ground_module
 from search.engine.region.candidate_unit_election import (
     CandidateUnitElections,
     _candidate_unit_elections,
 )
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
@@ -654,12 +652,12 @@ def test_conversion_refusal_outranks_a_missing_facet(monkeypatch, refusal, statu
         decided.append(list(sv_dcids))
         raise refusal if _SV_B in sv_dcids else FacetNotAvailableError("no facet")
 
-    monkeypatch.setattr(promote_ground_module, "decide_spec_unit", _decide_part)
+    monkeypatch.setattr(definition_ground_module, "decide_spec_unit", _decide_part)
     _spec_id, minted = mint_identity(identity)
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(identity=minted),
+            inp=DefinitionPayload(identity=minted),
             graph=_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -777,9 +775,9 @@ def test_a_sparse_series_answers_definite_on_the_fresh_and_resubmit_doors(includ
     identity = spec.definition.identity
     graph = _graph(b=_SPARSE_GBP_B, svs=(_SV_B,), summary_reads=True)
     options = _sparse_options(include_observations=include_observations)
-    resubmit = resolve_spec_resubmit(
+    resubmit = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

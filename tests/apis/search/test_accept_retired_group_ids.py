@@ -7,22 +7,15 @@ The rows come from `accept-graph.md`."""
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.entry.dataset_entries import resolve_candidates_entry
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -90,9 +83,9 @@ def _identity():
 def _resubmit(group: EntityGroup):
     identity = _identity()
     graph = FakeGraph(nodes=_NODES, obs=_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group}),
+        inp=DefinitionPayload(identity=identity, entity_groups={"observationAbout": group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -117,44 +110,6 @@ def test_a_posted_group_id_the_registry_does_not_hold_is_refused_at_its_pointer(
 
     assert refused.value.code == "request_invalid"
     assert refused.value.pointer == "/input/entity_groups/observationAbout/group_id"
-
-
-def test_a_retired_group_id_on_a_posted_candidate_is_refused_at_that_candidates_pointer():
-    entry = ResubmitCandidatesEntry(
-        variable_text="population",
-        ordering="broadest_first",
-        truncated=False,
-        candidates=[
-            ResubmitCandidate(identity=_identity(), entity_groups={}),
-            ResubmitCandidate(
-                identity=_identity(),
-                entity_groups={"observationAbout": EntityGroup(ref="groups/G7", label="G7")},
-            ),
-        ],
-    )
-    graph = FakeGraph(nodes=_NODES, obs=_OBS)
-
-    with pytest.raises(EngineInputError) as refused:
-        asyncio.run(
-            resolve_candidates_entry(
-                3,
-                entry,
-                identity_version="spec1",
-                graph=graph,
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                materialise_graph=walk_options(graph).materialise_graph,
-                materialise_sdmx=None,
-                rate_cache=None,
-                deadline=None,
-                full_read_deadline=None,
-                sem=asyncio.Semaphore(1),
-                coverage=empty_coverage_snapshot(),
-            )
-        )
-
-    assert (
-        refused.value.pointer == "/input/entries/3/candidates/1/entity_groups/observationAbout/ref"
-    )
 
 
 @pytest.mark.parametrize(

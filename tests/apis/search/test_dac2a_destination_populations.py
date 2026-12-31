@@ -23,13 +23,11 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
     WholeRequest,
 )
 from dfo_apis.search.models.response import (
@@ -41,6 +39,7 @@ from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
     OptionAvailability,
+    PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
     Relaxation,
@@ -59,9 +58,9 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider, provider_options
+from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.graph import errors
@@ -77,19 +76,22 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import (
     candidates,
+    definition_materialise,
     phase_answer,
     phase_place_materialise,
     pipeline,
-    promote_materialise,
     scope_decision,
 )
 from search.engine.region.result import (
     RegionResult,
 )
 from search.engine.region.state import ResolveState
+from search.scope.whole import WholeRefusal
 from tests.apis.search.scope.test_whole import assert_the_part_is_withdrawn_under_each_id_it_has
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -274,19 +276,9 @@ def ref(ref: str) -> dict[str, str]:
     return {"state": "value", "ref": ref}
 
 
-def resubmit_request(
-    identity: BaseIdentity, *, observations: bool = False, scope_entries: list[Entry] | None = None
-) -> ResolveRequest:
-    return ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text=VARIABLE, identity=identity, scope_entries=scope_entries
-                )
-            ]
-        ),
-        response_options=ResolveOptions(include_observations=observations),
-    )
+def definition_request(identity: BaseIdentity, *, observations: bool = False) -> DescribeRequest:
+    """The request to describe `identity`."""
+    return describe_request(identity, ResolveOptions(include_observations=observations))
 
 
 @dataclass(frozen=True)
@@ -308,7 +300,7 @@ class TableRead:
 # (`grounding._relaxed_binding_suggestion`), which no other step reads it through.
 _READ_SITES = {
     "answer": (phase_place_materialise, "run_materialise"),
-    "resubmit": (promote_materialise, "run_materialise"),
+    "resubmit": (definition_materialise, "run_materialise"),
     "candidate": (candidates, "materialise"),
     "nearest-real": (role_resolve, "graph_confirm_resolve"),
 }
@@ -380,7 +372,7 @@ def resolve_resubmit(
 ) -> DefinitePart:
     return definite_part(
         offline_resolve(
-            resubmit_request(identity),
+            definition_request(identity),
             identity_version=identity_version,
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
@@ -411,7 +403,7 @@ def _preview(identity: BaseIdentity) -> list[tuple[str, str, float]]:
     """Each series of the preview of `identity` as (stat var, destination, 2021 value)."""
     materialise_graph, materialise_sdmx = materialise()
     response = offline_resolve(
-        resubmit_request(identity, observations=True),
+        definition_request(identity, observations=True),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
@@ -635,7 +627,7 @@ def _converted(
         graph, rate_years=rate_years, deflator_years={FRA: deflator_years}
     )
 
-    def answered(request: ResolveRequest) -> DefinitePart:
+    def answered(request: ResolveRequest | DescribeRequest) -> DefinitePart:
         return definite_part(
             offline_resolve(
                 request,
@@ -649,7 +641,7 @@ def _converted(
 
     with bound_conversion_catalogue(catalogue):
         fresh = answered(in_unit(SCENARIOS[scenario](), unit_text))
-        again = answered(resubmit_request(fresh.spec.definition.identity, scope_entries=[]))
+        again = answered(definition_request(fresh.spec.definition.identity))
     return fresh, again
 
 
@@ -1504,7 +1496,7 @@ def test_a_trailing_request_reads_the_reading_its_settled_range_allows(
     )
     again = definite_part(
         offline_resolve(
-            resubmit_request(fresh.spec.definition.identity),
+            definition_request(fresh.spec.definition.identity),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=sdmx,
@@ -1608,7 +1600,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient],
             id="trailing",
         ),
         pytest.param(
-            _answered(lambda: resubmit_request(base_identity(BILATERAL))),
+            _answered(lambda: definition_request(base_identity(BILATERAL))),
             None,
             BILATERAL,
             [("resubmit", True)],
@@ -1691,11 +1683,8 @@ def _france_answer(recipient: str | None) -> DefinitePart:
     )
 
 
-def _under_total_oda(
-    part: DefinitePart, held: dict[tuple[str, str, str], int] = _AT_DEVELOPING
-) -> DefinitePart:
-    """`part`'s scope base resubmitted under `provider:contributions`, DAC2a's total ODA,
-    read over `held`."""
+def _under_total_oda(part: DefinitePart) -> PartScope | Refusal | WholeRefusal:
+    """`part`'s scope base edited to `provider:contributions`, DAC2a's total ODA."""
     choices = part.spec.resolved.scope_choices
     assert choices is not None
     switch = Entry(
@@ -1704,19 +1693,14 @@ def _under_total_oda(
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=f"{part.spec.spec_id}:provider"),
     )
+    return edited_scope(choices.base.identity, [switch])
+
+
+def _described_at(scope: PartScope, held: dict[tuple[str, str, str], int]) -> DefinitePart:
+    """The part a describe answers for the dataset `scope` compiles, read over `held`."""
     return definite_part(
         offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=choices.base.identity,
-                            scope_entries=[switch],
-                        )
-                    ]
-                )
-            ),
+            describe_request(scope.compiled.identity),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=fake_sdmx(held),
@@ -1755,41 +1739,28 @@ def test_developing_countries_keep_their_recipient_through_the_bilateral_composi
         "unavailable",
         "provider_not_offered",
     )
-    with pytest.raises(EngineInputError) as refused:
-        _under_total_oda(named)
-    assert refused.value.code == "requested_option_unavailable"
+    refused = _under_total_oda(named)
+    assert isinstance(refused, Refusal)
+    assert refused.code == "requested_option_unavailable"
     at_all = {**_AT_DEVELOPING, (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500}
     patched_coverage(monkeypatch, at_all)
-    switched = _under_total_oda(unnamed, at_all).spec.definition.identity
+    total_oda = _under_total_oda(unnamed)
+    assert isinstance(total_oda, PartScope), total_oda
+    switched = _described_at(total_oda, at_all).spec.definition.identity
     assert switched.entities["destination"] == [ALL_RECIPIENTS]
     assert not switched.open_roles
     assert (switched.facets or {}).get("provenance") is None
 
 
-def _whole_of(part: DefinitePart, held: dict[tuple[str, str, str], int]) -> DefinitePart:
-    """The provider whole of `part`, its scope's base and entries resubmitted with `whole`,
-    read over `held`."""
+def _whole_of(part: DefinitePart) -> PartScope:
+    """The provider whole of `part`, derived from its scope's base and entries."""
     choices = part.spec.resolved.scope_choices
     assert choices is not None
-    return definite_part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=choices.base.identity,
-                            scope_entries=choices.entries,
-                            whole=WholeRequest(axis="provider"),
-                        )
-                    ]
-                )
-            ),
-            graph=graph_with_parties(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=fake_sdmx(held),
-        )
+    whole = edited_scope(
+        choices.base.identity, choices.entries, whole=WholeRequest(axis="provider")
     )
+    assert isinstance(whole, PartScope), whole
+    return whole
 
 
 @pytest.mark.parametrize("recipient", ["developing countries", None], ids=["named", "unnamed"])
@@ -1800,7 +1771,7 @@ def test_france_s_provider_whole_is_total_oda_to_all_recipients(
     rebinds the recipient side (`ProviderWhole.recipient`): France's ODA to developing
     countries, whose switch to total ODA alone is refused, and France's ODA to no recipient
     named both take total ODA to all recipients, and `derived` states the rebind. The
-    whole's scope base and entries posted again without `whole` answer the same Spec. Compile
+    whole's scope base and entries compile to the same Spec. Compile
     judges the switch to total ODA on the identity the recipient edit produces, so the pair
     holds on the composite where the switch alone is refused."""
     patched_coverage(monkeypatch, _AT_DEVELOPING)
@@ -1808,39 +1779,23 @@ def test_france_s_provider_whole_is_total_oda_to_all_recipients(
     at_all = {**_AT_DEVELOPING, (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500}
     patched_coverage(monkeypatch, at_all)
 
-    whole = _whole_of(part, at_all)
+    scope = _whole_of(part)
+    whole = _described_at(scope, at_all)
 
     identity = whole.spec.definition.identity
     assert identity.entities["destination"] == [ALL_RECIPIENTS]
     assert not identity.open_roles
     assert (identity.facets or {}).get("provenance") is None
-    scope = whole.spec.resolved.scope_choices
-    assert scope is not None and scope.derived is not None
+    assert scope.derived is not None
     assert (scope.derived.whole.option_id, scope.derived.rebind) == (
         "provider:contributions",
         f"recipient:{ALL_RECIPIENTS}",
     )
     assert scope.derived.part.spec_id == part.spec.spec_id
-    assert_the_part_is_withdrawn_under_each_id_it_has(part.spec, whole.spec)
-    again = definite_part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=scope.base.identity,
-                            scope_entries=scope.entries,
-                        )
-                    ]
-                )
-            ),
-            graph=graph_with_parties(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=fake_sdmx(at_all),
-        )
-    )
-    assert again.spec.spec_id == whole.spec.spec_id
+    assert_the_part_is_withdrawn_under_each_id_it_has(part.spec, whole.spec, scope)
+    again = edited_scope(scope.base.identity, scope.entries)
+    assert isinstance(again, PartScope), again
+    assert again.compiled.spec_id == whole.spec.spec_id
 
 
 def test_a_plain_switch_to_total_oda_on_the_developing_countries_composite_still_refuses(
@@ -1853,10 +1808,7 @@ def test_a_plain_switch_to_total_oda_on_the_developing_countries_composite_still
     patched_coverage(monkeypatch, at_all)
     named = _france_answer("developing countries")
 
-    with pytest.raises(EngineInputError) as refused:
-        _under_total_oda(named, at_all)
+    refused = _under_total_oda(named)
 
-    assert (refused.value.code, refused.value.pointer) == (
-        "requested_option_unavailable",
-        "/input/entries/0/scope_entries/0",
-    )
+    assert isinstance(refused, Refusal)
+    assert (refused.code, refused.entry) == ("requested_option_unavailable", 0)

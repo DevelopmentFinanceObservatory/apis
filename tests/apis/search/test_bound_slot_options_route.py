@@ -22,7 +22,7 @@ from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.options import _role_listing
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.deps import SearchDeps, search_deps
-from search.engine.region import option_coverage, phase_answer, promote_finalize
+from search.engine.region import definition_finalize, option_coverage, phase_answer
 from tests.apis.search.support._base_identity import make_base, subject_entity
 from tests.apis.search.support._builders import unbound_slot, value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -157,7 +157,7 @@ def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them
         probed.append(role)
         return probe(*args, **kwargs)
 
-    for module in (phase_answer, promote_finalize):
+    for module in (phase_answer, definition_finalize):
         monkeypatch.setattr(module, "_maybe_enrich_slot_options", recorded)
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
 

@@ -40,12 +40,9 @@ from dfo_apis.search.runtime.budgets.deadline import (
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
     EngineInfraError,
-    GraphDeadlineFailure,
-    graph_read_cut,
 )
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
 from dfo_apis.stores.specs.issued import IdentityVersion
@@ -353,11 +350,6 @@ async def _run_one_variable(
         else:
             region = await _run(own)
     except Exception as exc:
-        # Shared graph readers can raise the data-tools deadline directly.
-        # A required read has no truthful fallback, even in a multi-part answer.
-        if graph_read_cut(exc):
-            note_lost_read("required graph read", exc)
-            raise GraphDeadlineFailure.from_cut(exc) from exc
         # Infrastructure and conversion-table failures refuse the request. A placeholder
         # no_data would read as real missing data.
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not policy.degrade_on_error:
@@ -427,10 +419,8 @@ async def run_parts(
     """
     parts = request.parts
     # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
-    # not one built here: dataset_resubmit.handle's identity/candidate
-    # promotes draw from the SAME instance, so a mixed request's two tracks
-    # share one ceiling instead of each reaching SEARCH_MAX_VARIABLE_CONCURRENCY
-    # independently. Fail-closed -- bounded_semaphore() raises when called
+    # not one built here, so every leg and read of the request draws from
+    # one ceiling. Fail-closed -- bounded_semaphore() raises when called
     # outside core.resolve_events' scope, rather than silently running
     # this fan-out unbounded.
     sem = bounded_semaphore() if policy.use_semaphore else None

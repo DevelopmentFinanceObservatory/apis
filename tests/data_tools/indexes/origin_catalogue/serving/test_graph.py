@@ -98,7 +98,7 @@ from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from search.engine.region.resubmit_request import identity_unit_held_reads
+from search.engine.region.definition_request import identity_unit_held_reads
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,

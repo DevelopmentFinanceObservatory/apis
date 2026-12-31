@@ -765,7 +765,7 @@ def test_each_part_of_a_fold_states_its_own_departures(monkeypatch):
     def _resubmit(*, inp: Any, **_clients: object) -> RegionResult:
         return region_result(_previewed("merged"), "merged")
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", _resubmit)
+    monkeypatch.setattr(composite_answer, "resolve_definition", _resubmit)
     reads = ComponentReads(
         identity_version="spec1",
         graph=cast(Any, None),
