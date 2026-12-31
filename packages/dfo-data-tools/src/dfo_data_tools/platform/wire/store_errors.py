@@ -30,7 +30,7 @@ def store_failure_is_permanent(sqlstate: str | None) -> bool:
     return sqlstate[:2] in _PERMANENT_STORE_FAILURE_SQLSTATE_CLASSES
 
 
-def safe_diagnostics(exc: Exception) -> str:
+def safe_diagnostics(exc: BaseException) -> str:
     """Return the qualified exception class and SQLSTATE, omitting the message."""
     cls = type(exc)
     qualified_name = f"{cls.__module__}.{cls.__qualname__}"

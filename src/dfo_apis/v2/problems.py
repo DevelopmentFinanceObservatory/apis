@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import traceback
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
@@ -287,8 +288,28 @@ def _allowed_methods(request: Request) -> str:
     return ", ".join(sorted(methods))
 
 
+def _log_cause(problem: ProblemError) -> None:
+    """Log what a server error was raised over, which its response does not say, `from None`
+    included. The types and the place alone: a message can quote a question."""
+    causes: list[BaseException] = []
+    cause = problem.__cause__ or problem.__context__
+    while cause is not None and cause not in causes:
+        causes.append(cause)
+        cause = cause.__cause__ or cause.__context__
+    if not causes or code_rules()[problem.code].status < 500:
+        return
+    raised = traceback.extract_tb(causes[-1].__traceback__)
+    logger.warning(
+        "v2_server_error code=%s cause=%s at=%s",
+        problem.code,
+        " < ".join(map(safe_diagnostics, causes)),
+        f"{raised[-1].filename}:{raised[-1].lineno}" if raised else "unknown",
+    )
+
+
 async def _on_problem(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, ProblemError)
+    _log_cause(exc)
     return problem_response(
         exc.code,
         detail=exc.detail,
