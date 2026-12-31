@@ -21,7 +21,7 @@ Two alert policies watch the scheduled job (`origin_catalogue.tf` in infra). Fin
 | --- | --- |
 | Build failed or publish stale | `origin_catalogue_job_refused`, `origin_catalogue_job_failed`, or `origin_catalogue_publish_stale` with its `reason` |
 | The same policy, for a UN read that failed twice in 6 hours | `origin_catalogue_job_un_carried_forward` or `origin_catalogue_job_un_retry_failed`, whose `reason` names the fault |
-| No heartbeat for 9,000 seconds | None: the job is not running. Check Cloud Scheduler |
+| No heartbeat for 9,000 seconds | A refused or failed build logs no heartbeat, so look for the first row's events. If there are none, the job is not running: check Cloud Scheduler |
 
 `origin_catalogue_job_noop` and `origin_catalogue_job_skipped` are normal. `skipped` has the reason `ingestion_lock_held` or `lease_held` while an import or another run is at work, and `import_not_successful` while the newest import is not a success. Nothing publishes until an import succeeds.
 
@@ -50,6 +50,20 @@ Two alert policies watch the scheduled job (`origin_catalogue.tf` in infra). Fin
 
 The first refusal is built again on the next run. If the same refusals come back, the job holds the identity for six hours: it skips with the reason `identity_refused` and `retry_at`, and still exits 1. A new identity builds at once. **After a fix in the graph, delete `format-<N>/catalogue_refusal.json` to build now.**
 
+### The job failed
+
+`origin_catalogue_job_failed` gives the fault as its `error`. The next run builds again, and the published build keeps serving.
+
+| Fault | What to do |
+| --- | --- |
+| A read of our mixer failed | Check the mixer. A later run clears it. |
+| A UN read failed with no published build to carry forward | Wait for the UN to answer, as on a first build or a new format. |
+| The registry is malformed | Fix the entry named in the error and deploy. |
+| The import history is empty, or an observation's facet has no `TimeSeries` provenance | Fix the import. |
+| A list of a source's provenances, or of every provenance, is over 5,000 nodes | Raise `MAX_SOURCE_SUBJECTS`. The build cannot read part of a list. |
+| The build is over the memory budget even without the walk table | Raise `ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES` and the memory of the services that load it. |
+| The base tables ran out of time, or the tables break an invariant | Read the error. An invariant is a fault in the build's code. |
+
 ### The UN read failed
 
 The job retries on every run, and the published build keeps its UN tables from the build named in `from_build`.
@@ -68,7 +82,8 @@ The job retries on every run, and the published build keeps its UN tables from t
 **After excluding a series**, stored versions that hold it stay readable by id. Once the change is deployed:
 
 1. Run `datasets-maintenance admin list-excluded-versions`. It writes nothing to a store.
-2. Take down each version that must end, by the `version` on its line ([takedown](takedown.md)).
+2. Read the lines with `judgement: provenance_unknown` first, since their figures can be sound, and check each version in a `datasets_version_not_judged` line by hand.
+3. Take down each version that must end, by the `version` on its line, or by `kept_as` where the line names one ([takedown](takedown.md)).
 
 A misspelt id excludes nothing. The job warns with `origin_catalogue_excluded_series_not_held`.
 
