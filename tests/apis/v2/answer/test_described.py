@@ -105,7 +105,8 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
         ("cut", 1, ["part", "part", "part"]),
         ("refused", 1, ["NotDescribed", "NotDescribed", "NotDescribed"]),
         ("first_gone", 1, ["CancelledError", "part", "part"]),
-        ("late", 3, ["part", "part", "part"]),
+        ("late_in_budget", 3, ["part", "part", "part"]),
+        ("late_in_deadline", 3, ["part", "part", "part"]),
         ("one_for_an_answer", 2, ["part", "part", "part"]),
         ("skip_cache", 3, ["part", "part", "part"]),
     ],
@@ -128,14 +129,16 @@ def test_asks_at_once_share_one_describe(
             return SimpleNamespace(parts=[object()])
 
         deps = _describing(monkeypatch, describe, cut=ending == "cut")
-        if ending == "late":  # each run has 30 of its 45 seconds left to read
+        if ending == "late_in_budget":  # each run has 30 of its 45 seconds left to read
             now = time.monotonic()
             budget = RequestBudget(start_ms=0, soft=now + 30, hard=now + 77, day=date(2026, 1, 1))
             monkeypatch.setattr(described, "request_budget", lambda *, kind: budget)
         parts = _Parts()
 
         async def ask(*, answer: bool = False) -> described.DescribedPart:
-            async with until_deadline(time.monotonic() + 60):
+            async with until_deadline(
+                time.monotonic() + (30 if ending == "late_in_deadline" else 60)
+            ):
                 return await described.described_part(
                     "ds1",
                     coverage=False,
@@ -174,7 +177,13 @@ def test_asks_at_once_share_one_describe(
         assert parts.calls.count("keep") == (
             0 if ending in {"refused", "skip_cache"} else describes
         )
-        kept = {"kept": 1, "first_gone": 1, "late": 1, "one_for_an_answer": 2}.get(ending, 0)
+        kept = {
+            "kept": 1,
+            "first_gone": 1,
+            "late_in_budget": 1,
+            "late_in_deadline": 1,
+            "one_for_an_answer": 2,
+        }.get(ending, 0)
         assert len(parts._entries) == kept
         return runs, answers
 
