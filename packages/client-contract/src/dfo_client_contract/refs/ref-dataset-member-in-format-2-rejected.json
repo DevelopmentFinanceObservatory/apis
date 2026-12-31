@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-dataset-member-in-format-2-rejected",
   "description": "Format 2 holds derived members only. A ref of dataset members is written as format 1.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

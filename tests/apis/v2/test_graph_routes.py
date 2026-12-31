@@ -519,6 +519,9 @@ def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -
     invalid_date = client.get(f"{_PATH}/members", params={**params, "as_of": "0"})
     assert invalid_date.status_code == 400
     assert invalid_date.json()["parameter"] == "as_of"
+    for query in ({"relation": "code", "projection": "countries"}, {"projection": "moons"}):
+        refused = client.get(f"{_PATH}/members", params={**params, **query})
+        assert (refused.status_code, refused.json()["parameter"]) == (400, "projection"), query
 
 
 def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client) -> None:

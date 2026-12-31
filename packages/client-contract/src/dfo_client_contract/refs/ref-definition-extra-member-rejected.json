@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-definition-extra-member-rejected",
   "description": "A member's definition holds only the members the served CanonicalDefinition admits.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

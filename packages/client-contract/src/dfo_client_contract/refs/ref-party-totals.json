@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-party-totals",
-  "description": "A ref whose rendering marks the cut with the request spelling party_totals false, the member of fetch-spec-known-sentence. It names the same cut as without_party_totals true.",
-  "scenario": "fetch-spec-known-sentence",
+  "description": "A ref whose rendering marks the cut with the request spelling party_totals false. It names the same cut as without_party_totals true.",
   "ref": {
     "format_version": 1,
     "members": [

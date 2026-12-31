@@ -26,6 +26,7 @@ from dfo_apis.stores.database.migrate import (
     migration_manifest,
     verify_compatible,
 )
+from dfo_data_tools.platform.telemetry.job_output import failure_fields
 from tests.apis.stores.database.live_database import SERVER_DSN, cluster_lock, connect_to
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
@@ -386,3 +387,58 @@ def test_a_rows_digest_index_past_its_time_limit_is_rolled_back_and_applies_on_t
         (staged / after).unlink()
         run("DELETE FROM datasets.dataset_store_schema_migrations WHERE version = %s", after)
         assert verify_compatible(connect=connect, other=prior, migrations_dir=staged) == []
+
+
+_ROWS_DIGEST = "1043_v2_version_rows_digest_required.sql"
+_WRITTEN = (
+    "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+    "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')"
+)
+
+
+@contextmanager
+def _before_the_digest_is_required(tmp_path: Path) -> Iterator[tuple[Run, Apply]]:
+    """A database of the earlier files with the dataset `DATASET`, which has no version."""
+    with staged_database(tmp_path, first=_ROWS_DIGEST, seed_v1=False) as (run, apply):
+        run(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, '2', '\\x7b7d', '')",
+            DATASET,
+        )
+        run(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
+            DATASET,
+        )
+        yield run, apply
+
+
+def test_versions_without_a_rows_digest_stop_the_file_that_requires_one(tmp_path: Path) -> None:
+    required = "SELECT convalidated FROM pg_constraint WHERE conname = %s"
+    name = "v2_version_rows_digest_check"
+    with _before_the_digest_is_required(tmp_path) as (run, apply):
+        run(_WRITTEN, NEW_CV, DATASET, {})
+        run(_WRITTEN, "cv_" + "2" * 32, DATASET, {"rows_sha256": "5e0d"})
+        with pytest.raises(pg8000.exceptions.DatabaseError) as stopped:
+            apply((_ROWS_DIGEST,))
+        assert failure_fields(stopped.value) == {
+            "sqlstate": "55000",
+            "schema": "datasets",
+            "table": "v2_version",
+            "constraint": name,
+        }
+        assert run(required, name) == []
+
+        run('UPDATE datasets.v2_version SET facts = facts || \'{"rows_sha256": "5e0d"}\'')
+        assert apply(()) == [_ROWS_DIGEST]
+        assert run(required, name) == [(True,)]
+
+
+def test_every_write_of_a_version_states_its_rows_digest(tmp_path: Path) -> None:
+    with _before_the_digest_is_required(tmp_path) as (run, apply):
+        assert apply((_ROWS_DIGEST,)) == [_ROWS_DIGEST]
+        for facts in ({}, {"rows_sha256": None}):
+            assert refused(run, _WRITTEN, NEW_CV, DATASET, facts) == CHECK
+        run(_WRITTEN, NEW_CV, DATASET, {"rows_sha256": "5e0d"})
+        dropped = "UPDATE datasets.v2_version SET facts = facts - 'rows_sha256'"
+        assert refused(run, dropped) == CHECK

@@ -1018,6 +1018,16 @@ def test_latest_rewrites_each_rolling_literal_to_the_latest_period() -> None:
     assert rewritten.tree["op_spec"] == exact.tree["op_spec"]
 
 
+def test_rolling_branches_over_one_population_share_its_latest_period() -> None:
+    branch = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
+    tree = _node("join", {"frame_ref": branch, "right_frame_ref": branch})
+
+    anchor = latest_period_of(tree, _SERIES)
+
+    assert anchor is not None
+    assert anchor == latest_period_of(branch, _SERIES)
+
+
 def test_rolling_branches_over_different_populations_are_refused_in_the_same_year() -> None:
     series = time_series_with_gap_year_frame()
     tree = _node(

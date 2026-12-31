@@ -1,5 +1,4 @@
-"""Puts `tools/` on the import path, where `capture_client_contract.py`
-imports `validate_client_contract` from when it runs as a script."""
+"""Puts `tools/` on the import path, so the tests import its scripts by name."""
 
 import sys
 from pathlib import Path

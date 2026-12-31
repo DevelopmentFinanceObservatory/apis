@@ -391,20 +391,6 @@ def imported_v1(
     return json.loads(canonical), mint_spec_id(canonical)
 
 
-def imported_definition(definition: object, *, rules: IdentityRules) -> tuple[str, str, bytes]:
-    """The version 1 id of `definition` and the id and canonical bytes of the identity
-    version 2 dataset route 5's import form stores for it under `rules`. The id map and the refusal records have no entry for
-    that id. It runs `v1_id`, `imported_v1`, then the restore canonicaliser `_post`.
-
-    Raises:
-        ProblemError: the problem route 5 answers the import with.
-    """
-    old_id = v1_id(definition)
-    assert isinstance(definition, dict)
-    imported, dataset_id = imported_v1(old_id, definition, rules=rules)
-    return (old_id, *_canonical(imported, supplied_id=dataset_id, rules=rules))
-
-
 @functools.cache
 def _v1_validator() -> jsonschema.protocols.Validator:
     """The contract's `DefinitionV1` schema, the identity version 1 definition."""
@@ -646,4 +632,4 @@ def _exact_bytes(definition: Mapping[str, Any]) -> bytes | None:
         return None
 
 
-__all__ = ["definitions_router", "imported_definition"]
+__all__ = ["definitions_router"]
