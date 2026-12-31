@@ -176,9 +176,7 @@ class Version:
     `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
     v1 manifest facts the build described
     (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
-    Presentation's frame store loads the version, `None` on a version published without one.
-    `set_aside` is whether the importer set its dataset's old id aside (`datasets.held_id`), so
-    that no route of the dataset itself answers. It is read with the row and never stored on it."""
+    Presentation's frame store loads the version, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str
@@ -197,7 +195,6 @@ class Version:
     released_at: datetime | None = None
     cited_at: datetime | None = None
     delete_marked_at: datetime | None = None
-    set_aside: bool = False
 
     @property
     def build_token(self) -> str | None:
@@ -239,6 +236,15 @@ class VersionCursor(NamedTuple):
 
     built_at: datetime
     version_id: str
+
+
+@dataclass(frozen=True)
+class AnsweredVersion(Version):
+    """A version as an answer that links its dataset reads it. `set_aside` is whether the importer
+    set the dataset's old id aside (`datasets.held_id`), so that no route of the dataset itself
+    answers. A version that a statement locks, or that maintenance reads, is a `Version`."""
+
+    set_aside: bool = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -334,10 +340,10 @@ _BUILD_COLUMNS = (
 _VERSION_COLUMNS = (
     f"id, dataset_id, {_BUILD_COLUMNS}, kept_at, released_at, cited_at, delete_marked_at"
 )
-_SET_ASIDE = (
+_ANSWERED_COLUMNS = (
+    f"{_VERSION_COLUMNS}, "
     "EXISTS (SELECT 1 FROM datasets.held_id WHERE old_id = v2_version.dataset_id) AS set_aside"
 )
-_VERSION_READ = f"{_VERSION_COLUMNS}, {_SET_ASIDE}"
 _HOLD_COLUMNS = (
     "id, version_id, holder_kind, holder_id, created_at, released_at, charge, charged_at"
 )
@@ -719,7 +725,7 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
     SHARE` lock a `hold` or `version_source` insert's foreign key takes on the row, since no
     caller changes the row's key or deletes it under this lock."""
     row = tx.fetch_one(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE id = %s FOR NO KEY UPDATE",
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR NO KEY UPDATE",
         (version_id,),
     )
     return LockedVersion(
@@ -827,7 +833,7 @@ def unnamed_versions(tx: Transaction, *, after: str, limit: int) -> list[Version
     """Up to `limit` unexpired versions whose `files` record no named Parquet (`data`), in id
     order from the first id past `after`, withdrawn ones included."""
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version "
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version "
         "WHERE id > %s AND NOT files ? 'data' AND (expires_at IS NULL OR expires_at > now()) "
         "ORDER BY id LIMIT %s",
         (after, limit),
@@ -1356,7 +1362,7 @@ def withdrawn_condition(column: str) -> str:
 
 def get_version(tx: Transaction, version_id: str) -> Version | None:
     row = tx.fetch_one(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE id = %s", (version_id,)
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s", (version_id,)
     )
     return None if row is None else _version(row)
 
@@ -1364,10 +1370,26 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
 def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
     """Each of `version_ids` that has a row, by id, in one read."""
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE id = ANY(%s)",
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
     )
     return {version.version_id: version for version in map(_version, rows)}
+
+
+def get_answered_version(tx: Transaction, version_id: str) -> AnsweredVersion | None:
+    """`get_version` for an answer that links the version's dataset."""
+    return get_answered_versions(tx, [version_id]).get(version_id)
+
+
+def get_answered_versions(
+    tx: Transaction, version_ids: Sequence[str]
+) -> dict[str, AnsweredVersion]:
+    """`get_versions` for an answer that links each version's dataset."""
+    rows = tx.fetch_all(
+        f"SELECT {_ANSWERED_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {version.version_id: version for version in map(_answered, rows)}
 
 
 def get_statements(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
@@ -1379,8 +1401,7 @@ def get_statements(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Ver
         "SELECT id, dataset_id, built_at, read_at, release, release_read_at, inputs, expires_at, "
         "kept_at, released_at, cited_at, delete_marked_at, jsonb_build_object("
         "'facts_format', facts -> 'facts_format', 'warnings', facts -> 'warnings', "
-        f"'{BUILD}', COALESCE(facts -> '{BUILD}', '{{}}'::jsonb) - %s::text[]) AS facts, "
-        f"{_SET_ASIDE} "
+        f"'{BUILD}', COALESCE(facts -> '{BUILD}', '{{}}'::jsonb) - %s::text[]) AS facts "
         "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(BOUND_MEMBERS), list(version_ids)),
     )
@@ -1553,7 +1574,7 @@ def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     version's `next` to it: stored, with no withdrawal record and not expired on the database
     clock. `None` otherwise, so the `410` of the replaced version leaves `next` out."""
     row = tx.fetch_one(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE id = %s "
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s "
         "AND (expires_at IS NULL OR expires_at > now()) "
         f"AND NOT {withdrawn_condition('v2_version.id')}",
         (version_id,),
@@ -1566,7 +1587,7 @@ def readable_replacements(tx: Transaction, version_ids: Collection[str]) -> dict
     if not version_ids:
         return {}
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE id = ANY(%s) "
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s) "
         "AND (expires_at IS NULL OR expires_at > now()) "
         f"AND NOT {withdrawn_condition('v2_version.id')}",
         (sorted(set(version_ids)),),
@@ -1594,7 +1615,7 @@ def list_versions(
         where.append("(built_at, id) > (%s, %s)")
         params += [since.built_at, since.version_id]
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_READ} FROM datasets.v2_version WHERE {' AND '.join(where)} "
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE {' AND '.join(where)} "
         "ORDER BY built_at DESC, id DESC LIMIT %s",
         (*params, limit),
     )
@@ -1635,8 +1656,11 @@ def _version(row: Mapping[str, object]) -> Version:
         released_at=cast("datetime | None", row["released_at"]),
         cited_at=cast("datetime | None", row["cited_at"]),
         delete_marked_at=cast("datetime | None", row["delete_marked_at"]),
-        set_aside=cast(bool, row["set_aside"]),
     )
+
+
+def _answered(row: Mapping[str, object]) -> AnsweredVersion:
+    return AnsweredVersion(**vars(_version(row)), set_aside=cast(bool, row["set_aside"]))
 
 
 def put_description(
@@ -1980,6 +2004,14 @@ def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
         "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
     )
     return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+def set_aside_among(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
+    """Those of `dataset_ids` that the importer set aside (`get_held_id`), in one read."""
+    rows = tx.fetch_all(
+        "SELECT old_id FROM datasets.held_id WHERE old_id = ANY(%s)", (sorted(dataset_ids),)
+    )
+    return {cast(str, row["old_id"]) for row in rows}
 
 
 @dataclass(frozen=True, slots=True)

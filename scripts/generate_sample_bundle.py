@@ -129,7 +129,6 @@ def build_sample_bundle() -> tuple[str, bytes, dict[str, bytes]]:
             version=cite_as(_CONTENT_VERSION, site=_SITE_URL),
             latest=f"{_SITE_URL}{_VERSIONS_PATH}",
         ),
-        emit_v2_paths=True,
     )
     files = assemble_bundle(
         spec={"schema_version": 1, "spec_id": _SPEC_ID},

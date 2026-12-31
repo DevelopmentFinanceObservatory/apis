@@ -137,7 +137,12 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
+from dfo_apis.stores.database.v2_versions import (
+    AnsweredVersion,
+    PublicFormat,
+    Version,
+    VersionCursor,
+)
 from dfo_apis.stores.specs.runtime import unread_members
 from dfo_apis.v2.builds import (
     Served,
@@ -322,7 +327,7 @@ def _version_response(
 
 
 def _facts_body(
-    tx: Transaction, version: Version, *, site: str, series_from: int = 0
+    tx: Transaction, version: AnsweredVersion, *, site: str, series_from: int = 0
 ) -> dict[str, Any]:
     """Routes 8 and 10's body for `version` (`versions.version_facts`), read in `tx`, which
     `latest_ends.with_latest_ends` completes once `tx` is closed."""

@@ -1111,7 +1111,7 @@ _FOLD_FINGERPRINTS = {
     # Moving spec-kit into the workspace extends the traversal to the existing
     # grammar and spec helpers. The refusal rules themselves are unchanged.
     9: "5a44dafa8888c0b3e23ddeff9763c3c48ea3d33f8629e4fe5613073d4d9ddf8c",
-    10: "eff1129d18d2e16c2bbee9302adabd53d8c0c149a14caee297a389891d61fe9f",
+    10: "4bbdac94bc6b74b160ff0f7addbf394b425415544f722e1f0ea2aa4306ea94b0",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

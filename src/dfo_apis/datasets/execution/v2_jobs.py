@@ -1952,13 +1952,13 @@ def _run_file(
 ) -> None:
     kind: FileKind = "xlsx" if job.kind == "xlsx" else "bundle"
     version_id = job.file_version
-    version: v2_versions.Version | None = None
+    version: v2_versions.AnsweredVersion | None = None
     withdrawn: Mapping[str, object] | None = None
     if version_id is not None:
         with services.store.transaction() as tx:
             if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
                 withdrawn = job_withdrawal_problem(tx, withdrawal, subject=version_id)
-            version = v2_versions.get_version(tx, version_id)
+            version = v2_versions.get_answered_version(tx, version_id)
     if withdrawn is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return
@@ -2018,6 +2018,7 @@ def _run_file(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
                 data_built_at=data_built_at,
+                set_aside=version.set_aside,
             )
         try:
             with phase("write_files"):

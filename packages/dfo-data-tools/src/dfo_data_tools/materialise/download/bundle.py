@@ -264,7 +264,7 @@ class ReproducingCall:
     path: str
     """The request path. The bundle prefixes `BundleContext.site_url` to form its `url`."""
     options: Mapping[str, object] = field(default_factory=dict)
-    """The request's query options."""
+    """The request's JSON body for a `POST`, else its query options."""
     method: str = "GET"
     """The HTTP verb."""
 
@@ -277,7 +277,8 @@ class BundleLinks:
     """This exact version's address on the site, or a card's. Written as the package `id`. `None` for a card that no public route serves, whose
     bundle names no address of its own."""
     latest: str | None = None
-    """The latest data for the same definition, `None` for a card export."""
+    """The address of the dataset's versions, which answers `POST {}` with the latest one. `None`
+    for a card export and for a dataset that has no later version."""
 
 
 @dataclass(frozen=True)

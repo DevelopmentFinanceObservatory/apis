@@ -10,6 +10,7 @@ Markdown the caller means to render, so they keep their backticks.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date
 from typing import TYPE_CHECKING
@@ -55,7 +56,6 @@ _MONTHS = (
     "December",
 )
 _CONTROL_CHARS = str.maketrans({"\n": " ", "\r": " ", "\t": " "})
-_API_RETENTION = "Files fetched only through the API are kept for 30 days from when they were made."
 _SPREADSHEET_EXTENSIONS = {"csv": "CSV", "xlsx": "XLSX file"}
 _PANDAS_READERS = {"csv": "read_csv", "xlsx": "read_excel", "parquet": "read_parquet"}
 _R_READERS = {"xlsx": "readxl::read_excel", "parquet": "arrow::read_parquet"}
@@ -131,6 +131,11 @@ def _query_url(base: str, options: Mapping[str, object]) -> str:
         for key, value in options.items()
     }
     return f"{base}?{urlencode(encoded, safe=',')}"
+
+
+def _post(url: str, body: Mapping[str, object]) -> str:
+    """The curl command that sends `body` to `url` as JSON."""
+    return f"curl -H 'Content-Type: application/json' -d '{json.dumps(dict(body))}' \"{url}\""
 
 
 def composite_line(composite: CompositeNote) -> str:
@@ -449,13 +454,16 @@ def _get_again_section(
         return "\n".join(lines)
 
     lines.append(
-        f'- This exact version: `curl "{context.links.version}"` returns fresh download links. '
-        + _API_RETENTION
+        # The link redirects to the version, so curl follows it.
+        f'- This exact version: `curl -L "{context.links.version}"` returns its facts, with a '
+        "link to each of its files."
     )
+    if reproducing_call is not None:
+        rebuild = _post(site_path(context, reproducing_call.path), reproducing_call.options)
+        lines.append(f"- If that version has expired: `{rebuild}` builds it again.")
     if context.links.latest is not None:
-        options = reproducing_call.options if reproducing_call is not None else {}
-        latest = _query_url(context.links.latest, options)
-        lines.append(f'- The latest data for the same definition: `curl "{latest}"`.')
+        latest = _post(context.links.latest, {})
+        lines.append(f"- The latest version of the same dataset: `{latest}`.")
     return "\n".join(lines)
 
 

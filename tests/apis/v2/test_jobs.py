@@ -444,18 +444,21 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
     ("status", "done", "set_aside"),
     [
         ("queued", False, False),
-        ("running", False, False),
+        ("running", False, True),
         ("succeeded", True, False),
         ("succeeded", True, True),
         ("failed", True, False),
+        ("failed", True, True),
     ],
 )
 def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
     monkeypatch: pytest.MonkeyPatch, status: str, done: bool, set_aside: bool
 ):
+    """The version it is about is the one it published or, before that, the one it rebuilds."""
     version_id = "cv_" + "c" * 32
     job = _job(
         status,
+        mode="latest" if status == "succeeded" else f"rebuild:{version_id}",
         result_version=version_id if status == "succeeded" else None,
         problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
     )
@@ -466,7 +469,12 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
         def transaction(self, *, deadline=None):
             return contextlib.nullcontext(object())
 
-    monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)
+    monkeypatch.setattr(
+        jobs.v2_versions,
+        "set_aside_among",
+        lambda _tx, datasets: set(datasets) if set_aside else set(),
+    )
+    monkeypatch.setattr(jobs.v2_versions, "get_answered_version", lambda _tx, _id: built)
     monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
     monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
 

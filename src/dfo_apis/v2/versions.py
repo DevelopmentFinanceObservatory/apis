@@ -62,7 +62,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.saved_frames import SavedFrameRefusal
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
-from dfo_apis.stores.database.v2_versions import Version, VersionSource
+from dfo_apis.stores.database.v2_versions import AnsweredVersion, Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.wire import json_text
 
@@ -132,24 +132,21 @@ def dataset_href(dataset_id: str) -> str:
     return f"/v2/datasets/{dataset_id}"
 
 
-def dataset_ref(dataset_id: str) -> dict[str, str]:
-    """The reference every response states a dataset by."""
-    return {"id": dataset_id, "href": dataset_href(dataset_id)}
+def dataset_ref(dataset_id: str, *, stored: str | None = None) -> dict[str, str]:
+    """The reference every response states a dataset by. `stored` is the version that the answer is
+    about where the importer set the dataset aside: the dataset answers `410` while its stored
+    version stays served, so the address is the version's."""
+    href = dataset_href(dataset_id) if stored is None else version_href(dataset_id, stored)
+    return {"id": dataset_id, "href": href}
 
 
 def version_href(dataset_id: str, version_id: str) -> str:
     return f"{dataset_href(dataset_id)}/versions/{version_id}"
 
 
-def version_dataset_ref(version: Version) -> dict[str, str]:
-    """The reference to `version`'s dataset (`dataset_ref`). A dataset that the importer set aside
-    answers `410` while its stored version stays served, so its address is the version's own."""
-    if version.set_aside:
-        return {
-            "id": version.dataset_id,
-            "href": version_href(version.dataset_id, version.version_id),
-        }
-    return dataset_ref(version.dataset_id)
+def version_dataset_ref(version: AnsweredVersion) -> dict[str, str]:
+    """The reference to `version`'s dataset (`dataset_ref`)."""
+    return dataset_ref(version.dataset_id, stored=version.version_id if version.set_aside else None)
 
 
 def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
@@ -224,7 +221,7 @@ def later_files(tx: Transaction, version: Version) -> dict[FileKind, Job]:
 
 
 def version_facts(
-    version: Version,
+    version: AnsweredVersion,
     *,
     sources: Sequence[VersionSource],
     later: Mapping[FileKind, Job],
@@ -403,14 +400,14 @@ def _expired(dataset_id: str, version_id: str) -> ProblemError:
 
 def available_version(
     tx: Transaction, *, dataset_id: str, version_id: str, require_record: bool = False
-) -> Version:
+) -> AnsweredVersion:
     """The version `version_id` of `dataset_id` when it is available.
 
     Raises:
         ProblemError: `410` for a withdrawn, replaced or expired version, and `404
             version_unknown` for an id with no row of this dataset.
     """
-    version = v2_versions.get_version(tx, version_id)
+    version = v2_versions.get_answered_version(tx, version_id)
     # A takedown can close an equivalent id before it is built. Public reads
     # honour that withdrawal. Record inspection needs a proven owner.
     if (version is None and require_record) or (
@@ -429,12 +426,12 @@ def available_version(
 class VersionStates:
     """The stored rows of several versions, with what says whether each is available."""
 
-    versions: Mapping[str, Version]
+    versions: Mapping[str, AnsweredVersion]
     _withdrawals: Mapping[str, v2_versions.Withdrawal]
     _replacements: Mapping[str, Version]
     _now: datetime | None
 
-    def available(self, *, dataset_id: str, version_id: str) -> Version:
+    def available(self, *, dataset_id: str, version_id: str) -> AnsweredVersion:
         """The `available_version` of a version that was read.
 
         Raises:
@@ -457,7 +454,7 @@ def version_states(tx: Transaction, version_ids: Collection[str]) -> VersionStat
     ids."""
     if not version_ids:
         return VersionStates({}, {}, {}, None)
-    versions = v2_versions.get_versions(tx, sorted(set(version_ids)))
+    versions = v2_versions.get_answered_versions(tx, sorted(set(version_ids)))
     withdrawals = v2_versions.withdrawals_of(tx, sorted(set(version_ids)))
     replaced_by = {found.replaced_by for found in withdrawals if found.replaced_by is not None}
     expires = any(version.expires_at is not None for version in versions.values())

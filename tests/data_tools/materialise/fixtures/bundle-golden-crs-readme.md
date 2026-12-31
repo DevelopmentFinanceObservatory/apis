@@ -60,14 +60,15 @@ Cite the source as its publisher asks:
 
 and this extract:
 
-> Development Finance Observatory (2026). OECD Creditor Reporting System (CRS), 1973–2024 [dataset], version 5c9dfd. https://site.example/api/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/cv_5c9dfd37e657d3a3c7000cc6acf49c43
+> Development Finance Observatory (2026). OECD Creditor Reporting System (CRS), 1973–2024 [dataset], version 5c9dfd. https://site.example/v/cv_5c9dfd37e657d3a3c7000cc6acf49c43
 
 ## Get this data again
 
 No API key is needed.
 
-- This exact version: `curl "https://site.example/api/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/cv_5c9dfd37e657d3a3c7000cc6acf49c43"` returns fresh download links. Files fetched only through the API are kept for 30 days from when they were made.
-- The latest data for the same definition: `curl "https://site.example/api/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd?format=csv&bundle=true"`.
+- This exact version: `curl -L "https://site.example/v/cv_5c9dfd37e657d3a3c7000cc6acf49c43"` returns its facts, with a link to each of its files.
+- If that version has expired: `curl -H 'Content-Type: application/json' -d '{"rebuild": "cv_5c9dfd37e657d3a3c7000cc6acf49c43"}' "https://site.example/v2/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/versions"` builds it again.
+- The latest version of the same dataset: `curl -H 'Content-Type: application/json' -d '{}' "https://site.example/v2/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/versions"`.
 
 ## Open the data
 

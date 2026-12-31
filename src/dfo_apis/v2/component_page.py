@@ -46,9 +46,10 @@ from dfo_apis.v2.component_render import (
     limited,
     read_drawings,
 )
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import dataset_ref, version_href, wire_time
+from dfo_apis.v2.versions import dataset_ref, wire_time
 
 EDITING_MEMBERS = ("view", "title", "text", "source", "select")
 
@@ -244,8 +245,8 @@ class _Room:
 class Drawing:
     """The body of a component and its cache tags. `problems` has, by place, the problem of each
     item that stays an id. `live` has those bodies, of the component and its items, that follow the
-    current state of their component. `set_aside` has each version drawn of a dataset that the
-    importer set aside (`Version.set_aside`)."""
+    current state of their component. `set_aside` has the datasets of the drawn sources that the
+    importer set aside."""
 
     body: dict[str, Any]
     tags: list[str]
@@ -307,13 +308,22 @@ def draw_component(
 
     body = revision_body(read.component, private=not selected.public)
     set_aside = {
-        each.version.version_id
+        each.version.dataset_id
         for card, each in zip(cards, (own, *others), strict=True)
-        if isinstance(each, Drawn)
-        and each.version is not None
-        and each.version.set_aside
-        and each.version.dataset_id == card.dataset
+        if isinstance(each, Drawn) and each.version is not None and each.version.set_aside
     }
+    # A card that draws nothing, such as an older revision read by itself, has read no version, and
+    # is linked at the one its revision records.
+    set_aside |= set_aside_datasets(
+        runtime.store,
+        {
+            card.dataset
+            for card, each in zip(cards, (own, *others), strict=True)
+            if isinstance(each, Drawn)
+            and each.version is None
+            and card.component.drawn_version is not None
+        },
+    )
     tags = [selected.id]
     if selected.current and selected.drawn_on is not None:
         tags.append(selected.drawn_on)
@@ -370,20 +380,34 @@ def json_within_bound(response: Mapping[str, Any]) -> bytes | None:
     return raw if len(encoded(counted)) <= ROW_ENVELOPE_BYTES else None
 
 
+def _shown_version(body: Mapping[str, Any]) -> str | None:
+    """The version the component of `body` shows: the one its source fixes, else the one it draws,
+    else the one its revision was made on."""
+    if (fixed := body["source"].get("version")) is not None:
+        return fixed
+    if (drawn := body.get("drawn_on")) is not None:
+        return drawn["version"]
+    return next(
+        (
+            entry.get("version")
+            for entry in body["revisions"]
+            if entry["revision"] == body["revision"]
+        ),
+        None,
+    )
+
+
 def response_body(
     body: dict[str, Any], *, chart: bool = False, set_aside: Collection[str] = ()
 ) -> dict[str, Any]:
     """`body` and its expanded items in their response form: `source.dataset` as a dataset
     reference (`versions.dataset_ref`), and without the drawn chart unless `chart`, since only
-    the first-party drawing serves it. The dataset of a component that draws one of `set_aside`
-    (`Drawing.set_aside`) answers `410`, so its address is the drawn version's."""
+    the first-party drawing serves it. A source of one of the datasets `set_aside`
+    (`known.set_aside_datasets`) is linked at the version the component shows."""
     source = body.get("source")
     if isinstance(source, dict) and isinstance(source.get("dataset"), str):
-        reference = dataset_ref(source["dataset"])
-        drawn = (body.get("drawn_on") or {}).get("version")
-        if drawn is not None and drawn in set_aside:
-            reference["href"] = version_href(source["dataset"], drawn)
-        body["source"] = {**source, "dataset": reference}
+        stored = _shown_version(body) if source["dataset"] in set_aside else None
+        body["source"] = {**source, "dataset": dataset_ref(source["dataset"], stored=stored)}
     payload = body.get("payload")
     if not chart and isinstance(payload, dict):
         payload.pop("chart", None)

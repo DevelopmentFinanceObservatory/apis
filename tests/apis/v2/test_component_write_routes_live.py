@@ -5378,12 +5378,34 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
         "id": rig.dataset,
         "href": f"/v2/datasets/{rig.dataset}/versions/{version}",
     }
+    assert fixed.json()["source"]["dataset"] == stored
     for address in (fixed.headers["location"], f"{_PATH}/{live}"):
         assert client.get(address).json()["source"]["dataset"] == stored
 
-    item = {"from": live, "revision": 1, "title": "Aid to Kenya"}
+    shown = client.get(f"{_PATH}/{live}", headers=headers)
+    titled = client.patch(
+        f"{_PATH}/{live}",
+        json={"title": "Aid"},
+        headers=headers
+        | {"If-Match": shown.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    )
+    assert titled.status_code == 200, titled.text
+    older = client.get(f"{_PATH}/{live}?revision=1").json()
+    assert "drawn_on" not in older
+    listed = client.get(f"{_PATH}?owner=me", headers=headers).json()["items"]
+    assert len(listed) == 2
+    for answer in (titled.json(), older, *listed):
+        assert answer["source"]["dataset"] == stored
+
+    item = {"from": live, "revision": 2, "title": "Aid to Kenya"}
     page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
     assert page.status_code == 201, page.text
     [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
     assert copy["id"] != live
     assert (copy["title"], copy["source"]) == ("Aid to Kenya", {"dataset": stored})
+
+    removal = headers | {"If-Match": titled.headers["etag"]}
+    for _ in range(2):
+        removed = client.delete(f"{_PATH}/{live}", headers=removal)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["source"]["dataset"] == stored
