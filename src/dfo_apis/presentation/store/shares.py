@@ -136,7 +136,8 @@ __all__ = [
 
 type ShareKind = Literal["card", "canvas", "search", "conversation"]
 type ShareMode = Literal["live", "snapshot"]
-type Freshness = Literal["current", "stale", "pending"]
+type Freshness = Literal["current", "stale", "pending", "ended"]
+"""`ended`, which no stored check has, is a live slot that nothing updates any more."""
 type SlotStanding = Literal["newest", "earlier"]
 """Where a slot's entry stands in its timeline (`ShareStore.slot_served`)."""
 type CardRevision = tuple[str, int | None]

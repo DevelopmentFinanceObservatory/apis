@@ -175,4 +175,4 @@ def named_read(
 
 def named_state(named: NamedFrame) -> SlotState:
     """What a read naming a frame the slot served serves."""
-    return SlotState(frame=named.frame, freshness=named.freshness, checked_at=None)
+    return SlotState(frame=named.frame, freshness=named.freshness, checked_at=named.checked_at)

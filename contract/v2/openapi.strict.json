@@ -20154,7 +20154,8 @@
       "enum": [
        "current",
        "pending",
-       "stale"
+       "stale",
+       "ended"
       ]
      },
      "component_id": {

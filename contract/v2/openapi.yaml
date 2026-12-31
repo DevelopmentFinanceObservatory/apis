@@ -9123,7 +9123,7 @@ components:
         share_id: { type: string }
         slot: { type: integer, minimum: 1 }
         mode: { enum: [live, snapshot] }
-        freshness: { enum: [current, pending, stale] }
+        freshness: { enum: [current, pending, stale, ended] }
         component_id: { type: string }
         revision: { type: integer, minimum: 1 }
         frame: { $ref: "#/components/schemas/StoredShareFrame" }
