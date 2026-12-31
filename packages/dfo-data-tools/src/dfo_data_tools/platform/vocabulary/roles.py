@@ -11,7 +11,7 @@ prose. This module needs only the standard library and `dfo_spec_kit`, which kee
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, cast, get_args
@@ -159,6 +159,35 @@ class RoleNoun:
 
 COUNTRY_NOUN = RoleNoun("country", "countries", preposition="in")
 """The noun of places where every one is a country."""
+
+MEMBER_NOUN = RoleNoun("member", "members", preposition="")
+"""The noun of the members of a column that no other noun is known for."""
+
+
+UNNAMED = "a member with no name"
+"""The label of a member the graph has no name for. Its id is no name, since a definition can state
+any text as an id."""
+
+
+def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
+    """What a sentence calls the `count` members it has no name for: "1 provider with no name", and
+    "one with no name" where `noun` is `None`, after words that say what they are."""
+    if noun is None:
+        return f"{'one' if count == 1 else f'{count:,}'} with no name"
+    return f"{count:,} {noun.singular if count == 1 else noun.plural} with no name"
+
+
+def named(
+    label: Callable[[str], str | None], refs: Iterable[str], *, noun: RoleNoun | None
+) -> list[str]:
+    """What a sentence calls the members `refs`: the `label` of each, and after them how many
+    have none (`unnamed_text`), each a `noun`."""
+    labels = [label(ref) for ref in refs]
+    names = [each for each in labels if each]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
+    return names
+
 
 PLACE_NOUN = RoleNoun("place", "places", preposition="in")
 """The noun of the places a series is about."""

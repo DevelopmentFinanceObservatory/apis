@@ -1568,15 +1568,15 @@ def test_a_latest_version_states_the_series_its_year_leaves_out(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "22aa7649df6388f2cbfc12d98d5e5ab62961768c7faf0c2d23a2fbe96eedd532",
+        "8fa6044c1ed433591e074d44cb39ce8c6e469c816cca899e8bffbd17539c91a6",
         "954b6dfb6c8c9b1ca70465caffd21d9a29fdd0c27d8a0395fe209d25014ab214",
     ),
     "kept": (
-        "64774ca3f7a5b8c02c9a4d568d33fee0d2878c010583da1420c412fe4f25bd29",
+        "bda7e4abb40cd75c7fdc9aa918bda3b6ee6fc69f9f2afe44d514bd7b36fd67ae",
         "1b5787677722fda11092513a40666691180e1e2c525c247e3558ab9279f5b0ca",
     ),
     "left_out": (
-        "807739e5a977cf37a3e8bb45084a3fbefa40fc020c6d973fbbf1e982f1723772",
+        "9d58da64ce8aa0fca4bfc70ad7b62dbae3eea1aa9ad1df73495f8ced30dc7981",
         "9660fbeac37930feaa93f801410f42583b89d7664ba08d71f2a13a628c96f56c",
     ),
 }

@@ -354,7 +354,10 @@ def _step(points: Sequence[_Point], *, chart: Iterable[Sequence[_Point]]) -> int
     no gap from a step, so a series with fewer than three takes the shortest gap on the `chart`."""
     ticks = {point.tick for point in points}
     series = [ticks] if len(ticks) > 2 else [{point.tick for point in each} for each in chart]
-    return min((end - start for each in series for start, end in pairwise(sorted(each))), default=1)
+    return min(
+        (end - start for each in series for start, end in itertools.pairwise(sorted(each))),
+        default=1,
+    )
 
 
 def _segments(points: Sequence[_Point], *, step: int) -> list[list[_Point]]:
