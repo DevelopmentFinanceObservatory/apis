@@ -11,21 +11,25 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+import httpx
 import pytest
+from google.genai import errors
 
 from dfo_apis.contract import code_rules
 from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
+from dfo_apis.search.runtime import config as search_config
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.api_keys import KeyedAccount
-from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.callers import Credential, Tier, V2Caller
 from dfo_apis.v2.limits import ledger as ledger_module
 from dfo_apis.v2.limits import spend as spend_module
 from dfo_apis.v2.limits.ledger import (
     IN_FLIGHT_RETRY_S,
     RESERVATION_SLOT_S,
+    CallerSpendExhausted,
     CountExhausted,
     LedgerUnavailable,
     Settled,
@@ -34,7 +38,8 @@ from dfo_apis.v2.limits.ledger import (
     key_count_key,
 )
 from dfo_apis.v2.limits.prices import SpendSettings
-from dfo_apis.v2.limits.spend import RequestSpend
+from dfo_apis.v2.limits.spend import SERVICE_CALLER, RequestSpend
+from dfo_apis.v2.limits.stages import answer_reserve_micros
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -43,7 +48,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.limits.test_prices import _caller
-from tests.apis.v2.limits.test_spend import _ask, _Gemini, _llm
+from tests.apis.v2.limits.test_spend import _Answer, _ask, _Gemini, _llm
 
 pytestmark = [
     pytest.mark.live,
@@ -55,8 +60,9 @@ _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
 _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 # US$1 a day: 600,000 micro-USD for signed-in and first-party callers, 400,000 for anonymous
-# ones and 66,666 of that in one clock hour.
-_SETTINGS = SpendSettings(ceiling_usd=Decimal(1))
+# ones and 66,666 of that in one clock hour. A fraction of 1 sets no cap on one caller, so a
+# single caller can fill a share.
+_SETTINGS = SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal(1))
 _NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 
@@ -109,7 +115,11 @@ def test_a_call_costing_more_than_an_average_answer_is_corrected_to_its_cost(led
 def test_a_split_changed_during_the_day_still_holds_the_day_to_the_ceiling(store):
     """US$6 reserved under a 40/60 split fills the signed-in share of a US$10 day. US$5 for
     anonymous callers under a 50/50 split fits that share, and the total row refuses it."""
-    split = {"ceiling_usd": Decimal(10), "anonymous_hourly_fraction": Decimal(1)}
+    split = {
+        "ceiling_usd": Decimal(10),
+        "anonymous_hourly_fraction": Decimal(1),
+        "caller_fraction": Decimal(1),
+    }
     forty = SpendLedger(store=store, settings=SpendSettings(**split))
     fifty = SpendLedger(
         store=store, settings=SpendSettings(**split, anonymous_share=Decimal("0.5"))
@@ -423,8 +433,9 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
 # ---------------------------------------------------------------- open reservations
 
 
-# The US$10 default: US$4 a day for anonymous callers and 666,666 micro-USD of it an hour.
-_DEFAULTS = SpendSettings()
+# The US$10 default: US$4 a day for anonymous callers and 666,666 micro-USD of it an hour. One
+# caller has no cap.
+_DEFAULTS = SpendSettings(caller_fraction=Decimal(1))
 _CALL = 41_000
 
 
@@ -659,7 +670,7 @@ class _CommitLostOnce:
         self._ledger = ledger
         self.calls = 0
 
-    def settle(self, reservation, actual_cost_micros, *, release=True):
+    def settle(self, reservation, actual_cost_micros, *, release=True, **_):
         self.calls += 1
         written = self._ledger.settle(reservation, actual_cost_micros, release=release)
         return Settled.AMBIGUOUS if self.calls == 1 else written
@@ -772,3 +783,276 @@ def test_a_reset_clears_an_accounts_counts_of_every_class_and_keeps_spend(ledger
         (key_count_key("k1"), "call", 14, 1),
     }
     assert _spend(store, "other", "2026-12-14") == 1_000
+
+
+# ---------------------------------------------------------------- the cap of one caller
+
+
+# The defaults: 400,000 micro-USD a day for one anonymous caller, 600,000 for one account.
+_CAPPED = SpendSettings()
+_ADDRESS = "ip:" + "c" * 32
+
+
+def _own_spend(store, key: str) -> int | None:
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT spend_micros + reserved_micros + prior_reserved_micros AS used"
+            " FROM datasets.daily_count WHERE caller_key = %s AND class = 'spend'",
+            (key,),
+        )
+    return None if row is None else row["used"]
+
+
+@pytest.mark.parametrize(
+    ("caller", "same", "other", "cap"),
+    [
+        (
+            _ANONYMOUS,
+            V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key=_ANONYMOUS.key, token=True),
+            V2Caller(Tier.ANONYMOUS, _ADDRESS),
+            400_000,
+        ),
+        (
+            V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=_ANONYMOUS.key, token=True),
+            V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=_ADDRESS, token=True),
+            V2Caller(Tier.ANONYMOUS, "guest_" + "c" * 26, address_key=_ADDRESS, token=True),
+            400_000,
+        ),
+        (
+            _SIGNED_IN,
+            V2Caller(
+                Tier.SIGNED_IN,
+                "account",
+                credential=Credential.API_KEY,
+                keyed=KeyedAccount(account="account", key_id="k1", daily_limit=100_000),
+                spend_key=_SIGNED_IN.key,
+            ),
+            V2Caller(Tier.SIGNED_IN, "user:" + "d" * 32),
+            600_000,
+        ),
+    ],
+    ids=["address", "guest-at-another-address", "relayed-account-and-its-key"],
+)
+def test_a_caller_at_its_cap_is_refused_and_another_of_its_share_is_answered(
+    store, caller, same, other, cap
+):
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.settle(ledger.reserve(caller, cap - 1_000, now=_NOON), cap - 1_000)
+    ledger.settle(ledger.reserve(caller, 1_000, now=_NOON), 1_000)
+
+    for refused_caller in (caller, same):
+        with pytest.raises(CallerSpendExhausted) as refused:
+            ledger.reserve(refused_caller, 8_258, parts=1, now=_NOON)
+        problem = refused.value
+        assert (problem.code, problem.retry_after) == ("allowance_exhausted", 12 * 3600)
+    # The refused reservations wrote neither their spend nor their parts.
+    assert _spend(store, "total", "2026-12-14") == cap
+    assert _count(store, caller.key) is None
+
+    # The same clock hour has room for the other caller.
+    ledger.reserve(other, 8_258, now=_NOON)
+    assert _own_spend(store, other.key) == 8_258
+    # The next day starts again.
+    ledger.reserve(caller, 8_258, now=_NOON + timedelta(days=1))
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        V2Caller(Tier.FIRST_PARTY, "account:service", credential=Credential.DATASETS_GRANT),
+        SERVICE_CALLER,
+    ],
+    ids=["service-account", "comparison-calls"],
+)
+def test_our_own_services_spend_past_a_callers_cap(store, caller):
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    for _ in range(8):
+        ledger.settle(ledger.reserve(caller, 600_000, now=_NOON), 600_000)
+    assert _spend(store, "other", "2026-12-14") == 4_800_000
+    assert _own_spend(store, caller.key) is None
+
+
+@pytest.mark.parametrize("binder", ["jev", "gemini", "shadow"])
+@pytest.mark.parametrize("parser_url", ["", "https://parser.example"], ids=["alone", "parser"])
+def test_a_caller_below_its_cap_reserves_a_whole_answer_and_passes_the_cap_by_one(
+    store, binder, parser_url
+):
+    """Six parts reserve up to 441,450 of an anonymous caller's 400,000."""
+    settings = search_config.settings().model_copy(
+        update={"binder": binder, "parser_service_url": parser_url}
+    )
+    whole = answer_reserve_micros(settings, parts=6)
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 3_000, now=_NOON), 3_000)
+    ledger.settle(ledger.reserve(_ANONYMOUS, whole, now=_NOON), 1_000)
+
+    # Answers left open count against the next, so the cap is passed once.
+    admitted = 0
+    with pytest.raises(CallerSpendExhausted) as refused:
+        while admitted < 50:
+            ledger.reserve(_SIGNED_IN, whole, now=_NOON)
+            admitted += 1
+    assert refused.value.cause == "spend_in_flight"
+    assert 600_000 <= admitted * whole < 600_000 + whole
+
+
+@pytest.mark.parametrize(
+    ("settled", "cause"),
+    [(330_000, None), (399_999, None), (400_000, "allowance_exhausted")],
+)
+def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, cause):
+    """An answer that holds 50,000 tops up by 57,000 while the caller's other spend is below
+    400,000. At 400,000 it is refused for the day, not for the seconds its own is open."""
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
+    ledger.settle(ledger.reserve(_ANONYMOUS, settled, now=_NOON), settled)
+
+    def top_up() -> None:
+        ledger.reserve(_ANONYMOUS, 57_000, held_micros=50_000, now=_NOON)
+
+    if cause is None:
+        top_up()
+        return
+    with pytest.raises(CallerSpendExhausted) as refused:
+        top_up()
+    assert refused.value.code == cause
+
+
+def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
+    """After 390,000 of 400,000, one reservation of 15,000 passes the cap. The rest are refused
+    for the seconds it is open."""
+    monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
+    monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 390_000, now=_NOON), 390_000)
+    start = threading.Barrier(6)
+
+    def race(_: int) -> object:
+        start.wait(timeout=5)
+        try:
+            return ledger.reserve(_ANONYMOUS, 15_000, now=_NOON)
+        except CallerSpendExhausted as refused:
+            return refused
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ends = list(pool.map(race, range(6)))
+    refused = [end for end in ends if isinstance(end, CallerSpendExhausted)]
+    (admitted,) = [end for end in ends if isinstance(end, ledger_module.Reservation)]
+    assert {(each.code, each.cause, each.retry_after) for each in refused} == {
+        ("model_unavailable", "spend_in_flight", IN_FLIGHT_RETRY_S)
+    }
+    assert _own_spend(store, _ANONYMOUS.key) == 405_000
+
+    ledger.settle(admitted, 1_000)
+    ledger.reserve(_ANONYMOUS, 15_000, now=_NOON)
+    assert _own_spend(store, _ANONYMOUS.key) == 406_000
+
+
+def _gemini_error(status: int) -> errors.APIError:
+    kind = errors.ServerError if status >= 500 else errors.ClientError
+    return kind(status, {"error": {"code": status, "message": "scripted"}})
+
+
+@pytest.mark.parametrize(
+    ("failure", "counts_to_the_caller"),
+    [
+        ({"error": _gemini_error(503)}, False),
+        ({"error": _gemini_error(429)}, False),
+        ({"error": httpx.ReadError("reset")}, False),
+        ({"error": _gemini_error(504)}, True),
+        ({"error": _gemini_error(400)}, True),
+        ({"error": httpx.ReadTimeout("no answer")}, True),
+        ({"finish": "MAX_TOKENS"}, True),
+    ],
+    ids=["503", "429", "reset", "504", "400", "timeout", "cut"],
+)
+def test_a_callers_own_row_leaves_out_only_the_calls_the_provider_failed(
+    store, monkeypatch, failure, counts_to_the_caller
+):
+    """An answer's first call costs 155 micro-USD and its second fails. The shared rows keep the
+    second's whole draw either way, and no row holds anything once the answer ends."""
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    scope = RequestSpend(ledger=ledger, caller=_ANONYMOUS, parts=1, per_answer=True)
+
+    async def run():
+        with spend_module.spending(scope):
+            await _llm(monkeypatch, _Gemini([])).generate_structured(
+                prompt="p", system="s", schema=_Answer
+            )
+            with pytest.raises(LLMInfraError):
+                await _llm(monkeypatch, _Gemini([], **failure)).generate_structured(
+                    prompt="p", system="s", schema=_Answer
+                )
+        await scope.close()
+
+    asyncio.run(run())
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT caller_key, hour, spend_micros, reserved_micros + prior_reserved_micros AS held"
+            " FROM datasets.daily_count WHERE class = 'spend'"
+        )
+    assert scope.ledger_reservations == 1
+    assert scope.spent_micros == 155
+    whole = 155 + scope.open_micros
+    assert whole > 40_000
+    assert {row["held"] for row in rows} == {0}
+    shared = [row["spend_micros"] for row in rows if row["caller_key"] != _ANONYMOUS.key]
+    assert shared == [whole] * 3
+    assert _own_spend(store, _ANONYMOUS.key) == (whole if counts_to_the_caller else 155)
+
+
+def test_a_first_question_past_the_cap_is_answered_with_its_top_ups_and_the_next_is_not(store):
+    """At US$1 an account's cap is 60,000. Its first answer reserves its stages, then 313,000
+    for a prompt past them, and the second answer is refused."""
+    ledger = SpendLedger(
+        store=store, settings=SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal("0.1"))
+    )
+    model = "gemini-3.5-flash-lite"
+
+    def answer() -> RequestSpend:
+        return RequestSpend(ledger=ledger, caller=_SIGNED_IN, parts=1, per_answer=True)
+
+    async def run() -> int:
+        first = answer()
+        await first.reserve(model=model, input_tokens=10, capped=True)
+        await first.reserve(model=model, input_tokens=1_000_000, capped=True)
+        await first.close()
+        with pytest.raises(CallerSpendExhausted):
+            await answer().reserve(model=model, input_tokens=10, capped=True)
+        return first.ledger_reservations
+
+    assert asyncio.run(run()) == 2
+    assert (_own_spend(store, _SIGNED_IN.key) or 0) > 300_000
+
+
+def test_one_answers_simultaneous_top_ups_are_all_admitted(store):
+    """At US$1 an account's cap is 60,000. Two calls of its only answer each top up by more than
+    that at the same moment, and neither counts as another answer's use."""
+    ledger = SpendLedger(
+        store=store, settings=SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal("0.1"))
+    )
+    model = "gemini-3.5-flash-lite"
+
+    async def run() -> int:
+        only = RequestSpend(ledger=ledger, caller=_SIGNED_IN, parts=1, per_answer=True)
+        await only.reserve(model=model, input_tokens=10, capped=True)
+        await asyncio.wait_for(
+            asyncio.gather(
+                *(only.reserve(model=model, input_tokens=500_000, capped=True) for _ in range(2))
+            ),
+            timeout=20,
+        )
+        await only.close()
+        return only.ledger_reservations
+
+    assert asyncio.run(run()) == 3
+
+
+def test_a_fraction_of_one_lets_one_caller_fill_its_share(store):
+    ledger = SpendLedger(store=store, settings=_SETTINGS)
+    for _ in range(6):
+        ledger.settle(ledger.reserve(_SIGNED_IN, 100_000, now=_NOON), 100_000)
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_SIGNED_IN, 100_000, now=_NOON)
+    assert refused.value.cause == "spend_share_spent"
+    assert _own_spend(store, _SIGNED_IN.key) is None

@@ -30,7 +30,7 @@ import asyncio
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -105,6 +105,8 @@ _HEALTH_KINDS: frozenset[JevErrorKind] = frozenset(
 # in milliseconds. A timed-out attempt is not retried: the second attempt would spend what
 # is left of the ceiling.
 _RETRY_STATUSES = frozenset({429, *range(500, 600)})
+
+_BROKEN_CONNECTION = (httpx2.NetworkError, httpx2.RemoteProtocolError)
 
 # The SDK's pool limits, which it applies only to a client it builds its transport for.
 _LIMITS = httpx2.Limits(
@@ -224,6 +226,26 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
             await pool.aclose()
 
 
+class _WatchedBody(httpx2.AsyncByteStream):
+    """`body`, calling `broke` when the connection breaks while it is read, which is after the
+    transport has returned the response."""
+
+    def __init__(self, body: httpx2.AsyncByteStream, broke: Callable[[], None]) -> None:
+        self._body = body
+        self._broke = broke
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in self._body:
+                yield chunk
+        except _BROKEN_CONNECTION:
+            self._broke()
+            raise
+
+    async def aclose(self) -> None:
+        await self._body.aclose()
+
+
 class _ModelTransport(httpx2.AsyncBaseTransport):
     """Measure every chunk and SDK retry separately, and count every request a chunk sends on
     its `_Attempt` (`_SENDING`), its SDK retry included, by the shared definition of sent
@@ -253,7 +275,17 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
         before = attempt.requests
         try:
             with timed_read("model"):
-                return await self._transport.handle_async_request(request)
+                response = await self._transport.handle_async_request(request)
+            number = attempt.requests
+            if spend.is_provider_status(response.status_code, writes_output=False):
+                attempt.failed.add(number)
+            assert isinstance(response.stream, httpx2.AsyncByteStream)
+            response.stream = _WatchedBody(response.stream, lambda: attempt.failed.add(number))
+            return response
+        except _BROKEN_CONNECTION:
+            if attempt.requests > before:
+                attempt.failed.add(attempt.requests)
+            raise
         finally:
             if hold is not None and attempt.scope is not None and attempt.requests == before:
                 # Shielded, so the release runs even when a cancellation ended the retry.
@@ -339,7 +371,8 @@ class _Attempt:
     """One chunk's request: whether every slot was taken when it asked for one (`queued`),
     whether it has its slot and started (`sent`), and how many HTTP requests it sent, the
     SDK's retry included (`requests`, counted on `wire`). Under a metered `scope` the
-    reservations its retries took as they were sent are `retries`, for calls of `model`."""
+    reservations its retries took as they were sent are `retries`, for calls of `model`. `failed`
+    has the number, from 1, of each sent request whose failure by Jev the transport saw."""
 
     queued: bool = False
     sent: bool = False
@@ -347,11 +380,17 @@ class _Attempt:
     scope: spend.SpendScope | None = None
     model: str = ""
     retries: list[spend.SpendHold] = field(default_factory=list)
+    failed: set[int] = field(default_factory=set)
 
     @property
     def requests(self) -> int:
         """The requests that began to send their headers (`sent.SentRequests`)."""
         return self.wire.count
+
+    def jev_failed(self, number: int) -> bool:
+        """Whether Jev failed the sent request `number`: the transport saw it, or a retry, which
+        follows nothing else, was sent after it."""
+        return number in self.failed or number < self.requests
 
 
 class _RetryRefused(Exception):
@@ -493,7 +532,9 @@ async def ask(
     of a first request a retry followed, whose usage no response reports. Every retry settles
     to its response's usage (`_settlement`). A response that reports no usage keeps its
     request's share. A call that ends, by any failure or by cancellation, releases the share
-    of every chunk that sent nothing and keeps the rest, since their cost is unknown.
+    of every chunk that sent nothing and keeps the rest, since their cost is unknown. The share
+    of a request that failed through no fault of the question's does not count toward the caller's
+    cap, however the call ends (`_note_provider_failures`).
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -513,6 +554,7 @@ async def ask(
     attempts = [_Attempt(scope=scope, model=settings.jev_model) for _ in chunks]
     hold: spend.SpendHold | None = None
     settled = False
+    failure: JevError | None = None
     try:
         if scope is not None:
             hold = await _reserve_requests(scope, model=settings.jev_model, requests=len(chunks))
@@ -536,17 +578,48 @@ async def ask(
         ok = True
         return response
     except JevError as exc:
+        failure = exc
         ok = False if exc.kind in _HEALTH_KINDS else None
         raise
     finally:
         breaker.leave(ok, probe=probe)
         sent = sum(1 for a in attempts if a.requests)
+        if scope is not None and hold is not None:
+            _note_provider_failures(scope, hold, attempts, failure)
+        # The error's traceback refers to this frame.
+        failure = None
         if scope is not None and hold is not None and not settled and sent < len(attempts):
             # Shielded, so the share of every chunk that sent nothing is released even when a
             # cancellation ended the call. A chunk that sent keeps its share.
             await asyncio.shield(
                 scope.settle(hold, input_tokens=0, output_tokens=0, calls=0, unmeasured=sent)
             )
+
+
+def _note_provider_failures(
+    scope: spend.SpendScope,
+    hold: spend.SpendHold,
+    attempts: list[_Attempt],
+    failure: JevError | None,
+) -> None:
+    """Keep out of the caller's cap the first requests of `hold` and the retries that failed through
+    no fault of the question's (`SpendScope.provider_failed`): each one Jev failed, and every one
+    of a call that `failure` ended for such a cause. Jev writes no output, so no question makes it
+    time out, and a wait for one of this process's slots is not the caller's either. A call cut by
+    the time its answer had left (``deadline_cut``), refused as malformed, or cancelled is.
+    The breaker counts by another rule, `_HEALTH_KINDS`."""
+    if failure is None:
+        excused = False
+    elif failure.status is not None:
+        excused = spend.is_provider_status(failure.status, writes_output=False)
+    else:
+        excused = failure.kind in ("timeout", "queued_timeout", "connection")
+    first = sum(1 for a in attempts if a.requests and (excused or a.jev_failed(1)))
+    scope.provider_failed(hold, calls=first)
+    for attempt in attempts:
+        for number, retry in enumerate(attempt.retries, start=2):
+            if excused or attempt.jev_failed(number):
+                scope.provider_failed(retry)
 
 
 async def _reserve_requests(
