@@ -181,8 +181,6 @@
   tier: core
   reuse: panel/ids-028
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search reads the share as one ratio and refuses it (denominator_not_available uncached) instead of answering the two stocks.
-  known_failure: {issue: 742, checks: [disposition, parts]}
   expect:
     parts:
       - definite:

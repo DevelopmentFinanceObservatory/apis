@@ -72,6 +72,7 @@ from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
+    NO_DATA_REASONS,
     RegionResult,
     empty_scope_result,
     source_code_refusal_result,
@@ -411,7 +412,8 @@ async def _stream_one_variable(
             return part, await _run(own, part, emit)
         attempt = HeldEvents(emit)
         region = await _run(own, part, attempt.emit)
-        if region.status != "no_data":
+        # Another refusal is none that other years would lift.
+        if region.status != "no_data" or region.no_data_reason not in NO_DATA_REASONS:
             await attempt.release()
             return part, region
         await cancel_trailing_tasks([region])

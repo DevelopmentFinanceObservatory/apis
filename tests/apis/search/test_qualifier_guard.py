@@ -547,14 +547,14 @@ _READER_DEBT_BY_CREDITOR = replace(
             ],
         ),
         (
-            "poverty at $2.15 a day",
-            _reader_shape("Poverty headcount ratio at $2.15 a day"),
+            "poverty at $3 a day",
+            _reader_shape("Poverty headcount ratio at $3.00 a day"),
             None,
             None,
             [
                 ("poverty", "measure"),
                 ("at", "conversational"),
-                ("2.15", "measure"),
+                ("3", "unrated"),
                 ("a", "conversational"),
                 ("day", "measure"),
             ],

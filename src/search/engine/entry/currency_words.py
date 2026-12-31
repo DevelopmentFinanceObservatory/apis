@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -102,6 +102,8 @@ _WITH_PRICES = frozenset({"price", "prices", "terms"})
 _PRICE_WORDS = _BETWEEN | _WITH_PRICES | {"inflation", "adjusted", "base", "year"}
 _PRICE_NAMES = _WITH_PRICES | {word for name in PRICE_BASIS_PHRASES for word in name.split()}
 _CURRENT = frozenset(name for name, prices in PRICE_BASIS_PHRASES.items() if prices == "current")
+# "Constant", "real", "inflation" and "adjusted", also the words of a measure.
+_CONSTANT = _PRICE_NAMES - _CURRENT - _WITH_PRICES
 # Between prices and their base year: "prices of 2015", "dollars constants de 2015".
 _OF = frozenset({"of", "de"})
 _BESIDE = frozenset({"in", "at", "the", ",", "(", ")"})
@@ -659,13 +661,23 @@ def _year_role(words: Sequence[_Word], at: int, *, known: Callable[[_Word], bool
     """What the year at `at` is, by the phrase of prices it stands in (`_base_year_at`).
 
     A year in no such phrase is one of the data: 2015 of "in 2015 in dollars" and of "GDP 2015
-    dollars". The words leave it open directly after constant prices ("constant dollars, 2015",
-    "adjusted to 2015"), and beside a word that is not `known`, which may name prices in a language
-    that this module does not read ("Preisen von 2015")."""
+    dollars". The words leave it open beside constant prices ("constant dollars, 2015", "2015
+    constant dollars", "adjusted to 2015"), in brackets with a currency ("(2015 US$)"), in a
+    question that names a base, and beside a word that is not `known`, which may name prices in a
+    language that this module does not read ("Preisen von 2015")."""
     start, end = _price_phrase(words, at)
     if (base := _base_year_at(words, start, end)) is not None:
         return "base" if base == at else "data"
     if at == end - 1 and _states_constant(words[start:at]):
+        return "either"
+    if at == start and start + 1 < end:
+        bracketed = start > 0 and words[start - 1].key == "("
+        after = _keys(words[at + 1 : end])
+        # "2015 constant dollars", but "2022 real GDP" and "2022 inflation adjusted".
+        priced = words[at + 1].key in _CONSTANT and ("prices" in after or after - _PRICE_WORDS)
+        if priced or (bracketed and not _CURRENT & after):
+            return "either"
+    if "base" in _keys(words) or _keys(words[at + 1 : at + 2]) & {"=", "money"}:
         return "either"
     if end < len(words) and words[end].text[0].isalpha() and not known(words[end]):
         return "either"
@@ -700,29 +712,38 @@ def _price_phrase(words: Sequence[_Word], at: int) -> tuple[int, int]:
     return start, max(end, at + 1)
 
 
+def _keys(words: Sequence[_Word]) -> frozenset[str]:
+    return frozenset(word.key for word in words)
+
+
 def _states_constant(phrase: Sequence[_Word]) -> bool:
-    named = {word.key for word in phrase}
-    return not named.isdisjoint(_PRICE_NAMES - _CURRENT - _WITH_PRICES) and not named & _CURRENT
+    named = _keys(phrase)
+    return bool(named & _CONSTANT) and not named & _CURRENT
 
 
 def _base_year_at(words: Sequence[_Word], start: int, end: int) -> int | None:
-    """Where the phrase of prices from `start` to `end` writes its base year: beside the word for
-    the prices ("constant 2015 dollars", "2015 prices", "prices of 2015"), else, after "in", before
-    the currency or its prices ("in 2015 dollars", "in 2015 constant dollars")."""
+    """Where the phrase of prices from `start` to `end` writes its base year: beside the words for
+    the prices ("constant 2015 dollars", "2015 prices", "prices of 2015", "base year 2015"), else,
+    after "in", before the currency ("in 2015 dollars"). A word that a measure can hold says
+    nothing: "inflation 2022", "in 2022 real GDP", "2022 price index"."""
     if not _CURRENT.isdisjoint(word.key for word in words[start:end]):
         return None
     years = [at for at in range(start, end) if _YEAR.fullmatch(words[at].text)]
     for at in years:
-        before = words[at - 1].key if at > start else ""
+        before = [word.key for word in words[start:at]]
         after = words[at + 1].key if at + 1 < end else ""
         if (
-            before in _PRICE_NAMES - _WITH_PRICES
-            or (before in _OF | {"year"} and at - 1 > start)
-            or after in _WITH_PRICES | {"base"}
+            before[-1:] == ["constant"]
+            or before[-2:] == ["base", "year"]
+            or (before[-1:] and before[-1] in _OF and not {"prices", "constant"}.isdisjoint(before))
+            or after in {"prices", "base"}
         ):
             return at
+    if not years or years[0] != start or start + 1 >= end:
+        return None
     led = start > 0 and words[start - 1].key in _UNIT_LEAD | {"at"}
-    return years[0] if led and years and years[0] + 1 < end and years[0] == start else None
+    after = _keys(words[start + 1 : end])
+    return start if led and after - _PRICE_WORDS and not after & _PRICE_NAMES else None
 
 
 def _with_years_apart(
@@ -737,10 +758,13 @@ def _with_years_apart(
     part's currency is from.
 
     A reader's base year that is a year of the data becomes a date of the part, and its constant
-    prices stay only where words name them. A date that is a base year alone leaves the dates. A
-    part left without a date takes the one year of the data that no field holds."""
+    prices stay only where words name them. A date that is the base year of the part's prices alone
+    leaves the dates. A
+    part of a base year and no date takes the one year of the data that no field holds."""
     written = _words(words.query)
     years = {at: int(word.text) for at, word in enumerate(written) if _YEAR.fullmatch(word.text)}
+    if not _states_constant(written):
+        parts = [_without_invented_base(part, words.numbers) for part in parts]
     if not years:
         return [*parts]
     held = {name_key(word) for text in words.claimed(given) for word in text.split()}
@@ -762,9 +786,10 @@ def _with_years_apart(
     out = []
     for i, (part, own) in enumerate(zip(parts, given, strict=True)):
         read = own.unit.base_year if own.unit is not None else None
-        dates = [
-            d for d in part.dates or () if d.kind != "point" or roles.get(d.start or 0) != {"base"}
+        base_alone = [
+            d for d in part.dates or () if d.kind == "point" and roles.get(d.start or 0) == {"base"}
         ]
+        dates = [d for d in part.dates or () if d not in base_alone]
         bounds = {year for date in dates for year in (date.start, date.end)}
         moved = read is not None and (
             roles.get(read) == {"data"} or (roles.get(read) == {"either"} and read in bounds)
@@ -779,15 +804,29 @@ def _with_years_apart(
             unit = _unit(unit, prices=unit.prices if stays else None, base_year=base)
         elif unit is not None and mention is not None and moved and mention.prices is None:
             unit = _unit(unit, prices=None, base_year=None)
+        if base_alone:
+            asked = unit.base_year if unit is not None else None
+            dates = [d for d in part.dates or () if d not in base_alone or d.start != asked]
         if moved and all(date.kind == "point" for date in dates) and read not in bounds:
             dates.append(ParsedDate(kind="point", start=read))
-        elif not dates and part.time_text is None and (bases or moved):
+        elif not dates and part.time_text is None and (bases or moved or read in roles):
             free = [
                 year for year, role in roles.items() if role == {"data"} and str(year) not in held
             ]
             dates = [ParsedDate(kind="point", start=year) for year in free if len(free) == 1]
         out.append(part.model_copy(update={"unit": unit, "dates": dates or None}))
     return out
+
+
+def _without_invented_base(part: ParsedPart, numbers: Collection[int]) -> ParsedPart:
+    """`part` without the constant prices of a base year that is none of the `numbers` of the
+    question, as a reader gives "$6.85 a day"."""
+    unit = part.unit
+    if unit is None or unit.base_year is None:
+        return part
+    if not {unit.base_year, unit.base_year % 100}.isdisjoint(numbers):
+        return part
+    return part.model_copy(update={"unit": _unit(unit, prices=None, base_year=None)})
 
 
 def _unit(unit: ParsedUnit, **members: object) -> ParsedUnit | None:

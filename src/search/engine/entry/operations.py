@@ -337,12 +337,16 @@ def read_operations(
         if read and not posted_forecast and (phrase is not None or not owned):
             _, forecast = forecast_reading(own_dates, stated=phrase, today_year=today_year)
             if forecast and forecast[0].target_year is not None:
-                (unprojected,), forecast = forecast, ()
+                (dated,), forecast = forecast, ()
+                # A part that also names a year with data answers over both, and says where the
+                # data ends.
+                if all(is_forecast_target(d, today_year=today_year) for d in own_dates):
+                    unprojected = dated
         ranks, restated = _ranks(part, query=query)
         consumed = {op.phrase for op in (*forecast, *ranks) if not _is_threshold(op.phrase)}
         consumed |= {phrase for phrase in restated if not _is_threshold(phrase)}
-        dated = any(date_target_year(d, today_year=today_year) is not None for d in own_dates)
-        if phrase is not None and (posted_forecast or dated):
+        future = any(date_target_year(d, today_year=today_year) is not None for d in own_dates)
+        if phrase is not None and (posted_forecast or future):
             consumed.add(phrase)
         out.append(
             PartOperations(

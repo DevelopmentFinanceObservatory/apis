@@ -59,6 +59,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.reading.words.unit_lexicon import PRICE_BASIS_PHRASES
 from dfo_apis.search.reading.words.unit_text import (
     currencies_named,
     local_currency_named,
@@ -150,16 +151,20 @@ def with_local_currency(words: QuestionWords, parts: Sequence[ParsedPart]) -> Se
     ]
 
 
+_CONSTANT_PRICES = [name for name, prices in PRICE_BASIS_PHRASES.items() if prices == "constant"]
+
+
 def with_price_basis(part: ParsedPart) -> ParsedPart:
-    """`part`, a reader's, without a unit that says again what "real" says in its measure. "Real
-    GDP" names a series published in constant prices, and a unit would convert it to the tables'
+    """`part`, a reader's, without a unit that says again what its measure says. "Real GDP" and
+    "inflation-adjusted spending" name a series published in constant prices, and a unit would convert it to the tables'
     base year (`base_year.declared_base_year`). A unit naming a currency or a base year is a
     request of its own, and so are constant prices that the measure does not name: "aid in constant
     prices"."""
     unit = part.unit
     if unit is None or (unit.prices, unit.currency, unit.base_year) != ("constant", None, None):
         return part
-    if "real" not in folded_words(part.variable_text):
+    measure = f" {' '.join(folded_words(part.variable_text)).replace('-', ' ')} "
+    if not any(f" {name} " in measure for name in _CONSTANT_PRICES):
         return part
     return part.model_copy(update={"unit": None})
 

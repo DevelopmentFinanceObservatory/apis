@@ -2719,10 +2719,12 @@
   query: 'parsed: aid as a share of aid, from Germany, to Ukraine, 2022'
   door: parsed
   parsed: [{variable_text: aid, entities: [{text: Germany, role_text: from}, {text: Ukraine, role_text: to}], time_text: '2022', quantity: {form: share, base: aid}}]
+  tier: core
   why: A share of the donor's own aid is one Search does not compute, so the amount answers and says so, not a share of the recipient's income.
   tags: {theme: aid, entity: two_roles, direction: both, time: year, operation: share_of, door: parsed}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/DEU, role: origin}, {dcid: country/UKR, role: destination}]
       operations: [{verb: share_of}]
