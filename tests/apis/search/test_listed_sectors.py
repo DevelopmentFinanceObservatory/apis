@@ -93,6 +93,28 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for energy"],
             ["aid for humanitarian aid and energy"],
         ),
+        # One noun for several, and lists with "sector" or a line for each.
+        (
+            "primary, secondary and higher education",
+            ["aid for education"],
+            ["aid for primary education and secondary education and higher education"],
+        ),
+        (
+            "the health sector and the education sector",
+            ["aid for the health sector"],
+            ["aid for health and education"],
+        ),
+        (
+            "health\neducation\nenergy",
+            ["aid for health"],
+            ["aid for health and education and energy"],
+        ),
+        # What another part asks for is no sector of the aid.
+        (
+            "health, energy and tourism arrivals",
+            ["aid for health", "tourism arrivals"],
+            ["aid for health and energy", "tourism arrivals"],
+        ),
         # A name of two readings, a possessive, and a sector around another.
         ("sanitation and energy", ["aid for sanitation"], ["aid for sanitation and energy"]),
         (
@@ -146,6 +168,19 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
 @pytest.mark.parametrize(
     ("query", "measures", "said"),
     [
+        # Words of a sector's name that share no noun with the next item are an item.
+        (
+            "Aid to Kenya for gender equality and education",
+            ["aid for education"],
+            {"gender equality"},
+        ),
+        (
+            "Aid to Kenya for infrastructure, health and education",
+            ["aid for health", "aid for education"],
+            {"infrastructure"},
+        ),
+        # The reader's own word for an item is none it leaves out.
+        ("Aid to Kenya for power and transport", ["aid for energy and transport sector"], set()),
         # Another word of the question can ask for the sectors apart, or for something else.
         ("Does Kenya get more aid for energy or tourism?", ["aid for energy"], {"tourism"}),
         (

@@ -21,7 +21,7 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, NEGATION_CUE
-from dfo_apis.search.reading.words.word_runs import folded_words, writes_words
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run, writes_words
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
@@ -32,6 +32,7 @@ from search.engine.entry.question_words import (
     QuestionWords,
     Run,
     SectorName,
+    purpose_names,
     question_words,
     widest,
 )
@@ -46,7 +47,7 @@ from search.engine.sector_choices import CHOICE_WORDS, name_words
 
 # What joins the sectors of one list: "health, education as well as for the energy sector".
 _JOIN = re.compile(
-    r"(?=\s*[,;/&]|\s+(?:and|or|plus|as\s+well)\b)"
+    r"(?=\s*[,;/&\n]|\s+(?:and|or|plus|as\s+well)\b)"
     r"\s*[,;/]?\s*(?:(?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the|both|also)\s+)*",
     re.IGNORECASE,
 )
@@ -109,7 +110,14 @@ def with_listed_sectors(words: QuestionWords, parts: Sequence[ParsedPart]) -> li
     )
     held = _Fields(words, read)
     if several and any(map(held.lacks, items)) and _is_clear(words, items, read):
-        restored = _restored(words, items, [read[i] for i in asking])
+        # "Education" of "education spending", which another part asks for.
+        beside = [part.variable_text for part in read if not asks_for_aid(part)]
+        aided = [
+            item
+            for item in items
+            if not any(writes_words(text, words.text(item.start, item.end)) for text in beside)
+        ]
+        restored = _restored(words, aided, [read[i] for i in asking])
         for i, part in zip(asking, restored or (), strict=False):
             read[i] = part
     return read
@@ -124,12 +132,15 @@ def sectors_left_out(
         return []
     held = _Fields(words, parts, said)
     cue = _leaving_out(words)
+    # The reader's own word for an item that names no sector: "energy" for "power".
+    written = {fold_word(word) for word in words.folded}
+    reworded = any(asks_for_aid(part) and not _own_words(part) <= written for part in parts)
     return [
-        words.text(item.start, item.end)[:PARSED_MAX_OPERATION_PHRASE_CHARS]
+        held.missing(item)[:PARSED_MAX_OPERATION_PHRASE_CHARS]
         for items in _lists(words, parts)
         if _is_introduced(words, items, also=("to", "of"))
         for item in items
-        if (item.names or item.chosen or _is_near_sector(words, item))
+        if (item.names or item.chosen or (_is_near_sector(words, item) and not reworded))
         and held.lacks(item)
         and not _narrows(words, item, [other for other in items if not held.lacks(other)])
         and not (cue is not None and _is_left_out(words, items, item, cue=cue))
@@ -197,9 +208,10 @@ def _lists(words: QuestionWords, parts: Sequence[ParsedPart]) -> list[list[_Item
     flows and the places. One with none of its own shares that of the next: "primary" of "primary
     and secondary education"."""
     places = words.entity_places(parts)
+    written = words.names_outside(places)
     names = [
         name
-        for name in widest(words.names_outside(places), lambda name: True)
+        for name in widest(written, lambda name: not _is_broken(words, name, written))
         if not PLAIN_WORDS.issuperset(words.folded[name.start : name.end])
     ]
     starts = {name.start for name in names}
@@ -214,7 +226,9 @@ def _lists(words: QuestionWords, parts: Sequence[ParsedPart]) -> list[list[_Item
             continue
         near = 0 <= end <= at and words.folded[end:at] in ([], ["of"])
         if (
-            near and all(words.between(i) <= _WITHIN_ITEM for i in range(end, at + 1))
+            near
+            and all(words.between(i) <= _WITHIN_ITEM for i in range(end, at + 1))
+            and not _breaks(words, at)
         ) or at in inside:
             runs[-1] = (runs[-1][0], at + 1)
         else:
@@ -235,38 +249,61 @@ def _lists(words: QuestionWords, parts: Sequence[ParsedPart]) -> list[list[_Item
 
 def _items(words: QuestionWords, runs: Sequence[Run], names: Sequence[SectorName]) -> list[_Item]:
     """The items that `runs`, joined in one list, make up."""
-    known = purpose_only_words(words.index)
     items: list[_Item] = []
-    sharing: tuple[Run, ...] = ()
+    before: list[Run] = []
     for at, (start, end) in enumerate(runs):
-        item = _item(words, sharing[0][0] if sharing else start, end, names)
+        item = _item(words, start, end, names)
         last = at + 1 == len(runs)
-        own = item.names or name_words(words.text(start, end)) & CHOICE_WORDS
-        if not own and not last and any(fold_word(w) in known for w in words.folded[start:end]):
-            sharing += ((start, end),)
+        if not (item.names or item.chosen) and not last:
+            before.append((start, end))
             continue
-        # Words that name no sector are an item after "for" or in a list ("tourizm"), and none
-        # where a comma alone sets them apart: "for my thesis, health aid", "health, bar chart".
-        opens = start == 0 and not last and words.folded[end] == "and"
-        if own or (
-            (opens or _follows(words, start))
-            and not any(map(str.isdigit, words.folded[end : end + 1]))
-            and not (last and "," in words.between(start) and words.folded[start - 1] != "and")
-        ):
-            items.append(item._replace(sharing=tuple(r for r in sharing if r[0] >= item.start)))
-        sharing = ()
+        sharing: list[Run] = []
+        while (item.names or item.chosen) and before and _shares(words, before[-1], item):
+            sharing.insert(0, before.pop())
+        if sharing:
+            item = _item(words, sharing[0][0], end, names)._replace(sharing=tuple(sharing))
+        alone = [_item(words, *run, names) for run in before]
+        items += [one for one in alone if _is_item(words, one, last=False)]
+        if item.names or item.chosen or _is_item(words, item, last=last):
+            items.append(item)
+        before = []
     return items
+
+
+def _is_item(words: QuestionWords, item: _Item, *, last: bool) -> bool:
+    """Whether `item`, which names no sector, is one after "for" or in a list ("tourizm"). Words
+    that a comma alone sets apart are none: "for my thesis, health aid", "health, bar chart"."""
+    start, end = item.start, item.end
+    opens = start == 0 and not last and words.folded[end] == "and"
+    return (
+        (opens or _follows(words, start))
+        and not any(map(str.isdigit, words.folded[end : end + 1]))
+        and not (last and "," in words.between(start) and words.folded[start - 1] != "and")
+    )
+
+
+def _shares(words: QuestionWords, run: Run, item: _Item) -> bool:
+    """Whether a sector's name has the words of `run` before the last word of `item`: "secondary" of
+    "secondary and higher education"."""
+    whole = (*words.folded[slice(*run)], words.folded[item.end - 1])
+    return any(holds_run(name, whole) for name in purpose_names(words.index))
 
 
 def _asked(words: QuestionWords, item: _Item) -> str:
     """`item` as a measure asks for it, with the noun it shares written out: "primary education and
     secondary education"."""
-    own = item.sharing[-1][1] if item.sharing else item.start
-    while words.folded[own] in {"and", "or"}:
-        own += 1
+    own = _own_start(words, item)
     noun = words.text(item.end - 1, item.end)
     shared = [f"{words.text(*run)} {noun}" for run in item.sharing]
     return " and ".join([*shared, words.text(own, item.end)])
+
+
+def _own_start(words: QuestionWords, item: _Item) -> int:
+    """The first word of `item` after those that share its noun."""
+    own = item.sharing[-1][1] if item.sharing else item.start
+    while words.folded[own] in {"and", "or"}:
+        own += 1
+    return own
 
 
 def _gives(words: QuestionWords, item: _Item) -> bool:
@@ -291,7 +328,23 @@ def _follows(words: QuestionWords, start: int) -> bool:
     return start > 0 and (
         words.folded[start - 1] in SECTOR_PREPOSITIONS | {"the", "and", "or"}
         or not words.between(start).isdisjoint(",;/&")
+        or _breaks(words, start)
     )
+
+
+def _is_broken(words: QuestionWords, name: SectorName, names: Sequence[SectorName]) -> bool:
+    """Whether `name` is of two sectors on lines of their own: "health" and "education"."""
+    return any(
+        _breaks(words, at)
+        and any(other[:2] == (name.start, at) for other in names)
+        and any(other[:2] == (at, name.end) for other in names)
+        for at in range(name.start + 1, name.end)
+    )
+
+
+def _breaks(words: QuestionWords, start: int) -> bool:
+    """Whether the word at `start` begins a line, as each item of a pasted list does."""
+    return "\n" in words.query[words.tokens[start - 1].end : words.tokens[start].start]
 
 
 def _item(words: QuestionWords, start: int, end: int, names: Sequence[SectorName]) -> _Item:
@@ -379,6 +432,19 @@ class _Fields:
             return False
         return any(name.codes.isdisjoint(self.codes) for name in item.names)
 
+    def missing(self, item: _Item) -> str:
+        """The words of `item` that no field has: "secondary education" of "primary and secondary
+        education"."""
+        words = self.words
+        lacking = [
+            run
+            for run in item.sharing
+            if not {fold_word(word) for word in words.folded[slice(*run)]} <= self.held
+        ]
+        if not item.sharing or lacking:
+            return words.text(lacking[0][0] if lacking else item.start, item.end)
+        return words.text(_own_start(words, item), item.end)
+
 
 def _narrows(words: QuestionWords, item: _Item, items: Sequence[_Item]) -> bool:
     """Whether `item` says which purpose of one of `items` before it is asked for, with no "and"
@@ -441,7 +507,7 @@ def _restored(
     """`parts` with the sectors of `items` that they lack. None where one has a sector that the
     question does not write, where those that differ in more than their sectors ask for different
     ones ("rural health, and education") or for none, or where a measure has no room."""
-    items = [item for item in items if item.names or item.chosen]
+    items = [item for item in items if item.whole and (item.names or item.chosen)]
     texts = [_asked(words, item) for item in items]
     groups: dict[str, list[int]] = {}
     for i, part in enumerate(parts):
@@ -485,7 +551,14 @@ def _span(measure: str) -> Run:
     start = items[0].start
     while start and words.folded[start - 1] in SECTOR_PREPOSITIONS | {"the"}:
         start -= 1
-    return words.tokens[start].start, words.tokens[items[-1].end - 1].end
+    end, known = items[-1].end, purpose_only_words(words.index)
+    flows = {at for run in _flow_runs(words) for at in range(*run)}
+    while end < len(words.tokens) and end not in flows:
+        # "The health sector", "solar power".
+        if not (is_kind(words, end) or fold_word(words.folded[end]) in known):
+            break
+        end += 1
+    return words.tokens[start].start, words.tokens[end - 1].end
 
 
 def _flow(measure: str) -> str:
@@ -503,6 +576,10 @@ def _sectors(measure: str) -> str:
 
 
 def _own_words(part: ParsedPart) -> set[str]:
-    """The folded words of the sectors in the measure of `part`."""
-    words = folded_words(_sectors(part.variable_text))
-    return {fold_word(word) for word in words if word not in FUNCTION_WORDS and word != "and"}
+    """The folded words of the sectors in the measure of `part`, less "sector"."""
+    words = question_words(_sectors(part.variable_text))
+    return {
+        fold_word(word)
+        for at, word in enumerate(words.folded)
+        if word not in FUNCTION_WORDS and word != "and" and not is_kind(words, at)
+    }
