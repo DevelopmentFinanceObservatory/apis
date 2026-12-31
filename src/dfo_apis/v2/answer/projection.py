@@ -29,6 +29,7 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
+from dfo_apis.datasets.serving.builds.group_members import MEMBERS_LEFT_OUT, left_out_text
 from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
@@ -99,7 +100,7 @@ _AXIS_KIND = {
     "method": "method",
 }
 _ROLE_KIND = {"origin": "provider", "destination": "recipient"}
-_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+_GROUP_WARNINGS = (MEMBERS_LEFT_OUT, "group_total_differs")
 _FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
 """Each facet token's kind and the engine's facet axis that holds its node."""
 
@@ -1066,7 +1067,7 @@ def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     components. The engine does not say which components."""
     stat_vars = res.get("stat_vars") or {}
     return [
-        {"code": code, "severity": contract.warning_severity(code)}
+        _stated_warning(code, detail=_DETAILS[code])
         for code in ("sums_components", "splices_components")
         if stat_vars.get(code)
     ]
@@ -1649,13 +1650,10 @@ def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     if res.get("confidence") not in ("medium", "low") or res.get("available_at_place") is False:
         return []
     label = res.get("measure_label") or (res.get("shape") or {}).get("label")
-    params = {"label": label} if label else None
-    return [
-        _compact(
-            {"code": "loose_match", "severity": contract.warning_severity("loose_match")}
-            | {"params": params}
-        )
-    ]
+    detail = (
+        f"The question matches {label or 'this measure'} only loosely. Check it is the one meant."
+    )
+    return [_stated_warning("loose_match", {"label": label} if label else None, detail=detail)]
 
 
 def _groups(res: Mapping[str, Any]) -> list[dict]:
@@ -1702,7 +1700,7 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
             # `left_out` lists the residuals' labels. Their ids come from the code index.
             ids = _residual_ids(group_node(group))
             residuals = [{"id": ids.get(label, label), "label": label} for label in left]
-            out.append(_member_warning("members_left_out", residuals))
+            out.append(_member_warning(MEMBERS_LEFT_OUT, residuals))
         # A group read as its members binds them on its role, beside any residuals.
         members = [
             e["ref"]
@@ -1742,11 +1740,28 @@ def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
-    return {
-        "code": code,
-        "severity": contract.warning_severity(code),
-        "params": {"members": members},
-    }
+    params = {"members": members}
+    left_out = code == MEMBERS_LEFT_OUT
+    detail = left_out_text(params, of="this answer") if left_out else _DETAILS[code]
+    return _stated_warning(code, params, detail=detail)
+
+
+_DETAILS: Mapping[str, str] = {
+    "group_total_differs": "The figures of this group's members do not add up to its published total.",
+    "sums_components": "Each figure adds up several published series.",
+    "splices_components": "The figures join several published series, each for years of its own.",
+    "unit_per_series": (
+        "Each series has its own unit, source or method, so their figures may not compare."
+    ),
+}
+
+
+def _stated_warning(
+    code: str, params: Mapping[str, Any] | None = None, *, detail: str
+) -> dict[str, Any]:
+    """A warning the projection raises itself, from what the engine resolved."""
+    warning = {"code": code, "severity": contract.warning_severity(code), "detail": detail}
+    return warning | {"params": dict(params)} if params else warning
 
 
 # ---------------------------------------------------------------- alternatives

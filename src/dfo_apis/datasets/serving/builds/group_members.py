@@ -15,6 +15,7 @@ from typing import Any
 from dfo_apis.stores.specs.definition import ENGINE_ROLES
 from dfo_data_tools.description.words.party_lists import named_group, residuals_left_out
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.vocabulary.named_members import members_text
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 MEMBERS_LEFT_OUT = "members_left_out"
@@ -42,26 +43,34 @@ def members_left_out(
     return found
 
 
+def left_out_text(params: Mapping[str, Any], *, of: str) -> str:
+    """The sentence about the members in `params` that `of`, the data served, has not."""
+    return (
+        f"The published total of this group also counts {members_text(params)}. "
+        f"These amounts are not in {of}, so its sum is lower than that total."
+    )
+
+
 def members_left_out_cautions(
     left_out: Mapping[str, Collection[str]], *, label: Callable[[str], str]
 ) -> list[dict[str, object]]:
     """The warning of each role in `left_out` (`members_left_out`), its members named by `label`."""
-    return [
-        {
-            "code": MEMBERS_LEFT_OUT,
-            "severity": "warn",
-            "detail": (
-                f"The published total of this group also counts {', '.join(map(label, refs))}. "
-                "These amounts are not in this dataset, so its sum is lower than that total."
-            ),
-            "params": {
-                "members": [{"id": ref, "label": label(ref)} for ref in refs],
-                "count": len(refs),
-                "role": role,
-            },
+    cautions: list[dict[str, object]] = []
+    for role, refs in left_out.items():
+        params = {
+            "members": [{"id": ref, "label": label(ref)} for ref in refs],
+            "count": len(refs),
+            "role": role,
         }
-        for role, refs in left_out.items()
-    ]
+        cautions.append(
+            {
+                "code": MEMBERS_LEFT_OUT,
+                "severity": "warn",
+                "detail": left_out_text(params, of="this dataset"),
+                "params": params,
+            }
+        )
+    return cautions
 
 
-__all__ = ["members_left_out", "members_left_out_cautions"]
+__all__ = ["MEMBERS_LEFT_OUT", "left_out_text", "members_left_out", "members_left_out_cautions"]
