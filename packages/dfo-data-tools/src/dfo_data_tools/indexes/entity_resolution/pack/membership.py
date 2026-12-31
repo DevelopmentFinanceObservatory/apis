@@ -22,7 +22,7 @@ lists one class, and is no population to sum or rank.
 
 Groups take their rows from resolvekit's curated membership (`groups.py`), and regions from the
 declared lists (`policy_build.py`), which have no dates, so a region refuses `as_of`. The policy file
-names the region projections those lists leave incomplete, whose answers include a
+lists the region projections those lists leave incomplete, whose answers include a
 `membership_incomplete` gap. Raw graph containment answers a different question (places with data)
 and stays with `dfo_data_tools.materialise.reads.place_scope`."""
 
@@ -78,7 +78,7 @@ class Projection(StrEnum):
 
 DEFAULT_PROJECTION = Projection.COUNTRIES
 # The classes whose members are a group's or region's places today (`Membership.places`). A former
-# state's amounts are in the figures of the countries that followed it.
+# state's amounts are in the data of the countries that followed it.
 PLACE_PROJECTIONS = (Projection.COUNTRIES, Projection.OTHER_STATES, Projection.TERRITORIES)
 COUNTRY_PROJECTIONS = frozenset(
     {

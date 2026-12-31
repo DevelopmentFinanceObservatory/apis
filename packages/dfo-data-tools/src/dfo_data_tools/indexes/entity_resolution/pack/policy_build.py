@@ -1,7 +1,7 @@
 """Builds the membership policy over the groups and the regions.
 
 A region's members are those `data/place_members.json` declares for it, after UN M49, and
-resolvekit gives the region its name and class and each member its name. Resolvekit's own
+resolvekit gives the region its name and class and each member its name. Resolvekit's
 containment is not read for members: it reaches a territory through the state it belongs to, which
 puts New Caledonia in Europe, and it places Kosovo in no region.
 
@@ -98,7 +98,7 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
     Raises:
         ValueError: such a group's members under the default projection differ from the
             region's, or the group has a place the region lacks. The region may have territories
-            the group's authority leaves out: the DAC lists no Réunion.
+            the group's authority leaves out, as the DAC does Réunion.
     """
     regions, omitted = build_regions(resolver, sovereignty=groups.sovereignty)
     regions_by_ref = {region.ref: region for region in regions}
@@ -115,8 +115,8 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
 
 
 def with_region_places(groups: GroupRegistry, *, policy: MembershipPolicy) -> GroupRegistry:
-    """`groups` with each group a region answers for (`build_policy`) holding the region's members
-    under its own name, so "Africa (DAC)" and `africa`, one id, count the same places."""
+    """`groups` with each group a region answers for (`build_policy`) given the region's members.
+    It keeps its name, so "Africa (DAC)" and `africa`, one id, count the same places."""
     return GroupRegistry(
         [
             replace(
