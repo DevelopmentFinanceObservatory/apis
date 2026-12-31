@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-parts-rejected",
   "description": "A derived member answers no answer part, so its parts are empty.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

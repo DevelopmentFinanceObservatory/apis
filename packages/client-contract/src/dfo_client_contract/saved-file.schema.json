@@ -234,7 +234,7 @@
                   ]
                 },
                 "kind": {
-                  "$ref": "scenario.schema.json#/$defs/gap_kind"
+                  "$ref": "actions.schema.json#/$defs/gap_kind"
                 },
                 "message": {
                   "type": "string"
@@ -329,6 +329,21 @@
             "sentence": {
               "type": "string"
             }
+          }
+        }
+      }
+    },
+    "dfo.version_parts": {
+      "description": "The words of the question each /v2 version member of dfo.ref answers, in member order, an empty list for a member that answers no part. A file without it reads every member's words as none.",
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -538,7 +553,7 @@
       }
     },
     "dfo.fetched_at": {
-      "description": "When the data left the server, the earliest member's time, as an ISO 8601 time with a zone, on a date that exists on the calendar. A client writes it in UTC to the second, as 2026-11-27T09:14:05Z, and leaves it out when any member's fetch time is unknown, as for an artifact copied from the legacy cache directory.",
+      "description": "When the data left the server, the earliest member's time, as an ISO 8601 time with a zone, on a date that exists on the calendar. A client writes it in UTC to the second, as 2026-11-27T09:14:05Z, and leaves it out when any member's fetch time is unknown.",
       "type": "string",
       "contentMediaType": "application/json",
       "contentSchema": {

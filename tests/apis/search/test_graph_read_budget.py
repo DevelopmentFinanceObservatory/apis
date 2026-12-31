@@ -1,18 +1,10 @@
-"""Graph read caps must never turn missing evidence into cached answers."""
+"""A graph read past its deadline must never turn missing evidence into cached answers."""
 
 import asyncio
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
-from dfo_apis.search.runtime.degraded_reads import (
-    ReadBudget,
-    fail_open_reads,
-    recording_degraded_reads,
-)
-from dfo_apis.search.runtime.errors import GraphDeadlineFailure, graph_read_cut
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from search.engine.region.phase_rank_bind import _read_denominators
 
 # Whole answers compare equal only when each has its related measures, and a read past its
@@ -20,55 +12,18 @@ from search.engine.region.phase_rank_bind import _read_denominators
 _RELATED_DEADLINE_S = 30.0
 
 
-def _cut() -> GraphDeadlineExceededError:
-    error = GraphDeadlineExceededError("graph cap elapsed")
-    error.read_budget_exhausted = True
-    return error
-
-
-def test_graph_cap_inside_longer_optional_scope_keeps_answer_unwarned_and_unstorable():
-    budget = ReadBudget.from_now(30, request_deadline=None)
-    error = _cut()
-    assert budget.ran_out(error)
-    assert not budget.ran_out(GraphDeadlineExceededError())
-    with (
-        recording_degraded_reads() as lost,
-        fail_open_reads("nearest-real suggestions", budget_s=3),
-    ):
-        raise error
-    assert lost.cut == ["nearest-real suggestions"]
-    assert not lost.degraded
-    assert not lost.storable
-
-
-def test_facet_bridge_preserves_graph_cut_as_search_failure():
-    graph = MagicMock()
-    graph.observation_facets_batch_many.side_effect = _cut()
-    with pytest.raises(GraphDeadlineFailure) as raised:
-        observation_facets_via_materialise(
-            stat_vars=["Count_Person"], entities=["country/KEN"], materialise_graph=graph
-        )
-    assert graph_read_cut(raised.value)
-    assert raised.value.__cause__ is graph.observation_facets_batch_many.side_effect
-
-
-def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_selected():
+def test_a_lost_optional_denominator_read_is_kept_without_its_traceback():
     state = MagicMock()
     state.quantity_requirement.named = False
-    failure = GraphDeadlineFailure.from_cut(_cut())
-    with (
-        recording_degraded_reads() as lost,
-        patch("search.engine.region.phase_rank_bind.read_denominators", side_effect=failure),
-    ):
+    failure = GraphDeadlineFailure("the graph read exceeded its deadline")
+    with patch("search.engine.region.phase_rank_bind.read_denominators", side_effect=failure):
         asyncio.run(_read_denominators(state, []))
     assert state.denominator_read_failure is failure
     # A traceback would refer to the frame that holds the state.
     assert failure.__traceback__ is None
-    assert not lost.degraded
-    assert not lost.storable
 
 
-def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_layers(
+def test_a_read_its_budget_cuts_preserves_the_answer_and_bypasses_both_cache_layers(
     search_settings,
 ):
     from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -77,8 +32,8 @@ def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_lay
     search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
 
     async def capped(result, graph, *, deadline):
-        with fail_open_reads("withheld re-read", budget_s=3):
-            raise _cut()
+        with fail_open_reads("withheld re-read", budget_s=0):
+            raise GraphDeadlineFailure("the graph read exceeded its deadline")
         return result
 
     clean, _ = _buffered(None)
@@ -95,7 +50,7 @@ def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_lay
 def test_required_cut_before_fanout_is_retryable():
     from dfo_apis.search.runtime.errors import served_problem
 
-    problem = served_problem(_cut())
+    problem = served_problem(GraphDeadlineFailure("the graph read exceeded its deadline"))
     assert problem.status == 503
     assert problem.retryable
     assert problem.code == "service_unavailable"

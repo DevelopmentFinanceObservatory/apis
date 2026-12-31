@@ -69,7 +69,6 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from scripts.project_consumer_fixtures import engine_answer
 from search.engine import core
 from search.engine.core import RequestBudget, ResolveRecord
 from search.engine.deps import SearchDepsCell, search_deps
@@ -79,6 +78,7 @@ from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
+from tests.apis.v2.answer.recorded import engine_answer
 from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, QuestionLLM
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks

@@ -3,7 +3,7 @@ recorded model answers does not hold."""
 
 from typing import Any
 
-from tests.apis.search.support._reading import date, query_of, target
+from tests.apis.search.support._reading import query_of, target
 from tests.fixtures import FakeLLM
 
 RECORDED_QUESTIONS = {
@@ -18,11 +18,6 @@ READINGS = {
     RECORDED_QUESTIONS["oos-temperature-guatemala-city"]: target(
         "out_of_scope", entities=["Guatemala City"]
     ),
-    # Parts of the six-part contract example (`scripts/contract_examples.py`).
-    "GDP of Kenya in 2020": target(
-        measures=["GDP"], entities=["Kenya"], dates=[date("point", "2020", "2020")]
-    ),
-    "life expectancy in Kenya": target(measures=["life expectancy"], entities=["Kenya"]),
     "fertility rate in Kenya": target(measures=["fertility rate"], entities=["Kenya"]),
 }
 

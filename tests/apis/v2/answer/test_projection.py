@@ -61,9 +61,6 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from scripts.consumer_equality import load_register, outcome
-from scripts.project_consumer_fixtures import engine_answer, is_envelope, restore_base_years
-from scripts.replay_v1_v2 import judge, load_approved
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
 from search.eval.cases import load_cases
@@ -71,6 +68,12 @@ from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.answer.recorded import (
+    RECORDED_DIR,
+    engine_answer,
+    exchange_answers,
+    restore_base_years,
+)
 from tests.apis.v2.answer.recorded_questions import (
     RECORDED_QUESTIONS,
     QuestionLLM,
@@ -82,8 +85,6 @@ pytestmark = pytest.mark.usefixtures("unchecked_edits")
 
 CONGO_CASE = "ent-congo-ambiguous"
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
-RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"
-SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
 _ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
 _TAXONOMY = Path(__file__).parents[4] / "contract" / "identity-v2" / "taxonomy.fixture.json"
 # A base of the fixture taxonomy's `flow` family, which publishes two datasets.
@@ -494,7 +495,7 @@ def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
 
 def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:
     """dq-crs-040 asks for aid "in local currency": the refusal is about those words, so the
-    part states them, and the register's rows for the asked unit read them."""
+    part states them as the unit asked, the words its options and its form hold."""
     wire = json.loads((RECORDED_DIR / "dq-crs-040.json").read_text())
     response = RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(wire))
     answer = project(response, context=CONTEXT)
@@ -503,9 +504,10 @@ def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None
     assert part["refusal"]["code"] == "unit_not_resolved"
     units = [n for n in part["names"] if n["kind"] == "unit"]
     assert units == [{"kind": "unit", "label": "local currency", "origin": "asked"}]
-    rows = {r["member"]: r for r in load_register()}
-    for member in ("NoDataOption.mentions", "ParsedPart.unit_text"):
-        assert outcome(rows[member], wire, answer)[0] == "equal", member
+    (part_v1,) = wire["parts"]
+    assert part_v1["entry"]["form"]["unit_text"] == "local currency"
+    mentions = [m for option in part_v1["no_data"]["options"] for m in option["mentions"]]
+    assert set(mentions) == {"local currency"}
 
 
 def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None:
@@ -884,8 +886,10 @@ def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() ->
     (part,) = answer["parts"]
     assert {"kind": "measure", "label": "aid per person", "origin": "asked"} in part["names"]
     assert "aid per person" not in "".join(t["text"] for t in part["tokens"])
-    judged = judge(v1.model_dump(mode="json"), answer, load_approved())
-    assert [d for d in judged.unapproved if d.get("name") == "SentenceToken.text"] == []
+    stated = {t["text"] for t in part["tokens"]} | {name["label"] for name in part["names"]}
+    plan = [*wire["sentence_plan"], *(wire["parts"][0].get("sentence_plan") or [])]
+    headings = [t for t in plan if t["kind"] == "slot" and t.get("segment") == "heading"]
+    assert [t["text"] for t in headings if t["text"].strip() not in stated] == []
 
 
 def test_an_unbound_qualifier_is_a_departure_asked_and_not_served() -> None:
@@ -1290,8 +1294,8 @@ def test_a_part_previews_the_latest_reading_of_its_one_series(
 
 
 def _scenario(name: str) -> list[ResolveResponse]:
-    """The resolve responses a recorded client scenario holds, in exchange order."""
-    document = json.loads((SCENARIO_DIR / f"{name}.json").read_text())
+    """The resolve responses the recording `name` holds, in exchange order."""
+    document = json.loads((RECORDED_DIR / f"{name}.json").read_text())
     out = []
     for exchange in document["exchanges"]:
         body = (exchange.get("response") or {}).get("json") or {}
@@ -1766,6 +1770,16 @@ def test_an_entity_axis_counts_only_the_members_its_scope_lists(
     assert projection._entity_axes({"scope": scope}) == [{"role": "place", "members": members}]
 
 
+def test_a_part_whose_served_variables_are_unsettled_leaves_out_only_their_count() -> None:
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    settled = project(response, context=CONTEXT)["parts"][0]["members"]
+    del wire["parts"][0]["spec"]["resolved"]["stat_vars"]["served_count"]
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert "served" in settled
+    assert part["members"] == {k: v for k, v in settled.items() if k != "served"}
+
+
 def test_a_definite_part_states_its_served_variables_summable_axes_and_open_roles() -> None:
     """`members.served` is the stat_vars served count; each open axis is summable as the
     slot on its property is; each role named by no entity states its member count, a flow
@@ -2117,16 +2131,13 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
 
 
 def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
-    """Every recorded answer: each response of the contract's client scenarios that
-    validates as a v1 answer, and the sentence panel. A recording states the range of base
-    years a version 1 answer does, so each currency accepts every year of it
+    """Every recorded answer: each response of the recorded client exchanges that
+    validates as an engine answer, and the sentence panel. A recording states the range of
+    base years, so each currency accepts every year of it
     (`restore_base_years`)."""
     out: list[tuple[str, ResolveResponse]] = []
-    for path in sorted(SCENARIO_DIR.glob("*.json")):
-        for number, exchange in enumerate(json.loads(path.read_text())["exchanges"]):
-            body = (exchange.get("response") or {}).get("json")
-            if not isinstance(body, dict) or not is_envelope(body):
-                continue
+    for path in sorted(RECORDED_DIR.glob("*.json")):
+        for number, body in exchange_answers(path):
             try:
                 response = RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(body))
             except ValidationError:
@@ -2275,7 +2286,7 @@ def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5
                     base, row["edit"], base_id=spec["spec_id"], rules=runtime.runtime_rules()
                 )
             checked += 1
-    assert checked >= 40
+    assert checked == 46
 
 
 _USD = {"code": "USD", "noun": "US dollars", "base_years": list(range(2000, 2024))}
@@ -2943,3 +2954,7 @@ def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:
         ("dc/p/crs", "served"),
         ("dc/p/iati", "served"),
     ]
+
+
+def test_the_recordings_hold_every_recorded_answer() -> None:
+    assert len(_recorded_responses()) - len(PANEL) == 86

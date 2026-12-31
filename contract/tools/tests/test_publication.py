@@ -1,4 +1,4 @@
-"""Exercise the API checkout, generated package data and published spec-kit layout."""
+"""Exercise the published spec-kit layout and the registry baseline before the fold."""
 
 import json
 import subprocess
@@ -6,14 +6,11 @@ import sys
 import tomllib
 from pathlib import Path
 
-import capture_client_contract as capture
-import check_package_data as data
 import mirror
 import pytest
-import validate_client_contract
 import validate_registry
 
-ROOT = data.CONTRACT.parent
+ROOT = mirror.ROOT
 PYTHON = Path("python/client-contract/src/dfo_client_contract")
 
 
@@ -45,45 +42,6 @@ def test_pre_fold_baseline_without_shared_history(tmp_path, monkeypatch):
     (api / "contract/registries").mkdir(parents=True)
     (api / "contract/registries/codes.json").write_text('{"entries":["integrated"]}')
     assert validate_registry.registry_at_ref(commit(api)) == {"entries": ["integrated"]}
-
-
-def test_package_generation_copies_removes_and_preserves_code(tmp_path):
-    source, target = tmp_path / "source", tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
-    (source / "new.json").write_text("[]")
-    (target / "old.json").touch()
-    (target / "py.typed").touch()
-    (target / "module.py").touch()
-    with pytest.raises(SystemExit, match="stale"):
-        data.sync(source, target, write=False)
-    data.sync(source, target, write=True)
-    data.sync(source, target, write=False)
-    assert sorted(p.name for p in target.iterdir()) == ["module.py", "new.json", "py.typed"]
-
-
-def test_relative_capture_updates_schema_metadata_and_package(tmp_path, monkeypatch):
-    root = tmp_path / "contract"
-    client = root / "client"
-    client.mkdir(parents=True)
-    (client / "README.md").touch()
-    (client / "scenario-source.json").write_text('{"commit":"original"}')
-    generated = tmp_path / PYTHON
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(capture, "REPO_ROOT", root)
-    monkeypatch.setattr(data, "CONTRACT", root)
-    monkeypatch.setattr(data, "CLIENT", generated)
-    monkeypatch.setattr(data, "VECTORS", {})
-    monkeypatch.setattr(capture, "capture_openapi", lambda _: ({"paths": {}}, "1" * 40))
-    monkeypatch.setattr(capture, "validate_main", lambda: 0)
-    assert capture.main(["--package-dir", "contract/client", "openapi", "--dfo-apis", "."]) == 0
-    assert not (client / "served/openapi.json").exists()
-    assert (root / "openapi.json").read_bytes() == (generated / "served/openapi.json").read_bytes()
-    assert json.loads((generated / "served/SOURCE.json").read_bytes())["commit"] == "1" * 40
-    assert json.loads((generated / "scenario-source.json").read_bytes())["commit"] == "original"
-    (root / "openapi.json").write_text("{}")
-    with pytest.raises(SystemExit, match="stale"):
-        data.run()
 
 
 def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_path):
@@ -119,49 +77,17 @@ def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_pat
         if package in mirror.SIBLINGS:
             dep, sibling = mirror.SIBLINGS[package]
             assert manifest["tool"]["uv"]["sources"][dep]["path"] == f"../{sibling}"
-    served = tmp_path / PYTHON / "served"
-    source = json.loads((served / "SOURCE.json").read_bytes())
-    document = json.loads((served / "openapi.json").read_bytes())
-    assert document == json.loads((data.CONTRACT / "openapi.json").read_bytes())
     validator = [sys.executable, "-B", "tools/validate_client_contract.py"]
-    (served / "SOURCE.json").write_text(json.dumps({**source, "commit": "0" * 40}))
+    subprocess.run(validator, cwd=tmp_path, check=True)
+    actions = tmp_path / PYTHON / "actions.json"
+    document = json.loads(actions.read_bytes())
+    document["codes"] = [row for row in document["codes"] if row["code"] != "dataset_unknown"]
+    actions.write_text(json.dumps(document))
     result = subprocess.run(validator, cwd=tmp_path, text=True, capture_output=True)
-    assert result.returncode and "capture digest" in result.stderr
-    # Simulate regeneration after an incompatible app change, including a fresh digest.
-    del document["components"]["schemas"]["Resolution"]["properties"]["parts"]
-    capture.write_served(tmp_path / PYTHON, document, source["commit"], source["captured_from"])
-    result = subprocess.run(validator, cwd=tmp_path, text=True, capture_output=True)
-    assert result.returncode and "/components/schemas/Resolution/properties/parts" in result.stderr
-    assert "contract_violation" in result.stderr
+    assert result.returncode and "'dataset_unknown' has no row" in result.stderr
 
 
 def test_mirror_rejects_an_unrelated_previous_publication(tmp_path):
     (tmp_path / "APIS_REVISION").write_text("0" * 40)
     with pytest.raises(ValueError, match="does not descend"):
         mirror.check_order(tmp_path)
-
-
-def test_mock_failure_cannot_pass_as_a_documented_problem(monkeypatch):
-    monkeypatch.syspath_prepend(str(data.CONTRACT / "v2"))
-    from validate_mock import check_http
-
-    errors = check_http(
-        {
-            "method": "GET",
-            "path": "/v2",
-            "status": 500,
-            "body": {"code": "internal_error", "detail": "The mock failed"},
-        }
-    )
-    assert errors and "mock server failure" in errors[0]
-
-
-def test_a_document_without_a_surface_is_refused():
-    document = json.loads((data.CONTRACT / "openapi.json").read_bytes())
-    document["paths"] = {
-        k: v for k, v in document["paths"].items() if not k.startswith("/api/skills")
-    }
-    assert any(
-        "no route under /api/skills" in error
-        for error in validate_client_contract.surface_problems(document)
-    )

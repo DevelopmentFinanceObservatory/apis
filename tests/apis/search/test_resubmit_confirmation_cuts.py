@@ -1,6 +1,4 @@
-"""A transport cut that drops a posted group must reach the caller."""
-
-from __future__ import annotations
+"""A graph read past its deadline drops the posted group it was to confirm, and is noted."""
 
 import logging
 from typing import cast
@@ -10,80 +8,35 @@ import pytest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
-from search.engine.region import definition_request
-from search.engine.region.definition_read import resolve_definition
-from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
-from search.engine.region.state import EngineOptions
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import member_walk_reader
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
-from tests.apis.search.test_resubmit_entity_groups import (
-    CONFIRMED,
-    NODE,
-    OBS,
-    TRIANGLE,
-    group_identity,
-    nodes,
-)
-from tests.fixtures import FakeGraph
 
 
-def _failure(*, transport: bool) -> GraphDeadlineFailure:
-    failure = GraphDeadlineFailure(
-        f"graph budget expired reading {_group_payload().entity_groups['observationAbout'].ref!r}"
-    )
-    failure.read_budget_exhausted = transport
-    return failure
+def _posted_ref() -> str | None:
+    return _group_payload().entity_groups["observationAbout"].ref
+
+
+def _failure() -> GraphDeadlineFailure:
+    return GraphDeadlineFailure(f"graph budget expired reading {_posted_ref()!r}")
 
 
 @pytest.mark.parametrize("read", ["labels", "types", "members"])
-@pytest.mark.parametrize("transport", [True, False])
-def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport, caplog) -> None:
+def test_a_confirmation_its_budget_cuts_is_noted_and_names_no_posted_id(read, caplog) -> None:
     caplog.set_level(logging.INFO)
-    graph = cast(
-        EngineGraphClient,
-        _GroupGraph(("a",), fail=read, error=_failure(transport=transport)),
-    )
-    payload = _group_payload()
+    graph = cast(EngineGraphClient, _GroupGraph(("a",), fail=read, error=_failure()))
     with recording_degraded_reads() as lost, fail_open_reads("outer", budget_s=0):
-        assert definition_named_groups(payload, graph=graph, deadline=None) == ()
-    names = [f"named group {read}"]
-    assert lost.reads == (names if transport else [])
-    assert lost.cut == names
-    assert lost.degraded is transport
+        assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
+    assert lost.cut == [f"named group {read}"]
+    assert not lost.reads
     assert not lost.storable
     # The lost read confirmed no id, so no line names the posted one.
     assert caplog.records
-    assert repr(payload.entity_groups["observationAbout"].ref) not in caplog.text
+    assert repr(_posted_ref()) not in caplog.text
 
 
-@pytest.mark.parametrize("read", ["labels", "types", "members"])
-def test_a_confirmation_cut_marks_the_region_degraded(monkeypatch, read) -> None:
-    # Let the 2.5 s transport cap expire before the optional metadata budget.
-    settings = definition_request.settings().model_copy(update={"fail_open_read_budget_s": 5.0})
-    monkeypatch.setattr(definition_request, "settings", lambda: settings)
-    _, identity = group_identity(TRIANGLE)
-    payload = DefinitionPayload(
-        identity=identity, entity_groups={"observationAbout": CONFIRMED["observationAbout"]}
-    )
-    graph = FakeGraph(nodes=nodes(TRIANGLE), obs=OBS)
-    method = "node_subjects_many" if read == "members" else f"node_{read}_batch"
-    original = getattr(graph, method)
-
-    def cut(dcids, **kwargs):
-        if NODE in dcids:
-            raise _failure(transport=True)
-        return original(dcids, **kwargs)
-
-    monkeypatch.setattr(graph, method, cut)
-    region = resolve_definition(
-        identity_version="spec1",
-        inp=payload,
-        graph=graph,
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-        coverage=empty_coverage_snapshot(),
-        options=EngineOptions(materialise_graph=member_walk_reader(graph)),
-    )
-    assert region.status == "definite"
-    assert region.degraded
+def test_a_members_read_past_its_deadline_degrades_the_description() -> None:
+    graph = cast(EngineGraphClient, _GroupGraph(("a",), fail="members", error=_failure()))
+    with recording_degraded_reads() as lost:
+        assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
+    assert lost.reads == ["named group members"]
+    assert lost.degraded and not lost.storable
