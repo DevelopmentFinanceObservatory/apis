@@ -2302,6 +2302,7 @@
         "series_counted_twice",
         "several_members",
         "share_of_grain_mismatch",
+        "share_of_itself",
         "share_of_key_unknown",
         "share_of_key_unmatched",
         "share_of_zero_denominator",
@@ -6439,6 +6440,32 @@
           ],
           "channel": "manifest_warning"
         },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "one_year_members",
+      "classification": "warning",
+      "definition": "A growth compares two totals, and some members have a figure in only one of the two years.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
         {
           "endpoint": "v2",
           "operations": [
