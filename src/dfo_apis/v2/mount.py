@@ -84,7 +84,7 @@ from dfo_apis.v2.runtime import (
     RuntimeNotStarted,
     open_live_runtime,
 )
-from dfo_apis.v2.search import scope_router, search_router
+from dfo_apis.v2.search import scope_router, search_router, service_catalogue
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -451,7 +451,15 @@ def build_v2_app(
     install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
         assert release_id is not None  # set above whenever the service group mounts
-        include_routes(app, service_router(release_id=release_id))
+        # A deployment without the search group offers no search to describe.
+        searched = search_deps if searches else None
+        include_routes(
+            app,
+            service_router(
+                release_id=release_id,
+                catalogue=lambda: None if searched is None else service_catalogue(searched),
+            ),
+        )
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
         if identity_runtime.opens_new_definitions():
