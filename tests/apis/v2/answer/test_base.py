@@ -44,7 +44,6 @@ from tests.apis.search.test_v2_dataset_options import (
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
-    PRINCIPAL_HEADER,
     PUBLISH,
     SPEC_ID,
     Definitions,
@@ -61,6 +60,7 @@ from tests.apis.v2.answer.test_route import (
 from tests.apis.v2.options_support import stored_definition
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import make_resolver
+from tests.service_accounts import service_headers
 
 
 def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
@@ -190,7 +190,7 @@ def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):
     async def run() -> list[Reply]:
         return [
             await call(app, body),
-            await call(app, body | {"skip_cache": True}, headers={PRINCIPAL_HEADER: PUBLISH}),
+            await call(app, body | {"skip_cache": True}, headers=service_headers(PUBLISH)),
         ]
 
     kept, skipped = asyncio.run(run())

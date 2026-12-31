@@ -340,9 +340,9 @@ Score the eval cases on a running app with the paired-gate driver:
 
 ```bash
 just eval-app 8100
-just eval-run http://127.0.0.1:8100
+just eval-run http://127.0.0.1:8100 --test-accounts
 # or
-uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100
+uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100 --test-accounts
 ```
 
 The driver posts each eligible case to `/v2/search/resolve` and prints every check that did not pass, per case. `just eval-paired` compares a head app against a base app. `scripts/README.md` lists the options.

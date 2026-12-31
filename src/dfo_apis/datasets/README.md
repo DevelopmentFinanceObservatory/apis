@@ -70,18 +70,18 @@ For a variable that DFO and the base Data Commons both publish, facet selection 
 
 `admission/principals.py` admits first-party callers. Each grant opens these routes:
 
-| Grant | Secret | Opens |
-| :-- | :-- | :-- |
-| `publish` | `DATASETS_FIRST_PARTY_PRINCIPAL` | `POST /internal/search/stated-scope` and the first-party options of an answer. |
-| `refresh` | `LIVE_REFRESH_PRINCIPAL` | The other `/internal/search` routes, `/internal/graph` and `/internal/presentation`. |
-| `verify` | `VERIFY_PRINCIPAL` | The `verify` record route and the component sample. |
-| `records` | `RECORDS_PRINCIPAL` | The `members` and `inputs` record routes. |
-| `component_accounts` | None, by service account only | The account operations of components. |
-| `pin` | `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` | No route. Its pins spend no caller limit. |
+| Grant | Opens |
+| :-- | :-- |
+| `publish` | `POST /internal/search/stated-scope` and the first-party options of an answer. |
+| `refresh` | The other `/internal/search` routes, `/internal/graph` and `/internal/presentation`. |
+| `verify` | The `verify` record route and the component sample. |
+| `records` | The `members` and `inputs` record routes. |
+| `component_accounts` | The account operations of components and the use of API keys. |
+| `pin` | No route. |
 
-With `DATASETS_PRINCIPAL_SOURCE=secret`, the default, a caller sends its secret in the `DATASETS_PRINCIPAL_HEADER` header. An empty secret grants nothing. With `account`, the caller sends a Google ID token for `DATASETS_SERVICE_TOKEN_AUDIENCE` in `x-dfo-service-token`, and `DATASETS_PRINCIPAL_ACCOUNTS` maps grants to service accounts.
+A caller sends a Google ID token for `DATASETS_SERVICE_TOKEN_AUDIENCE` in `x-dfo-service-token`, and holds the grants `DATASETS_PRINCIPAL_ACCOUNTS` lists its service account under. No other header names a first-party caller. A token that is missing, repeated, malformed or for another audience proves no account and answers `401` on these routes, and an account without the route's grant answers `403`. An account with any grant but `records` is a first-party caller on `/v2`.
 
-With an audience configured, request logs show `principal_source`, the grants used for authorisation in `principal_grants`, and the account's mapped grants in `principal_account_grants`. The `service_account` field contains the verified email or the status `absent`, `invalid`, or `unavailable`. Set the audience in secret mode to read these before switching to `account`. A certificate fetch outage leaves secret-mode authorisation in place. In account mode, a token that requires unavailable certificates receives a retryable `503 service_unavailable`.
+Request logs show the grants used for authorisation in `principal_grants`. The `service_account` field contains the verified email or the status `absent`, `invalid`, or `unavailable`. A token that requires certificates Google does not serve receives a retryable `503 service_unavailable`.
 
 `dfo_data_tools.platform.wire.caller` names the caller each daily allowance counts under: the caller a relay vouches for in `x-dfo-caller`, else a digest of the client address. `datasets.caller_allowance` keeps the counts (`admission/allowance.py`). A write that fails gives its unit back.
 
@@ -139,10 +139,9 @@ With an audience configured, request logs show `principal_source`, the grants us
 | `DATASETS_GRAPH_ARCS_CACHE_SIZE` | Integer | `4096` | Entries in its arcs cache. |
 | `DATASETS_GRAPH_OBS_PROPERTIES_CACHE_SIZE` | Integer | `5000` | Entries in its observation-properties cache. |
 | `DATASETS_GRAPH_OBS_CACHE_SIZE` | Integer | `512` | Entries in its observation cache. |
-| `DATASETS_PRINCIPAL_HEADER` | String | `x-dfo-principal` | The header a first-party caller sends its secret in. |
+| `DATASETS_SERVICE_TOKEN_AUDIENCE` | String | Empty | The audience of the ID token a calling service sends, this API's Cloud Run service URL. Empty, no caller holds a grant. |
+| `DATASETS_PRINCIPAL_ACCOUNTS` | JSON object | `{}` | Each grant's list of service account addresses, in lower case. Any other text stops the service from starting. |
 | `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Part of the rendition token that selects a stored bundle. It must equal the value those bundles were stored under. |
-
-The secrets of [the trust boundary](#trust-boundary) are empty by default.
 
 ### Required deployment variables
 

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -44,6 +44,7 @@ from tests.apis.v2.test_versions_live import (
     _store_definition,
 )
 from tests.data_tools.release.support import release_with
+from tests.service_accounts import granting, service_headers
 
 pytestmark = [
     pytest.mark.live,
@@ -166,7 +167,7 @@ def test_a_cited_version_url_answers_after_its_dataset_moves_to_a_version_2_id(
 
 
 _DRAWING = "/internal/presentation/datasets"
-_REFRESH = {"x-dfo-principal": "refresh-secret"}
+_REFRESH = service_headers("refresh-secret")
 
 
 def _refresh_client(rig) -> TestClient:
@@ -174,9 +175,7 @@ def _refresh_client(rig) -> TestClient:
     as the first-party operations ask."""
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal", secrets=(("refresh-secret", Grant.refresh),)
-        ),
+        principals=granting({"refresh-secret": Grant.refresh}),
     )
     app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=runtime)
     return TestClient(app, follow_redirects=False, headers=_REFRESH)

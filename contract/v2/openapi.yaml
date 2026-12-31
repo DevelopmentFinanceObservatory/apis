@@ -62,8 +62,8 @@ x-limits:
     write: { minute: 600 }
     read-heavy: { minute: 1200 }
     largest_build: { rows: 2000000, source_requests: 800 }
-  spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.
-  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. An answer held in a response cache serves every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
+  spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest. One anonymous or signed-in caller is refused once it has spent about a tenth of its tier's share in a UTC day, so it can pass that by its last answer alone. A guest counts by its address as well as by its subject, an account by its website token, all its API keys and the questions Studio asks for it together, and all conversations that name no end caller as one caller. A higher call limit of the account does not raise its part. The first-party tier has no such cap.
+  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. An answer held in a response cache serves every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5. A caller that has spent its own part gets 429 allowance_exhausted with params.allowance model_spend until 00:00 UTC, or the same spend_in_flight when its other answers in progress fill that part. The X-RateLimit headers of that 429 stay those of the minute. The caller's own part never refuses a first question of the day asked alone. One asked beside others can wait for them.
 x-common-problem-codes:
   description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row, or an API key that could not be checked on a route that reads a credential. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
@@ -228,7 +228,7 @@ x-problem-registry:
     status: 503
     action: retry
     causes: [spend_share_spent, spend_in_flight]
-    description: spend_share_spent means the tier's share is spent until its window ends. spend_in_flight means open reservations fill the share, with Retry-After 5.
+    description: spend_share_spent means the tier's share is spent until its window ends. spend_in_flight means open reservations fill the share, or the caller's own part of it, with Retry-After 5.
   upstream_unavailable: { status: 503, action: retry }
   upstream_version_changed: { status: 503, action: retry }
   deadline_exceeded: { status: 504, action: retry }
@@ -1695,7 +1695,7 @@ paths:
       operationId: getPresentationCatalogue
       tags: [internal]
       summary: The pinned component catalogue
-      description: The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.
+      description: The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.
       x-internal: true
       x-called-by: [ai]
       x-cache-class: no-store
@@ -1726,7 +1726,7 @@ paths:
       operationId: getComponentDrawing
       tags: [internal]
       summary: A component's drawing for Studio
-      description: The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
       x-called-by: [website, ai]
       x-cache-class: no-store
@@ -1778,7 +1778,7 @@ paths:
       operationId: getLegacyCardDrawing
       tags: [internal]
       summary: A mapped v1 card's original drawing
-      description: The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
       x-called-by: [website]
       x-cache-class: no-store
@@ -2454,7 +2454,7 @@ paths:
       operationId: getVersionDrawing
       tags: [internal]
       summary: A version's frame for the chart selector
-      description: The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.
+      description: The frame dimensions and their values. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.
       x-internal: true
       x-called-by: [ai]
       x-cache-class: no-store
@@ -2826,7 +2826,7 @@ paths:
       operationId: getTypedNodes
       tags: [internal]
       summary: Typed public facts of nodes
-      description: The public node facts of each id. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: The public node facts of each id. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
       x-called-by: [ai]
       x-cache-class: no-store
@@ -2865,7 +2865,7 @@ paths:
       operationId: resolveTypedNames
       tags: [internal]
       summary: Typed name resolution
-      description: Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
       x-called-by: [ai]
       x-cache-class: no-store
@@ -2908,7 +2908,7 @@ paths:
       operationId: resolveTypedCodes
       tags: [internal]
       summary: Typed code resolution
-      description: The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
       x-called-by: [ai]
       x-cache-class: no-store
@@ -3090,7 +3090,7 @@ components:
       required: true
       schema: { type: integer, minimum: 0 }
     RateLimitLimit:
-      description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, which for a version request is read-heavy, or on a 429 from a build limit or a daily limit the limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
+      description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, which for a version request is read-heavy, or on a 429 from a build limit or a daily limit other than model_spend the limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
       schema: { type: integer, minimum: 0 }
     RateLimitRemaining:
       description: What remains of the count that X-RateLimit-Limit names, on the same responses. It is the serving instance's advisory count, so another instance can answer with a different one.
@@ -4546,8 +4546,8 @@ components:
               member: { type: string }
         allowance:
           type: string
-          enum: [answer, build, write, read-heavy, file_redirects, component_writes, cite, call]
-          description: On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap.
+          enum: [answer, build, write, read-heavy, file_redirects, component_writes, cite, call, model_spend]
+          description: On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the caller's own part of the daily model spend, which GET /v2 does not state. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap.
         rows_estimated: { type: integer, minimum: 0 }
         cap: { type: integer, minimum: 0 }
         requests_estimated: { type: integer, minimum: 0 }

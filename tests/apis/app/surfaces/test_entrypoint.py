@@ -44,7 +44,9 @@ def _dockerfile_factory() -> str:
 
 
 def _justfile_dev_factory() -> str:
-    return _factory_string((_REPO_ROOT / "justfile").read_text())
+    match = re.search(r'^dev: \(_dev "([^"]+)"\)$', (_REPO_ROOT / "justfile").read_text(), re.M)
+    assert match is not None, "the dev recipe names no app factory"
+    return match.group(1)
 
 
 def _route_paths(app: FastAPI) -> set[str]:

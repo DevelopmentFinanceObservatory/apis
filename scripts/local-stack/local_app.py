@@ -11,6 +11,9 @@ The Datasets surface reads its graph, SDMX endpoint and coverage index from the 
 `upstream.py` builds over `fixtures/readings.json`, and admits every provenance through a fake
 origin catalogue.
 
+It grants each first-party grant to the test account named after it and takes the unsigned
+tokens `tests/service_accounts.py` writes, so it must never listen beyond this machine.
+
 It mounts `/v2` over the Datasets surface's dependency cell
 as `dfo_apis.app.create_app` does, and takes an `InProcessTaskClient`
 (`in_process_tasks.py`), which runs each enqueued file and pass job in this process through the
@@ -51,6 +54,7 @@ from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.service_accounts import serve_local_accounts
 
 
 def build_local_v2(datasets: DatasetsLink) -> FastAPI:
@@ -70,6 +74,7 @@ def create_app() -> FastAPI:
         raise RuntimeError(
             f"{STORAGE_EMULATOR_ENV} is unset; the local stack serves the GCS emulator"
         )
+    serve_local_accounts()
     rate_cache = RateTableCache()
     datasets = datasets_link()
     fixture = load_fixture()

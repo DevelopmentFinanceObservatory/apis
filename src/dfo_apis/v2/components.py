@@ -41,9 +41,7 @@ from starlette.responses import RedirectResponse
 
 from dfo_apis.datasets.admission.principals import (
     Grant,
-    Principal,
     Principals,
-    granted_route_class,
 )
 from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
@@ -876,19 +874,11 @@ def _sample(
 
 
 def component_sample_router(
-    *, presentation: Callable[[], DatasetStore], datasets: Callable[[], DatasetsRuntime]
+    *, presentation: Callable[[], DatasetStore], principals: Callable[[], Principals]
 ) -> APIRouter:
-    """The replay job's private component sample, outside the public contract."""
-
-    def verify(request: Request) -> Principal:
-        principal = datasets().principals.parse(request)
-        if Grant.verify not in principal.grants:
-            raise ProblemError(
-                "forbidden", detail="The component sample requires the verify grant."
-            )
-        return principal
-
-    router = APIRouter(route_class=granted_route_class(verify))
+    """The replay job's private component sample, outside the public contract. It admits a
+    principal of `principals` with the `verify` grant."""
+    router = APIRouter(route_class=first_party_route_class(principals, grant=Grant.verify))
 
     @router.get(SAMPLE_PATH, include_in_schema=False)
     async def get_component_sample(

@@ -272,7 +272,7 @@ def _version_reads(store: LiveDatasetStore, working: DirectoryObjects) -> TestCl
         task_client=FakeTaskClient(),
         request_scope=nullcontext,
         settings=DatasetsBuildSettings(),
-        principals=Principals(header="x-dfo-principal", secrets=()),
+        principals=Principals(),
     )
     app = build_v2_app([RouteGroup.DATASETS], datasets=runtime, allowed_origins=[])
     return TestClient(app, follow_redirects=False)

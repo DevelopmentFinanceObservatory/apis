@@ -54,9 +54,8 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   labels only, so the component schemas are unchanged. The fixtures
   `fixtures/line_chart/intent_relative_window.json` and
   `fixtures/stat_card/intent_relative_change.json` show both uses.
-- `retry_modes` in `manifest.json` gains `refresh_not_permitted` and
-  `render_target_mismatch`, both `do_not_retry`: the refusals the render
-  routes (`presentation.render` in the code registry) add to the Presentation
+- `retry_modes` in `manifest.json` gains `render_target_mismatch`, as
+  `do_not_retry`: the refusal the render routes add to the Presentation
   surface.
 - A composed unit in the `unit` slot of `stat_card`, of each `line_chart`
   and `bar_chart` series and of each `table` row: `$defs.composed_unit`, a

@@ -168,8 +168,20 @@ _gemini-key:
 # With no DATASET_STORE_* setting, the app uses the Postgres of `just local-stack up`
 # (scripts/local_v2_env.sh).
 #
+# A website or assistant on this machine is first-party once `.env` sets
+# DATASETS_SERVICE_TOKEN_AUDIENCE and lists a service account you may impersonate in
+# DATASETS_PRINCIPAL_ACCOUNTS (docs/development.md, "First-party calls to a local app").
+#
 # Hot-reload the Search API on the host (uvicorn --reload)
-dev:
+dev: (_dev "dfo_apis.app:create_v2_app")
+
+# For first-party calls without a Google account to impersonate. Anyone who can reach the port
+# holds every grant, so the app listens on this machine alone and refuses to start on Cloud Run.
+#
+# `just dev`, taking the unsigned tokens of the test service accounts (tests/service_accounts.py)
+dev-test-accounts: (_dev "tests.service_accounts:create_local_app")
+
+_dev APP:
     #!/usr/bin/env bash
     set -euo pipefail
     key=$(just _gemini-key)
@@ -192,7 +204,7 @@ dev:
     echo "Search API (reload) → http://localhost:{{PORT}}/v2"
     echo "  graph: {{SEARCH_GRAPH_BASE}}"
     exec uv run {{SYNC_ARGS}} \
-        uvicorn --factory dfo_apis.app:create_v2_app --reload --host 127.0.0.1 --port {{PORT}} \
+        uvicorn --factory {{APP}} --reload --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
 # ── Quality ──────────────────────────────────────────
@@ -399,16 +411,18 @@ sentence-golden RUN:
 
 # Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
 # Pass --nightly URL [--summary FILE] [--records DIR] to also run the nightly on the app at URL and
-# push its run record to Langfuse; it exits 0, 1 or 3. The nightly also
-# opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A release that does not
-# open exits 3, an unset URI 2.
+# push its run record to Langfuse; it exits 0, 1 or 3, and 2 on a setup error. Add
+# --test-accounts for an app of `just eval-app`, which admits the test service accounts. The
+# nightly also opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A
+# release that does not open exits 3, an unset URI 2.
 #
 # Mirror corpus/*.yaml to the Langfuse datasets. Live; reads credentials from the env file
 eval-sync *ARGS: _check-env
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
         python -m search.eval.sync {{ARGS}}
 
-# Exits 0 with nothing to review, 1 with findings to review, 3 on infrastructure failure.
+# Exits 0 with nothing to review, 1 with findings to review, 2 on a setup error, 3 on
+# infrastructure failure. Add --test-accounts when both apps are of `just eval-app`.
 #
 # Run the paired gate: score every eligible case on two running apps, head against base
 eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
@@ -416,14 +430,15 @@ eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
         --head-url {{HEAD_URL}} --base-url {{BASE_URL}} --base-ref {{BASE_REF}} {{ARGS}}
 
 # Filter with --case <id> (repeatable) or --file <stem>; --samples N sets the samples per case.
+# Add --test-accounts for an app of `just eval-app`.
 #
 # Score eligible cases on one running app and print every failing check per case
 eval-run URL *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_paired.py --single-url {{URL}} {{ARGS}}
 
 # Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment, and the
-# dataset store as `just dev` does. `eval-run` reads complete memberships from it, so set one
-# RECORDS_PRINCIPAL for both.
+# dataset store as `just dev` does. The app takes the unsigned tokens of the test service accounts
+# (tests/service_accounts.py), which `eval-run --test-accounts` asks as.
 #
 # Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:
@@ -440,7 +455,7 @@ eval-app PORT:
     fi
     echo "Search API (eval profile) → http://127.0.0.1:{{PORT}}/v2"
     exec uv run {{SYNC_ARGS}} \
-        uvicorn --factory dfo_apis.app:create_v2_app --host 127.0.0.1 --port {{PORT}} \
+        uvicorn --factory tests.service_accounts:create_local_app --host 127.0.0.1 --port {{PORT}} \
         --log-config log-config.json
 
 # Needs GEMINI_API_KEY, SEARCH_GRAPH_BASE, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI in the

@@ -50,7 +50,7 @@ socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the r
 (`admission.Admission.admit`) as its metered class: `answer` for a question or parts, `read-heavy`
 for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the
 caller's daily `read-heavy` count once its body passes the schema, so a malformed body is not
-counted. It then refuses `skip_cache` from a caller without the Datasets publish principal with `403
+counted. It then refuses `skip_cache` from a caller without the `publish` grant with `403
 forbidden`, and maps the body to the engine's request (`mapped_request`, `400 request_invalid` with
 a pointer for a body the engine's request models refuse). The parts an answer asks are counted in
 the caller's daily `answer` count by the answer's first reservation, in the same statement
@@ -104,6 +104,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
+    metered_class,
     question_text,
     to_resolve_request,
 )
@@ -113,7 +114,7 @@ from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.limits.admission import Admission
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS, SpendLedger
+from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
 from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
@@ -953,6 +954,7 @@ def _problem(problem: ProblemError, headers: Mapping[str, str]) -> Response:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
         headers=merged,
     )
@@ -965,6 +967,7 @@ def _error_frame(problem: ProblemError) -> str:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
     )
     return f"event: error\ndata: {dumps(body)}\n\n"
@@ -1093,8 +1096,7 @@ def answer_router(
         return await serve(request, body, restoring=False)
 
     async def serve(request: Request, body: object, *, restoring: bool) -> Response:
-        reads = not restoring and isinstance(body, Mapping) and "base" in body
-        metered = READ_HEAVY_CLASS if reads else ANSWER_CLASS
+        metered = ANSWER_CLASS if restoring else metered_class(body)
         streamed = _accepts_sse(request)
         # A caller that fails its check, or whose bucket is empty, is refused first, and
         # capacity next, before the token is taken, so a refusal at capacity charges nothing.

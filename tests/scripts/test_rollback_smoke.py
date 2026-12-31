@@ -57,7 +57,8 @@ def rehearsal(monkeypatch, tmp_path):
 
             @app.post(agent._PRIVATE_SHARE, status_code=201)
             async def native_write(request: Request):
-                assert request.headers["x-dfo-principal"] == agent._SHARE_PRINCIPAL
+                proof = agent.share_proof()
+                assert {name: request.headers[name] for name in proof} == proof
                 assert request.headers["x-forwarded-for"] == agent.CLIENT
                 body = CreateAnswerShareBody.model_validate(await request.json())
                 assert body.write_token is not None
@@ -72,7 +73,8 @@ def rehearsal(monkeypatch, tmp_path):
 
             @app.get(agent._PRIVATE_SHARE + "/{share_id}")
             async def native_read(share_id: str, request: Request):
-                assert request.headers["x-dfo-principal"] == agent._SHARE_PRINCIPAL
+                proof = agent.share_proof()
+                assert {name: request.headers[name] for name in proof} == proof
                 document = dict(shares[share_id])
                 _withhold_search_parts(document, withdrawn=lambda _refs: set())
                 return document

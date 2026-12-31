@@ -10,6 +10,7 @@ startup when live clients are built. Tests can inject fakes without constructing
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import timedelta
 from enum import StrEnum
@@ -291,6 +292,10 @@ class Frame1DecodeSettings(BaseSettings):
             ) from exc
 
 
+SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com")
+"""A service account's email address, which Google writes in lower case."""
+
+
 class Grant(StrEnum):
     """The Datasets permissions that a first-party credential can grant."""
 
@@ -305,68 +310,44 @@ class Grant(StrEnum):
     component_accounts = "component_accounts"
 
 
-class PrincipalSource(StrEnum):
-    """Which first-party credential grants access."""
-
-    SECRET = "secret"
-    ACCOUNT = "account"
-
-
 class PrincipalSettings(BaseSettings):
     """First-party grants shared by Graph, Search, Presentation, and Datasets."""
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    # Proxy header naming the authenticated caller. This API enforces pin permission.
-    principal_header: str = Field(default="x-dfo-principal")
-
-    # Roll out an audience in secret mode first to compare authenticated service accounts
-    # with existing grants before switching the decision to account mode.
-    principal_source: PrincipalSource = PrincipalSource.SECRET
+    # The service accounts that hold each grant, by email address as Google's tokens write it.
     principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
         default_factory=dict
     )
+
+    # The audience of the Google ID token a calling service sends in `x-dfo-service-token`, the
+    # apis service's own URL. Empty grants nothing to any caller.
     service_token_audience: str = ""
-
-    # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
-    # irreversible on this surface.
-    first_party_principal: str = Field(default="")
-
-    # Sole pin principal, independent of publish. Empty denies all.
-    pin_first_party_principal: str = Field(default="")
-
-    # Sole principal of the first-party operations under `/internal/presentation`,
-    # `/internal/graph` and `/internal/search`. Read from `LIVE_REFRESH_PRINCIPAL`, the name the website and `ai` mount
-    # the same secret under. Empty denies all. It does not open the scope reader,
-    # `POST /internal/search/stated-scope`, which takes the publish grant.
-    live_refresh_principal: str = Field(default="", validation_alias="live_refresh_principal")
-
-    # Sole principal of verification: the check of a stored calculation and the component
-    # sample. Read from `VERIFY_PRINCIPAL`. Empty denies all. It opens no
-    # other route.
-    verify_principal: str = Field(default="", validation_alias="verify_principal")
-
-    # Only the two record readers accept this credential. It cannot sample shares or run a replay.
-    records_principal: str = Field(default="", validation_alias="records_principal", repr=False)
 
     @field_validator("principal_accounts", mode="before")
     @classmethod
     def _parse_principal_accounts(cls, value: object) -> object:
         if isinstance(value, str):
             try:
-                return json.loads(value)
+                value = json.loads(value)
             except (ValueError, RecursionError):
                 raise ValueError("expected a JSON object mapping grants to accounts") from None
         return value
 
-    @model_validator(mode="after")
-    def _check_account_audience(self) -> Self:
-        if (
-            self.principal_source is PrincipalSource.ACCOUNT
-            and not self.service_token_audience.strip()
-        ):
-            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
-        return self
+    @field_validator("principal_accounts")
+    @classmethod
+    def _check_accounts(cls, value: dict[Grant, frozenset[str]]) -> dict[Grant, frozenset[str]]:
+        """Drop blank entries and refuse one no verified token could match."""
+        accounts = {
+            grant: frozenset(email.strip() for email in emails if email.strip())
+            for grant, emails in value.items()
+        }
+        for email in frozenset().union(*accounts.values()):
+            if not SERVICE_ACCOUNT_EMAIL.fullmatch(email):
+                raise ValueError(
+                    f"{email!r} is not a service account's email address, in lower case"
+                )
+        return accounts
 
 
 class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):

@@ -101,6 +101,16 @@ def _noul_ids(questions: Mapping[str, JevQuestion]) -> list[str]:
     return [qid for qid, question in questions.items() if question["type"] == "noul"]
 
 
+def _provider_failed(failure: Exception, ceiling: float) -> bool:
+    """Whether the API failed a sent call (`spend.is_provider_fault`), or gave no answer in the
+    whole `CEILING_S`. The model writes no output, so no question makes it take that long. A
+    shorter `ceiling` is what the answer had left."""
+    if isinstance(failure, TimeoutError | httpx.TimeoutException):
+        return ceiling >= CEILING_S
+    status = failure.response.status_code if isinstance(failure, httpx.HTTPStatusError) else None
+    return spend.is_provider_fault(failure, status=status, writes_output=False)
+
+
 async def decide(
     state: Mapping[str, str],
     questions: Mapping[str, JevQuestion],
@@ -171,6 +181,8 @@ async def decide(
                 reply = response.json()
         nouls, input_tokens = _answers(reply, _noul_ids(questions))
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+        if scope is not None and hold is not None and sent and _provider_failed(exc, ceiling):
+            scope.provider_failed(hold)
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc
     finally:
         if scope is not None and hold is not None and not sent:

@@ -21,7 +21,7 @@ from dfo_data_tools.assembler.core.errors import (
 )
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
 from tests.apis.presentation.wire.test_share_statuses import REFUSALS
-from tests.apis.v2.test_components_routes import _REFRESH, Store, _client
+from tests.apis.v2.test_components_routes import _FIRST_PARTY, Store, _client
 
 _FRAME_STATUS = {
     "expired": 503,
@@ -42,7 +42,7 @@ def _answer(monkeypatch: pytest.MonkeyPatch, refusal: Exception) -> tuple[int, d
     monkeypatch.setattr(shares, "read_share_history", refuse)
     client = _client(Store(), raise_server_exceptions=False)
     shares.SHARES_DEPS_SLOT.set(client.app, object())
-    client.headers.update({"x-dfo-principal": _REFRESH})
+    client.headers.update(_FIRST_PARTY)
     reply = client.get("/internal/presentation/shares/Ab3dEf7h/history")
     return reply.status_code, reply.json()
 

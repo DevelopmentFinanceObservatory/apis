@@ -1,13 +1,12 @@
 """Every `/v2` caller comes from one resolver (`dfo_apis.v2.callers.resolve`).
 
 Every case in `caller_cases.CASES` runs through each of the three sites, a route, a component
-write and the rate window, in both principal modes, and each outcome is a literal: tier, key,
-address key, whether a token proved it, `may` for `builds`, `components` and `listed`, and the
-credential, or the refusal's status and code. The literals other than the credential are what
-the parent of the resolver change returned for the same headers. Failed credentials also run
-through the routes of each route group this file mounts. Every `/v2` route is declared with
-the site that names its caller, so a new route fails until it is declared, and a static sweep
-fails when a `/v2` module outside the resolver verifies a credential or builds a caller.
+write and the rate window, and each outcome is a literal: tier, key, address key, whether a
+token proved it, `may` for `builds`, `components` and `listed`, and the credential, or the
+refusal's status and code. Failed credentials also run through the routes of each route group
+this file mounts. Every `/v2` route is declared with the site that names its caller, so a new
+route fails until it is declared, and a static sweep fails when a `/v2` module outside the
+resolver verifies a credential or builds a caller.
 
 A case whose id ends in `-falls-back` pins today's outcome for a presented credential that fails
 its check and is served as a weaker caller. A case whose id ends in `-stopgap` pins a credential
@@ -27,9 +26,7 @@ from starlette.requests import Request
 
 import dfo_apis.v2 as v2_package
 from dfo_apis.contract import code_rules
-from dfo_apis.datasets.admission.oidc import OidcRejected
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.v2.answer.route import PATH
 from dfo_apis.v2.callers import (
     Credential,
@@ -47,6 +44,7 @@ from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_route import _app, _services
 from tests.apis.v2.test_components_routes import NOTE, Store, _client
 from tests.apis.v2.token_support import ADDRESS, install_signer
+from tests.service_accounts import AUDIENCE, FakeAccountVerifier, service_headers
 
 _SETTINGS = CallerSettings.model_construct(
     caller_principal=SecretStr("caller-secret"),
@@ -55,28 +53,11 @@ _SETTINGS = CallerSettings.model_construct(
 )
 
 
-class _Verifier:
-    """A Google ID token verifier that accepts `caller_cases.SERVICE_TOKEN` as its service."""
-
-    def verified_email(self, token: str, *, audience: str) -> str:
-        if token != caller_cases.SERVICE_TOKEN or audience != caller_cases.AUDIENCE:
-            raise OidcRejected(reason="not a service token")
-        return caller_cases.SERVICE
-
-
-_PRINCIPALS = {
-    PrincipalSource.SECRET: Principals(
-        header="x-dfo-principal", secrets=(("first-party", Grant.publish),)
-    ),
-    PrincipalSource.ACCOUNT: Principals(
-        header="x-dfo-principal",
-        secrets=(),
-        source=PrincipalSource.ACCOUNT,
-        accounts={Grant.publish: frozenset({caller_cases.SERVICE})},
-        audience=caller_cases.AUDIENCE,
-        verifier=_Verifier(),  # type: ignore[arg-type]  # a double of LiveOidcVerifier's one method
-    ),
-}
+_PRINCIPALS = Principals(
+    accounts={Grant.publish: frozenset({caller_cases.SERVICE})},
+    audience=AUDIENCE,
+    verifier=FakeAccountVerifier(),
+)
 
 
 def _minter(tmp_path, monkeypatch):
@@ -128,8 +109,8 @@ def _outcome(site: Site, request: Request, principals: Principals) -> tuple[obje
     )
 
 
-_EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
-    (PrincipalSource.SECRET, Site.ROUTE): {
+_EXPECTED: dict[Site, dict[str, tuple[object, ...]]] = {
+    Site.ROUTE: {
         "none": (
             Tier.ANONYMOUS,
             "unresolved",
@@ -170,7 +151,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, True, False),
             Credential.GUEST_TOKEN,
         ),
-        "guest-token-with-datasets-secret": (
+        "guest-token-with-service-token": (
             Tier.ANONYMOUS,
             "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -197,7 +178,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, True, True),
             Credential.FIRST_PARTY_TOKEN,
         ),
-        "user-token-with-datasets-secret": (
+        "user-token-with-service-token": (
             Tier.SIGNED_IN,
             "website-user",
             None,
@@ -205,7 +186,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (True, True, False),
             Credential.USER_TOKEN,
         ),
-        "first-party-token-with-datasets-secret": (
+        "first-party-token-with-service-token": (
             Tier.FIRST_PARTY,
             "website",
             None,
@@ -216,23 +197,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
         "api-key": (401, "invalid_api_key"),
         "api-key-header": (400, "request_invalid"),
         "unprefixed-api-key-header": (400, "request_invalid"),
-        "datasets-secret-stopgap": (
-            Tier.FIRST_PARTY,
-            "secret-sha256:4745797f17250f37",
-            None,
-            False,
-            (True, True, False),
-            Credential.DATASETS_GRANT,
-        ),
-        "wrong-datasets-secret-falls-back": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-relayed-account": (
+        "service-token-with-relayed-account": (
             Tier.SIGNED_IN,
             "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             None,
@@ -240,636 +205,13 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (True, True, False),
             Credential.RELAYED_ACCOUNT,
         ),
-        "datasets-secret-with-named-address": (
+        "service-token-with-end-address": (
             Tier.FIRST_PARTY,
-            "secret-sha256:4745797f17250f37",
+            "account:ai@dfo-test.iam.gserviceaccount.com",
             None,
             False,
             (True, True, False),
             Credential.DATASETS_GRANT,
-        ),
-        "datasets-secret-with-end-address": (
-            Tier.FIRST_PARTY,
-            "secret-sha256:4745797f17250f37",
-            None,
-            False,
-            (True, True, False),
-            Credential.DATASETS_GRANT,
-        ),
-        "relayed-account-stopgap": (
-            Tier.SIGNED_IN,
-            "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (True, True, False),
-            Credential.RELAYED_ACCOUNT,
-        ),
-        "relayed-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "relayed-without-caller": (400, "request_invalid"),
-        "relayed-malformed-caller": (400, "request_invalid"),
-        "relayed-conversation": (
-            Tier.ANONYMOUS,
-            "conversation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            None,
-            False,
-            (False, False, False),
-            Credential.CONVERSATION,
-        ),
-        "studio-account-stopgap": (
-            Tier.SIGNED_IN,
-            "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (True, True, False),
-            Credential.STUDIO_ACCOUNT,
-        ),
-        "studio-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.STUDIO_ADDRESS,
-        ),
-        "studio-repeated-end-caller": (400, "request_invalid"),
-        "studio-malformed-end-caller": (400, "request_invalid"),
-        "wrong-caller-principal": (401, "unauthenticated"),
-        "wrong-caller-principal-with-user-token": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "service-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "service-token-with-named-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-service-token-falls-back": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-    },
-    (PrincipalSource.SECRET, Site.COMPONENT_WRITE): {
-        "none": (401, "unauthenticated"),
-        "client-address": (401, "unauthenticated"),
-        "signed-in-token": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "guest-token": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "unresolved",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-relay": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-datasets-secret": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-wrong-caller-principal": (401, "unauthenticated"),
-        "expired-token": (401, "unauthenticated"),
-        "malformed-token": (401, "unauthenticated"),
-        "website-first-party-token": (
-            Tier.FIRST_PARTY,
-            "website",
-            None,
-            True,
-            (False, True, False),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "website-first-party-listed-token": (
-            Tier.FIRST_PARTY,
-            "website-user",
-            None,
-            True,
-            (False, True, True),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "user-token-with-datasets-secret": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "first-party-token-with-datasets-secret": (
-            Tier.FIRST_PARTY,
-            "website",
-            None,
-            True,
-            (False, True, False),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "api-key": (401, "invalid_api_key"),
-        "api-key-header": (400, "request_invalid"),
-        "unprefixed-api-key-header": (400, "request_invalid"),
-        "datasets-secret-stopgap": (400, "request_invalid"),
-        "wrong-datasets-secret-falls-back": (401, "unauthenticated"),
-        "datasets-secret-with-relayed-account": (400, "request_invalid"),
-        "datasets-secret-with-named-address": (
-            Tier.ANONYMOUS,
-            "ip:cccccccccccccccccccccccccccccccc",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "datasets-secret-with-end-address": (
-            Tier.ANONYMOUS,
-            "ip:cccccccccccccccccccccccccccccccc",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "relayed-account-stopgap": (400, "request_invalid"),
-        "relayed-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "relayed-without-caller": (400, "request_invalid"),
-        "relayed-malformed-caller": (400, "request_invalid"),
-        "relayed-conversation": (400, "request_invalid"),
-        "studio-account-stopgap": (400, "request_invalid"),
-        "studio-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "studio-repeated-end-caller": (400, "request_invalid"),
-        "studio-malformed-end-caller": (400, "request_invalid"),
-        "wrong-caller-principal": (401, "unauthenticated"),
-        "wrong-caller-principal-with-user-token": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "service-token": (401, "unauthenticated"),
-        "service-token-with-named-address": (401, "unauthenticated"),
-        "wrong-service-token-falls-back": (401, "unauthenticated"),
-    },
-    (PrincipalSource.SECRET, Site.RATE_WINDOW): {
-        "none": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "client-address": (
-            Tier.ANONYMOUS,
-            "ip:317fe07e1ac9940e8317b616e8b52823",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "signed-in-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "guest-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "guest-token-with-relay": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "guest-token-with-datasets-secret": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "guest-token-with-wrong-caller-principal": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "expired-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "malformed-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "website-first-party-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "website-first-party-listed-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "user-token-with-datasets-secret": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "first-party-token-with-datasets-secret": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "api-key": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "api-key-header": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "unprefixed-api-key-header": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-stopgap": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-datasets-secret-falls-back": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-relayed-account": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-named-address": (
-            Tier.ANONYMOUS,
-            "ip:cccccccccccccccccccccccccccccccc",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "datasets-secret-with-end-address": (
-            Tier.ANONYMOUS,
-            "ip:cccccccccccccccccccccccccccccccc",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "relayed-account-stopgap": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "relayed-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "relayed-without-caller": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "relayed-malformed-caller": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "relayed-conversation": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "studio-account-stopgap": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "studio-address": (
-            Tier.ANONYMOUS,
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (False, False, False),
-            Credential.RELAYED_ADDRESS,
-        ),
-        "studio-repeated-end-caller": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "studio-malformed-end-caller": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-caller-principal": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-caller-principal-with-user-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "service-token": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "service-token-with-named-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-service-token-falls-back": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-    },
-    (PrincipalSource.ACCOUNT, Site.ROUTE): {
-        "none": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "client-address": (
-            Tier.ANONYMOUS,
-            "ip:317fe07e1ac9940e8317b616e8b52823",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "signed-in-token": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "guest-token": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "unresolved",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-relay": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-datasets-secret": (
-            Tier.ANONYMOUS,
-            "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "unresolved",
-            True,
-            (False, True, False),
-            Credential.GUEST_TOKEN,
-        ),
-        "guest-token-with-wrong-caller-principal": (401, "unauthenticated"),
-        "expired-token": (401, "unauthenticated"),
-        "malformed-token": (401, "unauthenticated"),
-        "website-first-party-token": (
-            Tier.FIRST_PARTY,
-            "website",
-            None,
-            True,
-            (False, True, False),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "website-first-party-listed-token": (
-            Tier.FIRST_PARTY,
-            "website-user",
-            None,
-            True,
-            (False, True, True),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "user-token-with-datasets-secret": (
-            Tier.SIGNED_IN,
-            "website-user",
-            None,
-            True,
-            (True, True, False),
-            Credential.USER_TOKEN,
-        ),
-        "first-party-token-with-datasets-secret": (
-            Tier.FIRST_PARTY,
-            "website",
-            None,
-            True,
-            (False, True, False),
-            Credential.FIRST_PARTY_TOKEN,
-        ),
-        "api-key": (401, "invalid_api_key"),
-        "api-key-header": (400, "request_invalid"),
-        "unprefixed-api-key-header": (400, "request_invalid"),
-        "datasets-secret-stopgap": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "wrong-datasets-secret-falls-back": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-relayed-account": (
-            Tier.SIGNED_IN,
-            "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            None,
-            False,
-            (True, True, False),
-            Credential.RELAYED_ACCOUNT,
-        ),
-        "datasets-secret-with-named-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-end-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
         ),
         "relayed-account-stopgap": (
             Tier.SIGNED_IN,
@@ -949,7 +291,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             Credential.ADDRESS,
         ),
     },
-    (PrincipalSource.ACCOUNT, Site.COMPONENT_WRITE): {
+    Site.COMPONENT_WRITE: {
         "none": (401, "unauthenticated"),
         "client-address": (401, "unauthenticated"),
         "signed-in-token": (
@@ -976,10 +318,10 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, True, False),
             Credential.GUEST_TOKEN,
         ),
-        "guest-token-with-datasets-secret": (
+        "guest-token-with-service-token": (
             Tier.ANONYMOUS,
             "guest_aaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "unresolved",
+            "ip:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             True,
             (False, True, False),
             Credential.GUEST_TOKEN,
@@ -1003,7 +345,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, True, True),
             Credential.FIRST_PARTY_TOKEN,
         ),
-        "user-token-with-datasets-secret": (
+        "user-token-with-service-token": (
             Tier.SIGNED_IN,
             "website-user",
             None,
@@ -1011,7 +353,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (True, True, False),
             Credential.USER_TOKEN,
         ),
-        "first-party-token-with-datasets-secret": (
+        "first-party-token-with-service-token": (
             Tier.FIRST_PARTY,
             "website",
             None,
@@ -1022,11 +364,15 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
         "api-key": (401, "invalid_api_key"),
         "api-key-header": (400, "request_invalid"),
         "unprefixed-api-key-header": (400, "request_invalid"),
-        "datasets-secret-stopgap": (401, "unauthenticated"),
-        "wrong-datasets-secret-falls-back": (401, "unauthenticated"),
-        "datasets-secret-with-relayed-account": (400, "request_invalid"),
-        "datasets-secret-with-named-address": (401, "unauthenticated"),
-        "datasets-secret-with-end-address": (401, "unauthenticated"),
+        "service-token-with-relayed-account": (400, "request_invalid"),
+        "service-token-with-end-address": (
+            Tier.ANONYMOUS,
+            "ip:cccccccccccccccccccccccccccccccc",
+            None,
+            False,
+            (False, False, False),
+            Credential.RELAYED_ADDRESS,
+        ),
         "relayed-account-stopgap": (400, "request_invalid"),
         "relayed-address": (
             Tier.ANONYMOUS,
@@ -1070,7 +416,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
         ),
         "wrong-service-token-falls-back": (401, "unauthenticated"),
     },
-    (PrincipalSource.ACCOUNT, Site.RATE_WINDOW): {
+    Site.RATE_WINDOW: {
         "none": (
             Tier.ANONYMOUS,
             "unresolved",
@@ -1111,7 +457,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, False, False),
             Credential.ADDRESS,
         ),
-        "guest-token-with-datasets-secret": (
+        "guest-token-with-service-token": (
             Tier.ANONYMOUS,
             "unresolved",
             None,
@@ -1159,7 +505,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, False, False),
             Credential.ADDRESS,
         ),
-        "user-token-with-datasets-secret": (
+        "user-token-with-service-token": (
             Tier.ANONYMOUS,
             "unresolved",
             None,
@@ -1167,7 +513,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, False, False),
             Credential.ADDRESS,
         ),
-        "first-party-token-with-datasets-secret": (
+        "first-party-token-with-service-token": (
             Tier.ANONYMOUS,
             "unresolved",
             None,
@@ -1199,7 +545,7 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, False, False),
             Credential.ADDRESS,
         ),
-        "datasets-secret-stopgap": (
+        "service-token-with-relayed-account": (
             Tier.ANONYMOUS,
             "unresolved",
             None,
@@ -1207,37 +553,13 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             (False, False, False),
             Credential.ADDRESS,
         ),
-        "wrong-datasets-secret-falls-back": (
+        "service-token-with-end-address": (
             Tier.ANONYMOUS,
-            "unresolved",
+            "ip:cccccccccccccccccccccccccccccccc",
             None,
             False,
             (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-relayed-account": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-named-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
-        ),
-        "datasets-secret-with-end-address": (
-            Tier.ANONYMOUS,
-            "unresolved",
-            None,
-            False,
-            (False, False, False),
-            Credential.ADDRESS,
+            Credential.RELAYED_ADDRESS,
         ),
         "relayed-account-stopgap": (
             Tier.ANONYMOUS,
@@ -1353,22 +675,20 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
         ),
     },
 }
-"""Each case's outcome at each site and principal mode: `(tier, key, address_key, token,
-(may builds, may components, may listed), credential)`, or `(status, code)` for a refusal. In
-secret mode no service token is read. A Datasets grant is first-party at a route and vouches
+"""Each case's outcome at each site: `(tier, key, address_key, token,
+(may builds, may components, may listed), credential)`, or `(status, code)` for a refusal.
+A Datasets grant is first-party at a route and vouches
 only for a visitor address at a component write and the rate window."""
 
 
 @pytest.mark.parametrize("case", list(caller_cases.CASES))
 @pytest.mark.parametrize("site", list(Site))
-@pytest.mark.parametrize("source", list(PrincipalSource))
-def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, source, site, case):
-    assert _EXPECTED[source, site].keys() == caller_cases.CASES.keys()
+def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, site, case):
+    assert _EXPECTED[site].keys() == caller_cases.CASES.keys()
     request = _request(case, _minter(tmp_path, monkeypatch))
-    assert _outcome(site, request, _PRINCIPALS[source]) == _EXPECTED[source, site][case]
+    assert _outcome(site, request, _PRINCIPALS) == _EXPECTED[site][case]
 
 
-@pytest.mark.parametrize("source", list(PrincipalSource))
 @pytest.mark.parametrize(
     ("relay", "refusal"),
     [
@@ -1380,11 +700,11 @@ def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, source
     ],
     ids=["no-caller", "wrong-secret"],
 )
-def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(source, relay, refusal):
-    granted = {"x-dfo-principal": "first-party", "x-dfo-service-token": caller_cases.SERVICE_TOKEN}
-    headers = [(name.encode(), value.encode()) for name, value in {**granted, **relay}.items()]
+def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(relay, refusal):
+    sent = {"x-dfo-service-token": caller_cases.SERVICE_TOKEN, **relay}
+    headers = [(name.encode(), value.encode()) for name, value in sent.items()]
     request = Request({"type": "http", "headers": headers})
-    assert _outcome(Site.ROUTE, request, _PRINCIPALS[source]) == refusal
+    assert _outcome(Site.ROUTE, request, _PRINCIPALS) == refusal
 
 
 @pytest.mark.parametrize("operation", ["restore", "share"])
@@ -1413,7 +733,7 @@ def test_website_grant_admits_the_operation_but_each_visitor_has_a_bucket(monkey
 
     def send(proof, visitor):
         headers = {
-            "x-dfo-principal": proof,
+            **proof,
             "x-dfo-caller-principal": "caller-secret",
             "x-dfo-caller": visitor,
         }
@@ -1421,15 +741,15 @@ def test_website_grant_admits_the_operation_but_each_visitor_has_a_bucket(monkey
             return client.post(path, headers=headers, json={})
         return client.get(path, headers=headers)
 
-    refused = send("wrong", ADDRESS)
+    refused = send({"x-dfo-service-token": "wrong"}, ADDRESS)
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
     assert not charges
     for visitor in [ADDRESS, caller_cases.ACCOUNT_DIGEST]:
-        reply = send(grant, visitor)
+        reply = send(service_headers(grant), visitor)
         expected = (400, "request_invalid") if operation == "restore" else (404, "not_found")
         assert (reply.status_code, reply.json()["code"]) == expected
     assert charges == [ADDRESS, caller_cases.ACCOUNT_DIGEST]
-    invalid = send(grant, "bad")
+    invalid = send(service_headers(grant), "bad")
     assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
     assert charges == [ADDRESS, caller_cases.ACCOUNT_DIGEST]
 
@@ -1438,8 +758,8 @@ def test_one_request_keeps_one_caller_per_site(tmp_path, monkeypatch):
     """A route and a component write name different callers for the same headers, and each
     keeps its own on the request."""
     mint = _minter(tmp_path, monkeypatch)
-    principals = _PRINCIPALS[PrincipalSource.SECRET]
-    request = _request("datasets-secret-with-end-address", mint)
+    principals = _PRINCIPALS
+    request = _request("service-token-with-end-address", mint)
     route = v2_caller(request, principals=principals, caller=_SETTINGS)
     writer = component_caller(request, principals=principals, caller=_SETTINGS)
     assert (route.tier, route.credential) == (Tier.FIRST_PARTY, Credential.DATASETS_GRANT)

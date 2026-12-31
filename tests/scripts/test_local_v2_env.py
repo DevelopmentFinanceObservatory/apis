@@ -30,7 +30,7 @@ def _exported(cwd: Path, **env: str) -> tuple[dict[str, str], str]:
     return dict(line.split("=", 1) for line in run.stdout.split("\0") if line), run.stderr
 
 
-@pytest.mark.parametrize("recipe", ["dev:", "eval-app PORT:"])
+@pytest.mark.parametrize("recipe", ["_dev APP:", "eval-app PORT:"])
 def test_the_recipe_sources_the_settings_before_it_starts_the_app(recipe):
     body = (_ROOT / "justfile").read_text().split(f"\n{recipe}\n", 1)[1]
     body = re.split(r"\n(?=\S)", body, maxsplit=1)[0]

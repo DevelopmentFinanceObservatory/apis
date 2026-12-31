@@ -64,19 +64,12 @@ A deployment that hasn't provisioned every one of these must leave
 `DFO_DATASETS_SURFACE` off, or the service fails to serve any request once
 the surface's lifespan runs.
 
-`LIVE_REFRESH_PRINCIPAL` is optional and has no safe value to default to. It
-is the secret with the `refresh` grant, which opens the `/internal/search`,
-`/internal/graph`, and `/internal/presentation` routes, save the one that needs
-the `publish` grant (`docs/reference.md` lists each route's grant). `infra`
-generates it as the `<namespace>-live-refresh-principal` secret and mounts it on this service, the
-website, and `ai`. Unset or empty, the service starts and those routes refuse
-every caller.
-
-`VERIFY_PRINCIPAL` is optional and has no safe value to default to. It is the
-secret with the `verify` grant, which opens the check of a recorded calculation
-(`POST /internal/datasets/records/{id}/versions/{cv}/verify`) and the component
-sample (`GET /internal/components/sample`). Unset or empty, the service starts
-and both refuse every caller. It opens no other route.
+`DATASETS_SERVICE_TOKEN_AUDIENCE` and `DATASETS_PRINCIPAL_ACCOUNTS` are required
+on Cloud Run, whichever surfaces are on. The first is the audience of the Google ID
+token that a calling service sends in `x-dfo-service-token`, the apis service's URL.
+The second lists the service accounts that hold each grant (`docs/reference.md` lists
+each route's grant). Without an audience and an account with a grant other than
+`records` the apis service refuses to start. The worker needs neither.
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
 safe default. The service names a caller for its limits by them

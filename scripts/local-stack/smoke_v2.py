@@ -48,6 +48,8 @@ from referencing import Registry, Resource
 from stack_support import SmokeFailure, _psql
 from upstream import load_fixture
 
+from tests.service_accounts import service_headers
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = yaml.safe_load((ROOT / "contract/v2/openapi.yaml").read_text())
 REGISTRY = Registry().with_resource(
@@ -306,7 +308,7 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
         body={"kind": "table", "source": {"dataset": spec, "version": version}},
     )
     token = "shw_" + secrets.token_urlsafe(16)
-    principal = {"x-dfo-principal": os.environ["LIVE_REFRESH_PRINCIPAL"]}
+    principal = service_headers("refresh")
     _, share = call(
         client,
         "POST",

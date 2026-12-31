@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from dfo_apis.datasets.admission.principals import Principals
@@ -106,13 +107,26 @@ def test_the_default_ceiling_splits_forty_sixty_with_a_sixth_an_hour(monkeypatch
     assert SpendSettings().anonymous_micros == 1_000_000
 
 
+def test_a_callers_fraction_is_a_tenth_by_default_and_lies_above_zero_up_to_one(monkeypatch):
+    name = "DFO_SPEND_CALLER_FRACTION"
+    monkeypatch.delenv(name, raising=False)
+    default = SpendSettings()
+    assert default.caller_fraction == Decimal("0.1") < default.anonymous_hourly_fraction
+    monkeypatch.setenv(name, "1")
+    assert SpendSettings().caller_fraction == 1
+    for outside in ("0", "-0.1", "1.01"):
+        monkeypatch.setenv(name, outside)
+        with pytest.raises(ValidationError):
+            SpendSettings()
+
+
 def _caller(address: str):
     request = Request(
         {"type": "http", "headers": [(b"x-forwarded-for", address.encode())], "client": None}
     )
     return v2_caller(
         request,
-        principals=Principals(header="x-dfo-principal", secrets=()),
+        principals=Principals(),
         caller=CallerSettings(caller_hmac_key="k", caller_principal="", trusted_proxy_hops=0),
     )
 
