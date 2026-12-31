@@ -876,6 +876,22 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "whole", [21_000_000_000_000_000, 10**20], ids=["past-2**53", "past-int64"]
+)
+def test_a_card_serves_a_very_large_figure_beside_a_fraction(whole) -> None:
+    """GDP in rupiah is of this size, and its other years have a fraction."""
+
+    class Labels:
+        def lookup(self, refs, *, deadline):
+            return {}
+
+    stream, version = source((_ETH, "2020", 0.5), (_ETH, "2021", whole))
+    chart = draw_chart(stream, version=version, kind="line", intent={})
+    rows = served_rows(Labels(), None, stored_rows(chart.rows), version=version, deadline=None)
+    assert [row["value"] for row in rows] == [0.5, float(whole)]
+
+
 @pytest.mark.parametrize("kind", ["line", "bar", "table"])
 def test_each_series_of_a_card_is_in_its_own_unit(kind) -> None:
     """Both cells are `USDollar`, and the card names no one unit for the two."""
