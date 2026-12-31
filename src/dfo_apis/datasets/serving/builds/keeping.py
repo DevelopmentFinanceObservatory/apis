@@ -51,9 +51,9 @@ holder's charge, so the copy stands unpaid.
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
 dataset's `last_used_at` is set (`v2_versions.end_keep`). A withdrawn version's `hold` rows end
-and nothing else changes. A `pin` `hold` row, which the datasets pin
-door places for a principal (`dfo_apis.datasets.doors.stored.pin`), is permanent until takedown
-or the pin migration, as the v1 pin reference it stands for is: no door releases it, so a
+and nothing else changes. A `pin` `hold` row, which stands for a
+principal's v1 pin reference, is permanent until takedown or the pin migration, as that reference
+is: nothing else releases it, so a
 version with one does not get an `expires_at` when its other `hold` rows end.
 
 A kept version's files are read from the pinned bucket under the names `files` records
@@ -83,8 +83,8 @@ the `recover` task finishes or ends. `datasets-maintenance admin migrate-pins` a
 backfill-cited-frames` keep v1 pairs this way (`dfo_apis.maintenance.pin_migration`,
 `dfo_apis.maintenance.cited_frames`).
 
-`DFO_V2_KEEPING` (`v2_serving.keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
+`DFO_V2_KEEPING` (`v2_serving.keeping_enabled`, default off) sends the frame pins of Presentation's
+shares through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
 v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
 releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays

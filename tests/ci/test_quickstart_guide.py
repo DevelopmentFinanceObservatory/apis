@@ -27,7 +27,7 @@ _REGISTRY = Registry().with_resource(
 _BLOCKS = re.findall(r"^```(\w+)[^\n]*\n(.*?)^```$", GUIDE, re.M | re.S)
 BASH = "\n".join(text for kind, text in _BLOCKS if kind == "bash")
 (SCRIPT,) = [text for kind, text in _BLOCKS if kind == "python"]
-(SHOWN,) = [json.loads(text) for kind, text in _BLOCKS if kind == "json"]
+SHOWN, SHOWN_VERSION = [json.loads(text) for kind, text in _BLOCKS if kind == "json"]
 ANSWER = "/v2/search/resolve"
 VERSIONS = "/v2/datasets/{id}/versions"
 
@@ -85,7 +85,8 @@ def test_the_answer_shown_and_the_members_read_are_the_contracts() -> None:
     assert _is_valid(shown, "#/components/schemas/PartDefinite")
     assert SHOWN["status"] == "definite"
     (read,) = re.findall(r"jq '\{([\w, ]+)\}' version\.json", BASH)
-    assert set(read.split(", ")) <= _members("VersionFacts")
+    assert set(read.split(", ")) == set(SHOWN_VERSION)
+    assert set(SHOWN_VERSION) <= _members("VersionFacts")
 
 
 def test_the_script_runs_as_written(

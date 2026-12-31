@@ -33,12 +33,12 @@ class _GraphDefaults(BaseSettings):
     # Bounds the client's wait for one `node_arcs_many` call.
     node_timeout_seconds: int = Field(default=10, ge=1)
 
-    # Deadline of `POST /api/graph/schema/check`: its wait for the schema build and its
+    # Deadline of `POST /internal/graph/schema/check`: its wait for the schema build and its
     # reads of up to `CHECK_MAX_READ_IDS` ids, each id the graph does not have read alone, at
     # most 596 POSTs.
     schema_check_timeout_seconds: int = Field(default=30, ge=1)
 
-    # Most source documents the documentation route keeps in its cache at once.
+    # Most source documents source documentation keeps in its cache at once.
     provenance_doc_cache_size: int = Field(default=512, ge=1)
 
     # Most built node envelopes the node routes keep at once (`dfo_apis.graph.reads.node_cache`).
@@ -64,7 +64,7 @@ GRAPH_SDMX_TIMEOUT_SECONDS: int = _defaults.sdmx_timeout_seconds
 # A DCP read that waits longer than this for a worker logs at WARNING (`log_queue_wait`).
 DCP_QUEUE_WAIT_WARN_SECONDS: float = 1.0
 
-# Worker count of the executor the `POST /api/graph/schema/check` jobs run on, apart from the
+# Worker count of the executor the `POST /internal/graph/schema/check` jobs run on, apart from the
 # `GRAPH_NODE_POOL_SIZE` shared DCP-read workers. A check past it answers retryable 503 with
 # `Retry-After`.
 GRAPH_SCHEMA_CHECK_CONCURRENCY: int = 2

@@ -5,15 +5,17 @@ whose value is a shared secret the calling service sets itself. Nothing in this 
 front of it sets, replaces, or removes the header, so knowing a secret is what admits a caller.
 Each configured secret has one grant:
 
-- `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens `/v2`'s first-party search
-  routes. `ai` sends it.
-- `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` has `pin`, whose pins spend no caller limit. The
-  pin route admits every caller and does not require any grant. The website sends it.
-- `LIVE_REFRESH_PRINCIPAL` has `refresh`, which opens the frame refresh and the Presentation
-  render routes. The website and `ai` both send it.
-- `VERIFY_PRINCIPAL` has `verify`, which opens an analysis request with `verify` set and the
-  Presentation share sample, both refusing a caller lacking it with `verify_not_permitted`.
-  The replay probe sends it.
+- `DATASETS_FIRST_PARTY_PRINCIPAL` has `publish`, which opens the planner's scope reader,
+  `POST /internal/search/stated-scope`, and the first-party answer options of `POST
+  /v2/search/resolve`, such as `skip_cache`. `ai` sends it.
+- `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` has `pin`, whose pins spend no caller limit. No route
+  requires it. The website sends it.
+- `LIVE_REFRESH_PRINCIPAL` has `refresh`, which opens the first-party operations under
+  `/internal/presentation`, `/internal/graph` and `/internal/search`, save the scope reader. The
+  website and `ai` both send it.
+- `VERIFY_PRINCIPAL` has `verify`, which opens the check of a stored calculation, `POST
+  /internal/datasets/records/{id}/versions/{cv}/verify`, and the component sample. The replay
+  probe sends it.
 
 A secret configured under two names has both grants, and an empty secret has none.
 `Principals.parse` reads one request's header into a `Principal`, comparing the value with every

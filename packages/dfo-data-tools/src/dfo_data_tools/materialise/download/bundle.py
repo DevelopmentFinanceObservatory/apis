@@ -274,8 +274,7 @@ class BundleLinks:
     """Absolute URLs a bundle points readers to."""
 
     version: str | None
-    """This exact version: `GET <site>/api/datasets/<id>/<content_version>`, or a card's export
-    route. Written as the package `id`. `None` for a card that no public route serves, whose
+    """This exact version's address on the site, or a card's. Written as the package `id`. `None` for a card that no public route serves, whose
     bundle names no address of its own."""
     latest: str | None = None
     """The latest data for the same definition, `None` for a card export."""
@@ -303,12 +302,12 @@ class BundleContext:
     prepared_at: datetime
     """When the version was first prepared, timezone-aware. Written as `created`."""
     site_url: str
-    """The public website origin, which also serves `/api/*`, without a trailing slash."""
+    """The public website origin, without a trailing slash."""
     links: BundleLinks
     """Absolute URLs for this version."""
     rebuild_request: Mapping[str, object] | None = None
-    """The exact `POST /api/datasets` body that re-mints the dataset, `None` for a card
-    export."""
+    """The dataset's definition and render options as a request that builds it again, `None` for
+    a card export."""
     warnings: tuple[str, ...] = ()
     """What a reader of the figures should know, one sentence or more each, for the README."""
     emit_v2_paths: bool = False

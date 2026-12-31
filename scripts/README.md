@@ -29,7 +29,7 @@ Run by `just corpus-check` / `just corpus-schema`, and by the `corpus-check` pre
 
 ## `eval_paired.py`
 
-Posts each eligible case to a running Search app's `/api/search/resolve`, scores every response with the checks in `search.eval.checks`, and applies the paired gate rule from `search.eval.gate`. Paired mode (`--head-url`, `--base-url`, `--base-ref`) runs head and base apps, reads the base corpus from `git show <base-ref>:corpus/...`, and re-runs at base only the cases whose verdict needs it. Single mode (`--single-url`) scores one app and prints every check that did not pass, per case. Both modes write a JSON report (`--report`), a Markdown summary (`--summary`), and every response (`--responses`) on request.
+Posts each eligible case to a running app's `POST /v2/search/resolve`, scores every response with the checks in `search.eval.checks`, and applies the paired gate rule from `search.eval.gate`. Paired mode (`--head-url`, `--base-url`, `--base-ref`) runs head and base apps, reads the base corpus from `git show <base-ref>:corpus/...`, and re-runs at base only the cases whose verdict needs it. Single mode (`--single-url`) scores one app and prints every check that did not pass, per case. Both modes write a JSON report (`--report`), a Markdown summary (`--summary`), and every response (`--responses`) on request.
 
 ```bash
 uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100 --file crs
@@ -37,7 +37,7 @@ uv run python scripts/eval_paired.py --head-url http://127.0.0.1:8100 \
     --base-url http://127.0.0.1:8101 --base-ref <sha> --report report.json --summary summary.md
 ```
 
-Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. `--api-version 2` scores `/v2/search/resolve` instead. It also needs `RECORDS_PRINCIPAL` to read a dataset's members and, in paired mode, `BASE_GRAPH_RELEASE_URI`, the release the base app's answers are scored under. Exit code 0 means nothing to review, 1 findings to review (a regression, a failing new or changed case, or a structural failure), 2 a setup error, 3 an infrastructure failure. The gate is advisory: on a pull request, exit 1 posts the findings and blocks no merge.
+Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. It also needs `RECORDS_PRINCIPAL` to read a dataset's members and, in paired mode, `BASE_GRAPH_RELEASE_URI`, the release the base app's answers are scored under. Exit code 0 means nothing to review, 1 findings to review (a regression, a failing new or changed case, or a structural failure), 2 a setup error, 3 an infrastructure failure. `--api-version 1` needs an app that serves `/api`. The gate is advisory: on a pull request, exit 1 posts the findings and blocks no merge.
 
 Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m search.eval.sync --nightly`.
 
@@ -125,18 +125,18 @@ By hand, when a new batch of goldens arrives from the intake spreadsheet, ahead 
 
 ## `local-stack/stack.sh`
 
-Runs dfo-apis locally with no Google Cloud: Postgres 18 and fake-gcs-server in Docker, both stores migrated, and the Datasets and Presentation surfaces on `http://127.0.0.1:58083`. `seed` mints four readings from `local-stack/fixtures/readings.json` through the mint door, and `smoke` checks each one's versions, manifest, observations and download links over HTTP.
+Runs dfo-apis locally with no Google Cloud: Postgres 18 and fake-gcs-server in Docker, both stores migrated, and the Datasets and Presentation surfaces on `http://127.0.0.1:58083`. `seed` registers the five definitions of `local-stack/fixtures/readings.json` through `POST /v2/datasets`, and `smoke-v2` checks the `/v2` data path over HTTP.
 
 ```bash
 just local-stack up
 just local-stack seed
-just local-stack smoke
+just local-stack smoke-v2
 just local-stack down
 ```
 
 Needs Docker, `uv` and `curl`. `local-stack/README.md` lists the settings it uses and what it leaves out.
 
-Run by hand. `tests/scripts/test_local_stack_seed.py` mints the same readings over in-memory stores in the default suite.
+Run by hand. `tests/scripts/test_local_stack_v2.py` tests its scripts in the default suite.
 
 ## `local_v2_env.sh`
 
@@ -324,6 +324,16 @@ Reads the last 7 days of `v2_request` lines and returns, by day, the speed, mode
 
 ```bash
 bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/v2_answer_cost.sql
+```
+
+Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.
+
+## `correction_rates.sql`
+
+Counts how often each correction of a question's reading fired in the last 30 days of `/v2/search/resolve`, by who read the question, from the `corrections`, `reader` and `fallback_reason` fields of the `v2_request` lines. A name is that of a step in `src/search/engine/entry/corrections.py`, of another caller of `correction_tally.note_corrected`, or `fallback: ` and why the parser's reading was not used. A correction of a reader's mistake that no real question needs is one to delete, after a look at its unit tests. That does not hold for `list_caps`, which keeps a part within the limits of a request. `tests/apis/search/test_reader_closure.py` has the counts over the recorded readings.
+
+```bash
+bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/correction_rates.sql
 ```
 
 Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.

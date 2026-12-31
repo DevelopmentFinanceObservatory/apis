@@ -44,7 +44,7 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    row is new, locking the dataset rows in `dataset_id` order, the order route 5 and the daily
    delete take them. It writes the v1 revocation of each v1 pair that holds the rows of a version
    in the closure under one of its dataset's ids, mapped or not, and of each grouping or cut of
-   one (`takedown_closure.api_versions`), since `/api` serves those and builds groupings from them. A
+   one (`takedown_closure.api_versions`), since saved cards and shares show those. A
    pair of another dataset with equal rows stays. For each version in the closure it ends every live
    `hold` row while the version has no `kept_at`, so no keep of it finishes, and fails every
    live file job of it with the `410` a build of it fails with (`jobs.fail_live_file_jobs`).

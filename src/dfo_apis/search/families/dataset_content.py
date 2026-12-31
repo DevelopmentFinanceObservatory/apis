@@ -1,7 +1,7 @@
 """The names of what a dataset holds, by which a withdrawal under one id is seen under another.
 
-`/api` issues a content at identity version 1. `/v2` issues it at version 2 in two ways: read
-afresh, in the family of the dataset the engine elected and with party totals left out, and
+A content stored at identity version 1 has an id of that version. `/v2` issues it at version 2 in
+two ways: read afresh, in the family of the dataset the engine elected and with party totals left out, and
 imported from version 1, in the family the cutover taxonomy gives and with party totals kept
 (`dfo_apis.v2.edits.public_base`). Either can also name its source or leave it to its family. No
 table links these ids.
@@ -97,7 +97,7 @@ def content_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> f
         IdentityError: `identity` is no identity the rules read.
         ReleaseNotBound: no graph release is bound.
     """
-    # A request on `/api` refuses to read a version 2 identity (`issued.admits_version_2`).
+    # A block that admits version 1 alone refuses a version 2 identity (`issued.admits_version_2`).
     with admitting(2):
         return frozenset(_names(identity, sources))
 
@@ -387,7 +387,7 @@ def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool)
 
 
 def _version_1(identity: BaseIdentity) -> BaseIdentity:
-    """`identity` as `/api` states it. A version 2 identity with no family has lost the slots
+    """`identity` as version 1 states it. A version 2 identity with no family has lost the slots
     version 1 states unbound, and a name does without them."""
     document = legacy_member_document(_document(identity))
     canonical = identity_core.build_projection(canonical_identity(get_index(), document))

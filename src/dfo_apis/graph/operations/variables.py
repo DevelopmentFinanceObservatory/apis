@@ -1,110 +1,62 @@
-"""Serve `GET /api/graph/variables`, every `StatVar` Search serves, one item per `StatVar`.
+"""Build and page the list of every `StatVar` Search serves, one row per `StatVar`.
 
-The list is the set `GET /api/search/catalogue` counts as `indicators`
+`dfo_apis.v2.graph` reads it for `GET /v2/graph/node?kind=indicator`, for the Parquet file
+`format=parquet` redirects to, and, through `Variables.at_place`, for the indicators
+`GET /v2/graph/node/members?relation=variable` lists at a place.
+
+The list is the set `GET /internal/search/catalogue` counts as `indicators`
 (`dfo_data_tools.indexes.series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
 under the DFO, base Data Commons and UN System origins, and the coverage variables with an
-observation on a facet of an admitted provenance, less the withheld ones. Its unfiltered `total`
-is that count for the catalogue build and graph release the request binds. `complete` speaks for
-that inventory under the builds `built_from` names: the origin catalogue, coverage index and
-code index builds (`dfo_data_tools.indexes.origin_catalogue`, `coverage_index`, `dfo_data_tools.indexes.code_index`), and the id of the
-graph release whose arcs give the labels (`dfo_data_tools.release`). Search can also admit a base Data
-Commons indicator through a live lookup, and the inventory does not list such a variable.
+observation on a facet of an admitted provenance, less the withheld ones. It is complete for the
+builds a request binds: the origin catalogue, coverage index and code index, and the graph release
+whose arcs give the labels. Search can also admit a base Data Commons indicator through a live
+lookup, and the inventory does not list such a variable.
 
-Each item, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
+Each row, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
 (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
-Dataset refs with it (`datasets`), each a ref `dataset=` accepts, and the sources
-`GET /api/graph/sources` lists those refs' entries under (`sources`), each a value `source=`
-accepts. A Dataset ref is a source-index entry `GET /api/graph/sources` lists, unless the entry
-has some member provenances of a declared code index dataset and not all of them
+Dataset refs with it (`datasets`), and the sources the source catalogue
+(`dfo_apis.graph.operations.sources.build_source_catalogue`) lists those refs' entries under
+(`sources`). A Dataset ref is a source catalogue entry, unless the entry has some member
+provenances of a declared code index dataset and not all of them
 (`dfo_data_tools.indexes.series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
-listed under the declared dataset's id, as
-`GET /api/graph/node/{dcid}/members?relation=variables` lists them. The refs `dataset` accepts
+listed under the declared dataset's id, as `dfo_apis.graph.operations.members` lists them. The refs
 are built apart from the rows (`dfo_data_tools.indexes.series_coverage.served_variables.VariableRows.dataset_refs`, and
-the source index's entries), so a Dataset whose variables Search serves none of is still a ref,
-and its list is empty and complete.
+the source catalogue's entries), so a Dataset whose variables Search serves none of is still a ref.
 
 Labels come from memory with no graph read, from the UN tables' names for a UN variable, else
 the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is `null` where its
 owner has no name, and where no in-memory table has the variable, such as a coverage
-variable no arc table names. The second kind adds the permanent gap `labels_not_held` to every
-page, filtered or not. The gap describes the build, as the Parquet table's `gaps` metadata
-does, so a filtered page includes it exactly when the unfiltered list does.
-
-Three filters narrow the list, and combine:
-
-- `origin`: one origin group, `dfo`, `data_commons` or `un`. With the UN origin off,
-  `origin=un` answers no items with `complete: false`, `total: null` and the gap
-  `origin_not_served`, since Search would serve UN variables with it on.
-- `source`: a source dcid `GET /api/graph/sources` lists. Keeps the variables naming it in
-  `sources`, those listed by any of its Datasets.
-- `dataset`: a Dataset ref. Keeps the variables naming it. A base Data Commons Dataset
-  has the variables with data at the catalogue's scan places, which can be fewer than the
-  graph has for that Dataset. A DFO Dataset has the variables
-  `GET /api/graph/node/{dcid}/members?relation=variables` lists for it, and the coverage
-  variables on its facets.
+variable no arc table names. The second kind adds the permanent gap `labels_not_held` to
+`Variables.gaps` and to the Parquet table's `gaps` metadata.
 
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch, on a worker thread, with the source index lists they read (`catalogue_lists`).
-Concurrent requests under one key share one build, and only the build has a thread
-(`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
+switch (`ListingKey`), on a worker thread, with the source index lists they read
+(`catalogue_lists`). Concurrent requests under one key share one build, and only the build has a
+thread (`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
 running build never evicts a finished one, and during a swap the requests still bound to the old
 builds and those bound to the new ones each find theirs. A failed build is dropped with the
 local variables referenced by its traceback. A live surface builds the rows of the stamp it binds at startup
-(`warm_variables`), and a later stamp builds on its first request. The server rebuilds when its
-bound catalogue, coverage or code index changes. The origin catalogue's background refresh, run
-on a request, checks for a new build at most once every 300 s
+(`warm_variables`), and a later stamp builds on its first request. The origin catalogue's
+background refresh, run on a request, checks for a new build at most once every 300 s
 (`ORIGIN_CATALOGUE_RECHECK_SECONDS`).
 
-The build also groups the rows by origin group, dataset and source. A filtered list starts
-from the smallest group a filter names, and the `SELECTIONS_KEPT` lists specified most
-recently are kept with their gaps. Each page is selected, assembled as plain JSON, hashed and
-gzip-encoded on a worker thread, so the event loop only sends it. A page lists its items in dcid
-order. `listing` names the listing each page read. It is the table digest of its build
-(`Variables.digest`), the sha256 hex the table route's `ETag` names, which covers the rows and
-the table's `sources_held`, `datasets_held`, `origins_served` and `built_from`. Two instances
-naming the same builds can differ in their packaged source registries, and so in `sources` and
-the filters they accept, and their listings then differ. The cursor (`dfo_apis.graph.wire.cursor`) is
-bound to the filters and the listing and continues after the last item's dcid, so a cursor
-issued under another listing refuses at `/cursor`. The door reads a cursor before the filters,
-so a walk whose filter names a ref the new listing lacks refuses at `/cursor` too. A client
-restarts the walk when `/cursor` refuses or `listing` changes. During a rollout, or until every
-instance has refreshed after a build change (up to about six minutes), instances can serve
-different listings, so a walk can meet a refused cursor more than once, and a client waits and
-restarts. `built_from` names the
-builds each page read and `origins_served` the origin groups its build served, the UN switch
-being part of the build key. `complete` is true when the page ends a whole list, and `total` is
-the list's length, `null` where the list is partial.
+`variable_page` pages rows in dcid order. `Variables.digest` names the listing: the sha256 hex of
+the table's Parquet bytes, which covers the rows and the table's `sources_held`, `datasets_held`,
+`origins_served` and `built_from`. Two instances naming the same builds can differ in their packaged
+source registries, and so in `sources`, and their digests then differ. The routes bind each cursor
+(`dfo_apis.graph.wire.cursor`) to the digest, so a cursor issued under another listing is refused and
+the client restarts the walk. During a rollout, or until every instance has refreshed after a build
+change (up to about six minutes), instances can serve different listings, so a walk can meet a
+refused cursor more than once.
 
-The door refuses 400 `request_invalid` at `/origin` for an origin outside the three groups, at
-`/limit` for a limit that is no whole number in range (it accepts what a
-declared `int` query parameter accepts, `page_limit`), at `/cursor` for a cursor that does not
-decode or was issued under other filters or another listing, and at `/dataset` for a member
-provenance of a Dataset or a source-index entry that is no Dataset ref, naming the Dataset
-that lists its variables. It refuses 404 `node_not_held` at `/source` or `/dataset` for a
-source or ref the catalogue does not list. A deployment whose catalogue is
-not a loaded `CatalogueSnapshot` has no tables to list from and refuses 404 `not_found` with
-the cause `origin_not_served`, as the schema door's origin usage routes do.
+The whole list is also one Parquet file with Snappy compression
+(`dfo_apis.graph.nodes.variables_table`), built with the rows and stored in memory beside them.
+Identical rows give identical bytes on every instance of one image, so its digest names the same
+file on each. The file's `origins`, `datasets` and `sources` columns let a client filter it.
 
-Every page answers `public, no-cache` with an `ETag`, so a cache revalidates each page and a
-walk restarted after a build change never meets a cached page of the old listing.
-
-The whole unfiltered list is also one Parquet file with Snappy compression
-(`dfo_apis.graph.nodes.variables_table`), built with the rows and stored in memory beside them,
-gzip-encoded where gzip saves bytes.
-`GET /api/graph/variables/table` answers the file as `application/vnd.apache.parquet` with
-`public, max-age=60`, so a client learns a new build within a minute, and the weak `ETag`
-`W/"<digest>"`, the sha256 hex of the identity Parquet bytes, on the gzip and identity encodings
-alike. An `If-None-Match` naming the digest, with or without `W/`, or `*`, answers 304 with no
-body. The body and the digest naming it leave in one response, so no request can meet an
-instance on another build. Identical rows give identical bytes on every instance of one image,
-so a digest one instance gave revalidates on another bound to the same builds.
-
-Both routes are public paths: any origin may `GET` them, and they expose `ETag` to browser
-scripts, so a page can keep the file by digest and revalidate it.
-
-Clients filter the table themselves, since `origins`, `datasets` and `sources` have what
-`origin`, `dataset` and `source` match on the JSON route. `dfo_apis.graph.nodes.variables_table` lists the
-key-value metadata that includes the unfiltered list's gaps and the refs the filters accept.
+`bind_variables` raises `VariablesNotServed` where the catalogue is not a loaded
+`CatalogueSnapshot`, since it has no tables to list from. The routes answer it 404 `not_found` with
+the cause `origin_not_served`.
 """
 
 from __future__ import annotations
@@ -155,15 +107,15 @@ _BUILDS_KEPT = 2
 
 class VariablesNotServed(Exception):
     """The bound catalogue is not a loaded `CatalogueSnapshot`, so it has no tables to list
-    statistical variables from. The door refuses 404 `not_found`."""
+    statistical variables from. The routes answer it 404 `not_found`."""
 
     def __init__(self) -> None:
         super().__init__("this deployment holds no origin catalogue to list StatVars from")
 
 
 class FilterNotHeld(Exception):
-    """A `source` or `dataset` filter names nothing the catalogue lists. The door refuses 404
-    `node_not_held` at `pointer`."""
+    """A `source` or `dataset` filter names nothing the catalogue lists. It is refused 404
+    `not_found` at `pointer`."""
 
     def __init__(self, pointer: str, dcid: str) -> None:
         super().__init__(f"the origin catalogue lists no {pointer.lstrip('/')} {dcid!r}")

@@ -1,4 +1,4 @@
-"""Serialise `WriteReply` for the components door. Undisclosed array/object changes emit only
+"""Serialise `WriteReply`. Undisclosed array/object changes emit only
 `field`, while scalar changes emit `prior` and `new`, including explicit nulls. Create replies
 add an `affordance` and the component's `write_token`, plus `composition_write_token` when
 it minted a composition. Revise replies include none of these. `serialize_read_reply` gives a
@@ -38,9 +38,9 @@ def serialize_write_reply(reply: WriteReply) -> dict[str, object]:
 def serialize_create_reply(reply: WriteReply) -> dict[str, object]:
     body = serialize_write_reply(reply)
     body["affordance"] = (
-        f"Revise this component with PATCH /api/presentation/components/{reply.component_id}, "
+        f"Revise this component with PATCH /v2/components/{reply.component_id}, "
         "sending only the fields to change and this reply's write_token as x-dfo-write-token, "
-        f"or read it back with GET /api/presentation/components/{reply.component_id}."
+        f"or read it back with GET /v2/components/{reply.component_id}."
     )
     body["write_token"] = reply.write_token
     if reply.composition_write_token is not None:

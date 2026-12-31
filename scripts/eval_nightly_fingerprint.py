@@ -5,15 +5,16 @@ judged nightly saved, and skips a scheduled run when nothing has changed. It pri
 JSON object:
 
 - ``deployed``: the commit the service at ``URL`` runs, from the ``x-dfo-commit`` header
-  on ``GET /api/search/capabilities`` (v1) or ``GET /v2``. The request carries the eval
+  on ``GET /v2``, or on ``GET /api/search/capabilities`` with ``--api-version 1``. The request carries the eval
   reader's Cloud Run ID token (``search.eval.apis_auth``).
 - ``release``: the release id of the graph release pointer at ``GRAPH_RELEASE_URI``, for the
   release format this tree reads.
 - ``catalogue``: the build id of the origin catalogue pointer under ``ORIGIN_CATALOGUE_URI``,
   for the catalogue root this tree reads.
 - ``served_release`` and ``served_catalogue``: distinct graph release and origin catalogue
-  build IDs from ``data_builds`` on ``GET /api/graph/capabilities`` (v1). In v2,
-  ``GET /v2`` reports the served graph release and leaves the served catalogue unknown.
+  build IDs. ``GET /v2`` reports the served graph release and leaves the served catalogue
+  unknown. Version 1 reads both from ``data_builds`` on ``GET /api/graph/capabilities``, which
+  needs a service that serves ``/api``.
   The probe samples ``SERVED_READS`` times. A failed read leaves the others.
 
 A reading it cannot take is ``null``. The v1 skip can carry forward the last judged build

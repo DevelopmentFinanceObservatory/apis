@@ -7,7 +7,7 @@ and of the calculations it reads (`calculation_steps`). A build makes the names 
 files and the facts, and stores them with the version (`stored_facts.BuildFacts.names`), from which
 `variable_labels` gives them to every reader.
 
-The words are those `/api` gives a computed frame (`step_names`). A base
+The words are those a saved card's computed frame has (`step_names`). A base
 dataset has the title its version states (`facts.sentence`), then the label of what it measures,
 then the graph's name of its one variable. A calculation it reads is followed to its own steps.
 
@@ -168,7 +168,7 @@ def step_names(
 ) -> dict[str, Name]:
     """The name of what each of `steps` gives, by its id, its two sides within `LABEL_MAX`
     characters. `families` has the flow family of the datasets read, by id. The computed frames of
-    `/api` (`dfo_apis.presentation.frames.labels`) and the calculations of `/v2` both have their
+    saved cards (`dfo_apis.presentation.frames.labels`) and the calculations of `/v2` both have their
     names from here."""
     return step_output_names(steps, vocabulary, join=joined_within_label_max, families=families)
 

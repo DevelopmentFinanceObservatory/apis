@@ -25,6 +25,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.assemble import build_no_data_part, skills_index_unavailable_warning
 from search.engine.entry import parsed
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import ReaderNote, read_query
@@ -163,6 +164,8 @@ async def handle(
         routing=params.studio_routing,
         route_record=route_record,
     )
+    for name in read.corrections:
+        note_corrected(name)
     if reader_note is not None:
         reader_note.reader, reader_note.fallback_reason = read.by.reader, read.fallback_reason
     if scope is not None:

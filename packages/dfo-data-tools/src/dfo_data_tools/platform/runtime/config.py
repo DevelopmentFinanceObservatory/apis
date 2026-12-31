@@ -97,8 +97,7 @@ def emits_v2_paths() -> bool:
 class PublicSiteSettings(RouteEmissionSettings):
     """The public website both surfaces link to from download bundles.
 
-    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin, which also
-    proxies `/api/*`. Bundles print every link under it. `site_dataset_links`
+    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin. Bundles print every link under it. `site_dataset_links`
     (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
     bundles of a standalone definition with a described identity, once the website serves
     that route. `DFO_EMIT_V2_PATHS` (default true) selects the v2 links. A pinned definition (`kind: "stat_var"`) gets none, because the website

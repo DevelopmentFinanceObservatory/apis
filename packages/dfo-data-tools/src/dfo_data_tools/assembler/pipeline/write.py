@@ -602,8 +602,8 @@ def _require_write_token(
         detail = f"the x-dfo-write-token sent does not grant writing {subject_kind} {subject_id!r}"
     if subject_kind == "component":
         fix = (
-            "create a new component with POST /api/presentation/components; read this one "
-            f"first with GET /api/presentation/components/{subject_id} to reuse its intent"
+            "create a new component with POST /v2/components; read this one "
+            f"first with GET /v2/components/{subject_id} to reuse its intent"
         )
     else:
         fix = (

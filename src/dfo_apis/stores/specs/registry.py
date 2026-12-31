@@ -365,9 +365,8 @@ class LiveSpecRegistry:
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
-        """As `SpecRegistry.register_definition`. Every `/api` door that stores a posted
-        definition calls it, so it refuses an identity version 2 one
-        (`identity.posted_identity`). `store_v2_definition` stores those."""
+        """As `SpecRegistry.register_definition`. It registers identity
+        version 1 definitions and refuses a version 2 one (`identity.posted_identity`). `store_v2_definition` stores those."""
         recomputed = posted_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)

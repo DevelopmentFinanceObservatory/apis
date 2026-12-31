@@ -657,8 +657,8 @@ class BaseIdentity(StrictModel):
         ),
     )
 
-    # Last, so a request on `/api` that sends one is refused after its other faults, as any
-    # member the model does not know.
+    # Last, so a request that admits version 1 alone and sends one is refused after its other
+    # faults, as any member the model does not know.
     family: SkipJsonSchema[IdentityString | None] = Field(default=None, exclude_if=_absent)
     party_totals: SkipJsonSchema[Literal["kept", "left_out"] | None] = Field(
         default=None, exclude_if=_absent

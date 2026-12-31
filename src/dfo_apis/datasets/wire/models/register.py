@@ -1,4 +1,4 @@
-"""Wire models for `POST /api/datasets/register`.
+"""Wire models of a registration, which the capability version hashes.
 
 The request registers one canonical definition. Scope and rendering options belong to mint
 requests. Identity schema validation and hash checks run in `spec_registry`. This module
@@ -16,7 +16,7 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 
 class RegisterRequest(BaseModel):
-    """`POST /api/datasets/register`'s body: one canonical `definition`.
+    """A registration request: one canonical `definition`.
     `unsupported_schema_version` (the top-level `schema_version` field's own
     refusal) and any other shape failure surface through the platform's
     generic `RequestValidationError` handling.
@@ -32,7 +32,7 @@ class RegisterRequest(BaseModel):
 
 
 class DefinitionResponse(ResponseModel):
-    """The register door's response: the verified
+    """A registration's response: the verified
     identity, echoed back whole."""
 
     model_config = ConfigDict(extra="forbid")

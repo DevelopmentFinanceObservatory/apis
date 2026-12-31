@@ -70,10 +70,12 @@ Only report a 303 time for a redirect the client received.
 
 ## Compare v1 and v2
 
-Run both APIs of one deployment that serves `/api` and `/v2` side by side:
+The service in this repository serves `/v2` alone, so `v1` and `both` need a
+deployment of an image that serves `/api` too. Set `DEV_ORIGIN` to its origin and
+run both APIs side by side:
 
 ```sh
-python scripts/step_zero_journeys.py --origin https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app \
+python scripts/step_zero_journeys.py --origin "$DEV_ORIGIN" \
   --api both --repeat 5 --scenario idle --workload "$PRIVATE_INPUT"
 ```
 
@@ -95,8 +97,8 @@ leaves party totals out by default, and a v1 definition keeps them: post
 `{"base": "spec_...", "set": {"party_totals": "kept"}}` to `/v2/datasets` and use
 the id it returns. Match the window, source and unit as well.
 
-Take the v1 id from `/api/search/resolve`, which gives out version 1 definitions on every
-service that has it. The v1 mint answers `409 spec_not_exportable` when it is given a stored v2 id.
+Take the v1 id from the v1 resolve route of that deployment, which gives out version 1
+definitions. The v1 mint answers `409 spec_not_exportable` when it is given a stored v2 id.
 
 The v2 leg is anonymous. Each v2 dataset must have at most 300,000 rows and 150
 source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its

@@ -1,6 +1,6 @@
 """A resubmit of an identity that binds measure axes serves the family a Datasets mint of it
 serves (`dfo_data_tools.indexes.code_index.views.members.index_family`): members asserting a slot the identity omits stay
-out (conformance-search C184, conformance-datasets C157), and a measure axis bound to a set
+out, and a measure axis bound to a set
 serves every value of the set.
 
 The fixture index holds Net rows under CRSPurposeCode700 that carry crsCooperationModality,

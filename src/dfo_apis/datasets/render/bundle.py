@@ -556,8 +556,8 @@ def family(
 
 
 def _rebuild_request(spec: Mapping[str, object], options: MintOptions) -> dict[str, object]:
-    """The `POST /api/datasets` body that mints a standalone definition again: its `spec_id`
-    with the canonical definition, and these options."""
+    """The rebuild request a bundle records for a standalone definition: its `spec_id` with the
+    canonical definition, and these options."""
     return {
         "schema_version": 1,
         "input": {"kind": "spec_id", "spec_id": spec.get("spec_id"), "definition": dict(spec)},

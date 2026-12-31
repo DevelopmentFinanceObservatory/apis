@@ -30,10 +30,10 @@ A pull request needs passing CI, tests for new behaviour, and updated docs where
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `chore:`, and so on.
 
-## Add a package or API surface
+## Add a package or route
 
 - A new top-level package under `src/` must be registered in the root `pyproject.toml`, or it does not reach the built image. [docs/development.md](docs/development.md) has the steps.
-- A new API surface mounts under `/api/` and joins the list in `src/dfo_apis/app.py`. [docs/development.md](docs/development.md) describes the rules.
+- A new route goes in `src/dfo_apis/v2/` and in the contract, `contract/v2/openapi.yaml`. [docs/development.md](docs/development.md) has the steps.
 - Eval cases live in `corpus/<source>.yaml`, one file per source, with the measure families they name in `corpus/families/`. `corpus/README.md` describes the case format. Run `just corpus-check` before you commit.
 
 A change under `src/search/` is also scored by an eval gate, which compares the answers of the pull request's build with its base on the cases in `corpus/`. It runs by itself on pull requests into `main`; on a pull request into `dev`, add the `run-eval` label to run it. The gate needs repository secrets, so it does not run on pull requests from forks.

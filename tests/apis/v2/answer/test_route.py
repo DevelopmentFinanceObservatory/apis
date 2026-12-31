@@ -641,6 +641,9 @@ def test_each_answers_request_line_states_its_model_use(caplog):
     assert buffered["model_calls"] == streamed["model_calls"] > 0
     assert buffered["model_cost_micros"] == streamed["model_cost_micros"] > 0
     assert buffered["cache"] == "inactive"
+    assert buffered["corrections"] == streamed["corrections"] == []
+    assert buffered["reader"].startswith("fallback:")
+    assert buffered["fallback_reason"] == "no_url"
     assert buffered["first_part_ms"] is None
     assert 0 <= streamed["first_part_ms"] <= streamed["duration_ms"]
     assert 0 < buffered["first_byte_ms"] <= buffered["duration_ms"]

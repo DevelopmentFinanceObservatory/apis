@@ -60,7 +60,7 @@ frame. A write naming a key another pair uses raises `ReplayKeyHeld`. `supersede
 releases a pair's key, so a frame of the same computation stored under another pair can take
 it. The released recipe is still read by its pair.
 
-An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analysis`, kept in
+An analysis answer (`AnswerRecord`) is the answer body of an analysis run, kept in
 `datasets.analysis_answer` under the run's request key (`dfo_apis.datasets.analysis.runner.answers.request_key`)
 beside the frame pair it names and its facts basis (`dfo_apis.datasets.analysis.runner.computing.facts_basis`).
 `write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
