@@ -31,7 +31,7 @@ single-flight cache the lifespan registers beside the source-document and node-e
 With `warm_before_ready` a live surface loads the release's published schema, usage, UN terms
 and variables during startup and before each release swap. By default a live surface starts
 building the schema document as its lifespan completes and serves while it builds, waiting for
-the build at most `SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's own deadline. A request
+the build at most `SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's deadline. A request
 that arrives during the build joins it. An unfinished build logs, and the first request after it
 joins it or builds again. A failed build logs, and the first request builds again, unless the
 entry kept the build's refusal (`dfo_apis.graph.operations.schema.RefusedSchema`). Beside it, and

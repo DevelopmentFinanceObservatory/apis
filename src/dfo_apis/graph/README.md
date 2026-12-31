@@ -105,7 +105,7 @@ The `/internal/graph` routes admit a principal with the `refresh` grant and answ
 
 `operations.resolve` maps the shared `EntityResolver` (`dfo_data_tools.indexes.entity_resolution`) to graph references. The process has one resolver, which Search shares. It matches with `resolvekit` on one worker thread, over its country-level geo modules and a pack of the served graph release's entity records, then confirms each match in the graph.
 
-A result is `resolved`, `ambiguous`, `not_found`, or `not_held` when the resolver named an entity this graph has no node for. Only an entity the text names resolves, by a listed name, alias or code. A spelling-corrected match ("Lagos" to Laos) is `not_found`, with the corrected name as a near match. A text that resolves to nothing is retried without a leading "the" and trailing punctuation, and then without opening words that ask for each member of a set ("every country in Africa"). The last resort is the graph's own `name` and `alternateName` values. `dfo_data_tools.indexes.entity_resolution.resolver` gives the rules.
+A result is `resolved`, `ambiguous`, `not_found`, or `not_held` when the resolver named an entity this graph has no node for. Only an entity the text names resolves, by a listed name, alias or code. A spelling-corrected match ("Lagos" to Laos) is `not_found`, with the corrected name as a near match. A text that resolves to nothing is retried without a leading "the" and trailing punctuation, and then without opening words that ask for each member of a set ("every country in Africa"). The last resort is the graph's `name` and `alternateName` values. `dfo_data_tools.indexes.entity_resolution.resolver` gives the rules.
 
 ### Groups and regions
 

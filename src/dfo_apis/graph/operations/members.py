@@ -51,7 +51,7 @@ the list is partial. `built_from` names the build of each table the list read.
 Refusals are exceptions, which `dfo_apis.v2.graph` turns into problem responses.
 `ListRequestInvalid` names a pointer: `/cursor` for a cursor that does not decode or belongs to
 another walk, `/relation` for a relation a stored node lacks, and `/as_of` for a date asked of
-an undated membership. An absent dcid raises `NodeNotHeld` in place of the `/relation` refusal; one node read
+an undated membership. An absent dcid raises `NodeNotHeld` in place of the `/relation` refusal. One node read
 (`holds_node`) tells the two apart, and only a refusal makes it. The membership policy suffices
 to recognise a group or region with or without a graph node. A membership policy the surface has
 not published raises `MembershipUnavailable`, and a `facets` read whose node's types were not

@@ -67,7 +67,7 @@ Each caller may write `DATASETS_SHARE_DAILY_ALLOWANCE` shares a UTC day.
 
 The share operations raise the codes of `wire/codes.py`, and `v2/stored_shares.py` answers them as `/v2` problems. A code `/v2` does not have becomes `service_unavailable`, `not_found` or `request_invalid`, with the original code as its `cause`. `frame_reason` in `params` says why a frame is unavailable.
 
-A stored card whose intent no longer binds its frame is refused with the assembler's own code, which the caller cannot correct (`wire/stored_intent.py`).
+A stored card whose intent no longer binds its frame is refused with the assembler's code, which the caller cannot correct (`wire/stored_intent.py`).
 
 ## Configuration
 

@@ -106,7 +106,7 @@ class Manifest(ResponseModel):
     computed when the response is served and no stored body holds it.
     `move_facts` is the one nested shape fixed here, since callers build analysis calls from
     it: the facts over the frame a listed frame-layout file holds, stored with its link. In a stored
-    version's manifest each artifact entry states its own file's `move_facts` in the same shape
+    version's manifest each artifact entry states its file's `move_facts` in the same shape
     (`ArtifactEntry`).
     """
 
@@ -146,7 +146,7 @@ class OptionsEnvelope(ResponseModel):
     manifest onto `content_version`, `coverage`, `output_options`,
     `warnings`, and `trace`. Nested shapes stay open objects here, the same
     as `Manifest`'s. `trace` carries the same `served_from`/`confirmed_at`
-    currency pair a manifest's own `trace` does.
+    currency pair a manifest's `trace` does.
     `confirmed_at` is the instant the stored head was last confirmed.
     """
 
