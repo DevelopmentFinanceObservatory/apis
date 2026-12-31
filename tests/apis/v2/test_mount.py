@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -584,37 +585,73 @@ def _served(app: FastAPI) -> dict[str, dict[str, object]]:
     return response.json()["paths"]
 
 
-_DOCUMENTED_WITHOUT_A_ROUTE = {("/v2/mcp", "post")}
-_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
-"""The documented operations with no route in this package. The test fails when a route is
-built for one or one leaves the document, and when a documented operation loses its route."""
+def _template(path: str) -> str:
+    """`path` with each parameter's name dropped."""
+    return re.sub(r"\{[^}]*\}", "{}", path)
 
 
-def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
-    from dfo_apis.contract import document, openapi_bytes
+def _offered(app: FastAPI) -> set[tuple[str, str]]:
+    """The path template and method of each route `app` includes."""
+    return {
+        (_template(route.path), method.lower())
+        for route in app.state.offered_routes
+        for method in route.methods
+    }
+
+
+def _references(value: object) -> set[str]:
+    """Each component schema that a reference in the JSON text of `value` names."""
+    return set(re.findall(r'"#/components/schemas/([^"/]+)', json.dumps(value)))
+
+
+def test_with_every_group_on_the_served_document_is_the_public_part_of_the_packaged_one(
+    monkeypatch,
+) -> None:
+    from dfo_apis.contract import document
     from dfo_data_tools.platform.web.static_response import strong_etag
 
     app = _every_group(monkeypatch)
     response = TestClient(app).get("/v2/openapi.json")
-    served = {(path, method) for path, item in response.json()["paths"].items() for method in item}
-    listed = {(path, method) for path, item in document()["paths"].items() for method in item}
-    assert listed - served == _DOCUMENTED_WITHOUT_A_ROUTE
-    expected = json.loads(openapi_bytes())
-    for path, method in _DOCUMENTED_WITHOUT_A_ROUTE:
-        del expected["paths"][path][method]
-        if not set(expected["paths"][path]) & _METHODS:
-            del expected["paths"][path]
-    assert response.content == (json.dumps(expected, indent=1, ensure_ascii=False) + "\n").encode()
     assert response.headers["etag"] == strong_etag(response.content)
+    packaged = document()
+    assert _offered(app) >= {
+        (_template(path), method) for path, item in packaged["paths"].items() for method in item
+    }
+    served = response.json()
+    assert served["paths"] == {
+        path: item for path, item in packaged["paths"].items() if not path.startswith("/internal/")
+    }
+    assert {**served["components"], "schemas": {}} == {**packaged["components"], "schemas": {}}
+    schemas = served["components"]["schemas"]
+    assert schemas.items() <= packaged["components"]["schemas"].items()
+    assert served["tags"] == [tag for tag in packaged["tags"] if tag["name"] != "internal"]
+    rest = {"paths", "components", "tags"}
+    assert {k: v for k, v in served.items() if k not in rest} == {
+        k: v for k, v in packaged.items() if k not in rest
+    }
+
+
+def test_the_served_document_names_no_internal_route_and_no_unused_schema(monkeypatch) -> None:
+    response = TestClient(_every_group(monkeypatch)).get("/v2/openapi.json")
+    assert b"/internal/" not in response.content
+    served = response.json()
+    schemas = served["components"].pop("schemas")
+    reached: set[str] = set()
+    pending = _references(served)
+    while pending:
+        reached |= pending
+        pending = _references([schemas[name] for name in pending]) - reached
+    assert reached == schemas.keys()
 
 
 def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
-    every = _served(_every_group(monkeypatch))
-    paths = _served(_every_group(monkeypatch, off=(RouteGroup.GRAPH,)))
-    graph = {
-        "/v2/graph/node",
-        "/v2/graph/node/detail",
-        "/v2/graph/node/members",
+    app, without = _every_group(monkeypatch), _every_group(monkeypatch, off=(RouteGroup.GRAPH,))
+    every, paths = _served(app), _served(without)
+    public = {"/v2/graph/node", "/v2/graph/node/detail", "/v2/graph/node/members"}
+    assert public <= every.keys()
+    assert every.keys() - paths.keys() == public
+    assert all(paths[path] == every[path] for path in paths)
+    internal = {
         "/internal/graph/nodes",
         "/internal/graph/names",
         "/internal/graph/codes",
@@ -633,9 +670,8 @@ def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
             )
         },
     }
-    assert graph <= every.keys()
-    assert every.keys() - paths.keys() == graph
-    assert all(paths[path] == every[path] for path in paths)
+    left_out = {path for path, _ in _offered(app) - _offered(without)}
+    assert left_out == public | internal
 
 
 def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_items(

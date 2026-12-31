@@ -1,4 +1,4 @@
-"""The v2 contract text and its maintainer notes state present facts: no working labels,
+"""The v2 contract text states present facts: no working labels,
 decision references, internal documents or provisional markers."""
 
 import importlib.util
@@ -7,9 +7,10 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 _V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
-_CHECKED = ("openapi.yaml", "policy.md", "openapi.notes.yaml")
+_CHECKED = ("openapi.yaml", "policy.md")
 _spec = importlib.util.spec_from_file_location("policy", _V2 / "policy.py")
 policy: ModuleType = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(policy)
@@ -49,3 +50,23 @@ def test_the_policy_check_refuses_a_route_number(
     monkeypatch.setattr(policy, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="/paths/~1v2/get/description"):
         policy.render()
+
+
+# The public repositories that call an operation, this repository's evaluation, and the analytics jobs.
+_CALLERS = {"website", "ai", "evaluation", "analytics jobs"}
+
+
+def test_every_internal_operation_alone_names_its_callers() -> None:
+    document = yaml.safe_load((_V2 / "openapi.yaml").read_text(encoding="utf-8"))
+    faults = []
+    for path, item in document["paths"].items():
+        for method, operation in item.items():
+            callers = operation.get("x-called-by")
+            if path.startswith("/internal/"):
+                named = isinstance(callers, list) and callers and set(callers) <= _CALLERS
+                right = named and operation.get("x-internal") is True
+            else:
+                right = callers is None and "x-internal" not in operation
+            if not right:
+                faults.append(f"{method.upper()} {path}: x-called-by {callers}")
+    assert not faults, faults

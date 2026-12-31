@@ -174,6 +174,8 @@ Once an apis image without the v1 routes serves, restore an image that has them 
 
 The worker and maintenance commands work without the v1 routes. Verify callers and the rollback window before retiring either of them.
 
+`GET /v2/openapi.json` lists public operations alone. An `ai` release whose harness has `probe_readers` (`services/harness/src/harness/wiring.py`) looks for ten `/internal/` operations in that document and refuses to start when one is absent. While an apis image that serves the public document is live, do not roll the assistant back to such a release. Before this image first serves, the assistant must run a release without `probe_readers`.
+
 ### Roll back
 
 Dispatch the environment's caller (**Deploy dev**, **Deploy v2** or **Deploy prod**) from its branch tip with **rollback** selected and `target_sha` the commit to roll back to, an ancestor of the tip:
