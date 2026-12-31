@@ -206,6 +206,43 @@ def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog
     assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
 
 
+def test_the_log_names_the_corrections_of_the_reading_that_is_used(monkeypatch) -> None:
+    """The parser's second reading has a place that the question does not name, so the fallback
+    reads the question, and what the parser's took is not logged."""
+    target = _target()
+    target["parts"][0]["sources"] = [{"name": "Ministry of Magic"}]
+    invented = {"kind": "point", "start": "1963", "end": "1963"}
+    _serve(monkeypatch, _ok(target), _ok(_target(dates=[invented], entities=[{"text": "Peru"}])))
+    used, replaced = ResolveRecord(), ResolveRecord()
+    _resolve(llm=_ElectingLLM(), record=used)
+    _resolve(record=replaced)
+    assert used.reading_fields() == {
+        "reader": _PARSER_READER,
+        "fallback_reason": None,
+        "corrections": ["unlisted_sources"],
+    }
+    assert replaced.reading_fields() == {
+        "reader": _FALLBACK_READER,
+        "fallback_reason": "entity_unsupported",
+        "corrections": [],
+    }
+
+
+def test_the_english_names_sent_to_the_parser_are_no_correction_of_the_fallback(
+    monkeypatch,
+) -> None:
+    _serve(monkeypatch, httpx.Response(503), _ok(_target(entities=[{"text": "Chad"}])))
+    llm = _ReadingLLM(_target(entities=[{"text": "Chad"}]))
+
+    async def read() -> frozenset[str]:
+        deadline = time.monotonic() + 5
+        question = await read_query("fertilité du Tchad", llm=llm, deadline=deadline, routing=False)
+        return question.corrections
+
+    assert asyncio.run(read()) == frozenset()
+    assert asyncio.run(read()) == {"english_names"}
+
+
 def _open_breaker() -> None:
     for _ in range(config.settings().parser_breaker_failures):
         parser_service.BREAKER.leave(False, probe=parser_service.BREAKER.enter())

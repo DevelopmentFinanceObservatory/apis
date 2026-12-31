@@ -95,6 +95,7 @@ from search.engine.assemble import (
     skills_index_unavailable_warning,
 )
 from search.engine.entry import described_dataset, parsed, raw_text
+from search.engine.entry.correction_tally import tallying_corrections
 from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import ReaderNote, expected_reader
@@ -162,8 +163,9 @@ class ResolveRecord:
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), and `sdmx_reads` its SDMX requests
     (`dfo_data_tools.datacommons.sdmx.request_tally`). `process_use` measures the process while
-    the pipeline runs (`process_use.ProcessUse`). All three are None until `measuring` binds
-    them.
+    the pipeline runs (`process_use.ProcessUse`), and `corrections` names the corrections that
+    changed the question's reading (`correction_tally`). All four are None until `measuring`
+    binds them.
     `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
     milliseconds from `started`, the record's creation. `metrics_noted` says the request's
     metrics already have the line's fields (`note_metrics`).
@@ -182,6 +184,7 @@ class ResolveRecord:
     graph_reads: ReadTally | None = None
     sdmx_reads: RequestTally | None = None
     process_use: ProcessUse | None = None
+    corrections: set[str] | None = None
     reader: ReaderNote | None = None
     started: float = field(default_factory=time.monotonic)
     stages: list[tuple[str, int]] = field(default_factory=list)
@@ -191,10 +194,20 @@ class ResolveRecord:
         """Record that `stage` ended now."""
         self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
 
+    def reading_fields(self) -> dict[str, object]:
+        """Who read the question, why the fallback did, and the corrections of the reading, as
+        the `resolve` and `v2_request` lines have them. No field contains a word of the question."""
+        note = self.reader
+        return {
+            "reader": note.reader if note is not None else None,
+            "fallback_reason": note.fallback_reason if note is not None else None,
+            "corrections": sorted(self.corrections) if self.corrections is not None else None,
+        }
+
     @contextmanager
     def measuring(self) -> Generator[None]:
-        """Count on this record the graph and SDMX requests the block sends, and measure the
-        process while it runs.
+        """Count on this record the graph and SDMX requests the block sends, measure the
+        process while it runs, and note the corrections of the question's reading.
 
         The outermost block measures. A pipeline run inside one adds to it, whatever record
         that run has, so a route that runs the pipeline several times for one answer
@@ -209,6 +222,7 @@ class ResolveRecord:
                 tallying_reads() as self.graph_reads,
                 tallying_requests() as self.sdmx_reads,
                 measuring_process_use() as self.process_use,
+                tallying_corrections() as self.corrections,
             ):
                 yield
         finally:
@@ -368,7 +382,10 @@ def _log_resolve(
     `reader` names the reader of a raw_text query (`parser:<model>` or
     `fallback:<model>@<prompt digest>`, `entry.parser_read`), the one its layer-1 key names
     on a layer-1 hit, and `fallback_reason` why the fallback read it (a parser failure kind,
-    `no_url` or `refused`), both null on other input kinds and before the read.
+    `no_url` or `refused`), both null on other input kinds and before the read. `corrections`
+    names each correction that changed the reading the search is answered from
+    (`correction_tally`), so that the log gives how often real questions need
+    each. It is null when the pipeline never started.
 
     `outcome` is the response's `status` for a resolution and its `kind` otherwise.
     `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
@@ -496,10 +513,7 @@ def _log_resolve(
                 "studio_route": (
                     record.studio_route.log_fields() if record.studio_route is not None else None
                 ),
-                "reader": record.reader.reader if record.reader is not None else None,
-                "fallback_reason": (
-                    record.reader.fallback_reason if record.reader is not None else None
-                ),
+                **record.reading_fields(),
                 "error_code": record.error_code,
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
