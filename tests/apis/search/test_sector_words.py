@@ -935,13 +935,60 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid for energy"), _part("aid for tourism")],
             [
                 ("aid for energy", [], [], ("education",)),
-                ("aid for tourism", [], [], ("separately", "education")),
+                ("aid for tourism", [], [], ("education",)),
             ],
         ),
         (
             "Net ODA disbursements to Kenya for energy, education and tourism",
             [_part("ODA for energy"), _part("ODA for tourism")],
             [("ODA for energy", [], [], ()), ("ODA for tourism and education", [], [], ())],
+        ),
+        # A sector wider than the one the question names is the reader's word for it.
+        *(
+            (f"Aid to Kenya for {rest}", [_part(measure)], [(f"aid for {read}", [], [], ())])
+            for rest, measure, read in (
+                (
+                    "basic health care and education",
+                    "aid for health",
+                    "basic health care and education",
+                ),
+                (
+                    "primary and secondary education",
+                    "aid for education",
+                    "primary education and secondary education",
+                ),
+            )
+        ),
+        *(
+            (query, [_part("aid for health")], [("aid for health", [], [], unread)])
+            for query, unread in (
+                (
+                    "Which of health, education and energy gets the most aid to Kenya?",
+                    ("gets", "education", "energy"),
+                ),
+                ("Rank health and education aid to Kenya", ("education",)),
+                ("Aid to Kenya for health and education separately", ("separately", "education")),
+                # Words beside the one sector that cannot narrow it.
+                ("When did aid to Kenya for health peak?", ()),
+                ("Aid to Kenya for health rather than net", ()),
+            )
+        ),
+        *(
+            (
+                query,
+                [_part("aid for health", places=("United States", "Kenya"))],
+                [("aid for health and education", [], [], ())],
+            )
+            for query in (
+                "Aid from USAID to Kenya for health and education",
+                "Excluding debt relief, aid to Kenya for health and education",
+                "Aid to Kenya, not humanitarian aid, for health and education",
+            )
+        ),
+        (
+            "Aid to Kenya through the Ministry of Health and Education",
+            [_part("aid")],
+            [("aid", [], ["Ministry of Health and Education"], ())],
         ),
         # The name of a giver goes on after its entity's text.
         (
