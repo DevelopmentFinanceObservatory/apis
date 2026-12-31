@@ -400,6 +400,7 @@ def test_one_part_reads_the_message_and_takes_every_carried_entry():
     ("message", "part_text", "carried", "entries"),
     [
         ("APD nette au Kenya", "net ODA", [], [_NET]),
+        ("Germany's ODA commitment to Kenya", "ODA commitments", [], ["measure_basis:commitments"]),
         ("AOD bilateral neta a Kenia", "net bilateral ODA", [], [_BILATERAL, _NET]),
         # An axis the message speaks of is the message's, also where it states none.
         ("net or gross ODA to Kenya", "net ODA", [], []),

@@ -112,9 +112,7 @@ _BASIS_WORDS: tuple[tuple[re.Pattern[str], MeasureBasis], ...] = (
     (re.compile(r"\bcommitments\b", re.IGNORECASE), "commitments"),
 )
 # A basis word, also where the text leaves it out ("not net") or it states none.
-_BASIS_MENTION = re.compile(
-    r"\b(?:net|gross|grant[\s-]+equivalents?|commitments?)\b", re.IGNORECASE
-)
+_BASIS_MENTION = re.compile(r"\b(?:net|gross|grant[\s-]+equivalents?|commitments)\b", re.IGNORECASE)
 # Nouns that, after "multilateral", name a kind of provider ("including multilateral
 # development banks", "plus multilateral lenders"), so the phrase states no scope.
 _PROVIDER_HEADS = (

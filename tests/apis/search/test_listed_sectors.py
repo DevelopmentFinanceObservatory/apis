@@ -109,7 +109,27 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for health"],
             ["aid for health and education and energy"],
         ),
-        # What another part asks for is no sector of the aid.
+        (
+            "\n- health\n- education\n- energy",
+            ["aid for health"],
+            ["aid for health and education and energy"],
+        ),
+        (
+            "basic and reproductive health care",
+            ["aid for reproductive health care"],
+            ["aid for basic health care and reproductive health care"],
+        ),
+        (
+            "rural primary and secondary education",
+            ["aid for secondary education"],
+            ["aid for rural primary education and secondary education"],
+        ),
+        # What another part asks for is no sector of the aid, but for one the list has too.
+        (
+            "energy, education and health, and education spending",
+            ["aid for energy", "education spending"],
+            ["aid for energy and education and health", "education spending"],
+        ),
         (
             "health, energy and tourism arrivals",
             ["aid for health", "tourism arrivals"],
@@ -178,6 +198,17 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
             "Aid to Kenya for infrastructure, health and education",
             ["aid for health", "aid for education"],
             {"infrastructure"},
+        ),
+        (
+            "Aid to Kenya for infrastructure, power and education",
+            ["aid for energy and education"],
+            {"infrastructure", "power"},
+        ),
+        # A line that names no sector is no item.
+        (
+            "Aid to Kenya for health and education\nSource: OECD",
+            ["aid for health and education"],
+            set(),
         ),
         # The reader's own word for an item is none it leaves out.
         ("Aid to Kenya for power and transport", ["aid for energy and transport sector"], set()),

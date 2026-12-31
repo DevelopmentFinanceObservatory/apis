@@ -48,7 +48,7 @@ from search.engine.sector_choices import CHOICE_WORDS, name_words
 # What joins the sectors of one list: "health, education as well as for the energy sector".
 _JOIN = re.compile(
     r"(?=\s*[,;/&\n]|\s+(?:and|or|plus|as\s+well)\b)"
-    r"\s*[,;/]?\s*(?:(?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the|both|also)\s+)*",
+    r"\s*[,;/]?\s*(?:(?<=\n)[ \t]*(?:[-*\u2022]|\d+[.)])\s*)?(?:(?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the|both|also)\s+)*",
     re.IGNORECASE,
 )
 
@@ -111,11 +111,14 @@ def with_listed_sectors(words: QuestionWords, parts: Sequence[ParsedPart]) -> li
     held = _Fields(words, read)
     if several and any(map(held.lacks, items)) and _is_clear(words, items, read):
         # "Education" of "education spending", which another part asks for.
-        beside = [part.variable_text for part in read if not asks_for_aid(part)]
+        beside = [
+            run
+            for part in read
+            if not asks_for_aid(part)
+            for run in words.runs(folded_words(part.variable_text))
+        ]
         aided = [
-            item
-            for item in items
-            if not any(writes_words(text, words.text(item.start, item.end)) for text in beside)
+            item for item in items if not any(a <= item.start and item.end <= b for a, b in beside)
         ]
         restored = _restored(words, aided, [read[i] for i in asking])
         for i, part in zip(asking, restored or (), strict=False):
@@ -132,19 +135,24 @@ def sectors_left_out(
         return []
     held = _Fields(words, parts, said)
     cue = _leaving_out(words)
-    # The reader's own word for an item that names no sector: "energy" for "power".
-    written = {fold_word(word) for word in words.folded}
-    reworded = any(asks_for_aid(part) and not _own_words(part) <= written for part in parts)
-    return [
-        held.missing(item)[:PARSED_MAX_OPERATION_PHRASE_CHARS]
+    out = [
+        item
         for items in _lists(words, parts)
         if _is_introduced(words, items, also=("to", "of"))
         for item in items
-        if (item.names or item.chosen or (_is_near_sector(words, item) and not reworded))
+        if (item.names or item.chosen or _is_near_sector(words, item))
         and held.lacks(item)
         and not _narrows(words, item, [other for other in items if not held.lacks(other)])
         and not (cue is not None and _is_left_out(words, items, item, cue=cue))
     ]
+    # The reader's own word can stand for the one item that names no sector: "energy" for "power".
+    written = {fold_word(word) for word in words.folded}
+    unnamed = [item for item in out if not (item.names or item.chosen)]
+    if len(unnamed) == 1 and any(
+        asks_for_aid(part) and not _own_words(part) <= written for part in parts
+    ):
+        out.remove(unnamed[0])
+    return [held.missing(item)[:PARSED_MAX_OPERATION_PHRASE_CHARS] for item in out]
 
 
 def _is_introduced(words: QuestionWords, items: Sequence[_Item], also: Sequence[str] = ()) -> bool:
@@ -235,7 +243,8 @@ def _lists(words: QuestionWords, parts: Sequence[ParsedPart]) -> list[list[_Item
             runs.append((at, at + 1))
     chains: list[list[Run]] = []
     for run in runs:
-        if chains and _joined(words, chains[-1][-1][1], run[0]):
+        named = not starts.isdisjoint(range(*run)) or _is_chosen(words, run)
+        if chains and _joined(words, chains[-1][-1][1], run[0], named=named):
             chains[-1].append(run)
         else:
             chains.append([run])
@@ -258,8 +267,13 @@ def _items(words: QuestionWords, runs: Sequence[Run], names: Sequence[SectorName
             before.append((start, end))
             continue
         sharing: list[Run] = []
-        while (item.names or item.chosen) and before and _shares(words, before[-1], item):
-            sharing.insert(0, before.pop())
+        while (item.names or item.chosen) and before:
+            noun = _noun(words, before[-1], item.start, item.end)
+            if noun is None:
+                break
+            (first, stop), own = before.pop(), noun[0]
+            # "Rank primary and secondary education": "rank" is of no sector.
+            sharing.insert(0, (own if first == 0 else first, stop))
         if sharing:
             item = _item(words, sharing[0][0], end, names)._replace(sharing=tuple(sharing))
         alone = [_item(words, *run, names) for run in before]
@@ -282,19 +296,28 @@ def _is_item(words: QuestionWords, item: _Item, *, last: bool) -> bool:
     )
 
 
-def _shares(words: QuestionWords, run: Run, item: _Item) -> bool:
-    """Whether a sector's name has the words of `run` before the last word of `item`: "secondary" of
-    "secondary and higher education"."""
-    whole = (*words.folded[slice(*run)], words.folded[item.end - 1])
-    return any(holds_run(name, whole) for name in purpose_names(words.index))
+def _noun(words: QuestionWords, run: Run, start: int, end: int) -> Run | None:
+    """The first word of `run` that a sector's name has before the last words of the item from
+    `start` to `end`, and the first of those: "health care" for "basic" of "basic and reproductive
+    health care"."""
+    names = purpose_names(words.index)
+    for noun in range(end - 1, start - (end - start == 1), -1):
+        for first in range(*run):
+            whole = words.folded[first : run[1]] + words.folded[noun:end]
+            if any(holds_run(name, whole) for name in names):
+                return first, noun
+    return None
 
 
 def _asked(words: QuestionWords, item: _Item) -> str:
     """`item` as a measure asks for it, with the noun it shares written out: "primary education and
     secondary education"."""
     own = _own_start(words, item)
-    noun = words.text(item.end - 1, item.end)
-    shared = [f"{words.text(*run)} {noun}" for run in item.sharing]
+    shared = [
+        f"{words.text(*run)} {words.text(noun[1], item.end)}"
+        for run in item.sharing
+        if (noun := _noun(words, run, own, item.end)) is not None
+    ]
     return " and ".join([*shared, words.text(own, item.end)])
 
 
@@ -317,9 +340,16 @@ def _word_before(words: QuestionWords, item: _Item) -> str:
     return next((word for word in before if word != "the" and not word.isdigit()), "")
 
 
-def _joined(words: QuestionWords, end: int, start: int) -> bool:
-    """Whether what stands between the words before `end` and those from `start` joins a list."""
+def _is_chosen(words: QuestionWords, run: Run) -> bool:
+    return bool(name_words(words.text(*run)) & CHOICE_WORDS)
+
+
+def _joined(words: QuestionWords, end: int, start: int, *, named: bool) -> bool:
+    """Whether what stands between the words before `end` and those from `start` joins a list. A
+    line of its own does where it is `named`, for a sector: "Source: OECD" is no item."""
     query, tokens = words.query, words.tokens
+    if _breaks(words, start) and not named:
+        return False
     return _JOIN.fullmatch(query, tokens[end - 1].end, tokens[start].start) is not None
 
 
@@ -519,7 +549,7 @@ def _restored(
             return None
         groups.setdefault(rest.model_dump_json(), []).append(i)
     own = [frozenset().union(*(_own_words(parts[i]) for i in group)) for group in groups.values()]
-    if any(asked != own[0] for asked in own) or (len(groups) > 1 and not own[0]):
+    if not items or any(asked != own[0] for asked in own) or (len(groups) > 1 and not own[0]):
         return None
     read = [*parts]
     for group in groups.values():
