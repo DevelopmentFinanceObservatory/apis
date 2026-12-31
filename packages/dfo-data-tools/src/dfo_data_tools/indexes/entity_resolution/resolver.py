@@ -306,15 +306,11 @@ def resolve_text_survivors(
 
 
 def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
-    """The registry group `candidate` names, or `None` when the registry has no such group. A group
-    whose id is a region's ("Africa (DAC)", `policy_build.build_policy`) has the region's places, so
-    every reader of the id counts the same ones."""
+    """The registry group `candidate` names, or `None` when the registry has no such group."""
     try:
         membership = shared.groups.by_entity_id(candidate.entity_id)
     except UnknownMembership:
         return None
-    if shared.policy.holds_region(membership.ref):
-        membership = shared.policy.get(membership.ref)
     countries = membership.members()
     return _GroupHit(
         ref=membership.ref,

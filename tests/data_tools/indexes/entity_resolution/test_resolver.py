@@ -870,7 +870,11 @@ def test_a_dac_region_answered_by_a_place_has_the_places_of_it(shared_resolver, 
 
     assert isinstance(result, Group), (text, result)
     assert result.dcid == region
-    assert tuple(e.dcid for e in result.members) == shared_resolver.policy.places(region)
+    places = shared_resolver.policy.places(region)
+    assert tuple(e.dcid for e in result.members) == places
+    # A resubmit confirms the posted group against the registry.
+    assert shared_resolver.groups.get(region).places() == places
+    assert result.label == text
 
 
 @pytest.mark.parametrize(

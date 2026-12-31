@@ -46,7 +46,10 @@ from dfo_data_tools.indexes.entity_resolution.pack.entities import ReleaseEntiti
 from dfo_data_tools.indexes.entity_resolution.pack.groups import GroupRegistry, build_group_registry
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.pack.pack import PACKS_KEPT, AliasIndex
-from dfo_data_tools.indexes.entity_resolution.pack.policy_build import build_policy
+from dfo_data_tools.indexes.entity_resolution.pack.policy_build import (
+    build_policy,
+    with_region_places,
+)
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
@@ -102,7 +105,8 @@ def _build_memberships() -> Memberships:
     # Resolvekit's stores are thread-affine, so the builders read on the thread that opened it.
     try:
         groups = build_group_registry(resolver)
-        return Memberships(groups=groups, policy=build_policy(resolver, groups=groups))
+        policy = build_policy(resolver, groups=groups)
+        return Memberships(groups=with_region_places(groups, policy=policy), policy=policy)
     finally:
         resolver.close()
 

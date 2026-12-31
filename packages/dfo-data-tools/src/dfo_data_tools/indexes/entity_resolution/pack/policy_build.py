@@ -10,8 +10,10 @@ the resolver they read. The objects they return are immutable snapshots that any
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.indexes.entity_resolution.pack.groups import GroupRegistry
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     GEO_DOMAIN,
@@ -28,8 +30,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dc
 
 if TYPE_CHECKING:
     from resolvekit import Resolver
-
-    from dfo_data_tools.indexes.entity_resolution.pack.groups import GroupRegistry
 
 
 def build_regions(
@@ -112,3 +112,24 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
                 f"group {group.entity_id!r} maps to region {group.ref!r} but their members differ"
             )
     return MembershipPolicy([*kept, *regions], omitted_regions=omitted)
+
+
+def with_region_places(groups: GroupRegistry, *, policy: MembershipPolicy) -> GroupRegistry:
+    """`groups` with each group a region answers for (`build_policy`) holding the region's members
+    under its own name, so "Africa (DAC)" and `africa`, one id, count the same places."""
+    return GroupRegistry(
+        [
+            replace(
+                group,
+                authority=region.authority,
+                dated=region.dated,
+                rows=region.rows,
+                incomplete=region.incomplete,
+                member_labels={**region.member_labels, **group.member_labels},
+            )
+            if policy.holds_region(group.ref) and (region := policy.get(group.ref))
+            else group
+            for group in groups
+        ],
+        sovereignty=groups.sovereignty,
+    )

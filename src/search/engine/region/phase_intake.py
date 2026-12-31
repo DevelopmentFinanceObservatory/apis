@@ -378,7 +378,8 @@ async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
             members=tuple(member.dcid for member in group.members),
             # The resolver states no type for a member the graph gives none.
             member_type=group.members[0].graph_type or None,
-            member_names={member.dcid: member.name for member in group.members},
+            # A member the registry has no name for is named by its dcid; the graph names it.
+            member_names={m.dcid: m.name for m in group.members if m.name != m.dcid},
             reading=reading(name),
             total=total(group.dcid or (None if node is None else node.dcid)),
             group_id=group.dcid,
