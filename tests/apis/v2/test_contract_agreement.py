@@ -30,11 +30,11 @@ _DATASET = f"spec_{'0' * 32}"
 
 def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
     """The contract lists the classes with a daily limit, and every class the ledger counts by the
-    day is one of them, so a client finds the limit it met."""
+    day is one of them, so a client finds the limit it met. Model spend is listed beside them."""
     limits = [tier for tier in contract()["x-limits"].values() if isinstance(tier, dict)]
     daily = {name for tier in limits for name, limit in tier.items() if "day" in limit}
     allowances = contract()["components"]["schemas"]["ProblemParams"]["properties"]["allowance"]
-    assert set(allowances["enum"]) == daily
+    assert set(allowances["enum"]) == daily | {"model_spend"}
 
     window = ledger.Window(limit=1, used=1, reset_seconds=60)
     counted = {
@@ -47,6 +47,8 @@ def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
         for each in counted
     }
     assert named == daily
+    spent = ledger.CallerSpendExhausted(reset_seconds=60, in_flight=False)
+    assert spent.params == {"allowance": "model_spend"}
 
 
 @pytest.mark.parametrize(

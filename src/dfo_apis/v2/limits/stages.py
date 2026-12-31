@@ -31,7 +31,8 @@ the top-up at warning, so frequent top-ups show an outage of the parser or of Je
 the ceiling refuses stops its call before it is sent. The ledger's refusal is kept on the
 scope (`RequestSpend.refusal`), every later call of the answer raises it before it is sent,
 and the route ends the answer with it: `503
-model_unavailable`, cause `spend_in_flight` or `spend_share_spent`. Every reservation already
+model_unavailable`, cause `spend_in_flight` or `spend_share_spent`, or `429
+allowance_exhausted` for a caller at its own cap. Every reservation already
 written settles at the answer's close, so nothing charged is lost from the ledger.
 
 Each Gemini stage is priced at its stage's output-token cap (`clients.llm_clients.
