@@ -1715,12 +1715,12 @@ def _withdrawal_of(presentation, component):
         )
 
 
-def _withdraw_lines(capsys, component):
+def _withdraw_lines(capsys, component, *, erase_text=False):
     from dfo_apis.maintenance import upkeep
 
     capsys.readouterr()
     status = upkeep.withdraw_component_command(
-        component_id=component, reason="the title is wrong", by="operator"
+        component_id=component, reason="the title is wrong", by="operator", erase_text=erase_text
     )
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     named = {}
@@ -2241,6 +2241,14 @@ def _text_of(presentation, component):
     return json.dumps([row["editing_state"] for row in rows])
 
 
+def _writes_of(presentation, component):
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT request FROM presentation.component_write WHERE component_id = %s", (component,)
+        )
+    return json.dumps([row["request"] for row in rows])
+
+
 @pytest.mark.parametrize("owner", [None, "account"])
 def test_taking_a_share_down_erases_its_text(
     presentation, store, copies, monkeypatch, capsys, owner
@@ -2293,6 +2301,25 @@ def test_taking_a_share_down_erases_its_text(
     assert shares()["goneOneA"] == (None, None)
 
 
+def test_an_operator_erases_the_text_of_a_page_and_of_its_own_charts(
+    presentation, store, copies, monkeypatch, capsys
+):
+    share_id = "liveOneA"
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", owner="account")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page, slot, card = (
+        mapping.mapped_component_id(presentation, old_id)
+        for old_id in (share_id, f"{share_id}:1", map_fixtures._CARD)
+    )
+
+    assert _withdraw_lines(capsys, page, erase_text=True)[0] == 0
+    assert _FIGURE not in _text_of(presentation, slot) + _writes_of(presentation, slot)
+    assert _FIGURE in _text_of(presentation, card)
+
+
 def test_an_operator_erases_the_text_of_a_chart_with_its_withdrawal(
     presentation, store, copies, monkeypatch, capsys, tmp_path
 ):
@@ -2308,6 +2335,8 @@ def test_an_operator_erases_the_text_of_a_chart_with_its_withdrawal(
         mapping.mapped_component_id(presentation, old_id)
         for old_id in (map_fixtures._CARD, f"{share_id}:1")
     )
+    _edit_selection(presentation, slot, _OTHER)
+    assert _FIGURE in _writes_of(presentation, slot)
     erase = "SELECT presentation.erase_withdrawn_text(%s) AS erased"
     with presentation.transaction() as tx:
         assert tx.fetch_one(erase, (card,)) == {"erased": False}
@@ -2320,7 +2349,9 @@ def test_an_operator_erases_the_text_of_a_chart_with_its_withdrawal(
         == 0
     )
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["text_erased"] is True
-    assert _FIGURE not in _text_of(presentation, card) + _text_of(presentation, slot)
+    for component in (card, slot):
+        assert _FIGURE not in _text_of(presentation, component)
+        assert _FIGURE not in _writes_of(presentation, component)
     with presentation.transaction() as tx:
         record = read_revision_under(tx, component_id=map_fixtures._CARD, revision=1)
     assert record is not None
@@ -2684,7 +2715,7 @@ def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(prese
         holder.join(20)
 
 
-@pytest.mark.parametrize("by", ["takedown", "operator"])
+@pytest.mark.parametrize("by", ["takedown", "operator", "erasure"])
 @pytest.mark.parametrize("title", [_FIGURE, "Mine"])
 def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
     presentation, store, copies, tmp_path, monkeypatch, capsys, by, title
@@ -2728,8 +2759,10 @@ def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
         }
     else:
         card = mapping.mapped_component_id(presentation, map_fixtures._CARD)
-        named = _withdraw_lines(capsys, card)[2].get("text", set())
+        named = _withdraw_lines(capsys, card, erase_text=by == "erasure")[2].get("text", set())
     copied = title == _FIGURE
+    if by == "erasure":
+        assert (title in _text_of(presentation, page)) is not copied
     assert titles() == ((None, None) if copied else (title, title))
     assert named == ({share_id} if copied else set())
 

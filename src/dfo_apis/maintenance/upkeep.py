@@ -4276,9 +4276,6 @@ def withdraw_component_command(
                 by=by,
                 tags=tags,
             )
-            if erase_text:
-                with presentation.transaction() as tx:
-                    tx.execute("SELECT presentation.erase_withdrawn_text(%s)", (component_id,))
             try:
                 with presentation.transaction() as tx:
                     row = tx.fetch_one(
@@ -4294,6 +4291,7 @@ def withdraw_component_command(
                     component_id=component_id,
                     changed=changed,
                     purge_tags=tags,
+                    text_erased=False,
                     shares_affected=None,
                     # A driver's message can quote a row, so the line has the error's type alone.
                     shares_unread=type(exc).__name__,
@@ -4312,6 +4310,10 @@ def withdraw_component_command(
                         shown_in=shown_in,
                         share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
                     )
+            # Last, since a share is found by the title it copied from the card.
+            if erase_text:
+                with presentation.transaction() as tx:
+                    tx.execute("SELECT presentation.erase_withdrawn_text(%s)", (component_id,))
             emit(
                 "datasets_component_withdrawn",
                 component_id=component_id,
