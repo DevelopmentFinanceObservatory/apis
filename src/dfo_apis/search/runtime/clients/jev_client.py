@@ -30,7 +30,7 @@ import asyncio
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -105,6 +105,8 @@ _HEALTH_KINDS: frozenset[JevErrorKind] = frozenset(
 # in milliseconds. A timed-out attempt is not retried: the second attempt would spend what
 # is left of the ceiling.
 _RETRY_STATUSES = frozenset({429, *range(500, 600)})
+
+_BROKEN_CONNECTION = (httpx2.NetworkError, httpx2.RemoteProtocolError)
 
 # The SDK's pool limits, which it applies only to a client it builds its transport for.
 _LIMITS = httpx2.Limits(
@@ -224,6 +226,26 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
             await pool.aclose()
 
 
+class _WatchedBody(httpx2.AsyncByteStream):
+    """`body`, calling `broke` when the connection breaks while it is read, which is after the
+    transport has returned the response."""
+
+    def __init__(self, body: httpx2.AsyncByteStream, broke: Callable[[], None]) -> None:
+        self._body = body
+        self._broke = broke
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in self._body:
+                yield chunk
+        except _BROKEN_CONNECTION:
+            self._broke()
+            raise
+
+    async def aclose(self) -> None:
+        await self._body.aclose()
+
+
 class _ModelTransport(httpx2.AsyncBaseTransport):
     """Measure every chunk and SDK retry separately, and count every request a chunk sends on
     its `_Attempt` (`_SENDING`), its SDK retry included, by the shared definition of sent
@@ -254,12 +276,15 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
         try:
             with timed_read("model"):
                 response = await self._transport.handle_async_request(request)
+            number = attempt.requests
             if spend.is_provider_status(response.status_code, writes_output=False):
-                attempt.failed += 1
+                attempt.failed.add(number)
+            assert isinstance(response.stream, httpx2.AsyncByteStream)
+            response.stream = _WatchedBody(response.stream, lambda: attempt.failed.add(number))
             return response
-        except (httpx2.NetworkError, httpx2.RemoteProtocolError):
+        except _BROKEN_CONNECTION:
             if attempt.requests > before:
-                attempt.failed += 1
+                attempt.failed.add(attempt.requests)
             raise
         finally:
             if hold is not None and attempt.scope is not None and attempt.requests == before:
@@ -347,7 +372,7 @@ class _Attempt:
     whether it has its slot and started (`sent`), and how many HTTP requests it sent, the
     SDK's retry included (`requests`, counted on `wire`). Under a metered `scope` the
     reservations its retries took as they were sent are `retries`, for calls of `model`. `failed`
-    counts the requests Jev itself failed once they were sent."""
+    has the number, from 1, of each sent request whose failure by Jev the transport saw."""
 
     queued: bool = False
     sent: bool = False
@@ -355,12 +380,17 @@ class _Attempt:
     scope: spend.SpendScope | None = None
     model: str = ""
     retries: list[spend.SpendHold] = field(default_factory=list)
-    failed: int = 0
+    failed: set[int] = field(default_factory=set)
 
     @property
     def requests(self) -> int:
         """The requests that began to send their headers (`sent.SentRequests`)."""
         return self.wire.count
+
+    def jev_failed(self, number: int) -> bool:
+        """Whether Jev failed the sent request `number`: the transport saw it, or a retry, which
+        follows nothing else, was sent after it."""
+        return number in self.failed or number < self.requests
 
 
 class _RetryRefused(Exception):
@@ -584,11 +614,11 @@ def _note_provider_failures(
         excused = spend.is_provider_status(failure.status, writes_output=False)
     else:
         excused = failure.kind in ("timeout", "queued_timeout", "connection")
-    first = sum(1 for a in attempts if a.requests and (excused or a.failed))
+    first = sum(1 for a in attempts if a.requests and (excused or a.jev_failed(1)))
     scope.provider_failed(hold, calls=first)
     for attempt in attempts:
-        for request, retry in enumerate(attempt.retries, start=2):
-            if excused or attempt.failed >= request:
+        for number, retry in enumerate(attempt.retries, start=2):
+            if excused or attempt.jev_failed(number):
                 scope.provider_failed(retry)
 
 

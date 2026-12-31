@@ -8,7 +8,7 @@ import asyncio
 import contextvars
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
@@ -950,6 +950,61 @@ def test_a_request_jev_failed_stays_off_the_callers_cap_however_its_call_ends(
     assert len(jev.requests) == wanted
     assert scope.open_micros == wanted * _per_request()
     assert scope.failed_micros == excused * _per_request()
+
+
+class _BrokenBody(httpx2.AsyncByteStream):
+    """A body whose connection breaks after its first bytes."""
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'{"model":'
+        raise httpx2.ReadError("connection reset")
+
+
+@pytest.mark.parametrize(
+    ("then", "ending"),
+    [
+        ("answer", None),
+        ("stall", "deadline_cut"),
+        ("refuse the reservation", "refused"),
+        ("break", "connection"),
+    ],
+)
+def test_a_request_whose_body_broke_stays_off_the_callers_cap(
+    jev: _Jev, then: str, ending: str | None
+) -> None:
+    """The first response's body breaks. A retry that breaks too is off the cap as well, and no
+    request is left out twice."""
+    refusal = SpendExhausted(
+        share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
+    )
+
+    class Ledger(_SpendLedger):
+        def reserve(self, caller: V2Caller, max_cost_micros: int, **_: object) -> Reservation:
+            if self.events and then == "refuse the reservation":
+                raise refusal
+            return super().reserve(caller, max_cost_micros)
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        if len(jev.requests) == 1 or then == "break":
+            return httpx2.Response(200, stream=_BrokenBody())
+        return await _stall(request) if then == "stall" else _answers(request)
+
+    jev.serve(handler)
+    scope = RequestSpend(ledger=cast(SpendLedger, Ledger([])), caller=_SIGNED_IN)
+
+    async def run() -> object:
+        with spending(scope):
+            try:
+                await ask(_STATE, _QUESTIONS, settings=jev.settings, ceiling=1.5)
+            except JevError as error:
+                return error.kind
+            except SpendExhausted:
+                return "refused"
+        return None
+
+    assert asyncio.run(run()) == ending
+    assert len(jev.requests) == (1 if ending == "refused" else 2)
+    assert scope.failed_micros == (2 if then == "break" else 1) * _per_request()
 
 
 async def _stall(request: httpx2.Request) -> httpx2.Response:
