@@ -79,7 +79,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import ConfigDict, Field
 
@@ -112,6 +112,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     DEFAULT_PROJECTION,
+    PLACE_PROJECTIONS,
     Membership,
     MembershipKind,
     MembershipPolicy,
@@ -272,7 +273,7 @@ class _Listing[R]:
     built_from: dict[BuiltFromTable, str]
     gaps: tuple[str, ...] = ()
     whole: bool = True
-    # The page's labels come from one graph name read, as no in-process table identifies its items.
+    # The page's items without a label take the graph's, from one name read.
     graph_labels: bool = False
     # A gap comes from a failed read, so the page is not cached.
     transient: bool = False
@@ -467,26 +468,33 @@ def _membership(
     relation: MembersRelation,
     policy: MembershipPolicy,
     *,
-    projection: Projection,
+    projection: Projection | None,
     as_of: date | None,
 ) -> _Listing[str]:
+    """The members under `projection`, or with none the places a figure over the group or region
+    counts (`PLACE_PROJECTIONS`)."""
     membership = policy.get(dcid) if dcid in policy else None
     if membership is None or membership.kind != _MEMBERSHIP_KINDS[relation]:
         raise RelationLacked(dcid, relation)
     if as_of is not None and not membership.dated:
         raise ListRequestInvalid("/as_of", f"{dcid!r} has an undated membership")
-    members = membership.members(projection, as_of)
+    cuts = PLACE_PROJECTIONS if projection is None else (projection,)
     rows: tuple[str, ...] = ()
     gaps: tuple[str, ...] = (_PROJECTION_NOT_RECORDED,)
-    if not isinstance(members, NotRecorded):
-        gap = membership.gap(projection)
-        rows, gaps = members, (gap.code,) if gap is not None else ()
+    if membership.projections.issuperset(cuts):
+        rows = (
+            membership.places(as_of)
+            if projection is None
+            else cast(tuple[str, ...], membership.members(projection, as_of))
+        )
+        gaps = tuple(dict.fromkeys(gap.code for cut in cuts if (gap := membership.gap(cut))))
     return _Listing(
         rows=rows,
         sort_key=_by_dcid,
         item=_labelled_by(membership.member_labels),
         order="dcid",
         built_from={"membership": membership.authority.version},
+        graph_labels=True,
         gaps=gaps,
         whole=not gaps,
     )
@@ -577,7 +585,6 @@ async def _listing(
         case "variables":
             return variables(dcid, get_index())
         case "members" | "countries":
-            assert projection is not None, "a membership relation always names its projection"
             policy = membership_policy(runtime.membership)
             return _membership(dcid, relation, policy, projection=projection, as_of=as_of)
         case "facets":
@@ -620,29 +627,33 @@ def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) ->
 async def _graph_labels(
     deps: GraphDeps, items: list[MemberItem | FacetItem]
 ) -> tuple[list[MemberItem | FacetItem], bool]:
-    """`items` labelled from one batched name read on the DCP executor, under the node
-    deadline, and whether the read failed. A failed or refused read leaves every label null."""
-    if not items:
+    """`items`, those with no label labelled from one batched name read on the DCP executor,
+    under the node deadline, and whether the read failed. A failed or refused read leaves those
+    labels null."""
+    unnamed = [item.ref for item in items if isinstance(item, MemberItem) and item.label is None]
+    if not unnamed:
         return items, False
-    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS
+    # Under the caller's own `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs labels alone.
+    timeout = GRAPH_NODE_TIMEOUT_SECONDS / 2
+    deadline = time.monotonic() + timeout
     try:
         labels = await asyncio.wait_for(
             run_dcp_read(
                 deps.dcp_executor,
                 _names_sync,
                 deps.graph,
-                [item.ref for item in items],
+                unnamed,
                 deadline=deadline,
             ),
-            timeout=GRAPH_NODE_TIMEOUT_SECONDS,
+            timeout=timeout,
         )
     except (GraphReadError, TimeoutError, DcpExecutorSaturated, DcpExecutorShutDown):
         logger.warning("Graph members door's label read failed", exc_info=True)
         return items, True
-    labelled: list[MemberItem | FacetItem] = [
-        MemberItem(ref=item.ref, label=labels.get(item.ref)) for item in items
-    ]
-    return labelled, False
+    return [
+        item.model_copy(update={"label": labels[item.ref]}) if item.ref in labels else item
+        for item in items
+    ], False
 
 
 async def read_members_page(

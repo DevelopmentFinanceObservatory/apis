@@ -2258,6 +2258,9 @@ def _names_role_set(nd: Mapping[str, Any]) -> bool:
     )
 
 
+_PLACE_REASONS = frozenset({"entity_not_resolved", "entity_role_not_admitted"})
+
+
 def _no_data_refusal(
     nd: Mapping[str, Any],
     part_alternatives: list[dict],
@@ -2306,8 +2309,11 @@ def _no_data_refusal(
     gap = _rate_gap(nd)
     if message := gap or nd.get("message"):
         sentences.append(message)
+    places = [a["label"] for a in alternatives] if nd["reason"] in _PLACE_REASONS else []
     if left_out:
         sentences.append(_left_out(left_out))
+    elif places:
+        sentences.append(f"You can ask for {' or '.join(dict.fromkeys(places))} instead.")
     elif not (
         serving
         or gap

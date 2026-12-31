@@ -143,6 +143,7 @@ def graph_client(
     store = _Store()
     graph = _Graph(
         nodes={
+            "country/GLP": {"typeOf": ("Country",), "name": ("Guadeloupe",)},
             "country/KEN": {
                 "typeOf": ("Country",),
                 "name": ("Kenya",),
@@ -521,6 +522,39 @@ def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -
     invalid_date = client.get(f"{_PATH}/members", params={**params, "as_of": "0"})
     assert invalid_date.status_code == 400
     assert invalid_date.json()["parameter"] == "as_of"
+
+
+@pytest.mark.parametrize(
+    ("node", "projection", "listed"),
+    [
+        pytest.param("asia", None, True, id="a-region"),
+        pytest.param("asia", "places", True, id="a-region-by-name"),
+        pytest.param("asia", "countries", False, id="un-members-alone"),
+        pytest.param("DACMiddleEast", None, True, id="a-regional-total"),
+    ],
+)
+def test_graph_includes_lists_every_place_a_figure_counts(
+    graph_client, node, projection, listed
+) -> None:
+    client, _, _ = graph_client
+    params = {"id": node, "relation": "includes", "page_size": 200}
+    page = client.get(
+        f"{_PATH}/members", params=params | ({"projection": projection} if projection else {})
+    )
+    assert page.status_code == 200, page.text
+    body = page.json()
+    assert ("country/PSE" in {item["id"] for item in body["items"]}) is listed
+    assert body["count"] == len(body["items"])
+    if node == "asia" and listed:
+        regions = client.get(_PATH, params={"kind": "place", "page_size": 200}).json()["items"]
+        assert body["count"] == next(item["count"] for item in regions if item["id"] == node)
+
+
+def test_a_member_the_membership_has_no_name_for_takes_the_graphs(graph_client) -> None:
+    client, _, _ = graph_client
+    params = {"id": "Caribbean", "relation": "includes", "projection": "territories"}
+    items = client.get(f"{_PATH}/members", params=params).json()["items"]
+    assert {"id": "country/GLP", "label": "Guadeloupe"} in items
 
 
 def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client) -> None:

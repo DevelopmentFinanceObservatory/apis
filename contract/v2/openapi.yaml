@@ -1156,12 +1156,12 @@ paths:
           schema: { type: string, format: date }
         - name: projection
           in: query
-          description: With relation=includes only. Another relation refuses it with 400 request_invalid, parameter projection.
+          description: With relation=includes only. Another relation refuses it with 400 request_invalid, parameter projection. `places` is the countries, other_states and territories together, the places a figure over the group or region counts. A published total, such as DACMiddleEast, lists the members of the group it is for.
           schema:
             type: string
             enum:
-              [countries, other_states, territories, former_states, institutions]
-            default: countries
+              [places, countries, other_states, territories, former_states, institutions]
+            default: places
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
