@@ -44,7 +44,7 @@ class _CountingLedger(Ledger):
         super().__init__()
         self.settled = 0
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(self, reservation: Reservation, actual_cost_micros: int, **_: object) -> None:
         self.settled += 1
 
 

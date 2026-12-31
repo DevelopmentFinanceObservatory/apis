@@ -493,7 +493,10 @@ async def ask(
     of a first request a retry followed, whose usage no response reports. Every retry settles
     to its response's usage (`_settlement`). A response that reports no usage keeps its
     request's share. A call that ends, by any failure or by cancellation, releases the share
-    of every chunk that sent nothing and keeps the rest, since their cost is unknown.
+    of every chunk that sent nothing and keeps the rest, since their cost is unknown. The share
+    of a request Jev failed, one a retry followed or one of a call that failed under a kind in
+    `_HEALTH_KINDS`, does not count toward the caller's cap (`SpendScope.provider_failed`). Jev
+    writes no output, so no question makes it time out.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -541,6 +544,10 @@ async def ask(
     finally:
         breaker.leave(ok, probe=probe)
         sent = sum(1 for a in attempts if a.requests)
+        if scope is not None and hold is not None and ok is False:
+            for retry in (each for a in attempts for each in a.retries):
+                scope.provider_failed(retry)
+            scope.provider_failed(hold, calls=sent)
         if scope is not None and hold is not None and not settled and sent < len(attempts):
             # Shielded, so the share of every chunk that sent nothing is released even when a
             # cancellation ended the call. A chunk that sent keeps its share.
@@ -570,6 +577,8 @@ async def _settle(
     attempts: list[_Attempt],
 ) -> None:
     """Settle the first requests' reservation `hold` and every retry's (`_settlement`)."""
+    # A retry follows only a request Jev failed (`_RETRY_STATUSES`).
+    scope.provider_failed(hold, calls=sum(1 for a in attempts if a.requests > 1))
     first, retries = _settlement(responses, attempts)
     if first is not None:
         await scope.settle(hold, **first)

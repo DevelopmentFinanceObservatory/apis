@@ -102,7 +102,12 @@ class _Ledger:
         )
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> None:
         self.events.append(("settle", actual_cost_micros))
         self.releases.append(release)
@@ -826,7 +831,12 @@ class _RefusingSettlements(_Ledger):
         self.refusals = refusals
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         super().settle(reservation, actual_cost_micros, release=release)
         self.refusals -= 1
@@ -900,7 +910,12 @@ class _BlockingFirstSettle(_Ledger):
         self.release = threading.Event()
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         if not self.releases:
             self.entered.set()
@@ -965,7 +980,12 @@ class _BlockingThirdSettle(_RefusingSettlements):
         self.release = threading.Event()
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         if len(self.releases) == 2:
             self.entered.set()
@@ -1067,7 +1087,12 @@ class _SettleOutcomes(_Ledger):
         self.outcomes = list(outcomes)
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         super().settle(reservation, actual_cost_micros, release=release)
         return self.outcomes.pop(0) if self.outcomes else Settled.WRITTEN

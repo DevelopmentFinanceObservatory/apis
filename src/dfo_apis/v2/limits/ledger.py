@@ -18,7 +18,9 @@ never takes spent plus reserved up. A cost above it is a broken bound, which the
 logs as an overshoot.
 
 Every reservation is settled at every exit of its answer (`spend.RequestSpend.close`): at
-what its calls cost, or at its whole amount where a call's outcome is unknown. An answer's
+what its calls cost, or at its whole amount where a call's outcome is unknown. A call the provider
+failed (`SpendScope.provider_failed`) settles at its whole amount on the shared rows, which cover a
+provider that bills it all the same, and at nothing on the caller's own rows. An answer's
 settlement the store refuses is retried for `spend.SETTLE_RETRY_S`. A reservation never settled, because its
 process stopped or the store refused every retry, is counted out by its slot. Each row counts reservations in two slots of `RESERVATION_SLOT_S`
 seconds: the row's slot, `reserved_slot`, and the one before it. A reservation moves the row to
@@ -61,7 +63,8 @@ answers have reserved, is below the cap. So a reservation far above an answer's 
 the Gemini route's for six parts, refuses nobody who has spent little, and the row passes the cap
 by at most the last answer admitted, however many ask at once: the next one counts it. The
 answer's own earlier reservations (`held_micros`) do not count against its later ones. A first
-question asked alone is never refused by the cap. The first-party tier has no cap and no such
+question asked alone is never refused by the cap. A caller's own row carries what its calls cost
+and every failure a question can bring about, but no failure of the provider's. The first-party tier has no cap and no such
 row: its callers are our own services acting for nobody they name, each on behalf of many
 people. A service that relays a request names the visitor or the account, which is then the caller
 (`dfo_apis.v2.callers`). A fraction of 1 writes no caller row.
@@ -534,17 +537,18 @@ ON CONFLICT ON CONSTRAINT daily_count_window DO UPDATE
 RETURNING d.caller_key, d.class, d.hour, d.reserved_slot
 """
 
-_SETTLE_ROW = "(%s::text, %s::smallint, %s::bigint)"
+_SETTLE_ROW = "(%s::text, %s::smallint, %s::bigint, %s::bigint)"
 
-# The reservation's spend rows, each with the slot it was made in, locked in `_ADD_SQL`'s
-# order. The amount released leaves that slot, or nothing once the slot is counted out, and the
+# The reservation's spend rows, each with the slot it was made in and the change to its spent
+# total, locked in `_ADD_SQL`'s order. The amount released leaves that slot, or nothing once the slot is counted out, and the
 # change to the spent total joins it: the cost charged, or for a spent reservation what the
 # calls did not cost, taken back. `short` marks a row whose slot held less than the amount
 # released, which a release made once never meets; the floor of zero keeps the row valid.
 _SETTLE_SQL = """
-WITH made (caller_key, hour, slot) AS (VALUES {rows}),
+WITH made (caller_key, hour, slot, spend_change) AS (VALUES {rows}),
 locked AS (
-    SELECT d.caller_key, d.class, d.day, d.hour, made.slot, d.reserved_slot AS was_slot,
+    SELECT d.caller_key, d.class, d.day, d.hour, made.slot, made.spend_change,
+           d.reserved_slot AS was_slot,
            d.reserved_micros AS was_reserved, d.prior_reserved_micros AS was_prior
       FROM datasets.daily_count AS d
       JOIN made ON d.caller_key = made.caller_key AND d.hour IS NOT DISTINCT FROM made.hour
@@ -553,7 +557,7 @@ locked AS (
        FOR UPDATE OF d
 )
 UPDATE datasets.daily_count AS d
-   SET spend_micros = d.spend_micros + %s,
+   SET spend_micros = d.spend_micros + locked.spend_change,
        reserved_micros = CASE WHEN d.reserved_slot = locked.slot
                               THEN greatest(0, d.reserved_micros - %s)
                               ELSE d.reserved_micros END,
@@ -726,11 +730,17 @@ class SpendLedger:
         )
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        failed_micros: int = 0,
+        release: bool = True,
     ) -> Settled:
         """Close the reservation on every row it was added to, once: release the
         whole amount reserved and add `actual_cost_micros` to the spent total, charging at most
-        the amount reserved. A `spent` reservation is in the spent total already, so its
+        the amount reserved. `failed_micros` is the part of that cost kept for calls the provider
+        failed, which the shared rows carry and the caller's own rows do not. A `spent` reservation is in the spent total already, so its
         settlement takes back what the calls did not cost. So no settlement takes spent plus
         reserved past the ceiling the reservation was admitted under. Returns how it ended
         (`Settled`): a store fault before the commit was sent writes nothing, and one while it
@@ -748,11 +758,14 @@ class SpendLedger:
             )
             return Settled.BROKEN
         charged = min(actual_cost_micros, amount)
-        spend_change, released = (charged - amount, 0) if reservation.spent else (charged, amount)
-        if not release:
-            released = 0
-        params: list[object] = [value for row in reservation.slots for value in row]
-        params += [reservation.day, spend_change, released, released, released, released]
+        own = max(0, charged - failed_micros)
+        counted = amount if reservation.spent else 0
+        released = 0 if reservation.spent or not release else amount
+        params: list[object] = []
+        for key, hour, slot in reservation.slots:
+            cost = charged if key in _SHARED_KEYS else own
+            params += [key, hour, slot, cost - counted]
+        params += [reservation.day, released, released, released, released]
         sql = _SETTLE_SQL.format(rows=", ".join([_SETTLE_ROW] * len(reservation.slots)))
         try:
             with self._transaction("settling a reservation", cleanup=True) as tx:

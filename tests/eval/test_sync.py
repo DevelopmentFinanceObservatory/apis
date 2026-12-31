@@ -21,6 +21,7 @@ from pydantic_evals.reporting import EvaluationReport
 import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
 from dfo_apis.search.runtime.errors import GraphReadFailure
+from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
@@ -132,6 +133,7 @@ def _project_id(monkeypatch: pytest.MonkeyPatch) -> None:
 def _records_principal(monkeypatch: pytest.MonkeyPatch) -> None:
     """The credential the nightly reads datasets' members with."""
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
 
 
 def _write(corpus: Path, files: dict[str, str]) -> dict:
@@ -243,10 +245,18 @@ def ctx() -> ScoreContext:
     return score_context(AllExist())
 
 
+_FIRST_PARTY_RATE = tier_limits()["first-party"]["answer"]["minute"]
+
+
+def _answered(body, *, rate_limit: int | None = _FIRST_PARTY_RATE) -> Sample:
+    """An answer the app counted at `rate_limit` a minute."""
+    return Sample(body, 200, False, False, 1, 0.1, rate_limit=rate_limit)
+
+
 async def _ethiopia_run_cases(cases, **_):
     """The app answers Ethiopia to everything."""
     (case,) = cases
-    sample = Sample(ethiopia(current_release().release_id), 200, False, False, 1, 0.1)
+    sample = _answered(ethiopia(current_release().release_id))
     return {case.id: CaseRun(case.id, {}, (sample,), sample, 1, None)}
 
 
@@ -399,7 +409,7 @@ def test_a_known_task_failure_excuses_only_a_failed_run(tmp_path, monkeypatch, r
         (case,) = cases
         if run is not None:
             return {case.id: run}
-        sample = Sample(ethiopia(current_release().release_id), 200, False, False, 1, 0.1)
+        sample = _answered(ethiopia(current_release().release_id))
         return {case.id: CaseRun(case.id, {}, (sample,), sample, 1, None)}
 
     monkeypatch.setattr(m, "run_cases", run_cases)
@@ -590,6 +600,7 @@ def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
     fake = FakeLangfuse()
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
     monkeypatch.setattr(m, "_connect", lambda project_id: fake)
     monkeypatch.setattr(m, "run_cases", run_cases)
     monkeypatch.setattr(m, "push_run", push_run)
@@ -1040,10 +1051,30 @@ def test_a_plain_sync_whose_langfuse_does_not_answer_is_infrastructure(
 
 @pytest.mark.parametrize("release", [None, "", "different"])
 def test_a_native_sample_from_an_unknown_or_different_release_is_not_scored(release):
-    sample = Sample({"release": release}, 200, False, False, 1, 0.1)
+    sample = _answered({"release": release})
     with pytest.raises(m._InfraError, match="release"):
         m._check_native_samples([sample], "expected")
     m._check_native_samples([Sample({}, 422, False, False, 1, 0.1)], "expected")
+
+
+@pytest.mark.parametrize("rate_limit", [20, 60, None], ids=["guest", "account", "unstated"])
+def test_the_nightly_stops_at_an_answer_not_counted_as_first_party(
+    tmp_path, monkeypatch, capsys, rate_limit
+):
+    """`eth` passes and `ken` fails unmarked, so a run judged on them would exit 1."""
+    corpus, records = tmp_path / "corpus", tmp_path / "records"
+    _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
+
+    async def run_cases(cases, **_):
+        (case,) = cases
+        sample = _answered(ethiopia(current_release().release_id), rate_limit=rate_limit)
+        return {case.id: CaseRun(case.id, {}, (sample,), sample, 1, None)}
+
+    _stub_nightly(monkeypatch, run_cases=run_cases, graph=AllExist(), push_run=lambda **_: "exp")
+
+    assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"]) == 3
+    assert "eval infrastructure error" in capsys.readouterr().err
+    assert not records.exists()
 
 
 def test_the_native_nightly_checks_the_served_release_and_required_operations(monkeypatch):
@@ -1056,15 +1087,18 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
 
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
     m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2"]
     with pytest.raises(m._InfraError, match="release"):
         m._check_native_target("http://app", schema, "r2")
     with pytest.raises(m._InfraError, match="POST /v2/search/resolve"):
         m._check_native_target("http://app", {"paths": {}}, "r1")
-    monkeypatch.delenv("RECORDS_PRINCIPAL")
-    with pytest.raises(m._InfraError, match="RECORDS_PRINCIPAL"):
-        m._check_native_target("http://app", schema, "r1")
+    for proof in ("RECORDS_PRINCIPAL", "DATASETS_FIRST_PARTY_PRINCIPAL"):
+        with monkeypatch.context() as without:
+            without.setenv(proof, "")
+            with pytest.raises(m._InfraError, match=proof):
+                m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2", "http://app/v2"]
 
 
@@ -1145,6 +1179,7 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         return _empty_run()
 
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setattr(m, "_open_release", lambda: release)
     monkeypatch.setattr(m, "_connect", lambda project: FakeLangfuse())

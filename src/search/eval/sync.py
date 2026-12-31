@@ -25,8 +25,10 @@ failed on infrastructure is a known failure on a case whose `known_failure.check
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them. The nightly also exits 3 when
-``RECORDS_PRINCIPAL``, which reads the datasets' members, is unset, or when the app serves
-another graph release.
+``RECORDS_PRINCIPAL``, which reads the datasets' members, or
+``DATASETS_FIRST_PARTY_PRINCIPAL``, which asks the questions, is unset, or when the app serves
+another graph release. It stops with 3, and writes no record, at the first answer the app did not
+count at the first-party rate: another caller's daily model spend would end the run part way.
 
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
 trial per case run, scored by ``answer`` and tagged with its case file. Its id is
@@ -145,6 +147,7 @@ from search.eval.runner import (
     Sample,
     build_request,
     native_release_mismatch,
+    refused_as_first_party,
     run_cases,
 )
 
@@ -655,6 +658,10 @@ def _schema(url: str) -> tuple[Any, str]:
 def _check_native_samples(samples: Sequence[Sample], expected: str) -> None:
     if any(native_release_mismatch(sample, expected) for sample in samples):
         raise _InfraError("native answer release is missing or differs from the evaluator release")
+    if any(refused_as_first_party(sample) for sample in samples):
+        raise _InfraError(
+            "the app did not count a question as a first-party caller's, so its proof was refused"
+        )
 
 
 def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> None:
@@ -663,6 +670,8 @@ def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> 
 
     if not os.environ.get("RECORDS_PRINCIPAL"):
         raise _InfraError("RECORDS_PRINCIPAL is required for native membership reads")
+    if not os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL"):
+        raise _InfraError("DATASETS_FIRST_PARTY_PRINCIPAL is required to ask as a first party")
     try:
         check_native_routes(schema)
         response = httpx.get(
@@ -743,12 +752,6 @@ def _run_nightly(
     # requests they build and the scoring threads inherit both bindings.
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
-        first_party = os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", "")
-        if not first_party:
-            print(
-                "::warning::DATASETS_FIRST_PARTY_PRINCIPAL is unset, so the questions count as "
-                "one guest's, whose daily model spend stops the run part way."
-            )
         ctx = ScoreContext(
             schema=WireSchema.from_openapi(schema),
             graph=clients.graph,
@@ -758,7 +761,7 @@ def _run_nightly(
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url,
             records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
-            first_party_principal=first_party,
+            first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
         )
         return nightly(by_file, url=url, ctx=ctx)
 

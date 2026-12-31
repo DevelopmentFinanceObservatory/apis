@@ -702,7 +702,7 @@ class _SpendLedger:
             share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
         )
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(self, reservation: Reservation, actual_cost_micros: int, **_: object) -> None:
         self.events.append(("settle", actual_cost_micros))
 
 
@@ -733,6 +733,7 @@ def test_a_scoped_call_reserves_each_request_and_settles_every_one_sent(
     if retried:
         assert events == [("reserve", per_request), ("reserve", per_request), ("settle", answered)]
         assert (scope.spent_micros, scope.open_micros) == (answered, per_request)
+        assert scope.failed_micros == per_request
     else:
         assert events == [("reserve", per_request), ("settle", answered)]
         assert (scope.spent_micros, scope.open_micros) == (answered, 0)
@@ -782,7 +783,7 @@ def test_a_retry_across_utc_midnight_reserves_in_the_day_it_is_sent(jev: _Jev) -
             events.append(("reserve", day, max_cost_micros))
             return Reservation(share=Share.OTHER, day=day, hour=None, amount_micros=max_cost_micros)
 
-        def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        def settle(self, reservation: Reservation, actual_cost_micros: int, **_: object) -> None:
             events.append(("settle", reservation.day, actual_cost_micros))
 
     async def fails_before_midnight(request: httpx2.Request) -> httpx2.Response:
@@ -869,14 +870,34 @@ def test_a_request_that_never_connected_counts_as_unsent_and_settles_to_nothing(
         assert scope.open_micros == per_request
 
 
-def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(jev: _Jev) -> None:
+@pytest.mark.parametrize(
+    ("statuses", "provider_failed"),
+    [((400,), False), ((503, 503), True), ((), True)],
+    ids=["refused", "server-error", "timeout"],
+)
+def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(
+    jev: _Jev, statuses: tuple[int, ...], provider_failed: bool
+) -> None:
+    """The caller's cap leaves out every request Jev failed, a retry's included."""
     events: list = []
-    jev.serve(_script(400))
+    if statuses:
+        jev.serve(_script(*statuses, headers=_NOW))
+    else:
+        jev.serve(_stall, jev_ceiling_s=0.2)
     with pytest.raises(JevError):
         _ask_spending(jev, scope := _scope(events))
 
-    assert [name for name, _ in events] == ["reserve"]
+    assert {name for name, _ in events} == {"reserve"}
     assert scope.open_micros == scope.reserved_micros > 0
+    assert scope.failed_micros == (scope.reserved_micros if provider_failed else 0)
+
+
+async def _stall(request: httpx2.Request) -> httpx2.Response:
+    """Report the request's headers sent, then never answer."""
+    await request.extensions["trace"]("http11.send_request_headers.started", {})
+    request.extensions.pop("trace")
+    await asyncio.Event().wait()
+    raise AssertionError
 
 
 @pytest.mark.parametrize("unsent", ["breaker_open", "no_key"])

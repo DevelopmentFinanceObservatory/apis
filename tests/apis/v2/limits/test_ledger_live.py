@@ -11,7 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+import httpx
 import pytest
+from google.genai import errors
 
 from dfo_apis.contract import code_rules
 from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
@@ -46,7 +48,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.limits.test_prices import _caller
-from tests.apis.v2.limits.test_spend import _ask, _Gemini, _llm
+from tests.apis.v2.limits.test_spend import _Answer, _ask, _Gemini, _llm
 
 pytestmark = [
     pytest.mark.live,
@@ -668,7 +670,7 @@ class _CommitLostOnce:
         self._ledger = ledger
         self.calls = 0
 
-    def settle(self, reservation, actual_cost_micros, *, release=True):
+    def settle(self, reservation, actual_cost_micros, *, release=True, **_):
         self.calls += 1
         written = self._ledger.settle(reservation, actual_cost_micros, release=release)
         return Settled.AMBIGUOUS if self.calls == 1 else written
@@ -944,6 +946,59 @@ def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
     ledger.settle(admitted, 1_000)
     ledger.reserve(_ANONYMOUS, 15_000, now=_NOON)
     assert _own_spend(store, _ANONYMOUS.key) == 406_000
+
+
+def _gemini_error(status: int) -> errors.APIError:
+    kind = errors.ServerError if status >= 500 else errors.ClientError
+    return kind(status, {"error": {"code": status, "message": "scripted"}})
+
+
+@pytest.mark.parametrize(
+    ("failure", "counts_to_the_caller"),
+    [
+        ({"error": _gemini_error(503)}, False),
+        ({"error": _gemini_error(429)}, False),
+        ({"error": httpx.ReadError("reset")}, False),
+        ({"error": _gemini_error(504)}, True),
+        ({"error": _gemini_error(400)}, True),
+        ({"error": httpx.ReadTimeout("no answer")}, True),
+        ({"finish": "MAX_TOKENS"}, True),
+    ],
+    ids=["503", "429", "reset", "504", "400", "timeout", "cut"],
+)
+def test_a_callers_own_row_leaves_out_only_the_calls_the_provider_failed(
+    store, monkeypatch, failure, counts_to_the_caller
+):
+    """An answer's first call costs 155 micro-USD and its second fails. The shared rows keep the
+    second's whole draw either way, and no row holds anything once the answer ends."""
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    scope = RequestSpend(ledger=ledger, caller=_ANONYMOUS, parts=1, per_answer=True)
+
+    async def run():
+        with spend_module.spending(scope):
+            await _llm(monkeypatch, _Gemini([])).generate_structured(
+                prompt="p", system="s", schema=_Answer
+            )
+            with pytest.raises(LLMInfraError):
+                await _llm(monkeypatch, _Gemini([], **failure)).generate_structured(
+                    prompt="p", system="s", schema=_Answer
+                )
+        await scope.close()
+
+    asyncio.run(run())
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT caller_key, hour, spend_micros, reserved_micros + prior_reserved_micros AS held"
+            " FROM datasets.daily_count WHERE class = 'spend'"
+        )
+    assert scope.ledger_reservations == 1
+    assert scope.spent_micros == 155
+    whole = 155 + scope.open_micros
+    assert whole > 40_000
+    assert {row["held"] for row in rows} == {0}
+    shared = [row["spend_micros"] for row in rows if row["caller_key"] != _ANONYMOUS.key]
+    assert shared == [whole] * 3
+    assert _own_spend(store, _ANONYMOUS.key) == (whole if counts_to_the_caller else 155)
 
 
 def test_a_first_question_past_the_cap_is_answered_with_its_top_ups_and_the_next_is_not(store):
