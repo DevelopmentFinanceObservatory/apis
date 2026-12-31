@@ -68,9 +68,9 @@ Observation reads through `materialise_preview` use a second client, `clients/ma
 
 Every DCP client in this service is synchronous httpx, one `httpx.Client` per instance, HTTP/1.1, run on a thread pool behind an async door handler. Nothing in the repository issues an async HTTP call to the platform.
 
-Each pool's width is its setting:
+Each pool's width:
 
-- `DATASETS_WORK_MAX_CONCURRENCY` (6): the work executor's threads and its same-sized admission semaphore, seated by caller class (`dfo_apis.datasets.admission.class_executor.ClassSeats`: Studio may take any thread, other callers at most `DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY`, 4 by default), for mints, definition and options rebuilds, frame refreshes and publishes, with the same refusal. A publish takes its seat without waiting before its body is read, gives its body 30 seconds to arrive, and retains the seat until the build ends.
+- The class executors (`dfo_apis.datasets.admission.classes.build_class_executors`): an instance's threads by work class, each with a same-sized admission semaphore: 50 for answers, 50 for streams, 50 for waits, 8 for pages, one per vCPU for builds, and 2 for background work. An outside caller's build leaves one build thread for Studio on an instance of two or more vCPUs. A call whose class has no free thread is refused.
 - `DATASETS_MINT_MEMBER_MAX_CONCURRENCY` (16): how many members, or shape-chunks, of one request fetch SDMX at once, shared by every door that materialises. The surface's one `dfo_data_tools.datacommons.sdmx.client.SdmxClient` caps the GETs in flight across all of them at the same number, so mints running at once on one instance share those 16.
 - `DATASETS_MATERIALISE_BUDGET_BYTES` (1,440 MiB): the byte ledger bounding the resident bytes frame holders reserve at once on an instance, independent of which door or executor admitted the call.
 - `SEARCH_MAX_VARIABLE_CONCURRENCY` (8), `SEARCH_OBS_PREVIEW_CONCURRENCY` (8), `SEARCH_OBS_PREVIEW_TOTAL_CONCURRENCY` (32): search's per-query and process-wide caps.

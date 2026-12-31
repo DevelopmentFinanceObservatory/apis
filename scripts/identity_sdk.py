@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 from copy import deepcopy
 from pathlib import Path
@@ -47,11 +46,8 @@ def check(sdk: Path, python: Path, contract: Path) -> dict[str, int]:
     taxonomy = Taxonomy.model_validate_json((VECTORS / "taxonomy.fixture.json").read_bytes())
     rules = IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     vectors = json.loads((VECTORS / "vectors.json").read_bytes())
-    from dfo_apis.stores.specs import runtime
-
-    if not runtime.opens_new_definitions():
-        raise ValueError("The SDK probe needs DFO_V2_IDENTITY=true")
     from dfo_apis.search.models.terms.definition import SpecDefinition
+    from dfo_apis.stores.specs import runtime
 
     refs = []
     for vector in vectors:
@@ -92,7 +88,6 @@ def check(sdk: Path, python: Path, contract: Path) -> dict[str, int]:
 
 
 if __name__ == "__main__":
-    os.environ["DFO_V2_IDENTITY"] = "true"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdk", type=Path)
     parser.add_argument("--sdk-python", type=Path, required=True)

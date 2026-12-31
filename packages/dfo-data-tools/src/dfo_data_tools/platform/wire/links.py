@@ -3,8 +3,6 @@
 from urllib.parse import quote
 
 
-def source_documentation_path(ref: str, *, v2: bool) -> str:
+def source_documentation_path(ref: str) -> str:
     """The documentation read for one dataset or provenance reference."""
-    if v2:
-        return f"/v2/graph/node/detail?id={quote(ref, safe='')}"
-    return f"/api/graph/documentation/{ref}"
+    return f"/v2/graph/node/detail?id={quote(ref, safe='')}"

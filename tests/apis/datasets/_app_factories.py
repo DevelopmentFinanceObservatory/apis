@@ -74,7 +74,6 @@ def make_app(
     *,
     registry: SpecRegistry,
     settings: DatasetsBuildSettings | None = None,
-    work_max_concurrency: int | None = None,
     materialise_builds: int | None = None,
     spec_reader: SpecReader | None = None,
     graph=None,
@@ -109,23 +108,15 @@ def make_app(
     over an empty SQLite-backed store, and `allowances` to `offline_allowances` under the
     resolved settings. Every other omitted client is
     `Unwired`.
-    The concurrency keywords replace the matching `settings` fields, and `materialise_builds`
-    sizes the byte ledger at that many build charges with no Studio reserve. The updated
-    settings are validated again (`settings_with`), so settings the service refuses are refused
+    `materialise_builds` sizes the byte ledger of `settings` at that many build charges beside the
+    Studio reserve (`ledger_sized`). The updated settings are validated again (`settings_with`), so settings the service refuses are refused
     here too. `catalogue` replaces the process-wide catalogue service the request scope binds,
     and `release` the process-wide release service.
     `deps_cell` is shared with the Presentation surface as `dfo_apis.app` shares it.
     """
     resolved = settings if settings is not None else DatasetsBuildSettings.from_env()
-    sizes = {
-        name: value
-        for name, value in (("work_max_concurrency", work_max_concurrency),)
-        if value is not None
-    }
     if materialise_builds is not None:
-        sizes |= ledger_sized(materialise_builds)
-    if sizes:
-        resolved = settings_with(resolved, update=sizes)
+        resolved = settings_with(resolved, update=ledger_sized(materialise_builds))
     recipe_stores = (
         offline_recipe_stores()
         if recipe_store is None and version_lister is None

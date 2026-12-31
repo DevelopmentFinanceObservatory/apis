@@ -608,7 +608,6 @@ def bundle_context(
             site=site_link,
         ),
         rebuild_request=_rebuild_request(spec, options),
-        emit_v2_paths=site.emit_v2_paths,
     )
 
 

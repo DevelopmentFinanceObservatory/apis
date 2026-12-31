@@ -1,26 +1,24 @@
 """An executor, its admission semaphore, and its shutdown drain.
 
-The Datasets surface owns two (`dfo_apis.datasets.execution.deps`), one for reads and one for materialising
-work, and every Datasets door submits to one of them. Presentation's doors one each. The
+The API process has one per work class (`dfo_apis.datasets.admission.classes`), and the shares doors
+have their own (`dfo_apis.presentation.shares.operations`). The
 module imports only the standard library, `dfo_data_tools.platform`, `dfo_apis.datasets.admission.background_admission`,
 `dfo_apis.datasets.admission.ledger` and `dfo_apis.datasets.runtime.shutdown`, so any surface's doors can use it.
 
-The work executor seats its jobs by caller class (`ClassSeats`): Studio may take every thread,
-outside and background callers together at most `outside` of them, and background callers at
-most `background`, only without waiting. A caller whose class has no free seat is refused at
-once or waits according to the door's policy. Studio can use any thread outside callers
-leave available.
+An executor can keep threads for Studio (`studio_reserve`), which an outside caller leaves free,
+and send background callers to an executor of their own (`background`), which they take only
+without waiting. A caller who finds no free thread is refused at once or waits according to the
+door's policy.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import BrokenExecutor, Future
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from dfo_apis.datasets.admission.background_admission import HeadroomSemaphore
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as, caller_class
@@ -34,58 +32,17 @@ logger = logging.getLogger(__name__)
 _ADMISSION_POLL_SECONDS = 0.02
 
 
-@dataclass
-class ClassSeats:
-    """Seats of an executor by caller class: outside and background callers together have at
-    most `outside`, and background callers at most `background`. Studio is bound only by the
-    executor's size."""
-
-    outside: int
-    background: int
-    _held: dict[CallerClass, int] = field(default_factory=lambda: dict.fromkeys(CallerClass, 0))
-    _lock: threading.Lock = field(default_factory=threading.Lock)
-
-    def take(self, caller: CallerClass) -> bool:
-        """Take a seat for `caller` if its class has one free, and return whether it did."""
-        with self._lock:
-            if caller is not CallerClass.studio:
-                non_studio = self._held[CallerClass.outside] + self._held[CallerClass.background]
-                if non_studio >= self.outside:
-                    return False
-                if caller is CallerClass.background and (
-                    self._held[CallerClass.background] >= self.background
-                ):
-                    return False
-            self._held[caller] += 1
-            return True
-
-    def give(self, caller: CallerClass) -> None:
-        with self._lock:
-            if self._held[caller] <= 0:
-                raise ValueError(f"no {caller} seat is held")
-            self._held[caller] -= 1
-
-    def held(self) -> dict[CallerClass, int]:
-        with self._lock:
-            return dict(self._held)
-
-
 @dataclass(frozen=True)
 class Seat:
-    """A job's semaphore permit and, where admission uses classes, its class seat
+    """A job's semaphore permit on `executor`, with the caller class it runs as
     (`ClassExecutor.take_seat`)."""
 
     executor: ClassExecutor
     caller: CallerClass
 
     def release(self) -> None:
-        """Give back the class seat and the semaphore unit. The unit goes back even when giving
-        the class seat raises, so an accounting error does not cost any thread."""
-        try:
-            if self.executor.seats is not None:
-                self.executor.seats.give(self.caller)
-        finally:
-            self.executor.semaphore.release()
+        """Give back the semaphore unit."""
+        self.executor.semaphore.release()
 
 
 @dataclass(frozen=True)
@@ -102,31 +59,30 @@ class ClassExecutor:
     semaphore: HeadroomSemaphore
     pool_size: int
     name: str
-    # Seats by caller class, `None` on an executor any caller may fill.
-    seats: ClassSeats | None = None
+    # Threads an outside caller leaves free, so Studio finds one.
     studio_reserve: int = 0
     background: ClassExecutor | None = None
     no_wait: bool = False
 
     def take_seat(self, caller: CallerClass, *, headroom: int = 0) -> Seat | None:
-        """Take a thread for `caller` without waiting: one of its class's seats, when the
-        executor seats by class, and a semaphore unit while more than `headroom` stay free.
-        Returns the seat, or `None` when either is full."""
+        """Take a thread for `caller` without waiting, while more than `headroom` stay free:
+        a background caller's from the `background` executor when there is one, and an outside
+        caller's leaving at least `studio_reserve`. Returns the seat, or `None` when none is free."""
         if self.background is not None and caller is CallerClass.background:
             return self.background.take_seat(caller)
         if caller is CallerClass.outside:
             headroom = max(headroom, self.studio_reserve)
-        if self.seats is not None and not self.seats.take(caller):
-            return None
         if not self.semaphore.acquire_leaving(headroom):
-            if self.seats is not None:
-                self.seats.give(caller)
             return None
         return Seat(executor=self, caller=caller)
 
+    @property
+    def busy(self) -> int:
+        """The threads taken now."""
+        return self.pool_size - self.semaphore.free
+
     def has_thread(self, caller: CallerClass) -> bool:
-        """Whether a thread is free to `caller` now, taking none. A class's seats (`seats`) are
-        not read, so `take_seat` may still refuse on an executor that has them."""
+        """Whether a thread is free to `caller` now, taking none."""
         if self.background is not None and caller is CallerClass.background:
             return self.background.has_thread(caller)
         kept = self.studio_reserve if caller is CallerClass.outside else 0
@@ -149,7 +105,7 @@ class ClassExecutor:
 
         The job is seated as the request's caller class (`ledger.caller_class`), which is bound
         in the job's context (`ledger.admitting_as`), so its ledger reservations charge the same
-        class. On an executor that seats by class, a background job tries once, whatever
+        class. On an executor with a `background` one, a background job tries once, whatever
         `wait_seconds` says.
 
         `refuse` builds the door's backpressure exception, raised when no permit it may take
@@ -181,9 +137,7 @@ class ClassExecutor:
         """
         entered = time.perf_counter()
         caller = caller_class() if caller is None else caller
-        if self.no_wait or (
-            caller is CallerClass.background and (self.seats is not None or self.background)
-        ):
+        if self.no_wait or (caller is CallerClass.background and self.background is not None):
             wait_seconds = 0.0
         admitted_by = time.monotonic() + wait_seconds
         leave = (lambda: headroom) if isinstance(headroom, int) else headroom
@@ -324,12 +278,11 @@ def build_class_executor(
     name: str,
     *,
     surface: str = "datasets",
-    seats: ClassSeats | None = None,
     studio_reserve: int = 0,
     background: ClassExecutor | None = None,
     no_wait: bool = False,
 ) -> ClassExecutor:
-    """Build an executor and same-sized bounded semaphore, seated by class with `seats`.
+    """Build an executor and same-sized bounded semaphore.
 
     Separate executors keep blocked datastore work from starving other
     surfaces. The bounded semaphore raises on double release.
@@ -340,11 +293,10 @@ def build_class_executor(
         semaphore=HeadroomSemaphore(pool_size),
         pool_size=pool_size,
         name=door_name,
-        seats=seats,
         studio_reserve=studio_reserve,
         background=background,
         no_wait=no_wait,
     )
 
 
-__all__ = ["ClassExecutor", "ClassSeats", "Seat", "build_class_executor"]
+__all__ = ["ClassExecutor", "Seat", "build_class_executor"]

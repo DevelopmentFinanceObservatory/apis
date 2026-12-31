@@ -237,9 +237,9 @@
       "version": "https://site.example/api/datasets/spec_00000000000000000000000000000011/cv_5c9dfd37e657d3a3c7000cc6acf49c43",
       "latest": "https://site.example/api/datasets/spec_00000000000000000000000000000011",
       "documentation": {
-        "provenance/OECDCreditorReportingSystem": "https://site.example/api/graph/documentation/provenance/OECDCreditorReportingSystem",
-        "dc/base/WorldDevelopmentIndicators": "https://site.example/api/graph/documentation/dc/base/WorldDevelopmentIndicators",
-        "undata/p/SDG": "https://site.example/api/graph/documentation/undata/p/SDG"
+        "provenance/OECDCreditorReportingSystem": "https://site.example/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem",
+        "dc/base/WorldDevelopmentIndicators": "https://site.example/v2/graph/node/detail?id=dc%2Fbase%2FWorldDevelopmentIndicators",
+        "undata/p/SDG": "https://site.example/v2/graph/node/detail?id=undata%2Fp%2FSDG"
       }
     },
     "reproducing_call": {

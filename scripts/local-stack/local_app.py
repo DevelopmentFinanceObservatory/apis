@@ -9,11 +9,9 @@ dependency cell and running analyses), so live share slots check for newer data 
 
 The Datasets surface reads its graph, SDMX endpoint and coverage index from the doubles
 `upstream.py` builds over `fixtures/readings.json`, and admits every provenance through a fake
-origin catalogue. Without the `/v2` settings it takes a `NullTaskClient`, because the live client needs Google
-credentials for Cloud Tasks and no worker runs locally, so a mint too large to answer in the
-request refuses when it would enqueue.
+origin catalogue.
 
-With any `DFO_V2_MOUNT_*` setting on, it mounts `/v2` over the Datasets surface's dependency cell
+It mounts `/v2` over the Datasets surface's dependency cell
 as `dfo_apis.app.create_app` does, and takes an `InProcessTaskClient`
 (`in_process_tasks.py`), which runs each enqueued file and pass job in this process through the
 worker's job runners.
@@ -42,11 +40,10 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from in_process_tasks import InProcessTaskClient
 from upstream import coverage, graph_nodes, graph_reader, load_fixture, node_reply, sdmx_client
 
-from dfo_apis.app import build_presentation_surface, datasets_link, v2_route_groups
+from dfo_apis.app import DatasetsLink, build_presentation_surface, datasets_link, v2_route_groups
+from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.doors.surface import datasets_surface
-from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
 from dfo_apis.stores.artifacts.signing import STORAGE_EMULATOR_ENV, emulator_media_path
-from dfo_apis.stores.database.component_live import ComponentWriteSettings
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -54,6 +51,17 @@ from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
+
+
+def build_local_v2(datasets: DatasetsLink) -> FastAPI:
+    """The `/v2` app over `datasets`, without the search group: it needs the Search surface,
+    which this app does not mount."""
+    groups = [RouteGroup(group) for group in v2_route_groups()]
+    return build_v2_app(
+        [group for group in groups if group is not RouteGroup.SEARCH],
+        datasets_deps=datasets.cell,
+        allowed_origins=parse_cors_origins(),
+    )
 
 
 def create_app() -> FastAPI:
@@ -68,9 +76,6 @@ def create_app() -> FastAPI:
     # The coverage index reads the code index of the release the stack serves.
     with bound_served_release(get_release_service()):
         fixture_coverage = coverage(fixture)
-    groups = v2_route_groups()
-    # `/v2` file and pass jobs run in process; without `/v2` nothing enqueues.
-    task_client = InProcessTaskClient(datasets.cell) if groups else NullTaskClient()
     surfaces = [
         datasets_surface(
             graph=graph_reader(fixture),
@@ -78,7 +83,7 @@ def create_app() -> FastAPI:
             coverage=fixture_coverage,
             catalogue=fake_catalogue_service(),
             rate_cache=rate_cache,
-            task_client=task_client,
+            task_client=InProcessTaskClient(datasets.cell),
             deps_cell=datasets.cell,
         ),
         build_presentation_surface(rate_cache, datasets=datasets),
@@ -86,16 +91,8 @@ def create_app() -> FastAPI:
     app = platform_create_app(
         surfaces, cors_origins=parse_cors_origins(), title="DFO APIs (local stack)", version="1.0"
     )
-    if groups:
-        v2 = build_v2_app(
-            [RouteGroup(group) for group in groups],
-            datasets_deps=datasets.cell,
-            component_writes=(
-                ComponentWriteSettings().v2_component_writes if "components" in groups else False
-            ),
-            allowed_origins=parse_cors_origins(),
-        )
-        mount_v2(app, v2)
+    mount_v2(app, build_local_v2(datasets))
+    install_class_admission(app)
     nodes = graph_nodes(fixture)
 
     async def graph_node(request: Request) -> JSONResponse:

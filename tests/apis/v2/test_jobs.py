@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.classes import WorkClass
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.store import OperationState
@@ -209,20 +210,15 @@ def test_a_read_still_running_at_the_deadline_leaves_the_job_as_last_read(
     assert overrun < 0.15
 
 
-def test_the_inline_build_check_names_a_build_still_running():
-    """The live rigs' teardown check (`inline_builds_left`) names a `build-` thread that has not
-    ended, and nothing once it has."""
-    release = threading.Event()
-    thread = threading.Thread(target=release.wait, name="build-leak", daemon=True)
-    thread.start()
+def test_the_inline_build_check_counts_a_build_still_running(bound_classes):
+    """The live rigs' teardown check (`inline_builds_left`) counts a build seat that is taken."""
+    seat = bound_classes.take(WorkClass.build)
     try:
-        running = inline_builds_left(timeout=0.1)
+        assert inline_builds_left(timeout=0.1) == 1
     finally:
-        release.set()
-    thread.join()
+        seat.release()
 
-    assert running == ["build-leak"]
-    assert inline_builds_left(timeout=0.1) == []
+    assert inline_builds_left(timeout=0.1) == 0
 
 
 class _Clock:

@@ -9,8 +9,7 @@
 #
 #   /v2                                the v2 service document, in place of
 #                                      /api/skills, when the revision mounts
-#                                      it (DFO_V2_MOUNT_SERVICE on, read as
-#                                      the app reads it); it must answer 200
+#                                      it (see below); it must answer 200
 #                                      in every environment, and a probe that
 #                                      cannot authenticate is then an error
 #   /readyz/v2/schema                  the Graph schema build, when v2 Search
@@ -30,6 +29,14 @@
 # src/dfo_apis/readiness.py and no src/dfo_apis/skills. It gets `/v2` alone, or
 # `/v2` and the /readyz routes with Search and Graph mounted, and it must mount
 # the service, since it serves nothing else.
+#
+# What the revision mounts is read from its environment as its app reads it
+# (revision_flag.py), by the rule of the image the checkout builds. An image
+# whose src/dfo_apis/app.py has the setting `v2_mount_service` mounts what
+# DFO_V2_MOUNT_SERVICE, DFO_V2_MOUNT_SEARCH and DFO_V2_MOUNT_GRAPH turn on.
+# An image with src/dfo_apis/readiness.py and without that setting always
+# mounts the service, and mounts v2 Search with
+# DFO_DATASETS_SURFACE and Graph with DFO_GRAPH_SURFACE.
 #
 # A request keeps its instance's CPU allocated, so the builds run while the
 # script waits, and a 503 the script retries means the build runs on. Each
@@ -162,21 +169,40 @@ pause() {
   fi
 }
 
-# The revision's own environment decides whether it serves the v2 service
-# document, read as the app reads DFO_V2_MOUNT_SERVICE (revision_flag.py), so
-# a deploy with the mount off never reads `/v2`. What the script cannot
-# settle, such as a value from a secret, is an error, never off.
-mount_service=""
-if revision_json="$(gcloud run revisions describe "$REVISION" \
+# The settings that decide what the revision mounts, or none for the service
+# when its image always mounts it. What the script cannot settle, such as a
+# value from a secret, is an error, never off.
+service_setting=DFO_V2_MOUNT_SERVICE
+search_setting=DFO_V2_MOUNT_SEARCH
+graph_setting=DFO_V2_MOUNT_GRAPH
+if [ -f src/dfo_apis/readiness.py ] && [ -f src/dfo_apis/app.py ] \
+  && ! grep -q "v2_mount_service" src/dfo_apis/app.py; then
+  service_setting=""
+  search_setting=DFO_DATASETS_SURFACE
+  graph_setting=DFO_GRAPH_SURFACE
+fi
+
+revision_json="$(gcloud run revisions describe "$REVISION" \
   --region="$REGION" \
   --project="$PROJECT_ID" \
-  --format=json 2>"$work/revision.err")"; then
-  mount_service="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SERVICE \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_service=""
-fi
-if [ -z "$mount_service" ]; then
-  echo "::error::Could not settle DFO_V2_MOUNT_SERVICE on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
-  finish error
+  --format=json 2>"$work/revision.err")" || revision_json=""
+
+# Prints whether the revision's app reads the named setting as on, or nothing
+# when that cannot be settled, with the reason in revision.err.
+setting_is_on() {
+  if [ -n "$revision_json" ]; then
+    python3 "$(dirname "$0")/revision_flag.py" "$1" \
+      <<<"$revision_json" 2>"$work/revision.err" || true
+  fi
+}
+
+mount_service=true
+if [ -n "$service_setting" ]; then
+  mount_service="$(setting_is_on "$service_setting")"
+  if [ -z "$mount_service" ]; then
+    echo "::error::Could not settle $service_setting on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
+    finish error
+  fi
 fi
 serves_v1=true
 if [ -f src/dfo_apis/readiness.py ] && [ ! -d src/dfo_apis/skills ]; then
@@ -190,7 +216,7 @@ service_probe=/api/skills
 if [ "$mount_service" = true ]; then
   service_probe=/v2
 fi
-echo "DFO_V2_MOUNT_SERVICE is $mount_service on revision $REVISION, so the first probe reads $service_probe."
+echo "The v2 service is mounted: $mount_service on revision $REVISION, so the first probe reads $service_probe."
 probes=("GET $service_probe")
 if [ "$serves_v1" = true ]; then
   probes+=(
@@ -200,18 +226,14 @@ if [ "$serves_v1" = true ]; then
   )
 fi
 if [ "$mount_service" = true ]; then
-  mount_search=""
-  mount_graph=""
-  mount_search="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SEARCH \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_search=""
+  mount_search="$(setting_is_on "$search_setting")"
   if [ -z "$mount_search" ]; then
-    echo "::error::Could not settle DFO_V2_MOUNT_SEARCH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    echo "::error::Could not settle $search_setting on revision $REVISION: $(head -c 500 "$work/revision.err")"
     finish error
   fi
-  mount_graph="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_GRAPH \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_graph=""
+  mount_graph="$(setting_is_on "$graph_setting")"
   if [ -z "$mount_graph" ]; then
-    echo "::error::Could not settle DFO_V2_MOUNT_GRAPH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    echo "::error::Could not settle $graph_setting on revision $REVISION: $(head -c 500 "$work/revision.err")"
     finish error
   fi
   if [ "$mount_search" = true ] && [ "$mount_graph" = true ]; then

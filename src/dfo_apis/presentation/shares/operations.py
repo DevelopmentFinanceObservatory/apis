@@ -18,10 +18,6 @@ from typing import Protocol, cast
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import (
-    field_validator,
-)
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import (
     AllowanceKind,
@@ -33,19 +29,16 @@ from dfo_apis.datasets.admission.allowance import (
 )
 from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
 )
-from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import (
     answer_holder,
-    live_slot_pass_enabled,
     lock_slot,
     slot_holder,
     slot_pass_keeps,
@@ -178,7 +171,6 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import etag_matches
@@ -288,9 +280,6 @@ class SharesDeps:
     # or read the withdrawals of the versions its payload names. `None` refuses such a create, and
     # such a read, with retryable 503 `service_unavailable`.
     dataset_store: DatasetStore | None = None
-    # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
-    # conversion of a live one refuses `share_not_convertible`.
-    answer_shares: bool = False
     # Whether `/v2/components` answers for a card and revision, so that a bundle links it. `None`
     # links none.
     card_answers: Callable[[str, int], bool] | None = None
@@ -299,23 +288,6 @@ class SharesDeps:
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
     "presentation_shares_deps", unset_exception=SharesUnavailable
 )
-
-
-class _AnswerShareSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_answer_shares: bool = False
-
-    @field_validator("v2_answer_shares", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def answer_shares_enabled() -> bool:
-    """Whether `DFO_V2_ANSWER_SHARES` is on, read on each call. Only `1` and `true` turn it on.
-    The shares door reads it once, when it is built."""
-    return _AnswerShareSettings().v2_answer_shares
 
 
 def _read_cards(
@@ -388,9 +360,8 @@ def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> Non
 
 def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[int, ShareCard]:
     """The cards of a live share's slots, by slot number from 1, that the slot pass keeps
-    (`share_holds.slot_pass_keeps`), or none while the setting is off or the door lacks the
-    deps."""
-    if deps.slot_pass is None or deps.slot_pins is None or not live_slot_pass_enabled():
+    (`share_holds.slot_pass_keeps`), or none when the door lacks the deps."""
+    if deps.slot_pass is None or deps.slot_pins is None:
         return {}
     store = deps.slot_pass.keeping.store
     return {
@@ -507,21 +478,25 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
-def _release_answer_keeps(versions: Iterable[str], share_id: str, *, deps: SharesDeps) -> None:
-    """End the `hold` rows the answer share `share_id` has on `versions` (`answer_holder`), for a
-    create that did not commit or a share taken down. Releasing a version it has not kept
-    changes nothing. A release that fails is logged, and `reconcile-slot-holds` ends the keep
-    once its share is gone."""
+def _settle_answer_keeps(share_id: str, *, deps: SharesDeps) -> None:
+    """Bring the `hold` rows of the answer share `share_id` (`answer_holder`) in line with the share
+    as it is stored now: the versions its parts name, or none when it was not stored or was taken
+    down. A create that raised can have stored its share, and the id of one that was refused
+    belongs to another share, so both are read here. A failure is logged and leaves the rows to
+    `reconcile-slot-holds`, which ends those whose share is gone."""
     if deps.dataset_store is None:
         return
-    holder = answer_holder(share_id)
-    for version_id in versions:
+    try:
         try:
-            keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
-        except Exception:
-            logger.exception(
-                "releasing %s for share digest %s failed", version_id, key_digest("share", share_id)
-            )
+            needs = _answer_keeps(deps.share_store.read_share(share_id=share_id))
+        except ShareNotFound:
+            needs = []
+        with deps.dataset_store.transaction() as tx:
+            keeping.settle_holds(tx, {answer_holder(share_id): needs})
+    except Exception:
+        logger.exception(
+            "settling the keeps of share digest %s failed", key_digest("share", share_id)
+        )
 
 
 def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
@@ -637,7 +612,7 @@ def _answer_share(
     `create`, given the share id the door minted or `None` and the payload, by the rules of the
     module docstring. `read` is `search_parts.read_answer`'s.
 
-    A minted id another share took (`ShareIdTaken`) releases the keeps and pins every version
+    A minted id another share took (`ShareIdTaken`) ends the keeps and pins every version
     again under the next id, so that retry can spend pin budget twice for one version.
 
     Raises:
@@ -651,7 +626,7 @@ def _answer_share(
     if live:
         return create(None, payload)
     pins = deps.slot_pins
-    if pins is None or not v2_serving.keeping_enabled():
+    if pins is None:
         raise FrameUnavailable(
             reason="unknown",
             detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",
@@ -660,11 +635,8 @@ def _answer_share(
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
-        # Every version whose keep started, the one whose pin raised included.
-        kept: list[str] = []
         try:
             for version in versions:
-                kept.append(version.version_id)
                 pins.pin(
                     frame_ref=FrameRef(
                         spec_id=version.dataset_id, content_version=version.version_id
@@ -675,10 +647,10 @@ def _answer_share(
                 )
             return create(share_id, payload)
         except ShareIdTaken:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             continue
         except BaseException:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             raise
     raise GeneratedIdCollision(subject_kind="share")
 
@@ -809,15 +781,15 @@ async def create_answer_share(
 
 
 def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
-    """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`) while the slot
-    pass runs, and dispatch each pass job a settle inserts through `deps.dispatch_pass`. A failed
+    """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`),
+    and dispatch each pass job a settle inserts through `deps.dispatch_pass`. A failed
     settle is logged and leaves the slot to `reconcile-slot-holds`, and a failed dispatch is
     logged and leaves the job to the `recover` task."""
-    if deps.slot_pass is None or not live_slot_pass_enabled():
+    if deps.slot_pass is None:
         return
     for slot in range(1, slots + 1):
         try:
-            job = settle_slot(share_id, slot, deps.slot_pass)
+            job = settle_slot(share_id, slot, deps.slot_pass).job
         except Exception:
             logger.warning(
                 "Share digest %s slot %s: settling its holds failed; "
@@ -869,7 +841,8 @@ async def delete_share(
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
         _settle_slots(share_id, len(current.slots), deps=deps)
-        _release_answer_keeps(_answer_keeps(current), share_id, deps=deps)
+        if _answer_keeps(current):
+            _settle_answer_keeps(share_id, deps=deps)
         return Response(status_code=204)
 
     return await run_share_job(deps, job)
@@ -901,7 +874,7 @@ async def post_share_snapshot(
     def job() -> Response:
         current = deps.share_store.read_share(share_id=share_id)
         authorise_share_write(current, presented=write_token)
-        if deps.answer_shares and current.mode == "live" and _answer_parts(current) is not None:
+        if current.mode == "live" and _answer_parts(current) is not None:
             raise ShareNotConvertible(share_id)
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
@@ -1282,9 +1255,7 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
         return refused("frame_expired", detail=str(exc), retryable=False)
     if isinstance(exc, RetentionUnavailable):
         return refused("service_unavailable", detail=str(exc), retryable=True)
-    if isinstance(
-        exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld | CopyClaimUnsettled
-    ):
+    if isinstance(exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld):
         return refused(
             "service_unavailable",
             detail=exc.detail or str(exc),
@@ -1324,7 +1295,6 @@ def build_shares_lifespan(
     now: Callable[[], datetime] | None = None,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
-    answer_shares: bool | None = None,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Bind the share operations to one executor and the supplied or live stores.
 
@@ -1332,7 +1302,6 @@ def build_shares_lifespan(
     closes each borrowed resource on shutdown. Compose it once per share surface.
     """
     _budget = budget if budget is not None else ShutdownBudget()
-    enabled = answer_shares_enabled() if answer_shares is None else answer_shares
     executor = build_class_executor(
         pool_size if pool_size is not None else PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
         "shares",
@@ -1443,7 +1412,6 @@ def build_shares_lifespan(
                 dispatch_pass=dispatch_pass,
                 slot_pins=slot_pins,
                 dataset_store=effective_dataset_store,
-                answer_shares=enabled,
             )
             if now is not None:
                 deps.now = now

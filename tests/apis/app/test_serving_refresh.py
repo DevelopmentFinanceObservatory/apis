@@ -89,18 +89,13 @@ def _refreshes(client: TestClient, *, release, catalogue, log: list[str]) -> lis
     return log.copy()
 
 
-@pytest.mark.parametrize("v2", [False, True], ids=["v1", "v2-classes"])
-def test_the_api_app_answers_with_no_service_and_builds_none(skills, monkeypatch, v2) -> None:
+def test_the_api_app_answers_with_no_service_and_builds_none(skills, monkeypatch) -> None:
     def build() -> None:
         pytest.fail("the route built a service")
 
-    if v2:
-        monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
-        monkeypatch.setenv("DFO_ADMISSION", "classes")
     app = service.create_app()
     assert PATH not in app.openapi()["paths"]
-    if v2:
-        assert PATH not in TestClient(app).get("/v2/openapi.json").json()["paths"]
+    assert PATH not in TestClient(app).get("/v2/openapi.json").json()["paths"]
     monkeypatch.setenv("DFO_WORKER_SURFACE", "true")
     assert TestClient(service.create_app()).get(PATH).status_code == 404
 

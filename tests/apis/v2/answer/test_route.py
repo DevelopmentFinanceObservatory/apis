@@ -29,6 +29,7 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis import contract
+from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.response import (
@@ -82,6 +83,7 @@ from tests.apis.v2.answer.recorded import engine_answer
 from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, QuestionLLM
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
+from tests.class_admission import every_seat_taken
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures("_related_reads_inline")
@@ -925,7 +927,7 @@ def test_a_slow_steady_stream_gets_every_part_and_gives_its_permit_back_first(mo
 
     async def slow(chunk: bytes) -> None:
         if chunk.startswith(b"event: result\n"):
-            active_at_result.append(services.answers.active)
+            active_at_result.append(current_classes().busy(WorkClass.answer))
         await asyncio.sleep(0.06)
 
     with _recorded({"main": _PANEL["weo-044"]}):
@@ -1363,11 +1365,15 @@ def test_an_invalid_principal_and_an_empty_bucket_are_refused_before_capacity(ss
         for _ in range(20):
             assert (await call(app, {"question": "q"})).status == 200
         await _drained()
-        services.answers.instance_limit = services.streams.instance_limit = 0
-        invalid = await call(
-            app, {"question": "q"}, sse=sse, headers={"x-dfo-caller-principal": "wrong"}
-        )
-        over = await call(app, {"question": "q"}, sse=sse)
+        full = [
+            every_seat_taken(current_classes(), work)
+            for work in (WorkClass.answer, WorkClass.stream)
+        ]
+        with full[0], full[1]:
+            invalid = await call(
+                app, {"question": "q"}, sse=sse, headers={"x-dfo-caller-principal": "wrong"}
+            )
+            over = await call(app, {"question": "q"}, sse=sse)
         return invalid, over
 
     with _recorded({"main": _PANEL["crs-001"]}):
@@ -1378,8 +1384,9 @@ def test_an_invalid_principal_and_an_empty_bucket_are_refused_before_capacity(ss
 
 
 def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
-    services = _services(Definitions(), Ledger(), streams=route.OpenStreams(instance_limit=0))
-    with _recorded({"main": _PANEL["crs-001"]}):
+    services = _services(Definitions(), Ledger())
+    full = every_seat_taken(current_classes(), WorkClass.stream)
+    with full, _recorded({"main": _PANEL["crs-001"]}):
         reply = asyncio.run(call(_app(services), {"question": "q"}, sse=True))
     assert reply.status == 503
     assert reply.json()["code"] == "capacity_exhausted"
@@ -1671,7 +1678,7 @@ def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected
         reply = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert projected == []
-    assert services.answers.active == 0
+    assert current_classes().busy(WorkClass.answer) == 0
 
 
 def test_the_projections_graph_reads_run_under_the_hard_deadline(monkeypatch):
@@ -1738,17 +1745,17 @@ def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monke
         await _drained()
         # A finished run's done callbacks, which give back what it held, run on a later turn.
         await asyncio.sleep(0.05)
-        held = services.answers.active
+        held = current_classes().busy(WorkClass.answer)
         release.set()
         async with asyncio.timeout(5):
-            while services.answers.active:
+            while current_classes().busy(WorkClass.answer):
                 await asyncio.sleep(0.01)
         return reply, held
 
     reply, held = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert held == 1
-    assert services.answers.active == 0
+    assert current_classes().busy(WorkClass.answer) == 0
 
 
 def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monkeypatch):
@@ -1793,7 +1800,7 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
         await _drained()
         started = time.monotonic()
         async with asyncio.timeout(5):
-            while services.answers.active:
+            while current_classes().busy(WorkClass.answer):
                 await asyncio.sleep(0.01)
         return reply, time.monotonic() - started
 
@@ -1876,21 +1883,18 @@ def test_a_request_refused_at_capacity_is_charged_nothing(sse):
     """A capacity refusal takes neither the daily count nor the per-minute token, so a caller
     retrying at capacity past its per-minute allowance (20) is never `rate_limited`."""
     ledger = Ledger()
-    if sse:
-        full = {"streams": route.OpenStreams(instance_limit=0)}
-    else:
-        full = {"answers": route.ActiveAnswers(instance_limit=0)}
-    services = _services(Definitions(), ledger, **full)
+    full = every_seat_taken(current_classes(), WorkClass.stream if sse else WorkClass.answer)
+    services = _services(Definitions(), ledger)
 
     async def run() -> list[Reply]:
         app = _app(services)
         return [await call(app, {"question": "q"}, sse=sse) for _ in range(21)]
 
-    with _recorded({"main": _PANEL["crs-001"]}):
+    with full, _recorded({"main": _PANEL["crs-001"]}):
         replies = asyncio.run(run())
     assert {(r.status, r.json()["code"]) for r in replies} == {(503, "capacity_exhausted")}
     assert (ledger.daily, ledger.counted, ledger.reserved) == ({}, [], 0)
-    assert services.answers.active == 0
+    assert current_classes().busy(WorkClass.answer) == 0
 
 
 def test_the_early_interpretation_states_each_part_as_the_result_states_it():

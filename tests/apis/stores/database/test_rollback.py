@@ -10,6 +10,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.presentation.store import migrate as presentation_migrate
+from dfo_apis.stores.database.api_heads import REVOKED_BEHIND_API
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
@@ -252,6 +253,9 @@ def _rollback_across(
 
     def answer(sql, _params):
         if sql in reads:
+            # SQLite cannot run this one, whose rows each have a block. Postgres runs it in
+            # `test_verify_compatible_live`.
+            sql = sql.replace(REVOKED_BEHIND_API, "SELECT dataset_id FROM datasets.dataset_block")
             conn.fetchall_result = db.execute(sql).fetchall()
 
     conn = RecordingConnection(
@@ -350,6 +354,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1040_v2_withheld_rows.sql",
         "1041_daily_count_call.sql",
         "1043_v2_version_rows_digest_required.sql",
+        "1044_v2_takedown_search.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
@@ -361,11 +366,6 @@ def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path,
         "CREATE TABLE datasets.v2_dataset (dataset_id text, latest_version text);"
         "CREATE TABLE datasets.version_revocation (subject_id text, content_version text, "
         "revoked_at text);"
-        "CREATE TABLE datasets.subject_head (subject_id text, content_version text, "
-        "materialised_at text);"
-        "CREATE TABLE datasets.spec_alias (posted_spec_id text, served_spec_id text);"
-        "CREATE TABLE datasets.version_record (subject_id text, content_version text, "
-        "base_content_version text, recorded_at text);"
         "CREATE TABLE datasets.withheld_rows (version_id text);"
     )
     assert _rollback_across(tmp_path, name, setup) == []

@@ -8,6 +8,7 @@ import operator
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -121,7 +122,7 @@ def saved_card_reader(monkeypatch):
         )
 
 
-def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_000, api_keys=None):
+def _writer_client(store, presentation, tmp_path, *, open_pins=2_000, api_keys=None):
     rig = _rig(store, tmp_path)
     settings = rig.runtime.settings.model_copy(update={"pin_open_daily_max": open_pins})
     rig = replace(rig, runtime=replace(rig.runtime, settings=settings))
@@ -129,7 +130,6 @@ def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_00
         [RouteGroup.COMPONENTS],
         datasets=rig.runtime,
         component_store=presentation,
-        component_writes=writes,
         allowed_origins=["https://site.test"],
         api_keys=api_keys,
     )
@@ -142,7 +142,7 @@ _PIN = "pin-secret"
 _FIRST_PARTY = {"x-dfo-principal": _REFRESH}
 
 
-def _drawing_client(presentation, rig, *, legacy_frames=None, writes=False):
+def _drawing_client(presentation, rig, *, legacy_frames=None):
     """A components app over `rig` that also serves the first-party component drawing and
     legacy drawing, whose principals hold `_REFRESH` with the `refresh` grant."""
     runtime = replace(
@@ -154,7 +154,6 @@ def _drawing_client(presentation, rig, *, legacy_frames=None, writes=False):
         datasets=runtime,
         component_store=presentation,
         legacy_frames=legacy_frames,
-        component_writes=writes,
     )
     return ComponentClient(app)
 
@@ -375,9 +374,7 @@ def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off
     again = client.post(_PATH, json=body, headers=headers | key)
     assert again.status_code == 200 and again.json()["id"] == first.json()["id"], again.text
 
-    frozen, _ = _writer_client(store, presentation, tmp_path, writes=False)
-    assert frozen.post(_PATH, json={"kind": "note"}, headers=headers).status_code == 405
-    assert frozen.get(path).json()["title"] == "Saved"
+    assert client.get(path).json()["title"] == "Saved"
 
 
 @pytest.mark.parametrize("ended", ["moved", "deleted"])
@@ -474,7 +471,11 @@ def test_concurrent_creates_under_one_key_with_different_bodies_write_one_compon
     with ThreadPoolExecutor(max_workers=2) as threads:
         requests = {
             title: threads.submit(
-                client.post, _PATH, json={"kind": "note", "title": title}, headers=headers
+                copy_context().run,
+                client.post,
+                _PATH,
+                json={"kind": "note", "title": title},
+                headers=headers,
             )
             for title in ("One", "Two")
         }
@@ -555,7 +556,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         )
     )
 
-    def live_client(*, writes):
+    def live_client():
         serve_catalogue(FakeCatalogue())
         app = FastAPI()
         app.add_middleware(BufferedGzipMiddleware)
@@ -565,7 +566,6 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
                 [RouteGroup.COMPONENTS],
                 datasets_deps=deps,
                 component_store=presentation,
-                component_writes=writes,
             ),
         )
         return ComponentClient(app)
@@ -575,7 +575,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         "source": {"dataset": rig.dataset, "version": version},
         "text": "Full component description. " * 35,
     }
-    with live_client(writes=True) as client:
+    with live_client() as client:
         created = client.post(_PATH, json=body, headers=owner)
         assert created.status_code == 201, created.text
         path = created.headers["location"]
@@ -595,12 +595,8 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         assert revised.status_code == 200 and revised.json()["title"] == "Edited", revised.text
         etag = revised.headers["etag"]
 
-    with live_client(writes=False) as read_only:
-        assert _state_of(read_only.get(path, headers=owner).headers["etag"]) == etag
-        assert read_only.post(_PATH, json=body, headers=owner).status_code == 405
-        assert read_only.delete(path, headers={**owner, "If-Match": etag}).status_code == 405
-
-    with live_client(writes=True) as client:
+    with live_client() as client:
+        assert _state_of(client.get(path, headers=owner).headers["etag"]) == etag
         stale = client.delete(path, headers={**owner, "If-Match": '"stale"'})
         assert (stale.status_code, stale.json()["code"], stale.headers["etag"]) == (
             412,
@@ -820,7 +816,8 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
     monkeypatch.setattr(component_retention, "reserve", paired_reserve)
     with ThreadPoolExecutor(max_workers=2) as threads:
         requests = [
-            threads.submit(client.post, _PATH, json=payload, headers=owner) for _ in range(2)
+            threads.submit(copy_context().run, client.post, _PATH, json=payload, headers=owner)
+            for _ in range(2)
         ]
         responses = [request.result(10) for request in requests]
     assert sorted(response.status_code for response in responses) == [200, 201]
@@ -2595,8 +2592,6 @@ def test_editing_a_fallen_back_selection_queues_another_pass_to_the_head(
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.components import test_component_pass_live as publications
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     owner = install_signer(tmp_path, monkeypatch)()
     dataset.copies.__wrapped__(store, tmp_path)
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -3028,7 +3023,6 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
             [RouteGroup.COMPONENTS],
             datasets=runtime,
             component_store=presentation,
-            component_writes=True,
             legacy_frames=SavedFrames(),
         )
     )
@@ -3581,8 +3575,6 @@ def test_publishing_a_private_drawing_starts_public_history_at_publication(
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.components import test_component_pass_live as publications
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     dataset.copies.__wrapped__(store, tmp_path)
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -4288,7 +4280,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         return project(*args)
 
     monkeypatch.setattr(components, "legacy_card_projection", without_presentation_borrow)
-    client = _drawing_client(presentation, rig, legacy_frames=legacy, writes=True)
+    client = _drawing_client(presentation, rig, legacy_frames=legacy)
     initial = client.get(f"{_PATH}/{old_page}?expand=items")
     assert initial.status_code == 200 and initial.json()["items"][0]["revision"] == 1, initial.text
     first_rows = initial.json()["items"][0]["payload"]["rows"]
@@ -4677,7 +4669,6 @@ def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
             [RouteGroup.COMPONENTS],
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
-            component_writes=True,
             legacy_frames=SavedFrames(),
         )
     )
@@ -5129,7 +5120,6 @@ def share_service(store, presentation, tmp_path):
     app = FastAPI(
         lifespan=build_shares_lifespan(
             share_store=records,
-            answer_shares=True,
             revision_store=revisions,
             frame_store=frames,
             dataset_store=store,

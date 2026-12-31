@@ -10,7 +10,6 @@ are compared by the names of their contents (`DatasetIds.names`), which need the
 """
 
 import json
-import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -160,47 +159,6 @@ def blocked_alike(
     return {each for each, its in known.items() if not reads.isdisjoint(its)}
 
 
-def stored_alike(
-    tx: Transaction,
-    stored: Mapping[tuple[str, str], Mapping[str, object]],
-    taken: Collection[tuple[str, str]],
-    stop: float,
-) -> set[tuple[str, str]]:
-    """Those of the `stored` (dataset, version) pairs that read what one of the pairs `taken` down
-    read, from the same source, under whatever id: the comparison of `blocked_alike`, for a
-    takedown to name the versions it leaves. `stored` has the part of the trace of each that
-    names its sources. Two definitions that name no source share a name whatever they read, so a
-    pair that records other sources than those taken down is no match.
-
-    Raises:
-        TimeoutError: `time.monotonic()` passed `stop` with versions left to compare.
-        ReleaseNotBound: there is something to compare and no graph release is bound.
-    """
-    if not stored:
-        return set()
-    withdrawn = _sources_of(v2_versions.recorded_traces(tx, taken))
-    names = _names(tx, {each: {each} for each, _ in taken}, withdrawn, blocks=taken)
-    reads = read_names(frozenset().union(*names.values()))
-    if not reads:
-        return set()
-    of_each = [withdrawn.get(dataset) or [[]] for dataset, _ in taken]
-    # One taken down without its sources can have read any.
-    known_sources = all(sources for each in of_each for sources in each)
-    read = {source for each in of_each for sources in each for source in sources}
-    datasets = {dataset: {dataset} for dataset, _ in stored}
-    known = {each.id: each for each in v2_versions.known_datasets(tx, datasets, blocks=())}
-    alike = set[tuple[str, str]]()
-    for pair, trace in stored.items():
-        if time.monotonic() > stop:
-            raise TimeoutError
-        sources = source_refs_of(trace)
-        if known_sources and sources and read.isdisjoint(sources):
-            continue
-        if not reads.isdisjoint(known_names(known[pair[0]], sources=sources)):
-            alike.add(pair)
-    return alike
-
-
 def _names(
     tx: Transaction,
     ids: Mapping[str, Collection[str]],
@@ -310,5 +268,4 @@ __all__ = [
     "dataset_ids",
     "import_blocks",
     "linked_ids",
-    "stored_alike",
 ]

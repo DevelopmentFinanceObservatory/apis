@@ -3,10 +3,8 @@
 The runtime has the dataset store and the job store on it, the build core's deps, the working
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
-release. It also counts three things per process: the inline build slots (`InlineSlots`), the
-open waits (`OpenWaits`), per caller and in all, and among them the waits for a build seat
-(`DatasetsRuntime.seat_waits`). It caps the JSON row pages it reads at once
-(`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
+release. It also counts the waits for a build seat per process (`OpenWaits`), per caller and in
+all. It caps the version files the component routes read at once (`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
 which its admission (`admission.Admission`) takes from.
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
@@ -27,16 +25,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger, allowance_limits
-from dfo_apis.datasets.admission.classes import (
-    PAGE_LIMIT,
-    WAIT_CALLER_LIMIT,
-    WAIT_LIMIT,
-    instance_vcpus,
-)
+from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WAIT_CALLER_LIMIT, instance_vcpus
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -49,13 +39,12 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.signing import SIGNINGS_PER_INSTANCE
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
-from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
+from dfo_apis.v2.callers import V2Caller, address_caller, v2_caller
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -65,10 +54,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 OPEN_WAITS_PER_CALLER = WAIT_CALLER_LIMIT
-# Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
-# the waits read about 200 job rows a second through the instance's 12 pooled connections.
-OPEN_WAITS_PER_INSTANCE = WAIT_LIMIT
-# JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
+# Version files the component routes of one instance read at once. Each decodes at most two row groups of a version's
 # Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
 PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 # The requests that may wait for each build seat of an instance, as many as may wait for each
@@ -108,47 +94,11 @@ class VersionFiles(Protocol):
         ...
 
 
-class InlineSlots:
-    """The inline build slots of one instance: one per vCPU. With two slots or more one is kept
-    for signed-in and first-party callers, so an anonymous build takes a slot only while two
-    are free."""
-
-    def __init__(self, slots: int | None = None) -> None:
-        self.slots = slots if slots is not None else instance_vcpus()
-        self.reserved = 1 if self.slots >= 2 else 0
-        self._busy = 0
-        self._lock = threading.Lock()
-
-    def try_acquire(self, tier: Tier) -> bool:
-        """Take a slot for a build of `tier`'s caller, or return `False` when none is free to
-        it."""
-        with self._lock:
-            if not self.has_slot(tier):
-                return False
-            self._busy += 1
-            return True
-
-    def has_slot(self, tier: Tier) -> bool:
-        """Whether a slot is free to a build of `tier`'s caller now. It takes none."""
-        keep = self.reserved if tier is Tier.ANONYMOUS else 0
-        return self.slots - self._busy > keep
-
-    def release(self) -> None:
-        with self._lock:
-            self._busy -= 1
-
-    @property
-    def busy(self) -> int:
-        return self._busy
-
-
 class OpenWaits:
     """The open waits in this process: at most `limit` per caller and `instance_limit` in
     all."""
 
-    def __init__(
-        self, limit: int = OPEN_WAITS_PER_CALLER, instance_limit: int = OPEN_WAITS_PER_INSTANCE
-    ) -> None:
+    def __init__(self, *, instance_limit: int, limit: int = OPEN_WAITS_PER_CALLER) -> None:
         self.limit = limit
         self.instance_limit = instance_limit
         self._open: Counter[str] = Counter()
@@ -179,7 +129,7 @@ class OpenWaits:
 
 
 class PageReads:
-    """The JSON row pages this process reads at once: at most `limit`."""
+    """The version files the component routes read at once in this process: at most `limit`."""
 
     def __init__(self, limit: int = PAGE_READS_PER_INSTANCE) -> None:
         self.limit = limit
@@ -214,8 +164,6 @@ class DatasetsRuntime:
     verify_record: Callable[..., Verification] | None = None
     enrichment: EnrichmentLookup | None = None
     build_rule: str = V2_BUILD_RULE
-    slots: InlineSlots = field(default_factory=InlineSlots)
-    waits: OpenWaits = field(default_factory=OpenWaits)
     seat_waits: OpenWaits = field(
         default_factory=lambda: OpenWaits(instance_limit=SEAT_WAITS_PER_SEAT * instance_vcpus())
     )
@@ -247,44 +195,6 @@ class DatasetsRuntime:
             buckets=self.buckets,
             ledger=self.ledger,
         )
-
-
-class _IdleSettings(BaseSettings):
-    """The settings `idle_settings` reads. Only `1` and `true` turn one on."""
-
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_component_writes: bool = False
-    v2_live_slot_pass: bool = False
-    v2_keeping: bool = False
-
-    @field_validator("v2_component_writes", "v2_live_slot_pass", "v2_keeping", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def idle_settings(*, components_mounted: bool) -> list[str]:
-    """The settings of a service process that are on and do nothing, each with the setting it
-    needs: `DFO_V2_COMPONENT_WRITES` without the components group mounted
-    (`DFO_V2_MOUNT_COMPONENTS`), and `DFO_V2_LIVE_SLOT_PASS` without `DFO_V2_KEEPING`."""
-    settings = _IdleSettings()
-    idle = []
-    if settings.v2_component_writes and not components_mounted:
-        idle.append("DFO_V2_COMPONENT_WRITES is on without DFO_V2_MOUNT_COMPONENTS")
-    if settings.v2_live_slot_pass and not settings.v2_keeping:
-        idle.append("DFO_V2_LIVE_SLOT_PASS is on without DFO_V2_KEEPING")
-    return idle
-
-
-def refuse_idle_settings(*, components_mounted: bool) -> None:
-    """Refuse to start a service process with a setting that does nothing (`idle_settings`).
-
-    Raises:
-        RuntimeError: a setting is on and does nothing, naming each.
-    """
-    if idle := idle_settings(components_mounted=components_mounted):
-        raise RuntimeError("; ".join(idle))
 
 
 class RuntimeNotStarted(Exception):
@@ -448,19 +358,15 @@ def _report_stale_holds(store: DatasetStore) -> None:
 
 __all__ = [
     "OPEN_WAITS_PER_CALLER",
-    "OPEN_WAITS_PER_INSTANCE",
     "PAGE_READS_PER_INSTANCE",
     "SEAT_WAITS_PER_SEAT",
     "SIGNED_URL_TTL",
     "DatasetsRuntime",
-    "InlineSlots",
     "OpenWaits",
     "PageReads",
     "RuntimeCell",
     "RuntimeNotStarted",
     "VersionFiles",
-    "idle_settings",
     "instance_vcpus",
     "open_live_runtime",
-    "refuse_idle_settings",
 ]

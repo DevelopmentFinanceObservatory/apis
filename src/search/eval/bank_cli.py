@@ -255,7 +255,10 @@ async def serving_app(
         llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates(), deps_cell=deps_cell
     )
     if mount is not None:
+        from dfo_apis.datasets.admission.classes import install_class_admission
+
         mount(app)
+        install_class_admission(app)
     async with AsyncExitStack() as stack:
         stack.enter_context(recorded_skills(bank))
         await stack.enter_async_context(app.router.lifespan_context(app))
@@ -409,7 +412,6 @@ def run(
         concurrency = 3 if recording else metadata["concurrency"]
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
-    os.environ["DFO_V2_IDENTITY"] = "true"
     configure(root, metadata, recording=recording)
     reads = reads_path(root, metadata)
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:

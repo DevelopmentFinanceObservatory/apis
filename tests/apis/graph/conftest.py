@@ -316,7 +316,6 @@ def native_graph_client(**surface_options: object) -> TestClient:
 def mount_native_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     """Select authenticated Graph reads for tests of the composed factory."""
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", GRAPH_REFRESH_PRINCIPAL)
 
 

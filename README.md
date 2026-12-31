@@ -8,7 +8,7 @@ This repository is under active development. Interfaces, schemas, and data may c
 
 ## Use the API
 
-The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the matching `DFO_V2_MOUNT_*` setting is on.
+The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the surface that group reads is on (`docs/reference.md`, "Surface mount toggles").
 
 ```bash
 curl -fsS https://developmentfinance.org/v2/openapi.json

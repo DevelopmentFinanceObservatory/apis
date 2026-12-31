@@ -53,6 +53,7 @@ from tests.apis.v2.answer.doubles import Ledger
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
 from tests.apis.v2.options_support import StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
+from tests.class_admission import class_admission
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
@@ -159,6 +160,7 @@ def offline_app(
         for module in ("search.engine.core", "dfo_apis.search.runtime.request_clock"):
             stack.enter_context(patch(f"{module}.datetime", PinnedDatetime))
         stack.enter_context(patch.object(phase_rank_bind, "decide", _decide))
+        stack.enter_context(class_admission())
         yield build_v2_app(
             set(RouteGroup) - {RouteGroup.GRAPH, RouteGroup.COMPONENTS},
             release_id=lambda: RELEASE,

@@ -310,8 +310,6 @@ class BundleContext:
     a card export."""
     warnings: tuple[str, ...] = ()
     """What a reader of the figures should know, one sentence or more each, for the README."""
-    emit_v2_paths: bool = False
-    """Use the v2 source documentation links when the public gateway serves them."""
     data_built_at: datetime | None = None
     """When the oldest data that a calculation read were prepared, timezone-aware. The README says it
     beside `prepared_at`, and the descriptor's `dfo` property states it."""
@@ -493,9 +491,7 @@ def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) ->
     if context.links.site is not None:
         links["site"] = context.links.site
     documentation = {
-        source.ref: site_path(
-            context, source_documentation_path(source.ref, v2=context.emit_v2_paths)
-        )
+        source.ref: site_path(context, source_documentation_path(source.ref))
         for source in _distinct_sources(members)
         if source.ref is not None
     }

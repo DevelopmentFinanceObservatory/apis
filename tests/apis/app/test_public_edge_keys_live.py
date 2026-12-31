@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
 import dfo_apis.datasets.doors.surface as datasets
+import dfo_apis.presentation.app as presentation
 import dfo_apis.v2.limits.spend as spend
 import dfo_apis.v2.mount as mount
 from dfo_apis.datasets.admission.principals import Principals
@@ -22,6 +23,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatal
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount, key_hash
 from dfo_apis.v2.component_accounts import KEY_USAGE
 from dfo_apis.v2.limits.ledger import key_count_key
+from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
 from tests.apis.app import test_public_edge as public_edge
@@ -75,11 +77,8 @@ def client(
     versions._enable_v2_identity(monkeypatch, request)
     accounts = {"component_accounts": [public_edge.identities._ACCOUNT]}
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps(accounts))
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    for group in ("DATASETS", "JOBS", "SEARCH", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    for name in ("DFO_GRAPH_SURFACE", "DFO_V2_MOUNT_GRAPH"):
-        monkeypatch.setenv(name, "false")
+    for surface, value in (("DATASETS", "true"), ("PRESENTATION", "true"), ("GRAPH", "false")):
+        monkeypatch.setenv(f"DFO_{surface}_SURFACE", value)
 
     reader = FakeGraph()
 
@@ -115,6 +114,13 @@ def client(
         finally:
             cell.set(None)
 
+    # Over a revision store and no share store the surface opens no live database.
+    present = presentation.presentation_surface
+    monkeypatch.setattr(
+        presentation,
+        "presentation_surface",
+        lambda **kw: present(**kw, revision_store=FakeRevisionStore()),
+    )
     build = mount.build_v2_app
     monkeypatch.setattr(service, "search_surface", search)
     monkeypatch.setattr(datasets, "open_deps", open_deps)

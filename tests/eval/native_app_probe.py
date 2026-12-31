@@ -77,6 +77,7 @@ async def _probe() -> dict[str, Any]:
     from search.engine.deps import SearchDepsCell
     from search.eval.native_replay import HEADERS, native_app, replay_case
     from search.eval.v2_requests import route_4_body
+    from tests.class_admission import class_admission
     from tests.fixtures import FakeLLM
 
     graphs: list[Any] = []
@@ -96,7 +97,7 @@ async def _probe() -> dict[str, Any]:
     with patch.object(checks_module, "edit_checks", spied):
         app = offline_app(llm=FakeLLM(), generation=None, rate_cache=None, deps_cell=cell)
         mount_v2(app, native_app(cell))
-        with replay_case(PROBE_REQUEST):
+        with class_admission(), replay_case(PROBE_REQUEST):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://replay"
             ) as client:

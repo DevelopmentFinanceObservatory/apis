@@ -15,7 +15,7 @@ Every caller can use these. An API key or a sign-in raises the limits, which `GE
 | `GET`    | `/v2`                                  | Service document: the graph release served, file formats, caps, limits per tier, and deprecations.                                   |
 | `GET`    | `/v2/openapi.json`                     | The OpenAPI document of the routes this deployment serves.                                                                           |
 | `POST`   | `/v2/search/resolve`                   | Turns a question or parts into dataset definitions, or describes a dataset (`base`). `Accept: text/event-stream` streams the answer. |
-| `POST`   | `/v2/datasets`                         | Stores a definition, an edit of a dataset, or a calculation over datasets. Served only while `DFO_V2_IDENTITY` is on.                |
+| `POST`   | `/v2/datasets`                         | Stores a definition, an edit of a dataset, or a calculation over datasets.                                                           |
 | `GET`    | `/v2/datasets/{id}`                    | A dataset's definition, sentence, and latest version.                                                                                |
 | `GET`    | `/v2/datasets/{id}/options`            | The choices on one `axis`, with coverage and the edit that picks each.                                                               |
 | `POST`   | `/v2/datasets/{id}/versions`           | Returns the latest version and builds it if needed. A build that does not finish while the request waits answers `202` with a job.   |
@@ -133,14 +133,8 @@ A surface loads the stores, clients, and caches the `/v2` routes read. It has no
 | `DFO_DATASETS_SURFACE`     | `""`    | Loads the Datasets surface: the dataset and artifact stores, and the build pipeline.                                         |
 | `DFO_GRAPH_SURFACE`        | `""`    | Loads the Graph surface: the graph release, node readers, and origin catalogue.                                              |
 | `DFO_PRESENTATION_SURFACE` | `""`    | Loads the Presentation surface: the component and share store.                                                               |
-| `DFO_V2_MOUNT_SERVICE`     | `""`    | Mounts the service document, the OpenAPI document, and the component catalogue.                                              |
-| `DFO_V2_MOUNT_DATASETS`    | `""`    | Mounts the datasets, versions, and citation link routes, and the dataset reads of the website. Needs the Datasets surface.   |
-| `DFO_V2_MOUNT_JOBS`        | `""`    | Mounts `GET /v2/jobs/{id}`. Needs the Datasets surface.                                                                      |
-| `DFO_V2_MOUNT_SEARCH`      | `""`    | Mounts `POST /v2/search/resolve`, `GET /v2/datasets/{id}/options`, and `/internal/search`. Needs the Datasets surface.                                 |
-| `DFO_V2_MOUNT_GRAPH`       | `""`    | Mounts `/v2/graph` and `/internal/graph`. Needs the Graph surface.                                                           |
-| `DFO_V2_MOUNT_COMPONENTS`  | `""`    | Mounts the component reads, and the component and share routes of the website. Needs the Datasets and Presentation surfaces. |
-| `DFO_V2_IDENTITY`          | `""`    | Opens `POST /v2/datasets`, and questions and parts on `POST /v2/search/resolve`.                                             |
-| `DFO_V2_COMPONENT_WRITES`  | `""`    | Opens the component writes. Startup fails without `DFO_V2_MOUNT_COMPONENTS`.                                                 |
+
+Every deployment serves the `/v2` service document and its OpenAPI document. The other `/v2` route groups follow the surfaces: datasets, jobs and search need `DFO_DATASETS_SURFACE`, graph needs `DFO_GRAPH_SURFACE`, and components need `DFO_PRESENTATION_SURFACE` beside `DFO_DATASETS_SURFACE`.
 
 ### Datasets API and persistence
 

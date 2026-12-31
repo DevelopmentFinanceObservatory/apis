@@ -4,19 +4,15 @@ shutdown drain. Recording clients expose token wiring, close calls, and shutdown
 from __future__ import annotations
 
 import asyncio
-import logging
-import threading
 import time
 from typing import ClassVar
 
 import pytest
 
-from dfo_apis.datasets.admission.class_executor import ClassExecutor
 from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import Deps, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -390,57 +386,6 @@ def test_a_surface_with_every_store_injected_borrows_no_pool(pool: _RecordingPoo
     assert (pool.open_calls, pool.close_calls) == (0, 0)
 
 
-class _BlockingJob:
-    def __init__(self) -> None:
-        self.entered = threading.Event()
-        self.release = threading.Event()
-        self.released = False
-        self.finished_at: float | None = None
-
-    def __call__(self) -> None:
-        self.entered.set()
-        self.released = self.release.wait(timeout=5.0)
-        self.finished_at = time.monotonic()
-
-
-def _run_through_shutdown(
-    job: _BlockingJob, monkeypatch: pytest.MonkeyPatch, *, release_when_draining: bool
-) -> tuple[_RecordingGraphReader, list[int], int]:
-    """Submit `job` to the work executor and shut down. With `release_when_draining`, the
-    drain asks the event loop to release `job`, so `job` is released only if the loop runs
-    while the drain waits. Returns the live graph, the threads each drain ran on, and the
-    event loop's thread."""
-    drain_threads: list[int] = []
-    drain = ClassExecutor.drain
-
-    async def _drive() -> int:
-        loop = asyncio.get_running_loop()
-
-        def _recording_drain(executor: ClassExecutor, budget: ShutdownBudget) -> None:
-            drain_threads.append(threading.get_ident())
-            if release_when_draining:
-                loop.call_soon_threadsafe(job.release.set)
-            drain(executor, budget)
-
-        monkeypatch.setattr(ClassExecutor, "drain", _recording_drain)
-        async with open_deps(
-            settings=DatasetsBuildSettings.from_env(),
-            overrides=_overrides(**_every_store_injected(), task_client=FakeTaskClient()),
-            catalogue=None,
-        ) as deps:
-            call = asyncio.ensure_future(
-                deps.work_executor.run(job, refuse=lambda: RuntimeError("full"))
-            )
-            await asyncio.to_thread(job.entered.wait, 5.0)
-        job.release.set()
-        await call
-        return threading.get_ident()
-
-    loop_thread = asyncio.run(_drive())
-    (graph,) = _RecordingGraphReader.created
-    return graph, drain_threads, loop_thread
-
-
 def test_an_omitted_code_index_is_read_per_request_and_a_given_one_serves_every_request(
     pool: _RecordingPool,
 ) -> None:
@@ -455,37 +400,3 @@ def test_an_omitted_code_index_is_read_per_request_and_a_given_one_serves_every_
         assert live.code_index is replacement
         assert fixed.code_index is given
     assert live.code_index is get_index()
-
-
-def test_shutdown_drains_running_work_before_closing_clients_off_the_event_loop(
-    monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool
-) -> None:
-    """The drain waits on a worker thread for a job only the event loop can release, then
-    closes the clients."""
-    job = _BlockingJob()
-
-    graph, drain_threads, loop_thread = _run_through_shutdown(
-        job, monkeypatch, release_when_draining=True
-    )
-
-    assert drain_threads, "shutdown never drained the executors"
-    assert loop_thread not in drain_threads, "the drain ran on the event-loop thread"
-    assert job.released, "the event loop stalled while the drain waited for the job"
-    assert job.finished_at is not None
-    assert graph.closed_at is not None
-    assert graph.closed_at >= job.finished_at, "the graph closed under running work"
-
-
-def test_shutdown_closes_clients_once_the_budget_expires_and_logs_the_held_permits(
-    monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool, caplog: pytest.LogCaptureFixture
-) -> None:
-    monkeypatch.setattr(deps_module, "ShutdownBudget", lambda: ShutdownBudget(total_seconds=0.05))
-    job = _BlockingJob()
-
-    with caplog.at_level(logging.WARNING):
-        graph, _drain_threads, _loop_thread = _run_through_shutdown(
-            job, monkeypatch, release_when_draining=False
-        )
-
-    assert graph.closed
-    assert "datasets-work executor's shutdown drain timed out" in caplog.text

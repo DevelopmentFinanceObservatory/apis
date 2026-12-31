@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
@@ -32,7 +32,6 @@ from dfo_apis.datasets.analysis.builds.tree import (
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.execution import step_refusals
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
@@ -113,14 +112,6 @@ _FRAMES = {
     _VERSIONS["p"].version_id: _one_line("place", _RECIPIENTS),
     _VERSIONS["h"].version_id: _one_line("place", _RECIPIENTS[:1]),
 }
-
-
-@pytest.fixture(autouse=True)
-def _v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
-    yield
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 def _rank(period: object) -> dict:

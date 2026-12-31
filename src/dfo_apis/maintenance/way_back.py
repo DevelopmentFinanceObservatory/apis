@@ -20,8 +20,7 @@ _CODE = "v2_definitions_present"
 
 @contextmanager
 def stating_the_way_back(store: DatasetStore, *, task: str) -> Generator[None]:
-    """Run the body, which can register version 2 definitions whatever `DFO_V2_IDENTITY` says,
-    and then write the `datasets_way_back_ended` line (`_state`). A body that raises can have
+    """Run the body, which can register version 2 definitions, and then write the `datasets_way_back_ended` line (`_state`). A body that raises can have
     registered some, so it writes the line too, and its own error is the one raised."""
     try:
         yield
@@ -48,5 +47,5 @@ def _state(store: DatasetStore, task: str) -> None:
             code=_CHECK.code,
             definitions=count,
             detail="The store holds version 2 definitions, so a rollback to an image from before "
-            "/v2 is refused for good, with DFO_V2_IDENTITY off too.",
+            "/v2 is refused for good.",
         )

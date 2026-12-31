@@ -12,6 +12,5 @@ from tests.apis.presentation.conftest import (  # noqa: F401 -- registers the fi
     release_registry,
 )
 from tests.apis.presentation.shares.test_slot_pass_live import (  # noqa: F401 -- fixtures
-    setting,
     world,
 )

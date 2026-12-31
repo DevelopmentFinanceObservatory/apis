@@ -78,8 +78,6 @@ def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
     schema = client.get("/v2/openapi.json")
@@ -101,9 +99,9 @@ def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
 def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serve_catalogue):
     serve_catalogue(FakeCatalogue())
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
-    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
     for enabled in ("false", "true"):
-        monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", enabled)
+        monkeypatch.setenv("DFO_PRESENTATION_SURFACE", enabled)
         client = TestClient(create_app())
         origin = {"Origin": "https://app.example.com"}
         read = client.options(
@@ -114,8 +112,9 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
                 "Access-Control-Request-Headers": "authorization",
             },
         )
-        assert read.status_code == 200
-        assert "authorization" in read.headers["access-control-allow-headers"].lower().split(", ")
+        assert read.status_code == (200 if enabled == "true" else 400)
+        allowed = read.headers["access-control-allow-headers"].lower().split(", ")
+        assert ("authorization" in allowed) is (enabled == "true")
         for method, headers in (
             ("POST", "content-type, authorization, idempotency-key"),
             ("PATCH", "content-type, authorization, if-match"),
@@ -158,7 +157,6 @@ def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.options(
@@ -182,7 +180,6 @@ def test_deployed_app_rejected_preflight_carries_trace_id_header(monkeypatch):
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     app = create_v2_app()
     client = TestClient(app, raise_server_exceptions=False)
 

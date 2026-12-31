@@ -15,7 +15,7 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
   be told has it too, while any dataset is withdrawn.
 
 A dataset outside the set can still have a wrong source row that an operator named
-(`admin withhold-rows`), since the row is in every dataset over its place and year. A Spec that can
+(`admin takedown --rows`), since the row is in every dataset over its place and year. A Spec that can
 have such a row (`withheld_previews.can_have_one`) is shown without figures. Its definition and its
 variables decide, whatever its years and whether or not a preview was read. `_reason` applies this to
 each Spec of a response, so a candidate, a near match and an equivalent reading are judged like the
