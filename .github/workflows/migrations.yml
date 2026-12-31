@@ -427,6 +427,7 @@ jobs:
           group=$(( ${{ strategy.job-total }} + 1 - ${{ matrix.shard }} ))
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group "$group" --splitting-algorithm least_duration \
             --durations-path=component.durations --store-durations --clean-durations \
+            tests/apis/app/test_public_edge_keys_live.py \
             tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/datasets/test_component_retention_live.py \
             tests/apis/maintenance/test_command_bindings_live.py \

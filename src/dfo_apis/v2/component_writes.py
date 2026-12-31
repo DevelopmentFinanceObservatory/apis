@@ -107,6 +107,8 @@ from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
+_TAKEDOWN = {"published": False}
+"""The patch that takes a published component down."""
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
@@ -618,10 +620,14 @@ def _revise(
                 for name in ("legacy_component_id", "legacy_share_id")
             ),
         )
-        if component.public and payload == {"published": False}:
+        if payload == _TAKEDOWN:
             # A takedown is not counted, as a DELETE is not. Any other member stores an edit, and
-            # a repeat on a private component takes nothing down, so both count.
-            edit = edit.model_copy(update={"counts": ()})
+            # a repeat on a private component takes nothing down, so both count. The route has
+            # counted the daily call of every other patch.
+            if component.public:
+                edit = edit.model_copy(update={"counts": ()})
+            else:
+                runtime.ledger().count_call(caller)
         return [edit]
 
     _change(
@@ -744,13 +750,25 @@ def component_writes_router(
         **kwargs: Any,
     ) -> Response:
         """Admit `request` and answer it with `write`. A refusal at any step is logged under
-        `route`. A write with a `body` takes it as `payload`, checked against `schema`."""
+        `route`. A write with a `body` takes it as `payload`, checked against `schema`. The daily
+        call of an API key is counted here, a refused body's included, for every write but a
+        DELETE and a patch that is `_TAKEDOWN`, which `_revise` counts when it takes nothing
+        down."""
         with _refusal_logged(route, component_id=kwargs.get("component_id")):
             check_request_origin(request, origins)
             runtime = datasets()
-            admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
+            admission = _admission(runtime)
+            admitted = await admission.admit(
+                request, WRITE_CLASS, count_daily=False, count_calls=False
+            )
             if body is not None:
-                kwargs["payload"] = checked_body(await body(request), schema)
+                payload = None
+                try:
+                    payload = checked_body(await body(request), schema)
+                finally:
+                    if payload != _TAKEDOWN:
+                        await admission.count_call(admitted.caller)
+                kwargs["payload"] = payload
             return await _answer_write(
                 write,
                 request=request,

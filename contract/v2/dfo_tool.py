@@ -789,7 +789,7 @@ def building_text(job: dict, header: list[str] | None = None) -> str:
     lines = [
         *(header or []),
         f"Job {job['id']} is {job['status']}: {progress.get('rows_written', 0)} of "
-        f"{progress.get('rows_estimated', '?')} rows written.",
+        f"{progress.get('rows_estimated') or '?'} rows written.",
         f"Building. Call get_data with job {job['id']} to continue.",
     ]
     return "\n".join(lines)

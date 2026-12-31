@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.v2.api_keys import KeyedAccount
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import BUILD_CLASS, READ_HEAVY_CLASS, WRITE_CLASS, Window
+from dfo_apis.v2.limits.ledger import (
+    BUILD_CLASS,
+    CALL_CLASS,
+    READ_HEAVY_CLASS,
+    WRITE_CLASS,
+    Window,
+)
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
 
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
@@ -171,3 +178,29 @@ def test_a_token_given_back_is_free_again_and_never_fills_a_bucket_past_its_limi
     for _ in range(limit):
         buckets.take(guest, BUILD_CLASS)
     _refused(buckets, guest, BUILD_CLASS)
+
+
+def _keyed(**limits: int) -> V2Caller:
+    keyed = KeyedAccount(key_id="k", account="account", **limits)
+    return V2Caller(tier=Tier.SIGNED_IN, key="account", token=True, keyed=keyed)
+
+
+@pytest.mark.parametrize(
+    ("limits", "calls", "writes"),
+    [({}, 600, 60), ({"rate_limit": 900}, 900, 90), ({"rate_limit": 30}, 30, 60)],
+)
+def test_an_accounts_own_rate_replaces_the_call_limit_and_only_raises_the_others(
+    limits: dict[str, int], calls: int, writes: int
+) -> None:
+    caller = _keyed(**limits)
+    assert minute_limit(caller, CALL_CLASS) == calls
+    assert minute_limit(caller, WRITE_CLASS) == writes
+
+
+def test_a_changed_rate_starts_a_bucket_of_its_own() -> None:
+    buckets = MinuteBuckets(clock=lambda: 0)
+    before, after = _keyed(rate_limit=2), _keyed(rate_limit=5)
+    for _ in range(2):
+        buckets.take(before, CALL_CLASS)
+    _refused(buckets, before, CALL_CLASS)
+    assert buckets.take(after, CALL_CLASS).remaining == 4

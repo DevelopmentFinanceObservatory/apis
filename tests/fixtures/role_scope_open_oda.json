@@ -279,7 +279,7 @@
       "total_population": 27176,
       "unshipped_obs": 107877
     },
-    "sha256": "dd1d8b38c277b7c470c2c8785f521ac3010e65dfd5bb5221a1ebe69cafc64ab4",
+    "sha256": "5e47174b2b21f2bdeb0df5bc0bf059438aa18557244f7542cdf56af0e56bc979",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -633,7 +633,7 @@
       "total_population": 27176,
       "unshipped_obs": 107877
     },
-    "sha256": "2817a1e5dc3fe9f2bea62d716484cdf008552becadd97b828a5135992ff60863",
+    "sha256": "874025e818f1a52ee2cdb78aecbc37fa29066d7a3e98b167dc6ea2ea9f9c93e2",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -727,7 +727,7 @@
       "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "f2230d2a300e070e5a5ce930cd415355e2f07bedd659f80b8e96ae7d5626963c",
+    "sha256": "0e40053627e8255381d2c7a353ebb9b621ab0d3858a98b25e2b1e338f9d7cb34",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -830,7 +830,7 @@
       "total_population": 6179,
       "unshipped_obs": 0
     },
-    "sha256": "18b7a9e59405df791e4fc5aa1d29b8ffce09da4c90616157a08198548f578f82",
+    "sha256": "cf250399ee3242b71047d4127b39841dd52921b499ceff16433e450e1ad51371",
     "summary": {
       "candidate_count": 3913,
       "coverage": {
@@ -1198,7 +1198,7 @@
       "total_population": 12455,
       "unshipped_obs": 33957
     },
-    "sha256": "f3a6ed10bf4b42ac99e19ccfdea391319d03fa7850c3dbba3187949f0b891b9e",
+    "sha256": "caafc423d63e491fc75f1a61ccd39b2f96dbb45da5ba310eebad746fea7c5ad4",
     "summary": {
       "candidate_count": 2536,
       "coverage": {
@@ -1565,7 +1565,7 @@
       "total_population": 12455,
       "unshipped_obs": 33957
     },
-    "sha256": "178b49533e91ac76da369f880054989173346d54ccbb2a2ff8e16afd08db88ef",
+    "sha256": "a77781bb9d9d0b5a08652d56cf02f1ef99918e83da0cdd50849cba427128ad69",
     "summary": {
       "candidate_count": 2536,
       "coverage": {
