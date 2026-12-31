@@ -1567,12 +1567,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="list and count what would map, get an intent or stay on v1, and write nothing",
     )
-    mapper.add_argument(
-        "--close-withdrawn",
-        action="store_true",
-        help="store each live card that a takedown closed as closed for good, where its share "
-        "would wait for another version; run it once, before `/api` is removed",
-    )
     mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",

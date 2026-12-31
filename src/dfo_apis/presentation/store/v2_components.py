@@ -442,14 +442,12 @@ def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
 
 
 def slot_closed_by_takedown(tx: Transaction, component_ids: Sequence[str]) -> str | None:
-    """One of the components that is a v1 share's slot and that a takedown closed, or `None`. A
-    withdrawal takes the share's lock (`lock_legacy_components`), so the answer holds while the
-    caller has it."""
+    """One of the live items of a v1 share's page that a takedown closed, or `None`. An item counts
+    although its slot has another component by now. The withdrawal of a mapped slot takes the
+    share's lock (`lock_legacy_components`), so the answer holds while the caller has it."""
     rows = tx.fetch_all(
-        "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
-        "WHERE w.component_id = ANY(%s) AND EXISTS ("
-        "SELECT 1 FROM presentation.v2_component_map m "
-        "WHERE m.comp_id = w.component_id AND m.kind = 'slot') ORDER BY w.component_id",
+        "SELECT component_id, cause FROM presentation.component_withdrawal "
+        "WHERE component_id = ANY(%s) ORDER BY component_id",
         (list(component_ids),),
     )
     closed = (

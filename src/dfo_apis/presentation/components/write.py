@@ -96,8 +96,6 @@ class LegacyProjection(BaseModel):
     retain_existing: bool = False
     # The drawn version was withdrawn or had expired before this revision was mapped.
     unavailable: bool = False
-    # Whether a page revision may show a slot that a takedown closed.
-    close_withdrawn: bool = False
     history: tuple[dict[str, object], ...] = Field(default=(), max_length=50)
 
     @property
@@ -842,11 +840,10 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
     # A stored page revision never changes, so the slot would stay closed on it for good.
     if (
         legacy.kind == "share"
-        and not legacy.close_withdrawn
         and (mapped is None or cast(int, mapped["legacy_revision"]) < legacy.revision)
         and (
             closed := v2_components.slot_closed_by_takedown(
-                tx, [item.id for item in intent.edit.items]
+                tx, [item.id for item in intent.edit.items if item.revision is None]
             )
         )
     ):
