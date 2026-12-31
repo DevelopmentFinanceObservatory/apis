@@ -865,7 +865,7 @@ The graph's three-level chain is **Source** (the publishing organisation) -> **D
 
 #### Documents
 
-`transformation_log`, `version_history`, `methodology.description` and `data_notes` come from four Markdown documents on the sole child Provenance: `dataTransformationDescription`, `dataTransformationChangelog`, `sourceMethodologyDescription` and `dataNotes`. The pipeline stores each document MCF-escaped; this door decodes it and parses it against its template with `dfo_provenance_docs`, whose README states the templates. A Dataset with several children serves all four empty, with no error. Text members include CommonMark, with a paragraph's soft-wrapped lines joined by one space.
+`transformation_log`, `version_history`, `methodology.description` and `data_notes` come from four Markdown documents on the child Provenances: `dataTransformationDescription`, `dataTransformationChangelog`, `sourceMethodologyDescription` and `dataNotes`. The pipeline stores each document MCF-escaped; this door decodes it and parses it against its template with `dfo_provenance_docs`, whose README states the templates. A Dataset with several children serves a document that every child states alike, and leaves any other empty, with no error. Text members include CommonMark, with a paragraph's soft-wrapped lines joined by one space.
 
 - `transformation_log` has one entry per `##` step, with `transformation` the heading and `description` the step's body.
 - `version_history` has one entry per `## YYYY-MM-DD <title>` release, newest first. Each has a `date`, a `title`, and `changes`, and each change has a `kind` (`added`, `changed`, `deprecated`, `removed`, `fixed` or `security`, from its `###` group) and a `note`.
@@ -880,7 +880,7 @@ A stored document longer than six characters per byte of `dfo_provenance_docs.MA
 
 #### Reads
 
-A document costs at most five bounded reads: the node's identity arcs, its parent Dataset when the given node is a Provenance with one, the Dataset's children via the reverse `isPartOf` arc filtered to `{typeOf:Provenance}`, one batched read covering the publisher's name and every child's roll-up properties, and the name of the agreed `licenseType` node when every child names the same one. An orphan Provenance is read in that batch as its sole child. The batch requests `description`, `url` and the four document properties only when there is exactly one child, and `name` only when there is a publisher, so a many-child Dataset never transfers them. Live-verified against `dc/d/UsCensusBureau_AmericanCommunitySurveyAcs`: 61 Provenance children returned in one page, no `nextToken`. A document already in the route's cache does not cost any read.
+A document costs at most five bounded reads: the node's identity arcs, its parent Dataset when the given node is a Provenance with one, the Dataset's children via the reverse `isPartOf` arc filtered to `{typeOf:Provenance}`, one batched read covering the publisher's name and every child's roll-up properties and documents, and the name of the agreed `licenseType` node when every child names the same one. An orphan Provenance is read in that batch as its sole child. The batch requests `description` and `url` only when there is exactly one child, and `name` only when there is a publisher. Live-verified against `dc/d/UsCensusBureau_AmericanCommunitySurveyAcs`: 61 Provenance children returned in one page, no `nextToken`. A document already in the route's cache does not cost any read.
 
 #### `gaps`
 

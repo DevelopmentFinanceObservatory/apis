@@ -394,8 +394,10 @@ def composed_variables(
 def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
     """Each cited source once, in citation order, with its name, licence, and the download
     date and pipeline steps of the documentation the mint read. A source the mint read no
-    documentation for has neither."""
+    documentation for has neither. A list of steps that several sources share is the first
+    one's, and the others have an empty one, so that a description states it once."""
     seen: set[str] = set()
+    listed: list[list[PipelineStep]] = []
     sources = []
     for source in cast("Sequence[Mapping[str, object]]", citation.get("sources", ())):
         ref = cast(str, source["ref"])
@@ -403,6 +405,17 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
             continue
         seen.add(ref)
         documentation = cast("Mapping[str, object] | None", source.get("documentation"))
+        steps = (
+            None
+            if documentation is None
+            else _pipeline_steps(
+                cast("Sequence[Mapping[str, object]]", documentation.get("transformation_log", ()))
+            )
+        )
+        if steps in listed:
+            steps = []
+        elif steps:
+            listed.append(steps)
         sources.append(
             SourceEvidence(
                 ref=ref,
@@ -411,14 +424,7 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
                 downloaded=None
                 if documentation is None
                 else _leading_date(documentation.get("last_update")),
-                pipeline_steps=None
-                if documentation is None
-                else _pipeline_steps(
-                    cast(
-                        "Sequence[Mapping[str, object]]",
-                        documentation.get("transformation_log", ()),
-                    )
-                ),
+                pipeline_steps=steps,
             )
         )
     return sources

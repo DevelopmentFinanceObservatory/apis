@@ -184,6 +184,8 @@ def with_card_description(
     # The entries of the version's record a row the card draws reaches, which the dropped
     # `provenance.freshness.partial_period` judged, so the description states them.
     marked = drawn_partial_entries(resolved_frame=resolved_frame, rows=minted.drawn)
+    # A card of `/api` keeps the date that its version's own description gives.
+    retrieved = record.evidence.prepared if described.card is None else resolved_frame.retrieved_on
     if member == "source_card":
         sources = cast("Sequence[str]", component["source_refs"])
         if not sources:
@@ -194,6 +196,7 @@ def with_card_description(
             sources=sources,
             component_id=described.component_id,
             revision=described.revision,
+            retrieved=retrieved,
             frame=frame,
             marked=marked,
         )
@@ -210,6 +213,7 @@ def with_card_description(
             vocabulary,
             component_id=described.component_id,
             revision=described.revision,
+            retrieved=retrieved,
             frame=frame,
             steps=card_derivation_steps(component),
             caveats=[

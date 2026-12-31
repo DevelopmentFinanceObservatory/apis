@@ -28,7 +28,6 @@ from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
-    DOCUMENT_PROPERTIES,
     LICENCE_PROPERTIES,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef, SourceRef
@@ -1241,36 +1240,27 @@ class TestDocuments:
         assert doc.methodology is not None
         assert len(doc.data_notes) == 2
 
-    def test_multi_child_dataset_never_requests_the_documents(self):
-        """Documents come from a sole child only, so a Dataset with several
-        children leaves them empty and gapped without an error, and the
-        reader never asks the graph for them.
-        """
-        graph = _multi_child_dataset(
-            {"dc/base/ChildA": dict(_DOCUMENT_ARCS), "dc/base/ChildB": dict(_DOCUMENT_ARCS)}
+    @pytest.mark.parametrize(
+        "other", [{}, {**_DOCUMENT_ARCS, "dataNotes": ("- Another note.\\n",)}], ids=["none", "one"]
+    )
+    def test_children_share_only_the_documents_that_all_of_them_state(self, other):
+        children = {f"dc/base/Child{n}": dict(_DOCUMENT_ARCS) for n in "AB"}
+
+        shared = read_provenance_doc(_multi_child_dataset(children), "dc/d/Dataset1")
+        differing = read_provenance_doc(
+            _multi_child_dataset({**children, "dc/base/ChildC": other}), "dc/d/Dataset1"
         )
 
-        doc = read_provenance_doc(graph, "dc/d/Dataset1")
-
-        requested = {prop for _, properties in graph.node_arcs_many_calls for prop in properties}
-        assert requested.isdisjoint(DOCUMENT_PROPERTIES)
-        assert doc.transformation_log == ()
-        assert doc.version_history == ()
-        assert doc.methodology is None
-        assert doc.data_notes == ()
-        assert doc.document_errors == ()
-        for path in (
-            "methodology.description",
-            "data_notes",
-            "transformation_log",
-            "version_history",
-        ):
-            assert path in doc.gaps
+        assert len(shared.transformation_log) == len(shared.data_notes) == 2
+        assert "data_notes" not in shared.gaps
+        assert (differing.data_notes, differing.document_errors) == ((), ())
+        assert "data_notes" in differing.gaps
+        assert differing.transformation_log == (shared.transformation_log if other else ())
 
     def test_multi_child_dataset_reads_only_the_publisher_name_and_roll_up_fields(self):
         """A Dataset with several children requests the Source's `name` and
-        each child's roll-up fields, and no `description`, `url` or document
-        that only a sole child would supply.
+        each child's roll-up fields, and no `description` or `url`, which
+        only a sole child would supply.
         """
         child = {
             "name": ("Child",),

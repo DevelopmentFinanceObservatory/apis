@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         ReproducingCall,
         SourceDocumentation,
         SourceProvenance,
+        TransformationDoc,
     )
 
 VARIABLE_KIND = "variable"
@@ -547,11 +548,13 @@ def build_sources(
     )
     if not sources:
         return f"{intro}\n\nThe data names no source.\n"
-    blocks = [
-        intro,
-        *(_composite_block(composite) for composite in composites),
-        *(_source_block(source, context=context) for source in sources),
-    ]
+    blocks = [intro, *(_composite_block(composite) for composite in composites)]
+    described: dict[tuple[TransformationDoc, ...], SourceProvenance] = {}
+    for source in sources:
+        log = () if source.documentation is None else source.documentation.transformation_log
+        blocks.append(_source_block(source, context=context, steps_of=described.get(log)))
+        if log:
+            described.setdefault(log, source)
     return "\n\n".join(blocks) + "\n"
 
 
@@ -563,7 +566,11 @@ def _composite_block(composite: CompositeNote) -> str:
     )
 
 
-def _source_block(source: SourceProvenance, *, context: BundleContext) -> str:
+def _source_block(
+    source: SourceProvenance, *, context: BundleContext, steps_of: SourceProvenance | None
+) -> str:
+    """The section of `source`. `steps_of` is an earlier source whose section lists the same
+    steps, which this one then refers to."""
     documentation = source.documentation
     blocks = [f"## {_inline(source.name)}"]
     if documentation is not None and (description := blank_to_none(documentation.description)):
@@ -575,7 +582,11 @@ def _source_block(source: SourceProvenance, *, context: BundleContext) -> str:
     if attribution := blank_to_none(documentation.attribution):
         blocks.append(f"### How the publisher asks to be cited\n\n> {_inline(attribution.strip())}")
     if documentation.transformation_log:
-        blocks.append(_transformations(documentation))
+        blocks.append(
+            _transformations(documentation)
+            if steps_of is None
+            else f"### What the DFO did\n\nThe same steps as for {_inline(steps_of.name)}{_ref_of(steps_of)}, above."
+        )
     if documentation.version_history:
         blocks.append(_releases(documentation))
     if source.ref is not None:
@@ -586,6 +597,11 @@ def _source_block(source: SourceProvenance, *, context: BundleContext) -> str:
             f"- {site_path(context, documentation_path)}"
         )
     return "\n\n".join(blocks)
+
+
+def _ref_of(source: SourceProvenance) -> str:
+    """The code of `source` in the data, which tells apart the tables of one dataset."""
+    return "" if source.ref is None else f" ({_code(source.ref)})"
 
 
 def _source_facts(source: SourceProvenance) -> list[str]:

@@ -198,8 +198,8 @@ class SourceDocumentation:
     not mark is left out. `citations` maps each child that states one
     `licenseAttribution` to it, for children that do not agree on `citation`.
     `documents` maps each of the four document
-    properties a sole child includes to its distinct stored values,
-    MCF-escaped Markdown. It is empty for an entry with several children."""
+    properties that every child states alike to its distinct stored values,
+    MCF-escaped Markdown."""
 
     provenances: tuple[str, ...] = ()
     publisher: str | None = None

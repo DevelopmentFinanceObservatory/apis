@@ -34,6 +34,7 @@ from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.render.renditions import STATISTICS_MEDIA_TYPE
 from dfo_apis.datasets.versions.manifests.description_record import served_record
+from dfo_apis.datasets.versions.manifests.description_steps import source_evidence
 from dfo_apis.datasets.versions.manifests.origin import (
     un_unavailable_warnings,
     withheld_by_registry_warning,
@@ -302,6 +303,19 @@ def test_documentation_a_mint_read_gives_the_download_date_and_pipeline_steps() 
     assert source.downloaded == date(2026, 10, 8)
     assert source.pipeline_steps is not None
     assert [step.title for step in source.pipeline_steps] == ["Filter to bilateral flows"]
+
+
+def test_steps_that_sources_share_are_those_of_the_first() -> None:
+    """The 40 IATI publishers state one list of 12 steps, which repeated is over the most a
+    description serves."""
+    shared = [{"transformation": "Convert", "description": "To US dollars."}]
+    logs = {"a": shared, "b": _DOCUMENTED_AT_MINT["transformation_log"], "c": shared}
+    cited = [{"ref": ref, "documentation": {"transformation_log": logs[ref]}} for ref in "abc"]
+
+    sources = source_evidence({"sources": cited})
+
+    titles = [[step.title for step in source.pipeline_steps] for source in sources]
+    assert titles == [["Convert"], ["Filter to bilateral flows"], []]
 
 
 def _backfilled_ops(*, frame: bytes | None):

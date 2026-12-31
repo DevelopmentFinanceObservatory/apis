@@ -2314,6 +2314,20 @@ def test_a_row_belongs_to_its_first_parent_typed_dataset(tmp_path, capsys):
     assert set(tables.dataset_facts) == {WDI_DATASET, OECD_MAIN, CRS_DATASET, IDS, WHO}
 
 
+def test_a_dataset_keeps_once_the_document_that_its_tables_share(tmp_path, capsys):
+    """As the 40 IATI publishers state one list of processing steps."""
+    graph = mixer()
+    steps = "## Convert\\n\\nTo US dollars.\\n"
+    for table in (WDI, OECD_MAIN):
+        graph.arcs[table] |= {"isPartOf": (WDI_DATASET,), "dataTransformationDescription": (steps,)}
+
+    run(tmp_path, graph=graph)
+
+    entry = load_catalogue(f"file://{tmp_path}").tables.source_documentation[WDI_DATASET]
+    assert set(entry.provenances) == {WDI, OECD_MAIN}
+    assert entry.documents == {"dataTransformationDescription": (steps,)}
+
+
 def test_a_dfo_provenance_under_an_unregistered_source_takes_the_graph_label(tmp_path, capsys):
     graph = mixer()
     graph.arcs[IDS]["source"] = ("source/ONEData",)
