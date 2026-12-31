@@ -2463,7 +2463,7 @@ paths:
           in: query
           description: Filter the values by substring.
           schema: { type: string, minLength: 1, maxLength: 200 }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: The frame view.

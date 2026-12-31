@@ -180,10 +180,12 @@ def _source(
                     dataset = mapping.new_id
             drawn = fixed
         else:
-            dataset = mapping.new_id if mapping is not None else dataset
+            if mapping is None:
+                check_moved(tx, dataset)
+            else:
+                dataset = mapping.new_id
             head = v2_versions.get_head(tx, dataset)
             if head is None or head.dataset.latest_version is None:
-                check_moved(tx, dataset)
                 raise dataset_unknown(dataset)
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)

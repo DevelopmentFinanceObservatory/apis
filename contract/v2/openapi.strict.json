@@ -6880,6 +6880,7 @@
      "version_expired",
      "version_replaced",
      "version_withdrawn",
+     "dataset_not_carried_over",
      "internal_error",
      "service_unavailable"
     ],
