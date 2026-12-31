@@ -111,6 +111,10 @@ _BASIS_WORDS: tuple[tuple[re.Pattern[str], MeasureBasis], ...] = (
     (re.compile(r"\bgross\b" + _heads(_GROSS_HEADS), re.IGNORECASE), "gross"),
     (re.compile(r"\bcommitments\b", re.IGNORECASE), "commitments"),
 )
+# A basis word, also where the text leaves it out ("not net") or it states none.
+_BASIS_MENTION = re.compile(
+    r"\b(?:net|gross|grant[\s-]+equivalents?|commitments?)\b", re.IGNORECASE
+)
 # Nouns that, after "multilateral", name a kind of provider ("including multilateral
 # development banks", "plus multilateral lenders"), so the phrase states no scope.
 _PROVIDER_HEADS = (
@@ -171,7 +175,7 @@ class StatedScope:
     order, each with the words it was read from as a text origin, whether it asks for a
     total, and whether its provider entry sums the bilateral and multilateral lines naming
     no imputed share (`ScopeIntake.sums_providers`). `mentioned` holds each axis the text
-    speaks of, one it leaves unstated by naming two options included. `mentions` lists every
+    speaks of, one it leaves unstated included ("net or gross", "not net"). `mentions` lists every
     provider option the text names, in order of first occurrence, read before the collapse that leaves an
     axis stating two options without an entry ("bilateral aid as a share of aid including
     imputed multilateral" has no entry and mentions `provider:bilateral` and
@@ -227,7 +231,9 @@ def read_stated_scope(text: str, *, current_year: int | None = None) -> StatedSc
         entries=tuple(entries),
         total=total,
         sums_providers=sums_providers,
-        mentioned=frozenset(axis for axis, found in stated.items() if found or found is None),
+        mentioned=frozenset(axis for axis, found in stated.items() if found or found is None).union(
+            ["measure_basis"] if _BASIS_MENTION.search(text) else []
+        ),
         mentions=mentions,
         named_years=tuple(scan_named_years(text, current_year=current_year)),
         projection=_PROJECTION.search(fold_accents(text)) is not None,
@@ -357,7 +363,7 @@ def part_scope_intakes(
     (`ScopeIntake.text`), so requests the response cache serves alike (layer 1 by the
     normalised query, layer 2 by a single part's whitespace-collapsed query or by each
     part's text) point at the same words. A message in another language can state an axis these
-    English patterns do not read ("APD nette"), so an axis or a total the message does not
+    English patterns do not read ("APD nette"), so an axis the message does not
     mention is read from the part's text, which its reader writes in English. Every part also
     takes every `carried` entry, which attaches to it by axis and concept once its binders have run
     (`ScopeState.attached`)."""
@@ -382,8 +388,8 @@ def part_scope_intakes(
 def _with_axes_of(
     stated: StatedScope, part: StatedScope, axes: AbstractSet[ScopeAxis]
 ) -> StatedScope:
-    """`stated` with the total `part` asks for and the entries it states on `axes`, whose words
-    the text of `stated` does not hold (`TextOrigin`)."""
+    """`stated` with the entries `part` states on `axes`, whose words the text of `stated` does
+    not hold (`TextOrigin`)."""
     added = [
         entry.model_copy(update={"origin": entry.origin.model_copy(update={"start": 0, "end": 0})})
         for entry in part.entries
@@ -394,7 +400,6 @@ def _with_axes_of(
         entries=tuple(
             sorted((*stated.entries, *added), key=lambda entry: SCOPE_AXES.index(entry.axis))
         ),
-        total=stated.total or part.total,
         sums_providers=stated.sums_providers
         or (part.sums_providers and any(entry.axis == "provider" for entry in added)),
     )
