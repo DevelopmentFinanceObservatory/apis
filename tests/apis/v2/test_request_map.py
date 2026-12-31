@@ -25,7 +25,6 @@ from dfo_apis.search.models.spec.scope import ChoiceOrigin
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
-from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
     INPUT_FIELDS,
@@ -39,12 +38,15 @@ from dfo_apis.v2.answer.request_map import (
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parsed_fields import extracted_dates
+from search.engine.entry.parsed_fields import extracted_dates, part_dates
 from search.eval.cases import load_cases
 from tests.apis.search.test_reader_closure import _misses, _read, _readings
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
+
+
+OPEN_START_AND_POINT = [ParsedDate(kind="range", end=2015), ParsedDate(kind="point", start=2020)]
 
 
 def _parsed_inputs(value: object) -> Iterator[dict[str, Any]]:
@@ -187,11 +189,9 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
             ]
         ),
         ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
-        ParsedInput(
-            parts=[ParsedPart(variable_text="aid", dates=[ParsedDate(kind="range", end=2015)])]
-        ),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", dates=OPEN_START_AND_POINT)]),
     ],
-    ids=["unrecognised_role", "unrecognised_open_role", "open_start"],
+    ids=["unrecognised_role", "unrecognised_open_role", "open_start_beside_a_year"],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
@@ -204,18 +204,43 @@ def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
         ([ParsedDate(kind="point", start=2015)], "2015"),
         ([ParsedDate(kind="range", start=2015, end=2020)], "2015 to 2020"),
         ([ParsedDate(kind="range", start=2015)], "since 2015"),
+        ([ParsedDate(kind="range", end=2015)], "until 2015"),
         ([ParsedDate(kind="latest")], "latest"),
         ([ParsedDate(kind="recent", years=5)], "last 5 years"),
         ([ParsedDate(kind="point", start=2020), ParsedDate(kind="point", start=2000)], None),
     ],
 )
 def test_a_reask_states_its_dates_in_the_time_words_that_read_the_same(dates, time) -> None:
-    (part,) = ask_body(ParsedInput(parts=[ParsedPart(variable_text="aid", dates=dates)]))["parts"]
-    read, warning = parse_time_text(part["time"], current_year=2026)
-    assert warning is None
+    body = ask_body(ParsedInput(parts=[ParsedPart(variable_text="aid", dates=dates)]))
+    (part,) = body["parts"]
+    asked = to_resolve_request(body)
+    assert isinstance(asked, ResolveRequest) and isinstance(asked.input, ParsedInput)
+    read = part_dates(asked.input.parts[0], current_year=2026)
     posted = extracted_dates(dates, current_year=2026)
     assert dates_to_request(read) == dates_to_request(posted)
     assert time is None or part["time"] == time
+
+
+@pytest.mark.parametrize(
+    ("time", "end"),
+    [
+        ("until 2015", 2015),
+        ("Up to 2015", 2015),
+        ("to 2015", 2015),
+        ("through 2015", 2015),
+        ("by 2015", 2015),
+        ("before 2016", 2015),
+        ("prior to 2016", 2015),
+        ("jusqu'à 2015", 2015),
+        ("avant 2016", 2015),
+        ("hasta 2015", 2015),
+        ("antes de 2016", 2015),
+    ],
+)
+def test_a_part_with_a_last_year_alone_asks_for_the_years_to_it(time: str, end: int) -> None:
+    request = to_resolve_request({"parts": [{"text": "aid", "time": time}]})
+    assert isinstance(request, ResolveRequest) and isinstance(request.input, ParsedInput)
+    assert request.input.parts[0].dates == [ParsedDate(kind="range", end=end)]
 
 
 def test_a_reask_states_its_unit_and_form_in_words() -> None:
@@ -459,9 +484,16 @@ def test_a_question_holds_at_most_2000_characters(length: int, refused: bool) ->
     assert raised.value.pointer == "/question"
 
 
-@pytest.mark.parametrize(("count", "refused"), [(6, False), (7, True)])
-def test_a_parts_body_holds_at_most_6_parts(count: int, refused: bool) -> None:
-    body = {"parts": [{"text": f"aid {i}"} for i in range(count)]}
+@pytest.mark.parametrize(
+    ("count", "coded", "refused"),
+    [(6, 0, False), (7, 0, True), (7, 6, True), (32, 32, False), (33, 33, True)],
+)
+def test_a_parts_body_holds_6_parts_or_32_that_each_have_a_code(
+    count: int, coded: int, refused: bool
+) -> None:
+    parts = [{"text": f"aid {i}"} | ({"code": f"C{i}"} if i < coded else {}) for i in range(count)]
+    body = {"parts": parts}
+    assert _ANSWER_REQUEST.is_valid(body) is not refused
     if not refused:
         to_resolve_request(body)
         return

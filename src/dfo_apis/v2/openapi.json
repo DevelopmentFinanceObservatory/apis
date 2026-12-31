@@ -25,9 +25,10 @@
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
-  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
+  "description": "Request checks. parts is the most parts of a request, and code_parts the most when every part has a code. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
   "question_characters": 2000,
   "parts": 6,
+  "code_parts": 32,
   "page_items": 24,
   "component_title_characters": 120,
   "component_text_characters": 1000,
@@ -9551,7 +9552,7 @@
           "id": "spec_6dc70caee61e09a224088d2a4d680a84",
           "href": "/v2/datasets/spec_6dc70caee61e09a224088d2a4d680a84"
          },
-         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_6dc70caee61e09a224088d2a4d680a84).",
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product per capita).",
          "warnings": [
           {
            "code": "loose_match",
@@ -9567,7 +9568,7 @@
           "id": "spec_dabfc41406c55dd78b03d1e7666e0d97",
           "href": "/v2/datasets/spec_dabfc41406c55dd78b03d1e7666e0d97"
          },
-         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_dabfc41406c55dd78b03d1e7666e0d97).",
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product).",
          "reason": "structural"
         }
        ],
@@ -13766,7 +13767,7 @@
      },
      "years": {
       "type": "array",
-      "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.",
+      "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none. On a source it is one span, from the first to the last year it has data.",
       "minItems": 1,
       "items": {
        "type": "array",
@@ -14125,9 +14126,20 @@
        "parts": {
         "type": "array",
         "minItems": 1,
-        "maxItems": 6,
+        "maxItems": 32,
+        "description": "At most 6 parts, or 32 when every part has a code.",
         "items": {
          "$ref": "#/components/schemas/AnswerPartRequest"
+        },
+        "if": {
+         "minItems": 7
+        },
+        "then": {
+         "items": {
+          "required": [
+           "code"
+          ]
+         }
         }
        },
        "context": {
@@ -14445,7 +14457,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
+      "description": "The years in words, such as 2022, 2015 to 2020, since 2010, until 2015, latest or last 5 years. before 2016 ends at 2015."
      },
      "unit": {
       "type": "string",

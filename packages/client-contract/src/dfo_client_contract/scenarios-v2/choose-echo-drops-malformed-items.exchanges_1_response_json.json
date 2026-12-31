@@ -330,7 +330,13 @@
      },
      "label": "IATI",
      "node": "dataset/InternationalAidTransparencyInitiative",
-     "relation": "scope"
+     "relation": "scope",
+     "years": [
+      [
+       2021,
+       2022
+      ]
+     ]
     }
    ],
    "alternatives_truncated": false,

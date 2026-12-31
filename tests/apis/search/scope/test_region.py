@@ -23,6 +23,7 @@ from dfo_apis.search.scope.axes.region import (
 )
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
+from dfo_apis.search.scope.stored_scope import stored_groups
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
@@ -217,6 +218,25 @@ def test_a_stored_definition_names_its_region_by_its_members():
         {},
         {},
     ]
+
+
+@pytest.mark.parametrize(
+    ("ref", "without", "group"),
+    [
+        ("GroupOfSeven", 0, EntityGroup(ref="GroupOfSeven", label="Group of Seven")),
+        # The post-Brexit list with no graph node has the same members.
+        ("EuropeanUnion", 0, EntityGroup(ref="EuropeanUnion", label="European Union")),
+        ("groups/BRICS", 0, EntityGroup(group_id="groups/BRICS", label="BRICS")),
+        ("GroupOfSeven", 1, None),
+        # Three places are named one by one.
+        ("Polynesia", 0, None),
+    ],
+)
+def test_a_stored_definition_names_the_group_its_places_are(ref, without, group) -> None:
+    places = sorted(region.policy_members(ref))[without:]
+    identity = BaseIdentity.model_construct(entities={"origin": places})
+    named = stored_groups(identity, index=get_index())
+    assert named == ({"origin": group} if group else {})
 
 
 def test_two_regions_with_the_same_members_name_neither(monkeypatch: pytest.MonkeyPatch):

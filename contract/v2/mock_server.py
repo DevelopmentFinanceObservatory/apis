@@ -42,7 +42,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
-from dfo_apis.search.models.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_CODE_PARTS
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
@@ -2903,7 +2903,7 @@ def get_service(ctx: Ctx) -> Response:
     caps = {k: v for k, v in SPEC["x-input-bounds"].items() if isinstance(v, int)}
     limits = {k: v for k, v in SPEC["x-limits"].items() if isinstance(v, dict)}
     limits |= {
-        "answer_parts": PARSED_MAX_PARTS,
+        "answer_parts": PARSED_MAX_CODE_PARTS,
         "series_page": 500,
         "scope_option_id": SCOPE_OPTION_ID_PATTERN,
     }

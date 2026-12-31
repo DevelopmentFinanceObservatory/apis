@@ -101,7 +101,9 @@ def search() -> dict:
     return closed(
         {
             "question": described(props[0], "The question in the user's words."),
-            "parts": described(props[1], "Parts you have split, at most 6."),
+            "parts": described(
+                props[1], "Parts you have split, at most 6, or 32 when each has a code."
+            ),
         },
         oneOf=[{"required": ["question"]}, {"required": ["parts"]}],
     )

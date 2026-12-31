@@ -389,17 +389,21 @@ def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() ->
     assert refusal["next"] == [{"method": "GET", "href": alternate["dataset"]["href"]}]
 
 
-def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None:
+@pytest.mark.parametrize("sums_one", [False, True])
+def test_a_flagged_no_data_part_warns_that_its_reading_sums_components(sums_one: bool) -> None:
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
     wire["parts"][0]["no_data"]["flagged_match"]["resolved"]["stat_vars"] |= {
         "sums_components": True,
+        "sums_one_component": sums_one,
         "splices_components": True,
     }
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
-    codes = [w["code"] for w in part["warnings"]]
-    assert {"sums_components", "splices_components"} <= set(codes)
+    codes = {w["code"] for w in part["warnings"]}
+    assert "splices_components" in codes
+    # A sum of one component adds nothing.
+    assert ("sums_components" in codes) is not sums_one
 
 
 @pytest.mark.parametrize(
@@ -927,6 +931,7 @@ def test_candidates_never_share_a_sentence_across_the_panel_and_corpus() -> None
             ids = [c["dataset"]["id"] for c in part.get("candidates") or []]
             assert len(set(ids)) == len(ids)
             assert len(set(sentences)) == len(sentences), sentences
+            assert not any("spec_" in sentence for sentence in sentences), sentences
             checked += bool(sentences)
     assert checked >= 10
 
@@ -941,9 +946,32 @@ def test_the_cand_r3_pair_reads_apart() -> None:
         for s in p.candidates.specs
     ]
     assert len(raw) != len(set(raw)), "the recorded pair no longer shares a sentence"
-    for part in project(response, context=CONTEXT)["parts"]:
-        sentences = [c["sentence"] for c in part.get("candidates") or []]
-        assert len(sentences) == len(set(sentences))
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product per capita).",
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product).",
+    ]
+
+
+def test_candidates_apart_by_a_breakdown_alone_state_it() -> None:
+    wire = _offline("cand-r3").model_dump(mode="json", exclude_none=True)
+    for spec, prop in zip(
+        wire["parts"][0]["candidates"]["specs"], ("activitySource", "economicSector"), strict=True
+    ):
+        resolved = spec["resolved"]
+        resolved["shape"] |= {"label": "GDP"}
+        resolved["open_axis_facts"] = [
+            {"property": prop, "varies": True, "distinct_count": 3, "undeclared_count": 0}
+        ]
+        resolved["sentence_plan"] += [
+            {"kind": "text", "text": " World Bank.", "segment": "byline"},
+        ]
+        resolved["rendered_sentence"] += " World Bank."
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (by activity source). World Bank.",
+        "Ethiopia's GDP, 1960 to 2024 (by economic sector). World Bank.",
+    ]
 
 
 # ---------------------------------------------------------------- distinct sentences
@@ -984,17 +1012,22 @@ def test_a_name_inside_a_longer_word_is_qualified_where_it_stands_alone() -> Non
     ]
 
 
-def test_an_equal_qualifier_falls_back_to_the_node_then_the_dataset() -> None:
+def test_readings_the_first_qualifier_leaves_equal_state_the_next() -> None:
     readings = [
-        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "Price basis")),
-        _reading("spec_b", "GDP.", Mark("GDP", "Real", "Price basis")),
-        _reading("spec_c", "GDP."),
+        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "sex", "by sex")),
+        _reading("spec_b", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "age", "by age")),
+        _reading("spec_c", "GDP.", Mark("GDP", "Real", "real")),
+        _reading("spec_d", "GDP."),
     ]
     assert [c["sentence"] for c in distinct_sentences(readings)] == [
-        "GDP (Price basis) (Nominal).",
-        "GDP (Price basis) (Real).",
+        "GDP (nominal) (by sex).",
+        "GDP (nominal) (by age).",
+        "GDP (real).",
         "GDP.",
     ]
+
+
+def test_readings_no_words_tell_apart_state_their_dataset() -> None:
     twins = [_reading("spec_a", "GDP."), _reading("spec_b", "GDP.")]
     assert [c["sentence"] for c in distinct_sentences(twins)] == ["GDP (spec_a).", "GDP (spec_b)."]
 
@@ -1693,6 +1726,34 @@ def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
         ("OECD_CRS" if current else "OECD_DAC2A", True, True)
     ]
     assert not {"edit", "reason", "dataset"} & rows[0].keys()
+
+
+@pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize(
+    ("window", "held", "years"),
+    [
+        ({"kind": "all"}, (1990, 2024), [[1990, 2024]]),
+        ({"kind": "all"}, (1960, 2023), [[1960, 2023]]),
+        ({"kind": "all"}, (1960, 2024), None),
+        ({"kind": "range", "from": 2000}, (1990, 2024), None),
+        ({"kind": "range", "from": 1950, "to": 2010}, (1960, 2010), [[1960, 2010]]),
+    ],
+)
+def test_a_source_without_a_year_asked_states_its_years(
+    monkeypatch: pytest.MonkeyPatch, window: dict, held: tuple[int, int], years: object
+) -> None:
+    monkeypatch.setattr(edits, "public_of", dict)
+    base = _FLOW_BASE | {"window": window}
+    span = {"first": held[0], "last": held[1]}
+    sources = [
+        {"label": "CRS", "key": "OECD_CRS", "status": "offered", "current": True, "years": span},
+        {"label": "IATI", "key": "IATI", "status": "offered", "years": span},
+        {"label": "DAC1", "key": "OECD_DAC1", "status": "greyed", "reason": "no_data"},
+    ]
+    res = {"coverage": {"window": {"start_year": 1960, "end_year": 2024}}}
+    alternatives, _ = projection._alternatives(0, {"sources": sources}, res, "spec_x", base, base)
+    stated = {a["node"]: a.get("years") for a in alternatives if a["axis"] == "source"}
+    assert stated == {"OECD_CRS": None, "IATI": years, "OECD_DAC1": None}
 
 
 @pytest.mark.usefixtures("fixture_rules")
