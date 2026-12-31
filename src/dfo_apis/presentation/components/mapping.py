@@ -710,10 +710,11 @@ class _Mapper:
 
     def share_revisions(self, source: _Source) -> str:
         old_id = source.old_id
-        follows = not source.includes(source.head) and self.follows_calculations(source)
-        if not source.includes(source.head) and (unshown := self.unshown(old_id)):
+        due = not source.includes(source.head)
+        follows = due and self.follows_calculations(source)
+        if due and (unshown := self.unshown(old_id)):
             raise MappingDeferred("slot_not_shown", unshown)
-        if source.mapped_revision + 1 < source.head and source.deleted_at is None:
+        if due and source.mapped_revision + 1 < source.head and source.deleted_at is None:
             # An earlier revision shows its saved cards. Stored before a head that is refused, it
             # would leave the page without its live slots.
             row, slots = self.read_share_revision(old_id, source.head)
@@ -1166,13 +1167,10 @@ class _Mapper:
         record: RevisionRecord,
         kind: str,
         drawn_on: Sequence[tuple[Frame, v2_versions.Version]],
-        *,
-        values: Mapping[str, object] | None = None,
     ) -> dict[str, object] | None:
         """The card's intent, once `/v2` draws it as v1 does on every one of its frames, or
         `None` for a kind that draws no rows and for a card with a frame that can no longer be
-        kept, whose drawing there cannot be compared. `values` are its original values where v1 no
-        longer reads them.
+        kept, whose drawing there cannot be compared.
 
         Raises:
             MappingDeferred: `/v2` draws the card differently on a frame.
@@ -1191,12 +1189,7 @@ class _Mapper:
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
-                        record,
-                        kind=kind,
-                        intent=intent,
-                        frame=FrameRef(*frame),
-                        version=version,
-                        values=values,
+                        record, kind=kind, intent=intent, frame=FrameRef(*frame), version=version
                     )
                 except MappingDeferred as exc:
                     drawings[named] = exc.code, str(exc)
@@ -1369,8 +1362,8 @@ class _Mapper:
         the component draws now."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one(
-                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version "
-                "FROM presentation.v2_component_map m "
+                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version, "
+                f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
                 "WHERE m.old_id = %s AND m.kind = %s "
@@ -1379,31 +1372,6 @@ class _Mapper:
                 "ORDER BY r.revision DESC LIMIT 1",
                 (old_id, kind, card_id, str(revision)),
             )
-
-    def original_values(self, old_slot: str, record: RevisionRecord) -> Mapping[str, object] | None:
-        """The original values of a card made on a v1 calculation: those that the slot's component
-        stored for any card made on the same frame, since v1's frame can be gone when a slot is
-        mapped again, else those v1 reads (`Originals`)."""
-        if (frame := _calculated(_own_frame(record))) is None:
-            return None
-        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            row = tx.fetch_one(
-                f"SELECT r.editing_state->'{ORIGINAL_VALUES}' AS original_values "
-                "FROM presentation.v2_component_map m "
-                "JOIN presentation.v2_component_revision r ON r.component_id = m.comp_id "
-                "JOIN presentation.component_revision card "
-                "ON card.component_id = r.editing_state->>'legacy_component_id' "
-                "AND card.revision = (r.editing_state->>'legacy_revision')::int "
-                "WHERE m.old_id = %s AND m.kind = 'slot' "
-                "AND card.stored_intent->'frame_ref'->>'spec_id' = %s "
-                "AND card.stored_intent->'frame_ref'->>'content_version' = %s "
-                f"AND r.editing_state->'{ORIGINAL_VALUES}' IS NOT NULL "
-                "ORDER BY r.revision DESC LIMIT 1",
-                (old_slot, *frame),
-            )
-        if row is not None:
-            return cast("Mapping[str, object]", row["original_values"])
-        return self.originals(record)
 
     def card_frames(self, record: RevisionRecord) -> list[Frame]:
         """The card revision's own frame, then those that shares show it on."""
@@ -1455,8 +1423,12 @@ class _Mapper:
                 state[key] = stored[key]
         if intent is not None:
             state["select"] = {"intent": intent}
-        if live and (values := self.original_values(source.old_id, record)):
-            state[ORIGINAL_VALUES] = values
+        if live and _calculated(_own_frame(record)):
+            # V1's frame can be gone when a slot is mapped again.
+            kept = self.stored_drawing(source.old_id, "slot", card_id, card_revision)
+            values = (kept and kept["original_values"]) or self.originals(record)
+            if values:
+                state[ORIGINAL_VALUES] = values
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}
@@ -1579,8 +1551,7 @@ class _Mapper:
             if (moved := self.moved_to(slot, exc.dataset_id)) is None:
                 raise
             drawn_on = (moved.dataset_id, moved.version_id)
-            values = self.original_values(slot.old_id, record)
-            return moved, self.selection(record, kind, [(drawn_on, moved)], values=values)
+            return moved, self.selection(record, kind, [(drawn_on, moved)])
         try:
             return version, self.selection(record, kind, [(frame, version)])
         except MappingDeferred:

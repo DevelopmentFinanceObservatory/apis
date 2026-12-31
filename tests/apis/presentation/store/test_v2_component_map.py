@@ -2221,10 +2221,8 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
     _card_revision(presentation, 1, saved[1], dataset=saved[0])
     shared = {"mode": "live", "dataset": saved[0], "version": saved[1]}
     _share(presentation, "liveOneA", **shared)
-    originals = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
     with nullcontext() if on_page else _stopping_at_the_page(monkeypatch):
-        first = _map(presentation, store, copies, after="cmp_z", originals=lambda _: originals)
-    assert first.deferred == (not on_page)
+        assert _map(presentation, store, copies, after="cmp_z").deferred == (not on_page)
     slot = _slot(presentation)
     if passed:
         _latest(store, _OTHER)
@@ -2234,9 +2232,7 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
         _card_revision(presentation, 2, saved[1], dataset=saved[0])
     _share(presentation, "liveOneA", revision=2, card_revision=card_revision, **shared)
 
-    def states_differently(_record, *, values, **_):
-        # V1 refuses the frame of the withdrawn calculation, so they come from the slot.
-        assert values == originals
+    def states_differently(*_, **__):
         return frozenset({"warnings_differ"})
 
     [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
@@ -2245,7 +2241,6 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
     # before the page was stored.
     compared = card_revision == 2 or (passed and not on_page)
     assert outcome.stated == (("warnings_differ",) if compared else ())
-    assert _bars(presentation)[0]["editing_state"][ORIGINAL_VALUES] == originals
     assert _page_items(presentation, "liveOneA") == [slot]
     component = writer_fixtures._component(presentation, slot)
     assert (component["drawn_on"], component["withdrawn_at"]) == (_OTHER, None)

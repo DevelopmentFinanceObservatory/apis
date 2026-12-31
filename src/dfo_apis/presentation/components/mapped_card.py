@@ -279,8 +279,7 @@ card and for a frame that is gone. Raises `MappingDeferred` for one that did not
 
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
-    `frame`, v1's name for the same data, and returns what the two state differently. `values` are
-    the card's `Originals` where the caller has them, since v1's frame can be gone."""
+    `frame`, v1's name for the same data, and returns what the two state differently."""
 
     def __call__(
         self,
@@ -290,7 +289,6 @@ class CardCheck(Protocol):
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
-        values: Mapping[str, object] | None = None,
     ) -> frozenset[StatedDifference]: ...
 
 
@@ -354,23 +352,18 @@ class LiveCardCheck:
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
-        values: Mapping[str, object] | None = None,
     ) -> frozenset[StatedDifference]:
         from dfo_data_tools.materialise.reads.enrichment import NamesUnread
 
         live = self._open()
         try:
-            if values is None:
-                values = self.originals(record)
-            drawn = self._drawn(record, kind=kind, intent=intent, version=version, values=values)
+            drawn = self._drawn(record, kind=kind, intent=intent, version=version)
             saved = _saved_payload(record, frame, live.frames)
             difference = self._difference(record, saved, drawn, kind=kind, version=version)
             if difference is not None and difference[0] in _NAMED_CODES:
                 # V1 did not say that values are changes or ranks, and gave each series the name
                 # the graph has. The same steps, named so, give the label it stored.
-                unled = self._drawn(
-                    record, kind=kind, intent=intent, version=version, values=values, led=False
-                )
+                unled = self._drawn(record, kind=kind, intent=intent, version=version, led=False)
                 difference = self._difference(
                     record, saved, unled, kind=kind, version=version, led=False
                 )
@@ -442,13 +435,12 @@ class LiveCardCheck:
         kind: str,
         intent: Mapping[str, object],
         version: Version,
-        values: Mapping[str, object] | None,
         led: bool = True,
     ) -> Mapping[str, object]:
         """The payload of the `/v2` drawing, whose rows a read can serve within its bounds, its
         labels as `led` says (`draw_chart`). Its units are named as v1 names them, without the
         prices that a read adds, and a unit that a read would name as another defers the card
-        (`_check_units`). `values` are the card's `Originals`."""
+        (`_check_units`)."""
         from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
         live = self._open()
@@ -477,7 +469,7 @@ class LiveCardCheck:
                         self._datasets,
                         lambda tier, name, size: objects[tier].open_reader(name, size=size),
                         lambda: live.code_index,
-                        values=values,
+                        values=self.originals(record),
                     ),
                 )
             served_rows(
