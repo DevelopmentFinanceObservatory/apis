@@ -209,6 +209,22 @@ _EDUCATION = "education, level unspecified"
                 (["110"], ("aid for education and health", [], ["Bilateral"])),
             )
         ),
+        (
+            "Aid to Kenya for the education sector and the energy sector",
+            _part("aid", "110", "230"),
+            "aid",
+            ["110", "230"],
+            [],
+        ),
+        # Who gives, and a party with a sector's name, are no list of sectors.
+        ("Aid from WTO and WFP to Kenya", _part("aid"), "aid", [], []),
+        (
+            "Aid from energy companies and education charities to Kenya",
+            _part("aid"),
+            "aid",
+            [],
+            ["energy companies and education charities"],
+        ),
         # A name stands before the measure or after "for", "in" or "on".
         ("Health aid to Kenya", _part("aid", "998"), "Health aid", [], []),
         (
@@ -620,6 +636,54 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("electricity consumption", [], [], ()),
             ],
         ),
+        # Each flow has the sectors of the list, and a share of one is no other sector.
+        (
+            "ODA commitments and disbursements for health and education to Kenya",
+            [_part("ODA commitments for health"), _part("ODA disbursements for health")],
+            [
+                ("ODA commitments for health and education", [], [], ()),
+                ("ODA disbursements for health and education", [], [], ()),
+            ],
+        ),
+        (
+            "Aid to Kenya for health and education, and the share of health",
+            [_part("aid for health and education"), _part("aid for health")],
+            [("aid for health and education", [], [], ()), ("aid for health", [], [], ())],
+        ),
+        # A part that two lists fit has the sectors of neither.
+        (
+            "Aid to Kenya for health and education and to Uganda for health and energy",
+            [_part("aid for health"), _part("aid for health")],
+            [("aid for health", [], [], ("education", "energy"))] * 2,
+        ),
+        # Sectors weighed against each other are not added up.
+        *(
+            (query, [_part("aid for energy")], [("aid for energy", [], [], ("tourism",))])
+            for query in (
+                "Does Kenya get more aid for energy or tourism?",
+                "Difference between aid to Kenya for energy and tourism",
+            )
+        ),
+        *(
+            (query, [_part(measure)], [(read, [], [], ())])
+            for query, measure, read in (
+                (
+                    "Aid to Kenya for energy, higher education or tourism",
+                    "aid for energy",
+                    "aid for energy and higher education and tourism",
+                ),
+                (
+                    "Aid to Kenya for education, especially primary education",
+                    "aid for education",
+                    "aid for education and primary education",
+                ),
+                (
+                    "Aid to Kenya for the agricultural sector and the energy sector",
+                    "aid for the energy sector",
+                    "aid for the energy sector and agricultural sector",
+                ),
+            )
+        ),
         # The aid that a share is of keeps its own sector.
         *(
             (
@@ -678,8 +742,10 @@ def test_among_several_parts_a_lost_code_settles_whose_the_words_are(
 ) -> None:
     reading = read_parser_query(parts, query=query)
     assert [
-        (part.variable_text, part.purpose_codes, part.qualifiers, unapplied)
-        for part, unapplied in zip(reading.parts, reading.unapplied, strict=True)
+        (part.variable_text, part.purpose_codes, part.qualifiers, (*unapplied, *unread))
+        for part, unapplied, unread in zip(
+            reading.parts, reading.unapplied, reading.unread_sectors, strict=True
+        )
     ] == expected
 
 
@@ -910,6 +976,12 @@ def test_compared_codes_stay_one_part_past_the_cap() -> None:
         ("Disbursements to Kenya for 120", [_part("disbursements")], (("purpose code 120",),)),
         # A part that asks for aid posts or says the name itself.
         ("Aid to Kenya for health and GDP", [_part("aid"), _part("GDP")], ((), ())),
+        # One with another sector of the list leaves it to the search, which may apply it.
+        (
+            "Does Kenya get more aid for energy or tourism?",
+            [_part("aid for energy")],
+            (("tourism",),),
+        ),
     ],
 )
 def test_a_sector_beside_another_measure_is_unread(query, parts, unread) -> None:
