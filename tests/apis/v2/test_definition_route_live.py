@@ -905,7 +905,7 @@ def test_a_calculation_reads_a_stored_version_of_a_dataset_that_was_not_carried_
     client: TestClient, store: LiveDatasetStore
 ):
     """A stored calculation that follows the dataset is still restored, and a new one can fix a
-    version. A new one cannot follow the dataset."""
+    version. A new one cannot follow the dataset, derived or restored."""
     base = _stored(client, _V2_DEFINITION)
     version = "cv_" + "e" * 32
     _version(store, base, version)
@@ -920,10 +920,15 @@ def test_a_calculation_reads_a_stored_version_of_a_dataset_that_was_not_carried_
     fixed = client.post("/v2/datasets", json=_derive({"a": {"dataset": base, "version": version}}))
     restored = client.post("/v2/datasets", json=body)
     refused = client.post("/v2/datasets", json=_derive({"a": base}, [_rank("a", "other")]))
+    unknown = {**body["definition"], "steps": [_rank("a", "other")]}
+    unknown_id = mint_spec_id(canonicalize(unknown, rules=identity_runtime.enabled_rules()))
+    new = client.post("/v2/datasets", json={"id": unknown_id, "definition": unknown})
 
     assert fixed.status_code == 201, fixed.text
     assert restored.status_code == 200, restored.text
     _problem(refused, 410, "dataset_not_carried_over")
+    problem = _problem(new, 410, "dataset_not_carried_over")
+    assert problem["pointer"] == "/definition/inputs/a"
 
 
 def _age(dataset_id: str) -> None:

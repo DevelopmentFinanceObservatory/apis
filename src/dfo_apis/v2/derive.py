@@ -112,7 +112,8 @@ later names.
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
 definition as written, with no input replaced, since its bytes must hash to its id. A restore
 of the bytes the registry holds under its id runs the input and depth checks alone
-(`check_held_inputs`). An old id
+(`check_held_inputs`). A restore under an id the registry does not hold is a new calculation, so
+an input that follows a dataset the importer set aside refuses it. An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
 owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
 every key column of both sides under one name no `by`.
@@ -309,10 +310,13 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     return dataset_id, canonical
 
 
-def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+def check_restored(
+    runtime: DatasetsRuntime, definition: Mapping[str, Any], *, registered: bool
+) -> None:
     """Run the checks of the module docstring on the restored derived `definition` as
     written: bounds, inputs, depth, lines and the tree. The canonicaliser and the id check
     run where the restore is stored, so a definition the canonicaliser refuses is left to it.
+    `registered` says whether the registry holds the id the restore names.
 
     Raises:
         ProblemError: as the module docstring lists, at `/definition`.
@@ -320,7 +324,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     pointer = "/definition"
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
-    tree = _restored_inputs(runtime, inputs, pointer=pointer)
+    tree = _restored_inputs(runtime, inputs, pointer=pointer, registered=registered)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -340,16 +344,25 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
     Raises:
         ProblemError: as the module docstring's steps 2 and 3 list, at `/definition`.
     """
-    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition")
+    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition", registered=True)
     _promote(runtime, tree)
 
 
-def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
+def _restored_inputs(
+    runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str, registered: bool
+) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
     tree = _tree(runtime)
     with runtime.store.transaction() as tx:
         for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+            _resolved_input(
+                tx,
+                value,
+                pointer=f"{pointer}/inputs/{name}",
+                tree=tree,
+                restored=True,
+                registered=registered,
+            )
     return tree
 
 
@@ -404,13 +417,20 @@ def _dataset_id_form(value: str) -> bool:
 
 
 def _resolved_input(
-    tx: Transaction, value: object, *, pointer: str, tree: _Tree, restored: bool = False
+    tx: Transaction,
+    value: object,
+    *,
+    pointer: str,
+    tree: _Tree,
+    restored: bool = False,
+    registered: bool = False,
 ) -> object:
     """The input `value` as it is stored, an old dataset id replaced by its identity version 2
     id and a mapped `cv_` by its kept version, after the input's existence and its depth are
-    checked."""
+    checked. A calculation the registry holds (`registered`) still follows a dataset the importer
+    set aside, and a new one does not."""
     if isinstance(value, str):
-        known = _known(tx, value, pointer=pointer, tree=tree, carried_over=not restored)
+        known = _known(tx, value, pointer=pointer, tree=tree, carried_over=not registered)
         _check_depth(tx, known, pointer=pointer, tree=tree)
         return known.dataset.id
     assert isinstance(value, dict)

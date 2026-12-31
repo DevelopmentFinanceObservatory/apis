@@ -122,7 +122,7 @@ def missing_input_code(missing: InputMissing) -> str:
     return "version_unknown" if missing.member == "version" else "dataset_unknown"
 
 
-def _not_carried_over(dataset_id: str) -> ProblemError:
+def not_carried_over(dataset_id: str) -> ProblemError:
     """The `410` problem for an old id that the importer set aside."""
     return ProblemError(
         "dataset_not_carried_over",
@@ -130,19 +130,33 @@ def _not_carried_over(dataset_id: str) -> ProblemError:
     )
 
 
+def moved_to(tx: Transaction, dataset_id: str, *, stored: bool = False) -> str | None:
+    """The identity version 2 id the id map has for `dataset_id`, or `None` when it has none.
+    `stored` says that the caller reads what is stored on `dataset_id` already, which an old id
+    that the importer set aside still serves. Such an id takes nothing new.
+
+    Raises:
+        ProblemError: `410 dataset_not_carried_over` when `datasets.held_id` has `dataset_id`,
+            unless `stored`.
+    """
+    old = v2_versions.get_old_id(tx, dataset_id)
+    if old is None:
+        return None
+    if old.new_id is None and not stored:
+        raise not_carried_over(dataset_id)
+    return old.new_id
+
+
 def check_moved(tx: Transaction, dataset_id: str) -> None:
     """Raise when `dataset_id` is an old id that the id map has, or that the importer set aside.
 
     Raises:
         DatasetMoved: the map's identity version 2 id for `dataset_id`.
-        ProblemError: `410 dataset_not_carried_over` when `datasets.held_id` has `dataset_id`.
+        ProblemError: as `moved_to`.
     """
-    old = v2_versions.get_old_id(tx, dataset_id)
-    if old is None:
-        return
-    if old.new_id is None:
-        raise _not_carried_over(dataset_id)
-    raise DatasetMoved(dataset_id, old.new_id)
+    new_id = moved_to(tx, dataset_id)
+    if new_id is not None:
+        raise DatasetMoved(dataset_id, new_id)
 
 
 def registered_dataset(tx: Transaction, dataset_id: str) -> KnownDataset | None:
@@ -315,21 +329,25 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
             version_problem(tx, dataset_id=dataset_id, version_id=version_id, version=None) is None
         ):
             if old.new_id is None:
-                raise _not_carried_over(dataset_id)
+                raise not_carried_over(dataset_id)
             raise version_unknown(version_id, dataset_id, moved_to=old.new_id)
     return available_version(tx, dataset_id=dataset_id, version_id=version_id)
 
 
 def moved_derived_version(tx: Transaction, dataset_id: str, version_id: str) -> Relocated | None:
     """The `308` to the dataset an `ops_` id moved to, which its `ocv_` `version_id` answers,
-    or `None` when the id map does not have `dataset_id`."""
-    mapping = v2_versions.get_id_mapping(tx, dataset_id)
-    if mapping is None:
+    or `None` when the id map does not have `dataset_id`.
+
+    Raises:
+        ProblemError: as `moved_to`.
+    """
+    new_id = moved_to(tx, dataset_id)
+    if new_id is None:
         return None
     return Relocated(
         dataset_id=dataset_id,
         version_id=version_id,
-        new_dataset_id=mapping.new_id,
+        new_dataset_id=new_id,
         new_version_id=None,
     )
 
@@ -404,6 +422,8 @@ __all__ = [
     "known_definition",
     "missing_input_code",
     "moved_derived_version",
+    "moved_to",
+    "not_carried_over",
     "record_definition",
     "registered_dataset",
     "resolve_version",

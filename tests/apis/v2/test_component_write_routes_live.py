@@ -5335,13 +5335,36 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
     assert saved.payload["version_parts"][0]["spec_id"] == rig.dataset
     assert saved.payload["version_parts"][0].get("content_version") is None
 
+    with rig.runtime.store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+    [part] = body["answer"]["parts"]
+    follows, names_version = (
+        client.post(
+            path,
+            headers=_FIRST_PARTY,
+            json=body
+            | {
+                "answer": {"query": "Aid", "parts": [part | version_of]},
+                "write_token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+            },
+        )
+        for version_of in ({}, {"version": version})
+    )
+    assert (follows.status_code, follows.json()["code"]) == (410, "dataset_not_carried_over")
+    assert names_version.status_code == 201, names_version.text
+    assert client.get(f"{path}/{key}", headers=_FIRST_PARTY).json() == opened.json()
+
 
 def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_version(
     store, presentation, tmp_path, monkeypatch
 ):
+    """A new chart cannot follow the dataset. A page's copy of a chart that follows it does."""
     headers = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
+    live = client.post(
+        _PATH, json={"kind": "table", "source": {"dataset": rig.dataset}}, headers=headers
+    ).json()["id"]
     with store.transaction() as tx:
         assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
 
@@ -5352,3 +5375,14 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
 
     assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
     assert fixed.status_code == 201, fixed.text
+
+    item = {"from": live, "revision": 1, "title": "Aid to Kenya"}
+    page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
+    assert page.status_code == 201, page.text
+    [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
+    assert copy["id"] != live
+    assert (copy["title"], copy["source"]["dataset"]["id"], copy["source"].get("version")) == (
+        "Aid to Kenya",
+        rig.dataset,
+        None,
+    )

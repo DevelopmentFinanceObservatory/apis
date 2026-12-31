@@ -233,14 +233,14 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             stated = definition
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
-                held = _held_restore(runtime, supplied_id, definition)
+                held, registered = _held_restore(runtime, supplied_id, definition)
                 if held is not None:
                     # A trusted restore reads no rule, taxonomy or graph.
                     definition, stated = json.loads(held), None
                     if "inputs" in definition:
                         check_held_inputs(runtime, definition)
                 elif "inputs" in definition or "steps" in definition:
-                    check_restored(runtime, definition)
+                    check_restored(runtime, definition, registered=registered)
         if definition is None:
             # A version 1 id the id map has. The load stored its dataset with the mapping.
             assert supplied_id is not None
@@ -609,21 +609,18 @@ def _canonical(
 
 def _held_restore(
     runtime: DatasetsRuntime, dataset_id: str, definition: Mapping[str, Any]
-) -> bytes | None:
+) -> tuple[bytes | None, bool]:
     """The bytes the registry holds under `dataset_id` when they are the RFC 8785 bytes of
-    `definition` as written (`reader.held_v2_bytes`), else `None`. Only these restores are
-    trusted: the registry row survives the daily delete, so the server stored these bytes
-    under this id once.
+    `definition` as written (`reader.held_v2_bytes`), else `None`, and whether it holds any under
+    that id. Only restores of those bytes are trusted: the registry row survives the daily
+    delete, so the server stored these bytes under this id once.
 
     Raises:
         StoredBytesMismatch: the registry's bytes do not hash to `dataset_id`.
     """
-    written = _exact_bytes(definition)
-    if written is None:
-        return None
     with runtime.store.transaction() as tx:
         held = held_v2_bytes(tx, dataset_id)
-    return held if held == written else None
+    return held if held == _exact_bytes(definition) else None, held is not None
 
 
 def _exact_bytes(definition: Mapping[str, Any]) -> bytes | None:
