@@ -1,5 +1,5 @@
 """The `/v2` app with every route group over the offline fixtures, for the contract's examples
-and the mock world their actions reach (`scripts/contract_examples.py`).
+and the actions they hold (`scripts/contract_examples.py`).
 
 Route 4 answers through the offline engine: the shared fixture graph, the recorded model bank
 (`QuestionLLM`), no SDMX data and the member walk over the graph, on the pinned day. Routes 5 to 7

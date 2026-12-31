@@ -33,7 +33,7 @@ name: Eval nightly
 # service, its v2 routes or the reader's records grant is missing before the
 # first question, and it fails the job whether or not alerting is on.
 #
-# Every request to the service carries a Cloud Run ID token its own account
+# Every request to the service carries a Cloud Run ID token that its own
 # account mints and refreshes for the run (search.eval.apis_auth). Its reads of
 # dataset members also carry the token in x-dfo-service-token for the service,
 # whose DATASETS_PRINCIPAL_ACCOUNTS gives that account the records grant alone.

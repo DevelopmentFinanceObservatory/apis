@@ -19,12 +19,6 @@ def test_every_rule_file_is_listed() -> None:
     assert files == set(dfo_client_contract.RULES)
 
 
-def test_the_served_document_names_its_commit() -> None:
-    source = dfo_client_contract.served_source()
-    assert dfo_client_contract.openapi()["openapi"].startswith("3.")
-    assert len(source["commit"]) == 40
-
-
 def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_rows() -> (
     None
 ):
@@ -46,7 +40,6 @@ def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_ro
 
 
 def test_records_load() -> None:
-    assert dfo_client_contract.scenarios()
     assert dfo_client_contract.ref_examples()
     assert dfo_client_contract.saved_file_examples()
     assert dfo_client_contract.saved_file_schema()["title"] == "Saved file"
@@ -57,7 +50,6 @@ def test_records_load() -> None:
 @pytest.mark.parametrize(
     "load",
     [
-        contract.scenarios,
         contract.ref_examples,
         contract.saved_file_examples,
         contract.provenance_examples,
@@ -66,7 +58,6 @@ def test_records_load() -> None:
 def test_an_empty_record_set_is_a_hard_failure(
     load: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "scenarios").mkdir()
     (tmp_path / "refs").mkdir()
     (tmp_path / "saved-files").mkdir()
     (tmp_path / "provenance").mkdir()

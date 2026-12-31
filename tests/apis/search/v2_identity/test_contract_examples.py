@@ -1,6 +1,6 @@
-"""The contract's answer examples, and the mock world R01's datasets they reach, are what the
-offline `/v2` app serves (`scripts/contract_examples.py`), and every action they hold answers a
-documented status with a valid body on that app."""
+"""The contract's answer examples are what the offline `/v2` app serves
+(`scripts/contract_examples.py`), and every action they hold answers a documented status with a
+valid body on that app."""
 
 from __future__ import annotations
 

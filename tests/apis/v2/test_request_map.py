@@ -1,5 +1,5 @@
 """Route 4 bodies to the engine's `ResolveRequest` and back, over the eval corpus's
-parsed-door cases and the re-asks the contract's recorded client scenarios hold."""
+parsed-door cases and the re-asks the recorded client exchanges hold."""
 
 import json
 import random
@@ -24,26 +24,28 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.posted_unit import unit_text
-from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.role_text import _preceding_contradicts, party_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.v2.answer.request_map import (
+    _ROLE_TEXT,
     ENTITY_FIELDS,
     INPUT_FIELDS,
     PART_FIELDS,
     BaseRequest,
     NotAskable,
     RequestInvalid,
+    _v2_role,
     ask_body,
     query_text,
     to_resolve_request,
 )
-from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import ROLE_TEXT_AXES, role_axis_for_text
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates
 from search.eval.cases import load_cases
 from tests.apis.search.test_reader_closure import _misses, _read, _readings
 
-SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
+RECORDED = Path(__file__).resolve().parents[2] / "fixtures" / "recorded_answers"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
 
 
@@ -60,7 +62,7 @@ def _parsed_inputs(value: object) -> Iterator[dict[str, Any]]:
 
 def _recorded_reasks() -> dict[str, ParsedInput]:
     reasks: dict[str, ParsedInput] = {}
-    for path in sorted(SCENARIOS.glob("*.json")):
+    for path in sorted(RECORDED.glob("*.json")):
         for raw in _parsed_inputs(json.loads(path.read_text())):
             parsed = ParsedInput.model_validate(raw)
             reasks.setdefault(parsed.model_dump_json(), parsed)
@@ -112,11 +114,35 @@ def test_a_recorded_reask_round_trips(parsed: ParsedInput) -> None:
     assert [_reading(part) for part in back.parts] == [_reading(part) for part in parsed.parts]
 
 
-def test_the_scenarios_hold_pinned_and_unpinned_reasks() -> None:
+def test_the_recordings_hold_pinned_and_unpinned_reasks() -> None:
+    assert len(RECORDED_REASKS) == 15
     entities = [e for p in RECORDED_REASKS for part in p.parts for e in part.entities or ()]
     assert any(entity.dcid is None for entity in entities)
     assert any(entity.dcid is not None for entity in entities)
     assert any(part.time_text for p in RECORDED_REASKS for part in p.parts)
+
+
+def test_every_role_word_and_its_route_4_word_read_the_same_in_the_engine() -> None:
+    """Route 4 states a role word as its axis's word or its debt party
+    (`request_map._v2_role`). The engine reads a party from a role word only through
+    `role_text._preceding_contradicts`, which answers the same for every word of the lexicon
+    and its mapped word, under each preposition."""
+    words = sorted(ROLE_TEXT_AXES)
+    assert words
+    for word in words:
+        mapped = _ROLE_TEXT[_v2_role(word)]
+        assert mapped is not None
+        axis = role_axis_for_text(word)
+        assert axis is not None and role_axis_for_text(mapped) == axis
+        parties = (party_for_text(word), party_for_text(mapped))
+        for preceding in ([], ["from"], ["to"], ["from", "to"]):
+            assert _preceding_contradicts(
+                preceding, axis=axis, party=parties[0]
+            ) == _preceding_contradicts(preceding, axis=axis, party=parties[1]), (word, preceding)
+        kenya = ParsedEntity(text="Kenya", role_text=word)
+        parsed = ParsedInput(parts=[ParsedPart(variable_text="aid", entities=[kenya])])
+        (back,) = _round_trip(parsed).parts
+        assert _reading(back) == _reading(parsed.parts[0]), word
 
 
 def test_a_congo_reask_becomes_a_one_part_ask() -> None:

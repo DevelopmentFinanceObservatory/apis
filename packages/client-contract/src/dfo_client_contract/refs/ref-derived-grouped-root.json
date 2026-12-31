@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-derived-grouped-root",
-  "description": "A format 2 ref naming a growth over a root of fetch-spec-known-sentence read summed, as a breakdown by purpose reads it: the root's rendering carries the groupby the analysis read it with, which keeps the time period and the purpose rolled up to its root codes and sums every other axis away.",
-  "scenario": "fetch-spec-known-sentence",
+  "description": "A format 2 ref naming a growth over a root read summed, as a breakdown by purpose reads it: the root's rendering carries the groupby the analysis read it with, which keeps the time period and the purpose rolled up to its root codes and sums every other axis away.",
   "ref": {
     "format_version": 2,
     "members": [

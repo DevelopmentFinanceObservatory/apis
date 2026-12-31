@@ -14,7 +14,6 @@ import posixpath
 import re
 import tomllib
 import zlib
-from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,7 +23,7 @@ from dfo_client_contract import RULES, rule
 
 _BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _KEY_PREFIXES = ("dfo_k_", "dfo_p_")
-_DEFAULT_BASE_URL = "https://developmentfinance.org/api/v1"
+_DEFAULT_BASE_URL = "https://developmentfinance.org/v2"
 _TABLE = re.compile(r"\[([A-Za-z0-9_-]+)\]")
 _ENTRY = re.compile(r'([A-Za-z0-9_-]+)[ \t]*=[ \t]*"([^"\\\x00-\x1f\x7f]*)"')
 _MAJOR_MINOR = re.compile(r"([0-9]+)\.([0-9]+)")
@@ -33,12 +32,6 @@ _COUNT = re.compile(r"[0-9]+")
 # Default timeout in seconds for a call without a source override. None means unlimited.
 _CALL_TIMEOUTS: dict[str, float | None] = {"search": 60, "fetch": None}
 _DEFAULT_RETRIES = 2
-# A file or manifest under the cache-layout rule, the entries the legacy
-# directory serves.
-_CACHE_ENTRY = re.compile(
-    r"files/sha256/[0-9a-f]{64}"
-    r"|manifests/spec_[0-9a-f]{32}/cv_[0-9a-f]{32}/[a-z]+(?:-bundle)?(?:-frame)?\.json"
-)
 
 
 class RuleError(Exception):
@@ -156,7 +149,8 @@ def is_valid_base_url(url: str) -> bool:
     if parts.scheme not in ("http", "https") or "@" in parts.netloc:
         return False
     segments = {s.lower().replace("%2e", ".") for s in parts.path.split("/")}
-    if not parts.hostname or {".", ".."} & segments:
+    served = not parts.path.rstrip("/").endswith(("/api", "/api/v1"))
+    if not parts.hostname or {".", ".."} & segments or not served:
         return False
     port = _PORT.fullmatch(parts.netloc)
     if port is None or (port[1] is not None and not 1 <= int(port[1] or 0) <= 65535):
@@ -179,7 +173,8 @@ def resolve_base_url(vector: dict[str, Any]) -> tuple[str, str]:
         source, url = "default", _DEFAULT_BASE_URL
     if not is_valid_base_url(url):
         raise RuleError("base_url_invalid")
-    return source, url.rstrip("/")
+    url = url.rstrip("/")
+    return source, url if urlsplit(url).path else f"{url}/v2"
 
 
 def _is_timeout(value: object) -> bool:
@@ -227,55 +222,6 @@ def resolve_limit(vector: dict[str, Any]) -> tuple[str, float | None]:
     if value is None:
         return source, _CALL_TIMEOUTS[vector["call"]]
     return source, value
-
-
-def _platform_root(vector: dict[str, Any], app: str) -> str:
-    platform, home, env = vector["platform"], vector["home"], vector["env"]
-    if platform == "windows":
-        local = _set(env, "LOCALAPPDATA") or ntpath.join(home, "AppData", "Local")
-        return ntpath.join(local, app, "Cache")
-    if platform == "macos":
-        return posixpath.join(home, "Library", "Caches", app)
-    xdg = (env.get("XDG_CACHE_HOME") or "").strip() or posixpath.join(home, ".cache")
-    return posixpath.join(xdg, app)
-
-
-def cache_roots(vector: dict[str, Any]) -> tuple[str, str | None]:
-    """The cache root and the legacy root a client also reads, None under an
-    explicit root."""
-    home, env = vector["home"], vector["env"]
-    path = ntpath if vector["platform"] == "windows" else posixpath
-    chosen = (
-        vector.get("cache_dir")
-        or _set(env, "DFO_CACHE_DIR")
-        or _set(env, "BBLOCKS_CACHE_DIR")
-    )
-    if chosen:
-        if chosen == "~" or chosen.startswith(("~/", "~\\")):
-            chosen = home + chosen[1:]
-        return path.normpath(chosen), None
-    return _platform_root(vector, "dfo"), _platform_root(vector, "readerkit")
-
-
-def fetch_time_text(fetched_at: str | None) -> str | None:
-    if fetched_at is None:
-        return None
-    time = datetime.fromisoformat(fetched_at).astimezone(UTC)
-    return time.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def cache_entry(vector: dict[str, Any]) -> str:
-    if vector["entry"] == "file":
-        return "files/sha256/" + vector["digest"].removeprefix("sha256:")
-    if vector["entry"] == "fetched":
-        return "fetched/sha256/" + vector["digest"].removeprefix("sha256:")
-    rendering = vector["rendering"]
-    key = rendering["format"]
-    if rendering["bundle"]:
-        key += "-bundle"
-    if rendering.get("layout") == "frame":
-        key += "-frame"
-    return f"manifests/{vector['spec_id']}/{vector['content_version']}/{key}.json"
 
 
 def same_value(left: Any, right: Any) -> bool:
@@ -502,28 +448,6 @@ def test_timeout_and_retries(vector: dict[str, Any]) -> None:
         }
         return
     assert resolve_limit(vector) == (vector["source"], vector["resolved"])
-
-
-@pytest.mark.parametrize("vector", _vectors("cache-dir"), ids=_ids("cache-dir"))
-def test_cache_dir(vector: dict[str, Any]) -> None:
-    path = ntpath if vector["platform"] == "windows" else posixpath
-    root, legacy = cache_roots(vector)
-    assert root == vector["root"]
-    assert path.join(root, "v1", "dfo", "cache1") == vector["directory"]
-    legacy_directory = legacy and path.join(legacy, "v1", "dfo", "cache1")
-    assert legacy_directory == vector["legacy_directory"]
-    for read in vector.get("legacy_reads", []):
-        assert legacy_directory is not None
-        entry = read["from"].removeprefix(legacy_directory + path.sep)
-        assert _CACHE_ENTRY.fullmatch(entry.replace(path.sep, "/"))
-        assert read["to"] == path.join(vector["directory"], entry)
-
-
-@pytest.mark.parametrize("vector", _vectors("cache-layout"), ids=_ids("cache-layout"))
-def test_cache_layout(vector: dict[str, Any]) -> None:
-    assert cache_entry(vector) == vector["path"]
-    if vector["entry"] == "fetched":
-        assert fetch_time_text(vector["fetched_at"]) == vector["content"]
 
 
 @pytest.mark.parametrize("vector", _vectors("reading-order"), ids=_ids("reading-order"))
