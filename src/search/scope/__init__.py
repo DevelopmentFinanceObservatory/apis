@@ -18,7 +18,7 @@ An axis goes live by adding values to these extension points:
   one `state.AxisRecord` per axis they settle (`ScopeState.write`). A definite answer whose
   pass wrote a record states its scope choices. One with none states None.
 - `rules.AXIS_RULES`: the axis's rule, which reads the base identity, the binder's record (or
-  none, on a dataset_resubmit) and `tables.ScopeFacts` and returns the axis's
+  none, on a described dataset) and `tables.ScopeFacts` and returns the axis's
   `tables.AxisTable` (options with their bindings and intrinsic availability, default
   preference, the option selected by the base), or None when the axis is absent from the part.
 - `rules.CONFLICTS`: pairs of options of different axes that cannot be active together.

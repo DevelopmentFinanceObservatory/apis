@@ -14,9 +14,6 @@ from dfo_apis.search.models.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.models.response import (
     Resolution,
@@ -122,13 +119,11 @@ def test_parts_that_differ_only_in_a_forecast_target_stay_distinct():
     assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
 
 
-@pytest.mark.parametrize(
-    "model",
-    [ParsedPart, ResubmitIdentityEntry, ResubmitCandidatesEntry, ResubmitPlaceholderEntry],
-)
-def test_every_request_part_caps_its_operations(model):
+def test_a_parsed_part_caps_its_operations():
     caps = [
-        m.max_length for m in model.model_fields["operations"].metadata if hasattr(m, "max_length")
+        m.max_length
+        for m in ParsedPart.model_fields["operations"].metadata
+        if hasattr(m, "max_length")
     ]
     assert caps == [PARSED_MAX_PART_OPERATIONS]
 

@@ -1,9 +1,8 @@
 """``exclusions``: the sources a part leaves out and the organisation warnings it includes.
 
-Reads ``parts[].asked.excluded_datasets``, ``parts[].restatement.sources[].{ref,polarity}``
-and ``parts[].warnings[].{code,params}``. The part leaves out each dataset its
-``excluded_datasets`` records and the reference of each excluding source mention, and the
-set must equal ``sources``. An organisation warning is a ``query_qualifier_dropped``
+Reads ``parts[].names[].{node,kind,origin}`` and ``parts[].warnings[].{code,params}``. The
+part leaves out each ``source`` it names with the origin ``excluded``, and the set must equal
+``sources``. An organisation warning is a ``query_qualifier_dropped``
 warning whose ``params`` name ``organisations``; the part's, by ``organisations``,
 ``roles`` and ``evidence``, must equal ``organisation_warnings`` in order, ``[]`` asserting
 none. ``not_applied`` lists the phrases the part's ``measure_not_applied`` departures
@@ -34,26 +33,14 @@ _PARAMS = ("organisations", "roles", "evidence")
 
 def _left_out(part: PartView, ctx: ScoreContext) -> set[str]:
     """The references the part leaves out."""
-    if ctx.api_version == 2:
-        names = answer_view.names(part.body, ctx, at=PartView.path) or []
-        return {
-            name["node"]
-            for name in names
-            if isinstance(name, Mapping)
-            and name.get("kind") == "source"
-            and name.get("origin") == "excluded"
-            and isinstance(name.get("node"), str)
-        }
-    asked = answer_view.asked(part.body, ctx, at=PartView.path) or {}
-    datasets = set(answer_view.excluded_datasets(asked, ctx, at=f"{PartView.path}.asked") or [])
-    restatement = answer_view.restatement(part.body, ctx, at=PartView.path) or {}
-    at = f"{PartView.path}.restatement.sources[]"
-    mentions = answer_view.sources(restatement, ctx, at=f"{PartView.path}.restatement") or []
-    return datasets | {
-        ref
-        for mention in mentions
-        if answer_view.polarity(mention, ctx, at=at) == "exclude"
-        and (ref := answer_view.ref(mention, ctx, at=at)) is not None
+    names = answer_view.names(part.body, ctx, at=PartView.path) or []
+    return {
+        name["node"]
+        for name in names
+        if isinstance(name, Mapping)
+        and name.get("kind") == "source"
+        and name.get("origin") == "excluded"
+        and isinstance(name.get("node"), str)
     }
 
 

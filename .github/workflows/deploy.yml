@@ -735,7 +735,7 @@ jobs:
             --quiet
 
       # The search catalogue job (`python -m search.catalogue.job`) builds the
-      # example sentences GET /api/search/catalogue serves. It moves onto the
+      # example sentences GET /internal/search/catalogue serves. It moves onto the
       # new image here, so the check below and the runs a graph release publish
       # starts use the new code. It takes the image by its linux/amd64 manifest
       # digest, the step after the traffic move points it at the string the
@@ -831,7 +831,7 @@ jobs:
       #
       # The candidate revision loads the search catalogue as it starts and looks
       # again only after SEARCH_CATALOGUE_RECHECK_SECONDS (300), so one staged
-      # over an empty root would answer 503 on /api/search/catalogue after
+      # over an empty root would answer 503 on /internal/search/catalogue after
       # taking traffic, and the warm probe does not read that route. The build
       # therefore runs beside the stage and warm steps only when all three
       # artefact checks exited 0: a loadable build of the served release is
@@ -965,7 +965,7 @@ jobs:
       # calls stalls those builds until its first readers pay for them. This
       # step calls the candidate's tagged URL before traffic moves, as the
       # deployer with an ID token for the service URL: the routes whose
-      # handlers wait on those builds, and `POST /api/search/stated-scope`.
+      # handlers wait on those builds, and the stated-scope check.
       # Each route retries a 502, 503, 504 or 429, or no answer, for up to 300
       # seconds. A route that never answers at all within its deadline is an
       # error everywhere and ends the probe, since a revision that answers no
@@ -976,14 +976,11 @@ jobs:
       # an error everywhere, except a 404 `origin_not_served` from the UN
       # terms route, which a deployment with the UN origin off answers and
       # which skips that route. A candidate without its tagged URL is an
-      # error, since no other URL reaches it. When the staged revision
-      # mounts the v2 service, the first probe reads
-      # `GET /v2` in place of `/api/skills`, and it must answer 200 in every
-      # environment; without the mount the step never reads it. When Search
-      # and Graph also mount, v2 readiness routes replace the v1 probes and
-      # every probe must pass. An explicit rollback to a target without the
-      # readiness module retains the earlier probes. An image without the
-      # /api routes is read only at /v2 and the readiness routes. See
+      # error, since no other URL reaches it. The probe reads `GET /v2`, which
+      # must answer 200 in every environment, and the `/readyz/v2/` routes when
+      # Search and Graph also mount. A rollback to an image with the setting
+      # DFO_V2_MOUNT_SERVICE reads it from the revision, and one that serves
+      # `/api` probes that image's own routes. See
       # .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm

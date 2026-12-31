@@ -10,12 +10,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.models.response import DeclinedAnswer
 from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS
@@ -26,6 +24,7 @@ from search.engine.entry.parsed import interpret_parts
 from search.engine.envelope import now_ms
 from search.engine.fanout import _unanswered_leg
 from search.engine.region.result import RegionResult
+from tests.apis.search.support._described import described
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._reading import (
     ReadingLLM,
@@ -146,19 +145,11 @@ class TestOneAxisRule:
 
 
 class TestRestatementIsNullPerCase:
-    def test_no_phrase_inputs_on_a_placeholder_entry(self):
-        entry = ResubmitPlaceholderEntry(
-            variable_text="unemployment rate", status="no_data", reason="no_observations"
-        )
-        part = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry]))).parts[0]
-        assert part.restatement is None
+    def test_no_phrase_inputs_on_a_described_dataset(self):
+        """A described dataset contains no phrase inputs to echo."""
+        from tests.apis.search.test_dataset_resubmit import gdp_identity
 
-    def test_no_phrase_inputs_on_an_identity_entry(self):
-        """Identity entries contain no phrase inputs to echo."""
-        from tests.apis.search.test_dataset_resubmit import gdp_entry
-
-        entry = gdp_entry("country/IND", "GDP")
-        part = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry]))).parts[0]
+        part = described(gdp_identity("country/IND"))
         assert part.status == "definite"
         assert part.restatement is None
 

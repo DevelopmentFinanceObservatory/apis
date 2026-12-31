@@ -1,5 +1,6 @@
-"""Compose the API surfaces onto `dfo_data_tools.platform`.
+"""Compose the `/v2` routes and the surfaces behind them onto `dfo_data_tools.platform`.
 
+A surface loads the stores, clients and caches the `/v2` routes read, and serves no route.
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 and `DFO_PRESENTATION_SURFACE` gate the other surfaces, and with them the `/v2` route groups that
 read them (`v2_route_groups`). The service group mounts on every API app. The
@@ -344,8 +345,7 @@ def _install_readiness(app: FastAPI) -> None:
 
 
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
-    """Zero-argument server factory for an image built without the public v1 packages.
-    `task_client` is `create_app`'s."""
+    """Zero-argument server factory the container runs. `task_client` is `create_app`'s."""
     return create_app(task_client=task_client)
 
 

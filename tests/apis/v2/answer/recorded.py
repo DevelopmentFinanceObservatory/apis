@@ -7,17 +7,18 @@ client exchanges, one file for each recording and each request or response at it
 
 from __future__ import annotations
 
+import copy
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
 
-from dfo_apis.search.models.request import ResubmitIdentityEntry
+from dfo_apis.search.models.parts.asked import PartAsked
 from dfo_apis.search.models.response import (
     DefinitePart,
-    NoDataPart,
     Resolution,
     ResolveResponse,
 )
@@ -57,16 +58,31 @@ def restore_base_years(response: ResolveResponse) -> None:
                 currency.base_years = list(range(low, high + 1))
 
 
-def restore_source_identities(response: ResolveResponse) -> None:
-    """Restore the engine's source identities from the requests the recorded rows post."""
-    if not isinstance(response, Resolution):
-        return
-    for index, part in enumerate(response.parts):
-        for source in part.sources if isinstance(part, DefinitePart | NoDataPart) else ():
-            entries = source.request.entries if source.request is not None else ()
-            entry = entries[index] if index < len(entries) else None
-            if source.identity is None and isinstance(entry, ResubmitIdentityEntry):
-                source.identity = entry.identity
+_RESUBMIT_MEMBERS = ("entry", "origin", "reading_entries")
+"""The members of a recorded v1 part that only a client posted back, which the engine's parts
+lack."""
+
+
+def engine_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """The recorded answer `envelope` as the engine answers it. A part's `entry`, `origin`
+    and `reading_entries` go, a refused part's form moves off its entry to `form`, what its
+    question asked keeps the members the engine records (`PartAsked`), and each source row
+    states the identity its recorded request posts for the part."""
+    answer = copy.deepcopy(dict(envelope))
+    for index, part in enumerate(answer.get("parts") or []):
+        if part.get("status") == "no_data" and (form := (part.get("entry") or {}).get("form")):
+            part["form"] = form
+        for member in _RESUBMIT_MEMBERS:
+            part.pop(member, None)
+        if asked := part.get("asked"):
+            sides = (asked.get("question") or {}).get("whole_sides") or []
+            part["asked"] = {k: v for k, v in asked.items() if k in PartAsked.model_fields}
+            part["asked"].setdefault("whole_sides", sides)
+        for source in part.get("sources") or []:
+            entries = (source.pop("request", None) or {}).get("entries") or []
+            if index < len(entries) and (identity := entries[index].get("identity")):
+                source.setdefault("identity", identity)
+    return answer
 
 
 def projection_coverage() -> CoverageSnapshot:

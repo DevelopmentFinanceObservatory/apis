@@ -11,7 +11,6 @@ from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.admission.principals as principals_module
-from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
 from dfo_apis.datasets.admission.principals import (
     SERVICE_TOKEN_HEADER,
@@ -40,7 +39,6 @@ _PRINCIPALS = Principals(
         (_PRINCIPAL, Grant.refresh),
     ),
 )
-_LIVE_REFRESH = LiveRefreshPrincipal(header=_HEADER, principal=_PRINCIPAL)
 
 
 def _request(*principals: str) -> Request:
@@ -57,9 +55,8 @@ def _request(*principals: str) -> Request:
     [
         (_PRINCIPALS.require(Grant.publish), PublishNotPermitted),
         (_PRINCIPALS.require(Grant.refresh), RefreshNotPermitted),
-        (_LIVE_REFRESH.admit, RefreshNotPermitted),
     ],
-    ids=["publish", "refresh", "live-refresh-view"],
+    ids=["publish", "refresh"],
 )
 @pytest.mark.parametrize(
     "presented",
@@ -88,12 +85,12 @@ def test_a_secret_configured_under_two_names_holds_both_grants() -> None:
 
 
 def test_an_empty_configured_principal_admits_nobody() -> None:
-    unset = Principals(header=_HEADER, secrets=(("", Grant.publish),))
+    unset = Principals(header=_HEADER, secrets=(("", Grant.publish), ("", Grant.refresh)))
 
     with pytest.raises(PublishNotPermitted):
         unset.require(Grant.publish)(_request(""))
     with pytest.raises(RefreshNotPermitted):
-        LiveRefreshPrincipal(header=_HEADER, principal="").admit(_request(""))
+        unset.require(Grant.refresh)(_request(""))
 
 
 def test_parse_compares_every_configured_secret_in_constant_time(
@@ -239,13 +236,13 @@ def test_account_mode_cannot_fall_back_to_a_valid_secret(verify_accounts, tokens
         principals.require(Grant.refresh)(request)
 
 
-def test_presentation_refresh_uses_the_same_credential_source(verify_accounts):
-    refresh = LiveRefreshPrincipal.resolve(settings=_settings())
-    principal = refresh.admit(_with_service_token(_TOKEN, secret=None))
+def test_a_verified_account_holds_the_refresh_grant_configured_for_it(verify_accounts):
+    refresh = Principals.resolve(settings=_settings()).require(Grant.refresh)
+    principal = refresh(_with_service_token(_TOKEN, secret=None))
     assert principal.grants == {Grant.pin, Grant.refresh}
     assert principal.label == f"account:{_ACCOUNT}"
     with pytest.raises(RefreshNotPermitted) as refused:
-        refresh.admit(_with_service_token())
+        refresh(_with_service_token())
     assert "no principal header" not in str(refused.value)
 
 

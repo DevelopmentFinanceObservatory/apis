@@ -2,7 +2,7 @@
 
 Each API owns its surface-specific catalogue. This module defines codes shared across
 surfaces. The response combines catalogue titles and details with optional metadata from
-`V1_REGISTRY`, the code registry as the v1 surfaces read it.
+`V1_REGISTRY`, the code registry without the refusals only `/v2` answers.
 """
 
 from __future__ import annotations
@@ -120,22 +120,30 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 V2_ENDPOINT = "v2"
 """The registry endpoint of the `/v2` routes. `/v2` reads its statuses from its own document
-(`dfo_apis.contract.code_rules`), so the v1 surfaces leave its mappings out."""
+(`dfo_apis.contract.code_rules`), so the v1 surfaces leave out its mappings, other than those on
+`V2_WARNING_CHANNEL`."""
+
+V2_WARNING_CHANNEL = "warning"
+"""The registry channel of the warnings `/v2` sends, which `GET /codes/{code}` shows."""
 
 
 def _v1_view(registry: CodeRegistry) -> CodeRegistry:
-    """`registry` without its `V2_ENDPOINT` mappings, and without the entries that have no
-    other mapping."""
+    """`registry` without its `V2_ENDPOINT` mappings on channels other than
+    `V2_WARNING_CHANNEL`, and without the entries this leaves with no mapping."""
     entries = []
     for entry in registry.entries:
-        mappings = tuple(m for m in entry.mappings if m.endpoint != V2_ENDPOINT)
+        mappings = tuple(
+            m
+            for m in entry.mappings
+            if m.endpoint != V2_ENDPOINT or m.channel == V2_WARNING_CHANNEL
+        )
         if mappings:
             entries.append(replace(entry, mappings=mappings))
     return CodeRegistry(format_version=registry.format_version, entries=tuple(entries))
 
 
 V1_REGISTRY = _v1_view(REGISTRY)
-"""The code registry as the v1 surfaces read it, in `GET /codes/{code}` and the platform
+"""The code registry without the refusals only `/v2` answers, for `GET /codes/{code}` and the platform
 capability version's exemplars."""
 
 

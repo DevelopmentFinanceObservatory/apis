@@ -11,9 +11,6 @@ import re
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -25,7 +22,8 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -112,13 +110,13 @@ def _where_slot(region):
 def _resubmit(where_slot: Slot, obs: dict):
     binding = where_slot.binding
     values = [binding.value] if isinstance(binding, BindingValue) else binding.values
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             PERSON_COUNT_SHAPE,
             entities=[subject_entity(value.ref.ref, value.ref.label) for value in values],
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(obs),
@@ -269,7 +267,7 @@ def test_unresolvable_base_entity_alongside_valid_where_set_is_inert():
         ],
     }
     where_slot = _where_set_slot([("country/GTM", "Guatemala"), ("country/SLV", "El Salvador")])
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             PERSON_COUNT_SHAPE,
             entities=[
@@ -278,7 +276,7 @@ def test_unresolvable_base_entity_alongside_valid_where_set_is_inert():
             ],
         ),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(obs),

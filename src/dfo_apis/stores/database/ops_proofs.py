@@ -140,7 +140,7 @@ def recipe_roots_of(
     root at that version has a record under the dataset it names or a served id bound to that,
     where a takedown of the dataset revokes it. So an analysis closes with the datasets its recipe
     names, and any doubt closes it with every dataset that has the version. A sum or cut of a version, in either, gives that version in its own place: a render makes
-    it again, so revoking it alone withdraws no analysis (conformance C121a). A root named by a
+    it again, so revoking it alone withdraws no analysis. A root named by a
     posted id finds the sum recorded under a served id bound to it (`datasets.spec_alias`).
     `unstored` has the roots of the recipes that come with a frame and are not stored yet, which
     say what an input is of as stored ones do. `frames_without_inputs` says which frames neither

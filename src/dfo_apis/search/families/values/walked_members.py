@@ -873,7 +873,7 @@ def walked_family_label(
 ) -> str | None:
     """The label of a shape whose membership the graph walk decides, the one rule derive,
     the mint's walk (`elected_role_class_shape`) and a resubmit
-    (`promote_shape._phase_build_shape`) name such a shape by.
+    (`definition_shape._phase_build_shape`) name such a shape by.
 
     `held` is the shape's family as the catalogue's tables contain it (`Catalogue.held_family`),
     and `members` maps the shape's members to their arcs in the caller's order. A member's

@@ -33,7 +33,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.response import CandidatesPart, DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -57,17 +56,18 @@ from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from search.engine.conjoin import assemble_region
 from search.engine.region import (
+    definition_ground,
+    definition_phases,
     grounding,
     phase_answer,
     phase_place_materialise,
     pipeline,
-    promote_ground,
-    resubmit_promote,
 )
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
@@ -520,7 +520,7 @@ def run_to_completion[T](main: Coroutine[Any, Any, T]) -> T:
 def log_unit_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log every unit decision either door makes (`convertibility.decide_spec_unit`) on the
     answer's recorder."""
-    for module in (phase_answer, promote_ground):
+    for module in (phase_answer, definition_ground):
         real = module.decide_spec_unit
 
         def decide(*args, _real=real, **kwargs):
@@ -620,9 +620,9 @@ def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
         phase_answer, "_ground_elected_answer", logged(phase_answer._ground_elected_answer)
     )
     monkeypatch.setattr(
-        resubmit_promote,
-        "_PROMOTE_PHASES",
-        tuple(logged(p) for p in resubmit_promote._PROMOTE_PHASES),
+        definition_phases,
+        "_DEFINITION_PHASES",
+        tuple(logged(p) for p in definition_phases._DEFINITION_PHASES),
     )
 
 
@@ -1113,9 +1113,9 @@ class World:
             identity = BaseIdentity.model_validate(payload)
         with recorded() as recorder:
             try:
-                result = resolve_spec_resubmit(
+                result = resolve_definition(
                     identity_version="spec1",
-                    inp=ResubmitIdentityPayload(
+                    inp=DefinitionPayload(
                         identity=identity,
                     ),
                     graph=self.graph(),

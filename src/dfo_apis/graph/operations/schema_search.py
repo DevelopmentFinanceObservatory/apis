@@ -1,18 +1,18 @@
-"""Serve `GET /api/graph/schema/search`, the graph nodes a search box query reaches.
+"""Find the graph nodes a search box query reaches, for `GET /internal/graph/schema/search`.
 
 The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's start:
 
 - `dcid`: a query in dcid syntax (`dfo_apis.graph.wire.routing.DCID_PATTERN`) is read as a whole
-  dcid from the node view's readers, as `GET /api/graph/schema/node/{dcid}` reads it: a UN
+  dcid from the node view's readers, as `GET /internal/graph/schema/node` reads it: a UN
   id from the UN deployment, any other from the mixer and, when the mixer does not have it,
   from the UN deployment. The UN deployment is read only with `un=1` and the UN origin served.
   A deployment has the node by the node view's rule: its `name` and `typeOf` read answers,
   or else its `->*` read, capped at `CENTRE_MAX_BYTES`, leaves an arc. A stored node is one hit.
-- `names`: the shared entity resolver as `POST /api/graph/resolve` runs it
-  (`dfo_apis.graph.operations.resolve.run_resolve`), without near matches. A resolved entity, or an
+- `names`: the shared entity resolver (`dfo_apis.graph.operations.resolve.run_resolve`), without near
+  matches. A resolved entity, or an
   ambiguous result's candidates, are hits. A query past `RESOLVE_TEXT_MAX_LENGTH` skips it.
-  Its reads run on the shared DCP-read executor and resolvekit's one worker, which the
-  resolve and node routes use too, so at most `SCHEMA_SEARCH_NAME_LEGS` names legs run at
+  Its reads run on the shared DCP-read executor and resolvekit's one worker, which other
+  resolves and node reads use too, so at most `SCHEMA_SEARCH_NAME_LEGS` names legs run at
   once per process. Another waits for its turn within the leg's cap.
 - `dfo`, `base` and `un_system`: one indicator `/v2/resolve` each: `custom_only` on the mixer,
   with `base=1` `base_only` on the mixer, and with `un=1` `custom_only` on the UN deployment
@@ -35,9 +35,9 @@ indicator, the types they had (none for a name hit, `StatisticalVariable` for an
 typed so) and a null `declared_by`.
 
 A leg that raises or runs out of time is named in `unavailable`, and the rest still answer
-200. When every leg run fails the route answers retryable 503 `service_unavailable`, and when
+200. When every leg run fails the route answers 503 `service_unavailable`, and when
 every failure was a graph read answered HTTP 429, it answers as the schema routes answer a
-rate-limited read, with `cause: {"code": "upstream_rate_limited"}` and the longest
+rate-limited read, with the cause `upstream_rate_limited` and the longest
 `Retry-After` the reads named (`SchemaSearchRateLimited`). The dcid, indicator and label reads
 run on an executor of `SCHEMA_SEARCH_WORKERS` workers of their that refuses a read when
 every worker is busy, which fails that leg. Every deadline counts from the request's start,

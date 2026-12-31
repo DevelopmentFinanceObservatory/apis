@@ -12,7 +12,7 @@ from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.region.decisions import detect_set_ref
-from search.engine.region.promote_reread import _family_measurement_qualifier
+from search.engine.region.definition_reread import _family_measurement_qualifier
 from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 
 pytestmark = pytest.mark.usefixtures(

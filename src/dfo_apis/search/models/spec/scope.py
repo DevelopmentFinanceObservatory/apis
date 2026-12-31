@@ -1,9 +1,7 @@
 """How a part was counted: its scope choices, their options and the identity they compile to.
 
 `PartScope` is `ResolvedSpec.scope_choices`. Its `entries` are the explicit and included
-entries a client posts back, beside `base.identity`, on a dataset_resubmit identity entry to
-switch an option. The server recompiles from them. The rest of the record is the server's
-output only.
+entries applied to `base.identity`. The rest of the record states what they compile to.
 """
 
 from __future__ import annotations
@@ -240,7 +238,7 @@ class ScopeChoice(StrictModel):
 
 class DroppedEntry(StrictModel):
     """An entry left out because it cannot apply to this part: a carried entry, or an entry
-    the request's words stated, read on a fresh search or from a posted question record."""
+    the request's words stated."""
 
     entry: Entry = Field(description="the entry left out")
     code: Literal["carried_choice_not_applied", "stated_choice_not_applied"] = Field(
@@ -384,15 +382,12 @@ class PartScope(StrictModel):
         description="the identity the part resolved; its bindings carry the constraints"
     )
     rule_version: str = Field(description="the hash of the declaration tables compiled against")
-    entries: list[Entry] = Field(
-        description="the explicit and carried entries applied, the input a switch posts back"
-    )
+    entries: list[Entry] = Field(description="the explicit and carried entries applied")
     dropped_entries: list[DroppedEntry] = Field(
         default_factory=list,
         description=(
             "the entries left out, each with its code and cause: carried entries the part "
-            "cannot take, and the stated entries it cannot serve, read on a fresh search or "
-            "from the question record a dataset_resubmit posts (AskedQuestion.stated_scope)"
+            "cannot take, and the stated entries it cannot serve"
         ),
     )
     choices: list[ScopeChoice] = Field(description="one per axis the part settles")

@@ -865,7 +865,7 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           case "$CODE" in
             0) echo "The eval judged the PR and reported no regression." ;;
-            1) echo "::notice::The eval found something to review; see the $([ "$EVAL_API_VERSION" = 2 ] && echo "Eval run summaries" || echo "PR comment"). It does not block the merge." ;;
+            1) echo "::notice::The eval found something to review; see the Eval run summaries. It does not block the merge." ;;
             3)
               echo "::error::Eval exited 3: an infrastructure failure left the PR unjudged; see the Eval run summaries."
               exit 1

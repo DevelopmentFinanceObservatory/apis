@@ -125,7 +125,6 @@ from dfo_apis.presentation.store.shares import (
     ShareIdTaken,
     ShareKind,
     ShareNotFound,
-    ShareNotReplaceable,
     ShareRecord,
     ShareStore,
     ShareWriteTokenInUse,
@@ -1225,12 +1224,6 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, WriteTokenInvalid):
         return refused(
             "write_token_invalid",
-            detail=str(exc),
-            retryable=False,
-        )
-    if isinstance(exc, ShareNotReplaceable):
-        return refused(
-            "share_not_replaceable",
             detail=str(exc),
             retryable=False,
         )

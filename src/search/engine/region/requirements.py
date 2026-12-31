@@ -56,7 +56,7 @@ from search.engine.region.state import (
 )
 
 if TYPE_CHECKING:
-    from search.engine.region.promote_state import _PromoteState
+    from search.engine.region.definition_state import _DefinitionState
 
 # A final answer: its shape and the bindings it is read under.
 type Answer = tuple[ShapeDraft, Sequence[SlotBindingDraft]]
@@ -683,7 +683,7 @@ def settle_candidate_set(
     )
 
 
-def settle_posted(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
+def settle_posted(state: _DefinitionState) -> tuple[ResolvedQualifier, ...]:
     """Judge a resubmit's answer on the values it posts and cannot apply
     (`unrealisable.drop_posted_values`), and keep the judgement for its departures. A posted
     identity's values are what the caller stated, so each is required: a posted set whose
@@ -695,7 +695,7 @@ def settle_posted(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
     return refused
 
 
-def posted_refusal_terms(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
+def posted_refusal_terms(state: _DefinitionState) -> tuple[ResolvedQualifier, ...]:
     """The terms a resubmit's refusal would name on its answer (`settle_posted`), without
     keeping the judgement."""
     return judge(state.requirements, [(state.shape_draft, state.bindings)]).terms(0)

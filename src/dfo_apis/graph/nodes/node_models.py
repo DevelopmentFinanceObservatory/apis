@@ -25,21 +25,20 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PRO
 from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 
-LinkRelation = Literal[
-    "codes", "children", "members", "countries", "datasets", "variables", "facets"
-]
-"""The list relations a node can link to, each served by
-`GET /api/graph/node/{dcid}/members?relation=<relation>`."""
+LinkRelation = Literal["codes", "children", "members", "countries", "datasets", "variables"]
+"""The list relations a node can link to, each read by
+`dfo_apis.graph.operations.members.read_members_page`."""
 
 BuiltFromTable = Literal["code_index", "origin_catalogue", "coverage_index", "membership"]
-"""The tables a node response can read, named as `/capabilities` names their builds."""
+"""The tables a node response can read, as `built_from` names them."""
 
 _MEMBERS_PATH = "/api/graph/node/{ref}/members"
 _PROJECTED_RELATIONS: frozenset[LinkRelation] = frozenset({"members", "countries"})
 
 
 def members_link(ref: str, relation: LinkRelation, *, as_of: date | None = None) -> str:
-    """The list route a node's `links` names for `relation`. A group's `members` and a region's
+    """The link a node's `links` gives for `relation`, which `dfo_apis.v2.graph` replaces with
+    its `/v2/graph/node/members` link. A group's `members` and a region's
     `countries` name the default projection, and the `as_of` date when the read named one."""
     link = f"{_MEMBERS_PATH.format(ref=ref)}?relation={relation}"
     if relation in _PROJECTED_RELATIONS:
@@ -412,8 +411,7 @@ NodeResponse = Annotated[
 
 
 class NotHeldEntry(ResponseModel):
-    """A batch entry for a dcid where `GET /api/graph/node/{dcid}` answers 404
-    `node_not_held`."""
+    """A batch entry for a dcid this deployment's graph has no node for."""
 
     model_config = ConfigDict(title="GraphNotHeldEntry")
 
@@ -426,7 +424,6 @@ NodesEntry = NodeResponse | NotHeldEntry
 
 class NodesResponse(ResponseModel):
     """`nodes` is index-aligned with the request's `dcids`: a repeated dcid repeats its
-    entry. Each entry is the body `GET /api/graph/node/{dcid}` returns for that dcid, or a
-    `not_held` entry where that route answers 404."""
+    entry. Each entry is the dcid's node, or a `not_held` entry where the graph has none."""
 
     nodes: list[NodesEntry]

@@ -17,7 +17,7 @@ from dfo_apis.presentation.wire.codes import (
 from dfo_apis.presentation.wire.drawing_refusal import classify_components_exception
 from dfo_apis.presentation.wire.refusals import frame_unavailable_spec, retry_mode, retry_mode_codes
 from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
-from dfo_data_tools.assembler.core.errors import WriteRefused
+from dfo_data_tools.assembler.core.errors import ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import FrameUnavailable, FrameUnavailableReason
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web import refusal as platform_refusal
@@ -26,15 +26,15 @@ from dfo_data_tools.platform.web.doors import (
     check_endpoint_exemplars,
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
 from tests.code_registry import (
     registered_endpoints,
     registered_status_codes,
 )
 
 
-def _write_refused() -> WriteRefused:
-    return WriteRefused(subject_kind="component", subject_id="c", detail="d", fix="f")
+def _release_mismatch() -> ReleaseMismatch:
+    return ReleaseMismatch(catalog_version="2026.8.0", detail="d")
 
 
 def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
@@ -42,11 +42,13 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
         router=APIRouter(),
         classify=lambda _exc: None,
         registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-        endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
+        endpoint_exemplars={SHARES_ENDPOINT: (_release_mismatch(),)},
     )
 
     with pytest.raises(LookupError, match=SHARES_ENDPOINT):
-        check_endpoint_exemplars((door,), classify_components_exception)
+        check_endpoint_exemplars(
+            (door,), lambda _exc: refused("not_a_shares_code", detail="d", retryable=False)
+        )
 
 
 @pytest.mark.parametrize(
@@ -76,7 +78,7 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                exception_exemplars=(_write_refused(),),
+                exception_exemplars=(_release_mismatch(),),
             ),
             "keeps exception_exemplars",
             id="exemplars-tied-to-no-endpoint",
@@ -94,7 +96,7 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
+                endpoint_exemplars={SHARES_ENDPOINT: (_release_mismatch(),)},
             ),
             "declares exemplars",
             id="exemplars-for-an-unbound-endpoint",
@@ -103,9 +105,9 @@ def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
             DoorContribution(
                 router=APIRouter(),
                 classify=classify_components_exception,
-                exception_types=(WriteRefused, ValueError),
+                exception_types=(ReleaseMismatch, ValueError),
                 registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
+                endpoint_exemplars={SHARES_ENDPOINT: (_release_mismatch(),)},
             ),
             "has no exemplar",
             id="a-declared-type-without-an-exemplar",

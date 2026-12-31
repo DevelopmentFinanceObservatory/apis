@@ -17,8 +17,8 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors, transport
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region import definition_request
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph
 
@@ -190,9 +190,9 @@ def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) 
 def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     """A resubmit posting a group checks its members against the graph. A second one,
     posting the same group, makes no graph request."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     group = EntityGroup(ref="complete/LEAD", label="posted label")
@@ -203,14 +203,14 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
         entities=[subject_entity("a")],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
+    payload = DefinitionPayload(identity=identity, entity_groups={"observationAbout": group})
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(transport.GraphTransport, "post", _subjects_post(posts))
 
-    cold = resubmit_named_groups(payload, graph=client, deadline=None)
+    cold = definition_named_groups(payload, graph=client, deadline=None)
     cold_posts = len(posts)
-    warm = resubmit_named_groups(payload, graph=client, deadline=None)
+    warm = definition_named_groups(payload, graph=client, deadline=None)
 
     assert [(g.dcid, g.label, g.entity_type, g.member_dcids) for g in cold] == [
         ("complete/LEAD", "complete/LEAD", "Thing", frozenset({"a"}))
@@ -279,9 +279,9 @@ _MEMBERS_READ = {"Thing": ["node_subjects_many"], _CONTINENT: []}
 def _group_payload():
     """A resubmit of one entity `a` posting a group on its role, with a label and a type
     the graph does not hold."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
@@ -292,7 +292,7 @@ def _group_payload():
         open_roles=(),
     )
     posted = EntityGroup(ref="complete/LEAD", label="posted label", entity_type="PostedType")
-    return ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": posted})
+    return DefinitionPayload(identity=identity, entity_groups={"observationAbout": posted})
 
 
 @pytest.mark.parametrize(
@@ -355,7 +355,7 @@ def test_resubmit_groups_keep_only_groups_the_graph_confirms(
     elif held is not None:
         declare_regions({"complete/LEAD": held})
     with recording_degraded_reads() as lost:
-        result = resubmit_named_groups(_group_payload(), graph=graph, deadline=None)
+        result = definition_named_groups(_group_payload(), graph=graph, deadline=None)
 
     assert [(g.dcid, g.label, g.entity_type) for g in result] == groups
     # A failed read is lost to the answer, so no cache stores it.
@@ -374,7 +374,7 @@ def test_a_members_read_cut_by_a_spent_fail_open_budget_notes_nothing() -> None:
         recording_degraded_reads() as lost,
         fail_open_reads("the enclosing read", budget_s=0.0),
     ):
-        result = resubmit_named_groups(
+        result = definition_named_groups(
             _group_payload(), graph=cast(EngineGraphClient, graph), deadline=None
         )
 
@@ -390,7 +390,7 @@ def test_resubmit_group_labels_and_types_read_under_the_fail_open_budget(declare
     graph = _GroupGraph(("a",))
     started = time.monotonic()
 
-    (group,) = resubmit_named_groups(
+    (group,) = definition_named_groups(
         _group_payload(), graph=cast(EngineGraphClient, graph), deadline=None
     )
 
@@ -416,10 +416,10 @@ def test_resubmit_groups_read_in_two_serial_steps(
     if graph.node_type == _CONTINENT:
         declare_regions({"complete/LEAD": ("a",)})
     requests = VirtualRequests()
-    requests.install(monkeypatch, doubles=(_GroupGraph,), pools=(resubmit_request,))
+    requests.install(monkeypatch, doubles=(_GroupGraph,), pools=(definition_request,))
 
     async def door():
-        return resubmit_named_groups(_group_payload(), graph=graph, deadline=None)
+        return definition_named_groups(_group_payload(), graph=graph, deadline=None)
 
     (group,) = requests.run(door())
 
@@ -433,9 +433,9 @@ def test_resubmit_groups_read_in_two_serial_steps(
 def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
     """A posted group with no dcid has nothing that ties its label to the role's entities,
     so a resubmit drops it without a read."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
@@ -445,14 +445,14 @@ def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
         entities=[subject_entity("a")],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups={"observationAbout": EntityGroup(label="posted label")},
     )
     graph = _GroupGraph(("a",))
 
     with recording_degraded_reads() as lost:
-        assert resubmit_named_groups(payload, graph=graph, deadline=None) == ()
+        assert definition_named_groups(payload, graph=graph, deadline=None) == ()
 
     assert graph.label_reads == []
     assert not lost.degraded

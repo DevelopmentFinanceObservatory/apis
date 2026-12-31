@@ -282,7 +282,7 @@ def test_stat_vars_lists_the_confirmed_subset_while_the_digest_names_the_whole_b
     """`resolved.stat_vars` counts the members confirmed at the place, although the
     binding is wider. The population a mint's
     `trace.family_member_digest` states is `resolved.shape`'s, which `member_digest`
-    hashes, members without observations included (C75, C75a).
+    hashes, members without observations included.
     """
     result = run(monkeypatch)
     resolved = result.specs[0].resolved

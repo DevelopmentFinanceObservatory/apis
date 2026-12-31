@@ -29,6 +29,7 @@ from dfo_apis.search.reading.words.function_words import TIME_WORDS
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.interpreted import ReaderContext, Reading
 from search.engine.entry.operations import read_operations
@@ -66,8 +67,10 @@ type Parts = Sequence[ParsedPart]
 
 class Step(NamedTuple):
     """A correction of the `field` it owns, which returns the parts it is given corrected, and what
-    it says beside them. `posted` steps run on a request with parts too."""
+    it says beside them. `name` is what a search's log line calls it where it changes a part
+    (`correction_tally`). `posted` steps run on a request with parts too."""
 
+    name: str
     field: str
     run: Callable[[QuestionWords, Reading], Parts | Reading]
     posted: bool = False
@@ -225,59 +228,76 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
     # The reader's request, before the parsed door sees it.
     "read": (
         # First, on the reader's own fields: a word that a later step claims may be the hint.
-        Step("dates", _without_invented_years),
-        Step("purpose_codes", _parts(with_written_codes)),
+        Step("invented_years", "dates", _without_invented_years),
+        Step("written_codes", "purpose_codes", _parts(with_written_codes)),
         # After the codes the question writes, which it can compare.
         Step(
+            "compared_sectors_apart",
             "separate",
             lambda words, own: with_compared_apart(words, own.parts, most=most_parts()),
         ),
         # After the parts are apart: each takes the currency at its own place.
-        Step("unit", _currencies),
+        Step("written_currencies", "unit", _currencies),
     ),
     # The question with what it leaves out blanked. `parser_parts.with_sectors_read_as_places` has
     # read the entities, and `parser_parts.read_parser_parts` reads the parties that are no place
     # after these.
     "asked": (
-        Step("variable_text", _sectors),
+        Step("sector_words", "variable_text", _sectors),
         # After the sectors, whose words are claimed only once a part has them.
-        Step("separate", _compared),
-        Step("entities", _open_sides),
+        Step("compared_parts", "separate", _compared),
+        Step("open_sides", "entities", _open_sides),
         # After the entities, which open the sides that this step states in the question's word.
         Step(
-            "open_roles", lambda words, own: with_sides_asked(words, own.parts, posted=own.posted)
+            "sides_asked",
+            "open_roles",
+            lambda words, own: with_sides_asked(words, own.parts, posted=own.posted),
         ),
     ),
     # The normal form, which states in the fields what only the question's words say. A part in it
     # stays as it is, and is its own restatement (`parsed.interpret_parts`).
     "normal": (
-        Step("unit", _parts(with_local_currency)),
+        Step("local_currency", "unit", _parts(with_local_currency)),
         # Before the unit's own qualifiers are read, so that a currency the measure is held in is
         # one of them.
         Step(
+            "currency_qualifier",
             "unit",
             lambda words, own: [
                 with_currency_qualifier(words, part, unclaimed=own.unclaimed) for part in own.parts
             ],
         ),
         Step(
+            "unit_qualifiers",
             "qualifiers",
             _each(lambda part: with_unit_qualifiers(part, current_year=current_year())),
         ),
         # After the qualifiers, which can state the prices.
-        Step("unit", _each(with_price_basis)),
-        Step("variable_text", _each(_with_and)),
-        Step("sources", _each(with_known_sources)),
+        Step("price_basis", "unit", _each(with_price_basis)),
+        Step("written_and", "variable_text", _each(_with_and)),
+        Step("unlisted_sources", "sources", _each(with_known_sources)),
         # After the qualifiers and dates are final, which state them.
-        Step("operations", _with_derived_operations),
+        Step("derived_operations", "operations", _with_derived_operations),
         # After each step that adds to a list.
-        Step("qualifiers", _within_caps),
+        Step("list_caps", "qualifiers", _within_caps),
         # On both doors: a client names a sector as a reader does.
-        Step("purpose_codes", _each(with_added_codes), posted=True),
+        Step("added_codes", "purpose_codes", _each(with_added_codes), posted=True),
         # After the codes are final.
-        Step("purpose_codes", _each(_with_codes_once), posted=True),
+        Step("codes_once", "purpose_codes", _each(_with_codes_once), posted=True),
     ),
 }
+
+
+def _answered(reading: Reading) -> tuple[object, ...]:
+    """What `reading` puts in the answer: its parts and what it says beside them. The unclaimed
+    words only inform a later step."""
+    said = (reading.unapplied, reading.unread_sectors, reading.cut)
+    return (
+        [*reading.parts],
+        reading.unread,
+        reading.every_place,
+        *([[*words] for words in each if words] for each in said),
+    )
 
 
 def _run(
@@ -286,7 +306,10 @@ def _run(
     words = question_words(query)
     for step in (step for step in CORRECTIONS[stage] if read or step.posted):
         made = step.run(words, reading)
-        reading = made if isinstance(made, Reading) else dataclasses.replace(reading, parts=made)
+        made = made if isinstance(made, Reading) else dataclasses.replace(reading, parts=made)
+        if _answered(made) != _answered(reading):
+            note_corrected(step.name)
+        reading = made
     return reading
 
 

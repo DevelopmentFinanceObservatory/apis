@@ -19,18 +19,12 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     DEFLATOR_PROJECTED,
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_SCOPE_PARTIAL,
     OBSERVATIONS_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ResolveOptions
 from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
@@ -57,15 +51,15 @@ from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
-from search.engine.entry import dataset_resubmit
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import composite_answer
 from search.engine.region.composite_answer import ComponentReads
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_events
+from tests.apis.search.support._merged import events_together
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(
@@ -126,17 +120,17 @@ _MERGED_READ = _preview(
 
 
 class _Resubmits:
-    """`resolve_spec_resubmit`: records each payload and answers it with a region of
+    """`resolve_definition`: records each payload and answers it with a region of
     `status` embedding `_MERGED_READ`, `degraded` when set, and warning under a preview code
     and a resolve code, or raises `failure`."""
 
     def __init__(self) -> None:
-        self.calls: list[ResubmitIdentityPayload] = []
+        self.calls: list[DefinitionPayload] = []
         self.failure: Exception | None = None
         self.status = "definite"
         self.degraded = False
 
-    def __call__(self, *, inp: ResubmitIdentityPayload, **_clients: object) -> RegionResult:
+    def __call__(self, *, inp: DefinitionPayload, **_clients: object) -> RegionResult:
         self.calls.append(inp)
         if self.failure is not None:
             raise self.failure
@@ -157,7 +151,7 @@ class _Resubmits:
 @pytest.fixture
 def resubmits(monkeypatch: pytest.MonkeyPatch) -> _Resubmits:
     fake = _Resubmits()
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", fake)
+    monkeypatch.setattr(composite_answer, "resolve_definition", fake)
     return fake
 
 
@@ -367,13 +361,13 @@ class _PlanReads:
     ("outcome", "degraded_leg"), [("whole", False), ("degraded", True), ("lost", True)]
 )
 def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcome, degraded_leg):
-    """Two resubmitted identities fold on the dataset_resubmit door. Their merged
+    """Two described datasets fold on the parsed door. Their merged
     read, through the door's clients, reads the plan the merge rebuilt, or is a resubmit of
     the merged identity where the merge rebuilds none. When that read stands on a read it
     swallowed, or is itself lost, `done` reports a degraded leg, so no cache stores the
     answer; with a whole read the leg is whole."""
-    real = composite_answer.resolve_spec_resubmit
-    merged_reads: list[ResubmitIdentityPayload] = []
+    real = composite_answer.resolve_definition
+    merged_reads: list[DefinitionPayload] = []
 
     def merged_read(**kwargs: Any) -> RegionResult:
         merged_reads.append(kwargs["inp"])
@@ -381,23 +375,17 @@ def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcom
             raise GraphInfraError("down")
         return dataclasses.replace(real(**kwargs), degraded=outcome == "degraded")
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", merged_read)
+    monkeypatch.setattr(composite_answer, "resolve_definition", merged_read)
     plan_reads = _PlanReads(outcome)
     monkeypatch.setattr(composite_answer, "PreviewReader", plan_reads)
     if path == "resubmit":
         monkeypatch.setattr(same_shape, "_merged_preview_read", lambda _group, _plan: None)
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
-                resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
-            ]
-        ),
-        response_options=ResolveOptions(include_observations=True),
-    )
-
-    events = offline_events(
-        request,
+    events = events_together(
+        [
+            resubmit.gender_identity("Female", window=None),
+            resubmit.gender_identity("Male", window=None),
+        ],
+        ResolveOptions(include_observations=True),
         graph=resubmit.gender_fold_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -418,7 +406,7 @@ def test_merges_read_their_previews_together(monkeypatch):
     reads one after the other would never reach."""
     both = threading.Barrier(2, timeout=5)
 
-    def waiting(*, inp: ResubmitIdentityPayload, **_clients: object) -> RegionResult:
+    def waiting(*, inp: DefinitionPayload, **_clients: object) -> RegionResult:
         both.wait()
         return RegionResult(
             variable_text=None,
@@ -429,7 +417,7 @@ def test_merges_read_their_previews_together(monkeypatch):
             timing_by_step={},
         )
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", waiting)
+    monkeypatch.setattr(composite_answer, "resolve_definition", waiting)
     groups = [
         _merged(
             _member("kenya", 0, _KEN_OWN),
@@ -463,7 +451,7 @@ def test_a_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
         time.sleep(0.3)
         return resubmits(**kwargs)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", slow)
+    monkeypatch.setattr(composite_answer, "resolve_definition", slow)
     reads = dataclasses.replace(_reads(), deadline=time.monotonic() + deadline_s)
     members = [
         _member("kenya", 0, _KEN_OWN),
@@ -484,55 +472,6 @@ def test_a_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
         ]
     else:
         assert observations == _MERGED_READ
-
-
-def test_a_merged_read_after_a_full_read_runs_to_the_extended_deadline(
-    monkeypatch, search_settings
-):
-    """Two resubmitted identities fold on the dataset_resubmit door, and their
-    resubmits run the full read past the request's deadline but within the full read's own.
-    The door combines under the full read's deadline, and the merged read runs under it too,
-    so the answer embeds the merged read's own outcome, where a read bound by the request's
-    deadline would be cut `observations_timed_out` before it starts. The resubmits outlast a 1 s request deadline on
-    the real clock, which every read checks, so the test takes about a second."""
-    search_settings(request_timeout_s=1.0, resubmit_full_read_timeout_s=10.0)
-    real = dataset_resubmit.resolve_spec_resubmit
-
-    def full_read(*, full_read_deadline: float, **kwargs: Any) -> RegionResult:
-        region = real(full_read_deadline=full_read_deadline, **kwargs)
-        request_deadline = full_read_deadline - 9.0
-        time.sleep(max(0.0, request_deadline + 0.1 - time.monotonic()))
-        return dataclasses.replace(region, reads_deadline=full_read_deadline)
-
-    monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", full_read)
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
-                resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
-            ]
-        ),
-        response_options=ResolveOptions(include_observations=True),
-    )
-
-    events = offline_events(
-        request,
-        graph=resubmit.gender_fold_graph(),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-
-    (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
-    assert isinstance(response, Resolution)
-    first, second = response.parts
-    assert isinstance(first, DefinitePart) and isinstance(second, DefinitePart)
-    assert first.spec.spec_id == second.spec.spec_id
-    # The fixture supplies no materialise clients, so the merged read, once it runs, states
-    # that it fetched none.
-    observations = first.spec.resolved.observations
-    assert observations is not None
-    assert observations.omitted is not None
-    assert observations.omitted.reason == OBSERVATIONS_CLIENTS_UNAVAILABLE
-    assert OBSERVATIONS_TIMED_OUT not in {w.code for w in first.warnings}
 
 
 def _previewing(name: str, read: dispatch.PreviewRead | None) -> RegionResult:

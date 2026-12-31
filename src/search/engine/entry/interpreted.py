@@ -1,10 +1,9 @@
 """One interpreted part per posted part, the only input the fan-out reads.
 
 Every door builds its request through `parsed.interpret_parts`: the parsed door for a
-client's post or a reader's reading of raw text, and `dataset_resubmit` for its parsed
-entries. A leg reads its part whole (`InterpretedPart`), so a field one door fills is
-filled on every door, and a resubmitted restatement reaches the fan-out as the first
-answer's part did.
+client's post and a reader's reading of raw text. A leg reads its part whole
+(`InterpretedPart`), so a field one door fills is filled on every door, and a posted
+restatement reaches the fan-out as the first answer's part did.
 """
 
 from __future__ import annotations
@@ -96,7 +95,7 @@ class ReaderContext:
     """The reader a request's parts were read by, on the parser contract: the parser service or
     its Gemini fallback. `query` is the text it read, `reader` the reader's name
     (`EntryParams.read_by`), and `reading` the parts read against the question
-    (`corrections.read_parser_query`). A client's post, a dataset resubmit and a replay have no
+    (`corrections.read_parser_query`). A client's post and a replay have no
     reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
@@ -316,8 +315,7 @@ def finished_region(
     `exclusions` the answer does not leave out, with its `measure_not_applied` departure
     (`exclusions.exclusion_fact`), as on the raw-text door. Each reading the part shows
     warns for an organisation a stretch left out as a source that it still counts as a
-    party (`exclusions.OrganisationExclusion`), which the region records as asked
-    (`RegionResult.asked_exclusions`): a definite part's one, the first `max_candidates`
+    party (`exclusions.OrganisationExclusion`): a definite part's one, the first `max_candidates`
     of a candidates part's (`exclusions.shown_specs`), the setting's when None. Where no data
     comes from that organisation, the warning replaces the one that says so. An answer's
     sentence states it too, by a `measure_not_applied` departure. The request's name corrections
@@ -375,7 +373,6 @@ def finished_region(
             facts |= {warning_key(warning): fact for warning in found}
     idle_words = {w for w in region.idle_exclusions if normalise_source_text(w) in counted}
     withdrawn = [idle_exclusion_warning(words) for words in idle_words]
-    asked = tuple(read for exclusion in stated if (read := exclusion.asked(specs, scope=scope)))
     return dataclasses.replace(
         with_entity_words(
             with_departure_facts(region, facts),
@@ -390,7 +387,6 @@ def finished_region(
             *unmet_warnings,
             *organisation_warnings,
         ),
-        asked_exclusions=asked or region.asked_exclusions,
         restatement=restatement,
         members_in_words=request.members_in_words or region.members_in_words,
         parsed_form=restatement,

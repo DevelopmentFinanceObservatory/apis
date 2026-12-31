@@ -23,7 +23,6 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.datasets.serving.builds.engine_query import scope_to_family
-from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.models.response import Part
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -99,16 +98,6 @@ def _imported(document: dict[str, Any]) -> dict[str, Any]:
     return canonical_projection(import_v1(ref, rules.baseline, rules), rules=rules)
 
 
-def _resubmitted(document: dict[str, Any]) -> Part:
-    """The part a spec1 identity entry answers for `document`."""
-    entry = {"entry_kind": "identity", "variable_text": "gdp", "identity": document}
-    (part,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput.model_validate({"entries": [entry]})),
-        identity_version=2,
-    ).parts
-    return part
-
-
 def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> Part:
     """The part the describe entry answers for the stored version 2 `document`, on `graph`
     or the fixture graph."""
@@ -141,13 +130,9 @@ def test_an_imported_definition_elects_the_members_its_spec1_identity_elects():
 
     described = _described(stored)
 
-    assert _election(described) == _election(_resubmitted(posted)) == (1, [_NATIONAL])
+    assert _election(described) == _election(_described(posted)) == (1, [_NATIONAL])
     stored_id = identity_spec_id(BaseIdentity.model_validate(stored))
     assert described.spec.spec_id == stored_id
-    # The resubmit door reads the same member query and mints the posted definition.
-    resubmitted = _resubmitted(stored)
-    assert _election(resubmitted) == (1, [_NATIONAL])
-    assert resubmitted.spec.spec_id == stored_id
 
 
 def test_a_deleted_absent_slot_reads_its_property_unbound():
@@ -156,7 +141,7 @@ def test_a_deleted_absent_slot_reads_its_property_unbound():
     elected, served = _election(_described(stored))
 
     open_naics = _spec1(("activitySource", "unbound"), ("naics", "unbound"))
-    assert (elected, served) == _election(_resubmitted(open_naics))
+    assert (elected, served) == _election(_described(open_naics))
     # The US industry series join the population; India has data for the national one.
     assert elected is not None and elected > 1
     assert served == [_NATIONAL]
@@ -167,7 +152,7 @@ def test_an_omitted_family_property_stays_definite_where_spec1_finds_no_slice():
     assert "activitySource" not in {slot["property"] for slot in stored["slots"]}
 
     # Spec1 reads the omitted property as excluded, and every member asserts it.
-    assert _resubmitted(_spec1()).status != "definite"
+    assert _described(_spec1()).status != "definite"
     assert _election(_described(stored)) == (1, [_NATIONAL])
 
 

@@ -238,7 +238,7 @@ class BuiltVersion:
     `built_at` of each version in `inputs`, by its id, as its row had it when the build read it: the
     facts state when the data were built only while the rows still have it. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
-    Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
+    Presentation's frame store loads the version from, and sits outside the `cv_` and `facts`.
     `facts` state every caution that the inputs pass on, the repeated ones too, which publication
     leaves out (`repeated_cautions`).
     `description` is the record of how the version was made, which cards drawn from it are described

@@ -16,11 +16,9 @@ replaced release for as long as its head checks, its graph reads, member resolut
 take, beside the frames of the requests that have bytes. It cannot start again on the served
 release, since its doors resolve members, read heads and capture the code index before they wait,
 and a restart would mix those with the new release's coverage. A retry binds the served release at
-entry. A mint has bytes only while it builds (`serve.build_version`), so a swap can also run once
-its build has ended, while it describes and records the version and advances the head under the
-release it bound. That head states the release, code index and dependencies its build ran under, as
-a head written immediately before the swap does, and the head check judges both by their fingerprints. The
-rendering the mint then makes reserves again, and its slot refuses a replaced release.
+entry. A build has bytes only while it makes its frame (`builds.build`), so a swap can also run once
+the frame is stored, while the build describes and publishes the version under the release it
+bound.
 
 A background mint (`dfo_apis.datasets.admission.background_admission`) is the ledger's background class: it
 reserves only without waiting, within the background cap and while no ask is queued. Where a
@@ -130,7 +128,7 @@ class SlotWhileKeying(Exception):
 @contextmanager
 def keying_holds_no_bytes() -> Generator[None]:
     """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
-    once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
+    once, for keying on the analysis key executor, whose few
     threads also answer stored answers, so a full ledger never has one."""
     token = _keying.set(True)
     try:
@@ -391,7 +389,7 @@ def sync_estimate(
 
     Group by component, dispatch key and window years, then use the same lanes and
     `StatVar` chunks as materialisation. A composite's components materialise apart
-    (`serve.build_version`). Price each component under its window and lanes, then sum the
+    (`serve.materialise_components`). Price each component under its window and lanes, then sum the
     estimates. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
     are chunked and counted towards the lanes, in dcid order, since materialisation fetches no

@@ -6,10 +6,6 @@ and each edit its parts offer posts to route 5 over a store holding the recorded
 spec1, under the packaged taxonomy. A `set` and `clear` edit applies to the base's import,
 and a scope option edit (`options`) compiles over the coverage of the release the tests
 bind, the release route 4 checked it against.
-
-A recording drops each source row's identity (`PartSource.identity`), which the engine sets
-to the identity the row's request posts for the part; `_with_row_identities` restores it from
-that request.
 """
 
 from __future__ import annotations
@@ -22,7 +18,6 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from dfo_apis import contract
-from dfo_apis.search.models.request import ResubmitIdentityEntry
 from dfo_apis.search.models.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -90,17 +85,6 @@ def test_every_edit_a_recorded_answer_offers_stores_on_route_5():
     assert refused == []
 
 
-def _with_row_identities(response: Resolution) -> Resolution:
-    """`response` with each source row's identity the engine sets: the identity its request
-    posts for the row's part."""
-    for index, part in enumerate(response.parts):
-        for source in getattr(part, "sources", None) or []:
-            entry = source.request.entries[index] if source.request else None
-            if isinstance(entry, ResubmitIdentityEntry):
-                source.identity = entry.identity
-    return response
-
-
 def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_stored_dataset():
     """Each available source a part does not read from carries one action: an edit, which
     route 5 stores, or the dataset its row's identity mints, which route 4 stores before it
@@ -115,7 +99,7 @@ def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_st
         if "/" not in case or not isinstance(response, Resolution):
             continue
         with edit_checks.unchecked():
-            projected = project_named(_with_row_identities(response), context=CONTEXT)
+            projected = project_named(response, context=CONTEXT)
         write_named(store, projected.named.unwritten(projected.answer))
         for part in projected.answer.get("parts") or []:
             for alternative in part.get("alternatives") or []:

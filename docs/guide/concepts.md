@@ -1,56 +1,47 @@
 ---
-description: Understand how questions, specs, versions, indicators, observation groups, rows, and facets fit together.
+description: Understand how questions, datasets, versions, indicators, and rows fit together.
 ---
 
-# How the APIs fit together
+# How the API fits together
 
-The DFO APIs separate interpretation from data delivery. Search turns a question into a spec. Datasets materialises that spec into a versioned set of files.
+The API answers a question in two steps. Search reads the question and names a dataset. A version request then builds the data of that dataset, or returns the data already stored.
 
-## Check the interpretation first
+## Check the reading first
 
-Search returns a confirmation sentence with every definite spec. Read it before using the data. A useful sentence names the measure, provider and recipient, dates, source, and unit. `definite` means the API selected one interpretation. It does not establish that the interpretation matches the question you meant to ask.
+Every answer states in a sentence what the question was read as. For "ODA disbursements from Germany to Nigeria for basic health care" it is this one.
 
-For the question “ODA disbursements from Germany to Nigeria for basic health care”, a confirmation sentence identifies Germany as the provider, Nigeria as the recipient, and basic health care as the purpose. It also exposes decisions about gross versus net flows, the available time range, currency, and source.
+```text
+Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2025. Current US dollars · OECD Creditor Reporting System (CRS).
+```
 
-## Specs and versions answer different questions
+The sentence shows choices the question left open. Here they are gross disbursements, every year with data, current prices, and the source. `definite` means that Search settled on one reading, which can differ from the one you meant. The answer's `alternatives` list what else you could have, such as net disbursements or constant prices.
 
-A spec records the canonical meaning of a question. Its `spec_id` is derived from that canonical definition. The definition includes the selected entities and bound or open dimensions.
+## Datasets and versions
 
-A `content_version` identifies a stored materialisation of a spec. Keep the pair when citing or retrieving a result. Repeating a request that creates a dataset (a mint) can reuse a version when the resolved definition, selected facets, source revision, and data are unchanged. A later materialisation can produce a new version when those inputs differ.
+A dataset is a definition: a measure, the parties or places it is about, the years, the unit, and the source. Its id starts with `spec_` and is derived from the definition, so the same definition always has the same id. Any change to the definition gives another dataset.
 
-`GET /api/v1/datasets/{spec_id}/{content_version}` retrieves a stored version while its artefacts remain servable. `GET /api/v1/datasets/{spec_id}` serves the latest stored version when it was confirmed recently, or rechecks the definition and can materialise a newer version.
+A version is the data of a dataset as built at one time. Its id starts with `cv_` and identifies its exact contents. When the source publishes new data, the dataset gets a new version when it is next built, and the earlier one keeps its numbers. When nothing has changed, a rebuild returns the version you already have.
+
+Store the dataset id to follow a number as it is updated. Store the version id to return to the exact numbers you used. The `cite_as` link of a version is the one to publish.
 
 ## Indicators and rows
 
-An indicator identifies a measure with its dimensions. A question can resolve to more than one indicator when it leaves dimensions open. “Basic health care” can cover several cooperation modalities or finance types, for example.
+An indicator is a measure with every dimension fixed, such as gross disbursements for basic health care given as standard grants for project-type interventions. The API calls it a `stat_var`. A question that leaves a dimension open covers several indicators. The question above names no type of cooperation, so its dataset has five indicators.
 
-One `series` is one indicator for one set of role entities and one selected facet. Each `series` has observations over time. A row is one observation in the downloaded table. Rows from separate groups can share a year while representing distinct combinations of dimensions.
+A `series` is one indicator for one provider and recipient, or for one place, over time. A row is one `series` in one year, or in one month or quarter where the source publishes those. The dataset above has 5 `series` and 32 rows.
 
-Do not add rows together without checking their dimensions and summability. A table can contain both aggregate and detailed categories, or rows from dimensions that overlap.
+## Before you add rows together
 
-## Sources, units, and facets
+Rows in one file can overlap. A dataset with no recipient named can include the total of a group beside the members of that group, and a code can include the codes below it. A sum over such rows counts the same money twice.
 
-A facet identifies the source, measurement method, and unit used for a group. The Search response and Datasets manifest record the selected facet because values with the same indicator and entities can differ by source or unit.
+Two parts of the API help. The answer's `open_axes` lists the dimensions that vary, and `summable` says whether its values add up to a complete total. A calculated dataset does the sum for you, and its build fails when a step is certain to count the same amounts twice. [How to get a dataset](get-a-dataset.md#calculate-from-a-dataset) shows one.
 
-The Datasets API uses the default facet that the DFO knowledge graph declares for a variable, where one exists. Otherwise it applies a fallback ranking. Candidates that overlap the requested window and come from DFO's preferred sources rank first, then candidates that cover more of the requested places and more years in the window, then those with more observations and a later latest observation, with the facet identifier as the last tiebreak. A unit conversion request can select a native-currency input before conversion.
+## Sources and units
 
-Bind `scope.facets` when a question requires a particular source, method, or unit. Provenance and measurement method use a `ref`. A unit can use a `ref` or a conversion request.
+Two sources can publish different numbers for the same measure. The sentence names the source the dataset reads, and the version repeats it in `citation` with its licence. The `alternatives` of an answer list the other sources, and those with `available` set to `true` can serve the question.
 
-This fragment is the `scope` object inside a Datasets request's `input` object.
-
-```json
-{
-  "scope": {
-    "facets": {
-      "provenance": {"ref": "provenance/OECDCreditorReportingSystem"},
-      "unit": {"ref": "CurrencyUSD"}
-    }
-  }
-}
-```
-
-Use [Look up names and codes](look-things-up.md) to inspect a source or code. The selected source and unit in a response are evidence for the values you receive.
+Money comes in the currency and prices the source publishes, unless the question or an edit asks for another unit. The API converts a dataset to another currency, at current or constant prices, for the years its exchange rates and deflators cover.
 
 ## Next
 
-[How to resolve a question](resolve-a-question.md) shows how to inspect a spec. [How to get a dataset](get-a-dataset.md) shows how to request a version and select a file.
+[How to resolve a question](resolve-a-question.md) shows how to read an answer and choose another reading. [How to get a dataset](get-a-dataset.md) shows how to build, download, and edit a dataset.

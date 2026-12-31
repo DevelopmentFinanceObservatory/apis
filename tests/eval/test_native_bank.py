@@ -14,20 +14,17 @@ from tests.class_admission import class_admission
 
 def test_a_native_bank_refuses_an_unversioned_recording_before_any_reads():
     with pytest.raises(BankError, match="API version"):
-        bank_cli.check_version({"scope": "full"}, 2)
+        bank_cli.check_version({"scope": "full"})
 
 
 @pytest.mark.parametrize("recorded", [1, True, "2", 3, 2.0])
 def test_a_native_bank_requires_the_exact_version(recorded):
     with pytest.raises(BankError, match="API version"):
-        bank_cli.check_version({"api_version": recorded}, 2)
+        bank_cli.check_version({"api_version": recorded})
 
 
-def test_native_bank_keeps_a_separate_baseline_and_the_original_bank_still_opens():
-    bank_cli.check_version({}, 1)
-    bank_cli.check_version({"api_version": 2}, 2)
-    with pytest.raises(BankError, match="API version"):
-        bank_cli.check_version({"api_version": 2}, 1)
+def test_a_bank_that_names_the_replayed_version_opens():
+    bank_cli.check_version({"api_version": 2})
 
 
 def test_an_unmapped_dataset_edit_cannot_disappear_from_a_native_bank(monkeypatch):
@@ -59,9 +56,7 @@ def test_the_native_bank_replays_a_real_answer(tmp_path, search_settings):
             event_hooks={"response": [check_response]},
             base_url="http://eval",
         ) as client:
-            response = await bank_cli.post_cases(
-                bank, client, {"one": request}, concurrency=1, api_version=2
-            )
+            response = await bank_cli.post_cases(bank, client, {"one": request}, concurrency=1)
         assert response["one"]["status"] == 200
         assert response["one"]["answer"]["parts"]
 

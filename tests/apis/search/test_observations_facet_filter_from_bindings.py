@@ -11,7 +11,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
+from search.engine.region.definition_request import _facet_filter_from_bindings
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -24,8 +24,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 # ---------------------------------------------------------------------------
-# region/resubmit_request.py: _facet_filter_from_bindings -- the posted-constraint ->
-# facet_filter builder region/resubmit_promote.py's own call site uses.
+# region/definition_request.py: _facet_filter_from_bindings -- the posted-constraint ->
+# facet_filter builder region/definition_phases.py's own call site uses.
 # ---------------------------------------------------------------------------
 
 # unit dcid -> ISO 4217 alpha-3, standing in for this deployment's graph

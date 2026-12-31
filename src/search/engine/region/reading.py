@@ -209,14 +209,14 @@ def composite_as_read(
     """The composite a part read under `reading` answers as over the years of `date_request`,
     converted by `unit_request`, before its Spec is minted (`decide_read_scope`): what a
     conversion checks its rows and years over, as a posted composite does
-    (`promote_ground._over_conversion_period`). A `latest` request reads the one year the
+    (`definition_ground._over_conversion_period`). A `latest` request reads the one year the
     election gave the composite (`provider.elect_latest_window`), or the one a composite that
     follows the latest year elects (`composite.elected_components`), the year its Spec is minted
     over. None without a unit request, for a part that reads no composite, or where the
     composite elects no year or cannot serve those asked, which the scope decision then
     refuses."""
     # Deferred: resubmit imports the answer phase, which imports this module.
-    from search.engine.region.resubmit import composite_mint
+    from search.engine.region.definition_read import composite_mint
 
     if unit_request is None or reading is None or reading.composite is None:
         return None
@@ -503,7 +503,7 @@ def roles_read(
     as `reading` binds (`read_totals`) that `roles` omits: the entities the
     reading's Spec lists. A destination total goes before the first origin, as a resubmit of
     the composite lists the places of its table identity destinations first
-    (`promote_places._posted_place_roles`), and an origin total goes last. A total binds on
+    (`definition_places._posted_place_roles`), and an origin total goes last. A total binds on
     an axis the part leaves out, so this lists destinations first wherever `roles` includes
     flow roles alone. Each total binds on a flow axis (`ReadingDecision.totals`)."""
     listed = list(roles)
@@ -645,7 +645,7 @@ def decide_read_scope(
     logged at ERROR, noted as a degraded read so no cache stores it, and the decision is
     None (`_unminted`)."""
     # Deferred: resubmit imports the answer phase, which imports this module.
-    from search.engine.region.resubmit import composite_mint
+    from search.engine.region.definition_read import composite_mint
 
     identity = answer.identity
     minted: list[MintedComposite] = []

@@ -2,8 +2,8 @@
 """Trim a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads.
 
 The sentence panel run in process (`scripts/sentence_panel/run.py --in-process`) writes one
-`raw-<slice>.jsonl` per slice, each line a query, the full `/api/search/resolve` response and
-the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
+`raw-<slice>.jsonl` per slice, each line a query, the full response in Search's
+version 1 form and the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
 the sentence renderer reads and the plans it wrote, and writes
 `tests/fixtures/sentence_panel/<slice>.jsonl.gz`, one JSON line per query:
 
@@ -49,7 +49,7 @@ A recording keeps each part's assumptions as the answer gave them. A re-render r
 them from what the golden holds: a definite part's from its Spec and operations
 (`assumptions_for`) and a candidates part's as the items every shown Spec's list so read
 holds alike (`common_assumptions`), as `engine.assemble` does. The golden records no
-every-member axes ("all donors") and no resubmit echo, so a re-render states an open role on
+every-member axes ("all donors"), so a re-render states an open role on
 an axis the request's words asked every member of. The golden also lacks the Spec each part
 of a same-shape merge or a fold resolved to before the merge, from which that part reads its
 declared defaults. A definite part whose Spec another part of the line shares therefore

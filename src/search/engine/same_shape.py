@@ -911,7 +911,7 @@ def collapse_same_shape(
     whose members embed their previews read theirs together in the calling thread
     (`_read_merged_previews`). Returns
     effective regions and residual ``(variable_text, earliest_index)`` pairs.
-    ``variable_text`` may be ``None`` for dataset-resubmit entries.
+    ``variable_text`` is ``None`` for a described dataset.
     """
     if not definite:
         return [], []
@@ -1370,7 +1370,7 @@ def _merged_counts(
 
     `definition` is the merged identity's definition plan. The merged plan elects only among
     the facets it admits (`DefinitionPlan.admits_facet`), those of the datasets its family
-    publishes, as a resubmit of the identity does (`resubmit_request.plan_scoped_reads`).
+    publishes, as a resubmit of the identity does (`definition_request.plan_scoped_reads`).
     Raises `_RefuseMerge` when none of them serves a row, so the members answer apart.
 
     The result is None, and the merged spec states the coverage, excluded runs, unserved
@@ -1660,11 +1660,9 @@ def _finalize_merged_region(
         and w.message not in replaced
     )
     facet_warnings = (facet_warning,) if facet_warning is not None else ()
-    # The merged answer is one part whose `asked` records every member's question, so a
-    # side or whole population any member named reads as named, with the parties every
-    # member's text named, and its unpublished
-    # wholes are read against the merged Spec, as a rebuilt part reads them
-    # (`asked.restored_question`).
+    # The merged answer is one part, so a side or whole population any member named reads as
+    # named, with the parties every member's text named, and its unpublished wholes are read
+    # against the merged Spec.
     whole_named = {
         text: tuple(dict.fromkeys(party for r in group for party in r.whole_named.get(text, ())))
         for text in dict.fromkeys(text for r in group for text in r.whole_named)
@@ -1693,9 +1691,6 @@ def _finalize_merged_region(
         whole_named=whole_named,
         unpublished_whole_facts=({merged_spec.spec_id: tuple(unpublished)} if unpublished else {}),
         withheld_donors={merged_spec.spec_id: withheld} if withheld else {},
-        # The merged answer states every member's notes, so its `asked` records each word.
-        noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
-        noted_warnings=_dedupe_merged_warnings([w for r in group for w in r.noted_warnings]),
         # A fact survives with its warning, so every member's facts retain.
         departure_facts={key: fact for r in group for key, fact in r.departure_facts.items()},
         measure_partition=measure_partition,

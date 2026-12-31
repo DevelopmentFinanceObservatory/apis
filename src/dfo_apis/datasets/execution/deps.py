@@ -42,7 +42,6 @@ from dfo_apis.datasets.runtime.generation import (
 )
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
-from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
     TaskClientSettings,
@@ -134,13 +133,9 @@ class Deps:
     # has the whole ledger. An error's traceback can keep a frame until the door has answered
     # the error.
     materialise_ledger: ByteLedger
-    # What the pin door keeps a v2 version with (`dfo_apis.datasets.doors.stored.pin`). None when
+    # What a v2 version is kept with (`dfo_apis.datasets.serving.builds.keeping`). None when
     # the store or artefact store is not live.
     keeping: KeepingDeps | None = None
-    # What the version, observations and download doors read a v2 version through when the v1
-    # records have no such version (`dfo_apis.datasets.serving.builds.stored_v2`). None when the
-    # store or artefact store is not live.
-    v2_files: V2Files | None = None
 
     @property
     def code_index(self) -> CodeIndex:
@@ -246,7 +241,6 @@ class DepsOverrides:
     artifact_store: ArtifactStore | None = None
     task_client: TaskClient | None = None
     keeping: KeepingDeps | None = None
-    v2_files: V2Files | None = None
     now: Clock = utc_now
 
     def needs_store(self) -> bool:
@@ -411,12 +405,6 @@ async def open_deps(
                 objects={tier: artifact_store.named_objects(tier) for tier in Tier},
             )
 
-        v2_files = overrides.v2_files
-        if v2_files is None and store is not None and isinstance(artifact_store, LiveArtifactStore):
-            v2_files = V2Files(
-                store=store, objects={tier: artifact_store.named_objects(tier) for tier in Tier}
-            )
-
         yield Deps(
             settings=settings,
             registry=_given_or(overrides.registry, lambda: LiveSpecRegistry(store=_store())),
@@ -464,7 +452,6 @@ async def open_deps(
             variable_breadth=variable_breadth,
             materialise_ledger=materialise_ledger,
             keeping=keeping,
-            v2_files=v2_files,
         )
 
 

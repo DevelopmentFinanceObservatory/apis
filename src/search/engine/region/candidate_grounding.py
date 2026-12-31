@@ -139,9 +139,8 @@ from search.engine.region.materialise_step import Departed
 from search.engine.region.observations.bulk_scope import BulkScope, bulk_scope_for
 from search.engine.region.observations.entities import (
     _flat_obs_entities,
-    _observation_entities,
+    answer_observation_entities,
     coverage_probe_role_entities,
-    scope_axis_dcids,
 )
 from search.engine.region.observations.party_totals import LeftOutTotals, minted_party_totals
 from search.engine.region.option_coverage import (
@@ -515,13 +514,7 @@ def _candidate_observation_entities(
 ) -> tuple[dict[str, list[str]], Warning | None]:
     """The entities a candidate's observations bind by role, read on its discovered members
     and flow axis once settled, with the warning their derivation raises."""
-    destination_dcids, origin_dcids = scope_axis_dcids(cand.mat, cand.place.probe_places)
-    return _observation_entities(
-        cand.shape,
-        destination_dcids=destination_dcids,
-        destination_dcid=cand.place.roles.obs_destination_dcid,
-        origin_dcids=origin_dcids or cand.place.roles.origin_dcids,
-    )
+    return answer_observation_entities(cand.shape, cand.mat, cand.place)
 
 
 @dataclass(frozen=True)

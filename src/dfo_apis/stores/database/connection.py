@@ -506,8 +506,7 @@ class ConnectionSettings(BaseConnectionSettings):
     and it refuses a `pool_size` below those holders' connections and two
     more. Postgres allows
     about 15 connections per tenant (`dfo_apis.stores.database.pool`), so a larger
-    default would crowd other pools and instances. See `dfo_apis.datasets.serving.reads.serve`'s
-    module docstring for the write path's borrow arithmetic.
+    default would crowd other pools and instances.
     """
 
     model_config = SettingsConfigDict(env_prefix="DATASET_STORE_", frozen=True)

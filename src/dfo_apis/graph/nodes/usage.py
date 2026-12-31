@@ -1,9 +1,8 @@
-"""Build the sources response's `usage` object. Both entries are null for every dcid.
+"""Build the `usage` object of a source's documentation. Both entries are null for every dcid.
 
-A runnable sample needs a `StatVar`. `GET /api/graph/node/{dcid}/members?relation=variables`
-lists the variables the code index associates with a Dataset or Provenance, but the
-documentation route does not read it, and a source the code index does not associate lists
-none. The API returns null usage entries, listed in `UNCONDITIONAL_GAPS`.
+A runnable sample needs a `StatVar`. `GET /v2/graph/node/members?id=&relation=variable` lists
+the variables the code index associates with a Dataset or Provenance, which the documentation
+read does not consult. Both entries are listed in `UNCONDITIONAL_GAPS`.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 ResolveInput.kind entry module reads. Built once by
 search.engine.core._resolve_pipeline_events before it dispatches on
 inp.kind, and threaded unchanged into entry.raw_text, entry.parsed and
-entry.dataset_resubmit.
+entry.described_dataset.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class EntryParams:
     # It uses the same clock as now_ms(), so every stage compares it directly.
     deadline: float
 
-    # Shared candidate cap for raw_text and dataset_resubmit.
+    # Candidate cap of every entry path.
     max_candidates: int
 
     # Place-as-constraint flag uses the config default across parsed and raw-text inputs.

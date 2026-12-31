@@ -481,7 +481,7 @@ def with_room(
 
 type Permit = Callable[[Price], AbstractContextManager[object]]
 """What holds a run's ledger reservation of the price it is given while it reads, computes
-and stores (`doors.analysis.analysis_permit`); `nullcontext` where no ledger bounds it."""
+and stores (`analysis.runner.runtime.analysis_permit`); `nullcontext` where no ledger bounds it."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -968,7 +968,7 @@ def compute_analysis[Known](
     beside: int = 0,
     then: Callable[[Computed[Known]], object] | None = None,
 ) -> object:
-    """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
+    """Compute `request`'s tree, storing nothing, under `permit` of its
     price, bounded by the class cap of `ledger`, and by none without one (`run_price`). Planning, resolving and locating the roots
     read records and run before `permit` is entered. `maintenance diff-recipes` compares what
     this computes with a stored frame, so an expanded recipe's roots each pin the file their
@@ -987,7 +987,9 @@ def compute_analysis[Known](
     `then` the `Computed` itself is returned.
 
     Raises:
-        As `run_analysis`.
+        AnalysisRefused: The engine refuses the tree.
+        AnalysisPending: A root is still building.
+        SeveralMembers, FrameUnavailable, AnalysisTooLarge: As their docstrings say.
     """
     working, roots = plan_roots(request, source=source, bounds=bounds, pinned_records=True)
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)

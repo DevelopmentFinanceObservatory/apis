@@ -112,8 +112,8 @@ def test_each_side_of_a_two_reading_step_gets_its_own_path_words(
 
 def test_a_merged_root_keeps_the_by_its_refused_sum_is_logged_with() -> None:
     """A root read unsummed and the same root read after the door refused its sum, merged into
-    one, keep the refusal with the `by` its `datasets_analysis_root_sum_refused` line names
-    (conformance C121a)."""
+    one, keep the refusal with the `by` its `datasets_analysis_root_sum_refused` line
+    names."""
     root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
     pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
     unsummed = ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})

@@ -70,7 +70,7 @@ def listed_base(options: Mapping[str, Any], base: str) -> str | None:
     the version a groupby sums, for a sum of every `StatVar`, which keeps the dataset's periods
     and entities. A party-totals cut, and a sum whose groupby selects `codes`, can each leave a
     period or an entity out, so a rendering that cuts or selects names no base and is matched
-    to no dataset version (conformance C121f)."""
+    to no dataset version."""
     groupby = options.get("groupby")
     if groupby is None or options.get("without_party_totals") is True or groupby.get("codes"):
         return None

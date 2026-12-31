@@ -21,7 +21,6 @@ import pyarrow.compute as pc
 from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
 from dfo_apis.search.models.options import (
     OptionsRequest,
-    OptionsResponse,
     OptionsSet,
 )
 from dfo_apis.search.models.parts.envelope import (
@@ -104,11 +103,9 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
 )
-from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.facet_refusals import (
     RELEVANT_FACET_AXES,
     facet_satisfies_bindings,
@@ -120,6 +117,11 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from search.engine.region.definition_request import (
+    _source_dcids_from_facets_provenance,
+    pinned_provenance_scope,
+    plan_scoped_reads,
+)
 from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
@@ -127,12 +129,6 @@ from search.engine.region.observations.party_totals import (
     plan_party_totals,
 )
 from search.engine.region.probe_results import lost_probe
-from search.engine.region.resubmit_request import (
-    _source_dcids_from_facets_provenance,
-    options_definition_plan,
-    pinned_provenance_scope,
-    plan_scoped_reads,
-)
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 
 from .resolve import ResolvedOptionsTarget
@@ -180,9 +176,9 @@ _CHILD_TYPES: dict[str, str] = {
 
 def _date_request_from_window(window: RequestedWindow | None) -> DateRequest | None:
     """The target's requested_window, re-expressed as the DateRequest
-    option coverage plans with. Mirrors region/resubmit_request.py's
-    private _date_request_for_resubmit, which this module cannot reuse
-    directly (it reads a resubmit identity). The options door derives its
+    option coverage plans with. Mirrors region/definition_request.py's
+    posted_date_request, which this module cannot reuse directly (it
+    reads an identity's window). The options door derives its
     window from the posted identity in options/resolve.py, which folds the
     requested-window/latest sentinel down to one value before the surface
     half sees it.
@@ -1060,12 +1056,12 @@ def compute_options(
     observationAbout reads honour. The supplied snapshot is shared across both
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
-    provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
+    provenance pin scopes every read (`definition_request.pinned_provenance_scope`), so a
     base pin answers at a place a DFO table also contains. `directional_coverage` gives every
     flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
     whose flow-axis options have no coverage, leave it unset. `plan` is the definition plan
-    of an identity version 2 `req.identity` (`resubmit_request.options_definition_plan`),
-    `None` for a spec1 one; every read runs under its scope (`resubmit_request.
+    of an identity version 2 `req.identity` (`definition_request.options_definition_plan`),
+    `None` for a spec1 one; every read runs under its scope (`definition_request.
     plan_scoped_reads`). The caller passes the same plan to the options response cache key,
     so a result is keyed on the plan it was computed under.
     """
@@ -1118,31 +1114,3 @@ def _refused_while_serving(places: tuple[str, ...]) -> bool:
     refused set (`Catalogue.un_blocked_places`). Such a refusal was found while serving
     and may be a stray one, so the result is transient."""
     return bool(places) and not set(places) <= current_catalogue().un_blocked_places
-
-
-def build_options_response(
-    req: OptionsRequest,
-    target: ResolvedOptionsTarget,
-    *,
-    graph: EngineGraphClient,
-    deadline: float,
-    materialise_graph: GraphReader | None = None,
-    materialise_sdmx: MaterialiseSdmxClient | None = None,
-    coverage: CoverageSnapshot,
-) -> OptionsResponse:
-    """`compute_options` in the response envelope, under the definition plan of
-    `req.identity` (`resubmit_request.options_definition_plan`). The diagnostics time this
-    call alone. `timing_by_step` is empty."""
-    start_ms = now_ms()
-    computed = compute_options(
-        req,
-        target,
-        graph=graph,
-        deadline=deadline,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        coverage=coverage,
-        plan=options_definition_plan(req.identity),
-    )
-    diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
-    return OptionsResponse(diagnostics=diagnostics, for_=req.for_, options=computed.options)

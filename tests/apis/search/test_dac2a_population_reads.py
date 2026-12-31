@@ -22,16 +22,6 @@ from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityPayload,
-)
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
@@ -48,11 +38,11 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine.entry import dataset_entries
 from search.engine.options.options_response_cache import options_response_cache_key
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
 from search.engine.region import composite_answer
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations.bulk_pair_reads import _bound_key
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
@@ -65,10 +55,10 @@ from tests.apis.search.test_dac2a_destination_populations import (
     SPURIOUS,
     YEARS,
     base_identity,
+    definition_request,
     fake_sdmx,
     graph_with_parties,
     resolve_resubmit,
-    resubmit_request,
 )
 from tests.apis.search.test_whole_total_bind_e2e import (
     ALL_RECIPIENTS,
@@ -153,7 +143,7 @@ def test_a_composite_posted_with_a_destination_off_its_side_refuses(
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            resubmit_request(identity),
+            definition_request(identity),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=fake_sdmx(),
@@ -161,7 +151,7 @@ def test_a_composite_posted_with_a_destination_off_its_side_refuses(
 
     error = refused.value
     assert (error.code, error.status) == ("requested_option_unavailable", 422)
-    assert error.pointer == "/input/entries/0/identity/entities/destination"
+    assert error.pointer == "/input/identity/entities/destination"
     assert error.cause is not None
     assert (error.cause.code, error.cause.entities) == ("multilateral_destination", [destination])
     assert [alternative.ref for alternative in error.alternatives or ()] == [DAC2A]
@@ -171,17 +161,17 @@ def test_a_composite_posted_with_a_destination_off_its_side_refuses(
 def test_each_component_preview_reads_its_destination_within_the_population(
     provenance: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    posted: list[ResubmitIdentityPayload] = []
-    resolve = composite_answer.resolve_spec_resubmit
+    posted: list[DefinitionPayload] = []
+    resolve = composite_answer.resolve_definition
 
-    def spy(*, inp: ResubmitIdentityPayload, **kwargs):
+    def spy(*, inp: DefinitionPayload, **kwargs):
         posted.append(inp)
         return resolve(inp=inp, **kwargs)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", spy)
+    monkeypatch.setattr(composite_answer, "resolve_definition", spy)
 
     offline_resolve(
-        resubmit_request(base_identity(provenance), observations=True),
+        definition_request(base_identity(provenance), observations=True),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
@@ -294,13 +284,13 @@ def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_at_re
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            resubmit_request(base_identity(provenance)),
+            definition_request(base_identity(provenance)),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=fake_sdmx(),
         )
 
-    _refused_as_unavailable(refused.value, pointer="/input/entries/0/identity/facets/provenance")
+    _refused_as_unavailable(refused.value, pointer="/input/identity/facets/provenance")
 
 
 def _unavailable(provenance: str):
@@ -329,13 +319,13 @@ def test_a_composite_whose_code_index_places_no_side_refuses_at_resubmit(
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            resubmit_request(base_identity(provenance)),
+            definition_request(base_identity(provenance)),
             graph=graph_with_parties(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=fake_sdmx(),
         )
 
-    _refused_as_unavailable(refused.value, pointer="/input/entries/0/identity/facets/provenance")
+    _refused_as_unavailable(refused.value, pointer="/input/identity/facets/provenance")
 
 
 def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_its_options(
@@ -366,44 +356,3 @@ def test_a_reader_of_a_composite_s_table_refuses_an_unavailable_population(
         read(base_identity(BILATERAL))
 
     _refused_as_unavailable(refused.value, pointer="/input/identity/facets/provenance")
-
-
-def test_the_candidate_door_reads_each_composite_s_table_identity_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A posted composite candidate that the window election and the served bilateral line
-    leave unchanged derives its table identity once, at the check that refuses a composite
-    its components cannot serve."""
-    read = dataset_entries.composite_table_identity
-    derived: list[str | None] = []
-
-    def counted(identity: BaseIdentity, **kwargs: object):
-        derived.append(identity.facets["provenance"].ref if identity.facets else None)
-        return read(identity, **kwargs)
-
-    monkeypatch.setattr(dataset_entries, "composite_table_identity", counted)
-
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitCandidatesEntry(
-                        variable_text=VARIABLE,
-                        ordering="intent_rank",
-                        truncated=False,
-                        candidates=[
-                            ResubmitCandidate(identity=base_identity(provenance))
-                            for provenance in (BILATERAL, DAC2A_INCLUSIVE)
-                        ],
-                    )
-                ]
-            )
-        ),
-        graph=graph_with_parties(),
-        llm=ScriptedLLM(VARIABLE),
-        sdmx=fake_sdmx(),
-    )
-
-    (part,) = response.parts
-    assert isinstance(part, CandidatesPart), part
-    assert sorted(derived) == sorted([BILATERAL, DAC2A_INCLUSIVE])

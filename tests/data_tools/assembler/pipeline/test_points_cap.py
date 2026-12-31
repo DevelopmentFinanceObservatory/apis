@@ -18,11 +18,12 @@ from dfo_data_tools.assembler.core.errors import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.intents.rolling import ROLLING_WINDOW_INVERTED
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._catalogue import with_line_chart_cap
 from tests.data_tools.assembler._pipeline_support import computed_record, multi_recipient_frame
+from tests.stored_components import create_component
 
 # -- line chart series cap ----------------------------------------------------
 
@@ -51,7 +52,7 @@ def _recipients_frame(*, count, stat_vars=("dcid:X",), periods=("2020", "2021"))
 
 def _write_line_chart(*, frame, select, frame_store, revision_store, release_registry):
     frame_store.put(resolved_frame=frame)
-    return write_component(
+    return create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -126,7 +127,7 @@ def test_a_line_chart_past_the_component_limit_is_advised_to_its_own_cap_and_the
         }
         if window is not None:
             intent["window"] = window
-        return write_component(
+        return create_component(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,
@@ -193,18 +194,18 @@ def test_a_line_chart_with_a_relative_window_over_its_cap_offers_what_draws(
         "release_registry": release_registry,
     }
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(intent={"type": "line_chart", **intent}, **stores)
+        create_component(intent={"type": "line_chart", **intent}, **stores)
     assert excinfo.value.limit_name == "MAX_LINE_CHART_SERIES"
     offer = f", or draw the same select as a table, which draws all {over} series"
     assert excinfo.value.detail.endswith(offer) is offered
 
     if offered:
-        written = write_component(intent={"type": "table", **intent}, **stores)
+        written = create_component(intent={"type": "table", **intent}, **stores)
         component = cast("Mapping[str, object]", written.resolved_payload["component"])
         assert component["type"] == "table"
     else:
         with pytest.raises(BindingInvalid) as refused:
-            write_component(intent={"type": "table", **intent}, **stores)
+            create_component(intent={"type": "table", **intent}, **stores)
         assert refused.value.pointer == "/window"
         assert "draw the same select" not in excinfo.value.detail
 
@@ -336,7 +337,7 @@ def test_a_line_chart_refusal_names_its_dimensions_and_offers_what_draws(
         offered
     )
     for member in offered:
-        written = write_component(
+        written = create_component(
             intent={
                 "type": member,
                 "frame_ref": {
@@ -425,7 +426,7 @@ def test_a_line_chart_refusal_offers_nothing_when_the_window_refuses(
     frame = _recipients_frame(count=release.line_chart_max_series + 1)
     frame_store.put(resolved_frame=frame)
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -480,7 +481,7 @@ def test_a_line_chart_refusal_offers_no_type_whose_own_write_refuses(
     assert offered == [m for m in ("bar_chart", "table") if m != blocked]
 
     with pytest.raises(ConstraintViolation) as refused:
-        write_component(
+        create_component(
             intent={
                 "type": blocked,
                 "frame_ref": {
@@ -544,7 +545,7 @@ def test_a_span_frame_series_refusal_advises_what_the_bar_chart_draws(
         )
     assert excinfo.value.limit_name == "MAX_SERIES_PER_COMPONENT"
     assert f"bind it to at most {COMPONENT_SERIES_LIMIT.cap} values" in excinfo.value.detail
-    written = write_component(
+    written = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -642,10 +643,9 @@ def test_a_revision_of_a_stored_over_cap_line_chart_is_held_to_the_cap_when_it_c
     )
 
     def revise():
-        return write_component(
+        return write_revision(
             intent=patch,
             component_id=created.component_id,
-            write_token=created.write_token,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -767,7 +767,7 @@ def test_wide_day_grain_window_refuses_resource_exhausted_without_materializing_
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -777,8 +777,6 @@ def test_wide_day_grain_window_refuses_resource_exhausted_without_materializing_
                 "select": {"recipient": "country/ETH"},
                 "window": {"start": "2020-01-01", "end": "2030-01-01"},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -878,7 +876,7 @@ def test_table_row_cap_counts_the_rows_the_table_lists(
     frame_store.put(resolved_frame=resolved_frame)
 
     def _write():
-        return write_component(
+        return create_component(
             intent={
                 "type": "table",
                 "frame_ref": {
@@ -890,8 +888,6 @@ def test_table_row_cap_counts_the_rows_the_table_lists(
                 },
                 "window": {"start": "2020", "end": "2429"},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -918,7 +914,7 @@ def test_realistic_all_positive_entity_mode_bar_chart_succeeds(
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
-    reply = write_component(
+    reply = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -931,8 +927,6 @@ def test_realistic_all_positive_entity_mode_bar_chart_succeeds(
             },
             "window": {"start": "2020", "end": "2022"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -977,7 +971,7 @@ def test_a_window_finer_than_the_frame_s_grain_refuses_binding_invalid(
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -987,8 +981,6 @@ def test_a_window_finer_than_the_frame_s_grain_refuses_binding_invalid(
                 "select": {"recipient": "country/ETH"},
                 "window": window,
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -1031,7 +1023,7 @@ def test_a_window_that_starts_after_it_ends_refuses_as_an_inverted_window(
     rf = _recipients_frame(count=1, periods=("2020", "2021"))
     frame_store.put(resolved_frame=rf)
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -1056,7 +1048,7 @@ def test_window_at_exactly_the_points_cap_passes(frame_store, revision_store, re
     rf = _day_grain_frame(spec_digit="7")
     frame_store.put(resolved_frame=rf)
 
-    reply = write_component(
+    reply = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -1066,8 +1058,6 @@ def test_window_at_exactly_the_points_cap_passes(frame_store, revision_store, re
             "select": {"recipient": "country/ETH"},
             "window": {"start": "2020-01-01", "end": "2021-05-14"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1100,7 +1090,7 @@ def test_day_grain_default_window_binds_a_calendar_invalid_max_observed_period(
     )
     frame_store.put(resolved_frame=rf)
 
-    reply = write_component(
+    reply = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -1109,8 +1099,6 @@ def test_day_grain_default_window_binds_a_calendar_invalid_max_observed_period(
             },
             "select": {"recipient": "country/ETH"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1169,7 +1157,7 @@ def test_day_grain_window_with_an_extra_observed_non_calendar_day_refuses_resour
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -1179,8 +1167,6 @@ def test_day_grain_window_with_an_extra_observed_non_calendar_day_refuses_resour
                 "select": {"recipient": "country/ETH"},
                 "window": {"start": "2020-01-01", "end": "2021-05-14"},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -1213,7 +1199,7 @@ def test_default_window_with_a_calendar_invalid_earliest_observation_binds_no_ea
     )
     frame_store.put(resolved_frame=rf)
 
-    reply = write_component(
+    reply = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -1222,8 +1208,6 @@ def test_default_window_with_a_calendar_invalid_earliest_observation_binds_no_ea
             },
             "select": {"recipient": "country/ETH"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,

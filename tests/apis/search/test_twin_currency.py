@@ -17,15 +17,15 @@ import pytest
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -468,9 +468,9 @@ def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings
         nodes={KEN: {"label": "Kenya", "type": "Country"}, IMF_GDP_SV: IMF_GDP_NODE},
         obs={f"{IMF_GDP_SV}|{KEN}": _imf_with_unitless(KEN, usd=True)},
     )
-    posted = resolve_spec_resubmit(
+    posted = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=spec.definition.identity,
         ),
         graph=graph,

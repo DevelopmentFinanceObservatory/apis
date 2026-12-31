@@ -19,8 +19,7 @@ one observation includes:
 
 Only a `website` or `mcp` request (`TRACED_SURFACES`) is traced. A Studio turn is traced by the
 harness, and `api`, `direct` and `unknown` requests are mostly crawlers and scripts. A
-`dataset_resubmit` request is never traced: its entries include the original `raw_query` beside
-new text, so the trace would not say what was asked. Tracing is off unless `SEARCH_TRACE_ENABLED`
+describe request (`dataset_resubmit`) is never traced: it asks no question. Tracing is off unless `SEARCH_TRACE_ENABLED`
 is `1` or `true` and `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are both set. The keys alone
 leave it off, since they also configure the eval dataset sync. `LANGFUSE_BASE_URL` (else
 `LANGFUSE_HOST`, else Langfuse Cloud) names the host. The client exports through a tracer
@@ -160,7 +159,7 @@ def queue_resolve_trace(
 
     Returns the outcome so far and, for a queued trace, the future its export resolves with.
     Nothing is queued while tracing is off (`off`), for a surface outside `TRACED_SURFACES`, a
-    `dataset_resubmit` request or a `trace_id` that is not 32 lowercase hex digits (`skipped`),
+    describe request or a `trace_id` that is not 32 lowercase hex digits (`skipped`),
     or with `PENDING_CAP` traces already waiting (`dropped`).
     """
     try:

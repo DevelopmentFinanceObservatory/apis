@@ -25,15 +25,6 @@ corrected, with no graph or model call:
   `observationAbout`), named by its members ("the world as a whole", "every country with
   data", "every place").
 
-A `dataset_resubmit` identity entry posts every slot bound and may echo the part's list
-back. Its part states the echoed items that still apply, matched by kind and binding and
-worded from the rebuilt Spec. A declared default applies while the echoed value dcids
-(`Assumption.refs`) are exactly the values its slot's default fixes on the rebuilt Spec, so
-flow 60 alone does not match a slot binding ODA as flows 10 and 60. A name correction applies while the Spec still binds
-its entity on the echoed role, worded from the Spec with the typed words the echo includes
-(`Assumption.asked`), since the resubmit posts them nowhere else. An entry with no echo states the open roles and
-place scope the answer reads and no declared default, since it binds every slot.
-
 The sentence closes with the items as one clause (`clause_tokens`), for example `"Assumed:
 official development assistance; every provider."`
 """
@@ -105,7 +96,6 @@ class NameCorrection:
 def assumptions_for(
     spec: Spec,
     *,
-    echo: Sequence[Assumption] | None = None,
     corrections: Sequence[NameCorrection] = (),
     asked_axes: frozenset[RoleAxis] = frozenset(),
     operations: Sequence[Operation] = (),
@@ -124,62 +114,27 @@ def assumptions_for(
     slot of `spec` still binds, worded from `spec`. The open roles are those the heading of
     a definite part answering `spec` states. ``asked_axes`` are the flow axes the request's
     words asked every member of (`RegionResult.every_member_axes`), and ``operations`` the
-    part's operations, each asking the flow axis it runs over. Neither states an open role.
-
-    ``echo`` is the list a `dataset_resubmit` identity entry posts back, None when it posts
-    none. With an echo, the result is the echoed items that still apply for `spec`, each with
-    its words read from `spec`. A declared default applies while the echoed `refs` equal the
-    values its slot's default fixes (`_defaulted_values`), and states those refs. An open role remains while `spec` still reads it as open
-    on the echoed axis, and the place scope while `spec` still names no place. An item the
-    echo lacks is left out, since the posted identity or its edit asked for it, so an empty
-    echo states none. A name correction applies while `spec` binds its echoed ref on the
-    echoed role, reworded with the typed words it includes (`Assumption.asked`), the one
-    record of them.
-    With no echo, the result is every item `spec` yields."""
+    part's operations, each asking the flow axis it runs over. Neither states an open role."""
     heading = heading_for(spec).heading
-    echoed = {_echo_key(item) for item in echo or ()}
     slots = (own_spec or spec).resolved.trace.slot_filters
-    if echo is None:
-        fixed = {
-            slot_filter.key.as_ref(): _defaulted_values(slot_filter)
-            for slot_filter in slots
-            if slot_filter.refs and slot_filter.provenance == "declared_default"
-        }
-    else:
-        # The posted identity of an echo binds every slot, so none includes declared_default
-        # provenance. On an echo a how slot has an echoed default while its refs are the
-        # values the slot's default fixes.
-        how = {slot_filter.key.as_ref() for slot_filter in slots if slot_filter.key.axis == "how"}
-        fixed = {
-            item.binding_ref: set(item.refs)
-            for item in echo
-            if item.kind == "declared_default" and item.refs and item.binding_ref in how
-        }
+    fixed = {
+        slot_filter.key.as_ref(): _defaulted_values(slot_filter)
+        for slot_filter in slots
+        if slot_filter.refs and slot_filter.provenance == "declared_default"
+    }
     defaults = [
         _declared_default(slot_filter, refs=fixed[ref])
         for slot_filter in spec.resolved.trace.slot_filters
         if (ref := slot_filter.key.as_ref()) in fixed
         and fixed[ref] == _defaulted_values(slot_filter)
     ]
-    filled = [
+    return [
+        *_name_corrections(spec, corrections),
+        *defaults,
         *_base_year(spec),
         *_open_roles(spec, heading, asked_axes, operations),
         *_place_scope(spec),
     ]
-    if echo is None:
-        named = _name_corrections(spec, corrections)
-    else:
-        named = _held_name_corrections(spec, echo)
-        filled = [item for item in filled if _echo_key(item) in echoed]
-    return [*named, *defaults, *filled]
-
-
-def _echo_key(item: Assumption) -> tuple[str, str, frozenset[str]]:
-    """What an echoed item shares with one the answer yields while it still applies: its kind,
-    its binding and its values. Its words are read from the answer. A `name_corrected`
-    item matches the entity the answer binds under the same key, read off the Spec's
-    entities rather than any item the answer yields (`_held_name_corrections`)."""
-    return item.kind, item.binding_ref, frozenset(item.refs)
 
 
 def _name_corrections(spec: Spec, corrections: Sequence[NameCorrection]) -> list[Assumption]:
@@ -193,25 +148,6 @@ def _name_corrections(spec: Spec, corrections: Sequence[NameCorrection]) -> list
         if words is not None and (item := _name_corrected(entity, asked=words)) is not None:
             items.append(item)
     return items
-
-
-def _held_name_corrections(spec: Spec, echo: Sequence[Assumption]) -> list[Assumption]:
-    """The echoed `name_corrected` items whose entity `spec` still binds on the echoed role,
-    in echo order. Each is reworded from `spec` with the typed words it includes
-    (`Assumption.asked`), so a label that changed since the echoed text was written is
-    restated. An item including no words is dropped."""
-    entities = {
-        ("name_corrected", role_ref(entity.role), frozenset({entity.ref})): entity
-        for entity in spec.resolved.entities
-    }
-    held: list[Assumption] = []
-    for item in echo:
-        entity = entities.get(_echo_key(item))
-        if entity is None or item.asked is None:
-            continue
-        if (restated := _name_corrected(entity, asked=item.asked)) is not None:
-            held.append(restated)
-    return held
 
 
 def _name_corrected(entity: ResolvedEntity, *, asked: str) -> Assumption | None:

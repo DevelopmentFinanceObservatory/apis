@@ -419,10 +419,8 @@ async def run_parts(
     """
     parts = request.parts
     # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
-    # not one built here: dataset_resubmit.handle's identity/candidate
-    # promotes draw from the SAME instance, so a mixed request's two tracks
-    # share one ceiling instead of each reaching SEARCH_MAX_VARIABLE_CONCURRENCY
-    # independently. Fail-closed -- bounded_semaphore() raises when called
+    # not one built here, so every leg and read of the request draws from
+    # one ceiling. Fail-closed -- bounded_semaphore() raises when called
     # outside core.resolve_events' scope, rather than silently running
     # this fan-out unbounded.
     sem = bounded_semaphore() if policy.use_semaphore else None
