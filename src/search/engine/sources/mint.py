@@ -768,7 +768,9 @@ def _parties(
     `target`'s containing total there (`whole_totals.with_containing_total`). A
     region's total `target` does not publish reads as its members and the residuals the
     total counts beside them that `target` publishes (`region.published_residuals`), where
-    the total sums its members. Otherwise the side greys `role_not_published`."""
+    the total sums its members and `target` publishes one of them. Members it does not publish
+    stay in the list, as in a first answer, which names those without data. Otherwise the side
+    greys `role_not_published`, or `no_data` where `target` publishes no member."""
     index = context.index
     identity = context.origin.identity
     groups_in = context.origin.entity_groups or {}
@@ -792,15 +794,13 @@ def _parties(
             if total is None or not total.publishes(axis, (target,)):
                 if total is None or not total.sums_members or not group.members:
                     return "role_not_published"
-                read = [
-                    *(
-                        dcid
-                        for dcid in group.members
-                        if (party := index.parties.get(dcid)) is None
-                        or party.publishes(axis, (target,))
-                    ),
-                    *published_residuals(total, datasets=(target,), index=index),
-                ]
+                residuals = published_residuals(total, datasets=(target,), index=index)
+                if not residuals and not any(
+                    (party := index.parties.get(dcid)) is None or party.publishes(axis, (target,))
+                    for dcid in group.members
+                ):
+                    return "no_data"
+                read = [*group.members, *residuals]
                 group = group.model_copy(update={"total": None, "members": None})
         closed = sorted(
             {p for dcid in read for p in index.party_closure(dcid, axis=axis, datasets=(target,))}

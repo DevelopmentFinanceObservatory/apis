@@ -378,6 +378,19 @@ def test_a_region_the_oecd_counts_otherwise_offers_both_readings_and_round_trips
     assert back.compiled.spec_id == identity_spec_id(summed)
 
 
+def test_a_region_beside_another_country_keeps_its_axis():
+    """Africa and India summed hold all of Africa's places, so the reader can leave the regional
+    amounts out."""
+    base = _identity([*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS, "country/IND"])
+
+    members = _scope(base, [switch(_MEMBERS)])
+
+    assert _region(_scope(base)).active == _ALL
+    assert members.compiled.identity.entities["destination"] == sorted(
+        [*_AFRICA_MEMBERS, "country/IND"]
+    )
+
+
 @pytest.mark.parametrize("entries", [[], [switch(_ALL)]], ids=["read", "switched"])
 def test_a_list_short_of_a_place_in_the_region_has_no_region_axis(entries):
     """A definition stored with the Middle East's UN members alone leaves out Palestine, so

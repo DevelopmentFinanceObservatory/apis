@@ -366,7 +366,9 @@ def region_rule(
     members = without_residuals(held, index, axis=_AXIS)
     reading = _READINGS_BY_TOTAL.get(total.dcid)
     regions = [ref for ref in (total.totals, None if reading is None else reading.region) if ref]
-    if not members or not any(policy_members(ref) == set(members) for ref in regions):
+    if not members or not any(
+        (places := policy_members(ref)) and places <= set(members) for ref in regions
+    ):
         return None
     if reading is not None:
         if not counts_oecd_region(total, datasets=part.datasets, index=index):

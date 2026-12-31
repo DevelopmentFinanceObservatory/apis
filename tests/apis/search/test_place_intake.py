@@ -94,7 +94,7 @@ def test_a_region_is_what_the_policy_holds_or_omits_whatever_its_graph_type():
     countries = resolver.membership.places(_AMERICAS)
     assert isinstance(americas, Resolved) and americas.entity.dcid == _AMERICAS
     assert (sets["Americas"].kind, sets["Americas"].members) == ("region", countries)
-    assert len(countries) == 35
+    assert len(countries) == 57
     assert (sets["Antarctica"].kind, sets["Antarctica"].members) == ("region", None)
     assert (sets["Unlisted"].kind, sets["Unlisted"].members) == ("place", None)
     assert lost.reads == []

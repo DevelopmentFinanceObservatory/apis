@@ -97,7 +97,8 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
 
     Raises:
         ValueError: such a group's members under the default projection differ from the
-            region's.
+            region's, or the group has a place the region lacks. The region may have territories
+            the group's authority leaves out: the DAC lists no Réunion.
     """
     regions, omitted = build_regions(resolver, sovereignty=groups.sovereignty)
     regions_by_ref = {region.ref: region for region in regions}
@@ -106,7 +107,7 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
         region = regions_by_ref.get(group.ref)
         if region is None:
             kept.append(group)
-        elif group.members() != region.members():
+        elif group.members() != region.members() or not set(group.places()) <= set(region.places()):
             raise ValueError(
                 f"group {group.entity_id!r} maps to region {group.ref!r} but their members differ"
             )
