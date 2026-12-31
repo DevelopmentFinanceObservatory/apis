@@ -165,7 +165,9 @@ def test_the_tables_answer_every_recorded_node_as_the_graph_does(bind_catalogue)
     assert answered == expected
     assert sum(found is None for found in answered["arcs"].values()) == 3
     assert set(live_mixer.sent) == set(_NODES)
-    assert table_mixer.sent == []
+    assert set(table_mixer.sent) == {
+        node for node, found in answered["arcs"].items() if found is None
+    }
 
 
 def test_a_variable_absent_from_the_build_resolves_live(bind_catalogue) -> None:

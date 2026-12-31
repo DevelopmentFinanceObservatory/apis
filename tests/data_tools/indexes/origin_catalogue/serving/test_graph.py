@@ -118,6 +118,7 @@ _UN_WHO = "undata/p/WHO"
 _UN_UNKNOWN = "undata/p/NOT_REGISTERED"
 
 _POPULATION = "Count_Person"
+_DROPPED = "dfo/dropped"
 _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _CRS_VARIABLE = "Amount_FinancialFlow_Gross_Disbursement_Nominal_ODA"
 UN_MORTALITY = "undata/who/MORT_U5_RATE"
@@ -175,7 +176,7 @@ _CRS_ARCS = {
 constraint property and a denominator."""
 
 _ARCS = build_arc_tables(
-    dfo={_CRS_VARIABLE: _CRS_ARCS},
+    dfo={_CRS_VARIABLE: _CRS_ARCS, _DROPPED: None},
     base={
         _GDP: {
             "typeOf": {"nodes": [_STATVAR]},
@@ -948,7 +949,7 @@ def test_an_existence_check_builds_no_answer_and_agrees_with_the_arc_read(
     built: list[object] = []
     build = frozen_arcs.served_arcs
     monkeypatch.setattr(frozen_arcs, "served_arcs", lambda rows: built.append(rows) or build(rows))
-    dcids = [_CRS_VARIABLE, _GDP, _POPULATION, UN_MORTALITY, _UN_AID, _UN_TOPIC, _OUR_TOPIC]
+    dcids = [_CRS_VARIABLE, _GDP, _DROPPED, UN_MORTALITY, _UN_AID, _UN_TOPIC, _OUR_TOPIC]
 
     with bound_release(origin_release({_CRS_VARIABLE: _CRS_ARCS})):
         found = client.exists_batch(dcids)
@@ -1026,22 +1027,36 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
 def test_a_node_the_arc_tables_hold_empty_reads_as_absent_with_no_request(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """A listed variable with no arcs is a confirmed absence, whatever the graph would say."""
+    """An index variable with no arcs and no observations is absent, whatever the graph says."""
+    graph.labels[_DROPPED] = "Dropped"
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
+
+    assert client.node_arcs_batch([_DROPPED]) == {_DROPPED: None}
+    assert client.node_arcs(_DROPPED) is None
+    assert client.node_arcs_many([_DROPPED], properties=["name"]) == {_DROPPED: None}
+    assert client.node_arc_values(_DROPPED, properties=["name"]) == {"name": ()}
+    assert client.node_labels_batch([_DROPPED]) == {}
+    assert client.node_label(_DROPPED) is None
+    assert client.node_types_batch([_DROPPED]) == {}
+    assert client.node_names_many([_DROPPED]) == {_DROPPED: ()}
+    assert client.node_observation_properties_batch([_DROPPED]) == {_DROPPED: ()}
+    assert not client.exists(_DROPPED)
+    assert client.exists_batch([_DROPPED]) == set()
+    assert graph.requests == []
+
+
+def test_a_variable_with_observations_the_arc_tables_hold_empty_reads_live(
+    graph: Graph, client: OriginGraphClient, bind_catalogue
+) -> None:
+    """The graph can gain the node of a listed variable after the build read its arcs."""
     graph.labels[_POPULATION] = "Population"
     bind_catalogue(origin_catalogue(arcs=_ARCS))
 
-    assert client.node_arcs_batch([_POPULATION]) == {_POPULATION: None}
-    assert client.node_arcs(_POPULATION) is None
-    assert client.node_arcs_many([_POPULATION], properties=["name"]) == {_POPULATION: None}
-    assert client.node_arc_values(_POPULATION, properties=["name"]) == {"name": ()}
-    assert client.node_labels_batch([_POPULATION]) == {}
-    assert client.node_label(_POPULATION) is None
-    assert client.node_types_batch([_POPULATION]) == {}
-    assert client.node_names_many([_POPULATION]) == {_POPULATION: ()}
-    assert client.node_observation_properties_batch([_POPULATION]) == {_POPULATION: ()}
-    assert not client.exists(_POPULATION)
-    assert client.exists_batch([_POPULATION]) == set()
-    assert graph.requests == []
+    assert client.node_arcs_many([_POPULATION], properties=["name"]) == {
+        _POPULATION: {"name": ("Population",)}
+    }
+    assert client.node_label(_POPULATION) == "Population"
+    assert client.exists(_POPULATION)
 
 
 @pytest.mark.usefixtures("released_crs")
@@ -1274,8 +1289,8 @@ def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
 def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """The walk reads its page and its members' arcs from the table and refuses the member
-    whose `race` arc names two values, as it does over the graph's read. The page is stored
+    """The walk reads its page and its members' arcs from the table, all but the member held
+    empty, and refuses the member whose `race` arc names two values, as it does over the graph's read. The page is stored
     whole, since a truncated first page with no confirmed root leaves its conflicts to the full
     read."""
     bind_catalogue(_walk_catalogue(truncated=False))
@@ -1297,7 +1312,9 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
         "race",
         ("AsianAlone", "WhiteAlone"),
     )
-    assert graph.requests == []
+    assert {node for sent in graph.requests for node in json.loads(sent.content)["nodes"]} == {
+        _POPULATION
+    }
 
 
 @pytest.mark.parametrize(
