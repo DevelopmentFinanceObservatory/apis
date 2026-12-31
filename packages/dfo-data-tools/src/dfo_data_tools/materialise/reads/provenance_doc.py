@@ -195,7 +195,6 @@ ROLLUP_PROPERTIES: tuple[str, ...] = (
     "license",
     "sourceDataUrl",
     "partialObservationDate",
-    *DOCUMENT_PROPERTIES,
 )
 
 # The MCF-escaped Markdown documents, keyed by graph property to the wire member
@@ -615,6 +614,7 @@ def read_provenance_doc(
         *(PUBLISHER_PROPERTIES if source_dcid is not None else ()),
         *(ROLLUP_PROPERTIES if children_dcids else ()),
         *(SOLE_CHILD_PROPERTIES if sole_child is not None else ()),
+        *(DOCUMENT_PROPERTIES if children_dcids else ()),
     )
     # Skip the batch when no publisher or child exists, so this path does not make any read.
     batch = (
