@@ -64,6 +64,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowLatest,
     IdentityWindowRange,
+    binding_admits_value,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -115,7 +116,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.region.facets import (
     _facet_source_dcid,
-    binding_admits_value,
     identity_unit_hold,
     unit_binding_unheld,
 )

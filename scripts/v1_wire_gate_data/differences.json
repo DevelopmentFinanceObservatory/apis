@@ -521,6 +521,12 @@
    "why": "`admission` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/public_edge",
+   "base": "<absent>",
+   "head": false,
+   "why": "`public_edge` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
    "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_components",
    "base": "<absent>",
    "head": false,

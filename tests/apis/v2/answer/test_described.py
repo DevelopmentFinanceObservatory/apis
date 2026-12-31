@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -11,13 +13,17 @@ import pytest
 
 from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.executor import holding_threads
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, until_deadline
 from search.engine.app import search_documents
+from search.engine.core import RequestBudget
 from search.engine.deps import search_deps
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_place_scope_default import (
@@ -49,33 +55,39 @@ class _Parts(described.DescribedParts):
         super().keep(*args, **kwargs)
 
 
-@pytest.mark.parametrize(
-    ("skip_cache", "calls"), [(False, ["lookup", "keep"]), (True, [])], ids=["cached", "skip"]
-)
-def test_skip_cache_neither_reads_nor_writes_the_described_parts(
-    monkeypatch: pytest.MonkeyPatch, skip_cache: bool, calls: list[str]
-) -> None:
+def _describing(monkeypatch: pytest.MonkeyPatch, describe: Any, *, cut: bool = False) -> Any:
+    """The dependencies of a describe `describe` stands in for, of the one stored dataset."""
     stored = SimpleNamespace(spec_id="ds1", identity_digest="d1", identity={})
-    resolution = SimpleNamespace(parts=[object()])
-
-    async def describe(*_: Any, **__: Any) -> Any:
-        return resolution
-
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
     monkeypatch.setattr(described, "base_definition", lambda _stored: None)
     monkeypatch.setattr(described, "describe_entry", lambda _stored: SimpleNamespace(identity=None))
     monkeypatch.setattr(described, "index_decides_membership", lambda _identity: False)
     monkeypatch.setattr(described, "describe_resolution", describe)
-    monkeypatch.setattr(described, "_cut", lambda _resolution: False)
-    deps = SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
+    monkeypatch.setattr(described, "_cut", lambda _resolution: cut)
+    monkeypatch.setattr(described, "_cut_menus", lambda _resolution: None)
+    return SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))
+
+
+@pytest.mark.parametrize(
+    ("skip_cache", "calls"), [(False, ["lookup", "keep"]), (True, [])], ids=["cached", "skip"]
+)
+def test_skip_cache_neither_reads_nor_writes_the_described_parts(
+    monkeypatch: pytest.MonkeyPatch, skip_cache: bool, calls: list[str]
+) -> None:
+    resolution = SimpleNamespace(parts=[object()])
+
+    async def describe(*_: Any, **__: Any) -> Any:
+        return resolution
+
+    deps = _describing(monkeypatch, describe)
     parts = _Parts()
 
     part = asyncio.run(
         described.described_part(
             "ds1",
             coverage=False,
-            deps=cast(Any, deps),
+            deps=deps,
             store=cast(Any, None),
             skip_cache=skip_cache,
             parts=parts,
@@ -84,6 +96,103 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
     assert part.resolution is resolution
     assert parts.calls == calls
+
+
+@pytest.mark.parametrize(
+    ("ending", "describes", "ends"),
+    [
+        ("kept", 1, ["part", "part", "part"]),
+        ("cut", 1, ["part", "part", "part"]),
+        ("refused", 1, ["NotDescribed", "NotDescribed", "NotDescribed"]),
+        ("first_gone", 1, ["CancelledError", "part", "part"]),
+        ("late_in_budget", 3, ["part", "part", "part"]),
+        ("late_in_deadline", 3, ["part", "part", "part"]),
+        ("one_for_an_answer", 2, ["part", "part", "part"]),
+        ("skip_cache", 3, ["part", "part", "part"]),
+    ],
+)
+def test_asks_at_once_share_one_describe(
+    monkeypatch: pytest.MonkeyPatch, ending: str, describes: int, ends: list[str]
+) -> None:
+    async def ask_at_once() -> tuple[int, list[Any]]:
+        finish, runs = asyncio.Event(), 0
+
+        async def describe(*_: Any, **__: Any) -> Any:
+            nonlocal runs
+            runs += 1
+            reads_until = bounded_deadline(None)
+            assert reads_until is not None
+            assert reads_until <= time.monotonic() + 60  # the starting ask's deadline
+            await finish.wait()
+            if ending == "refused":
+                raise EngineInputError("refused")
+            return SimpleNamespace(parts=[object()])
+
+        deps = _describing(monkeypatch, describe, cut=ending == "cut")
+        if ending == "late_in_budget":  # each run has 30 of its 45 seconds left to read
+            now = time.monotonic()
+            budget = RequestBudget(start_ms=0, soft=now + 30, hard=now + 77, day=date(2026, 1, 1))
+            monkeypatch.setattr(described, "request_budget", lambda *, kind: budget)
+        parts = _Parts()
+
+        async def ask(*, answer: bool = False) -> described.DescribedPart:
+            async with until_deadline(
+                time.monotonic() + (30 if ending == "late_in_deadline" else 60)
+            ):
+                return await described.described_part(
+                    "ds1",
+                    coverage=False,
+                    answer=answer,
+                    deps=deps,
+                    store=cast(Any, None),
+                    skip_cache=ending == "skip_cache",
+                    parts=parts,
+                )
+
+        held: list[Any] = []
+        errors: list[Any] = []
+        asyncio.get_running_loop().set_exception_handler(lambda _, error: errors.append(error))
+        async with asyncio.timeout(30):
+            with holding_threads(held.append):
+                asks = [asyncio.create_task(ask())]
+            while not runs:
+                await asyncio.sleep(0.001)
+            with holding_threads(held.append):
+                asks += [
+                    asyncio.create_task(ask()),
+                    asyncio.create_task(ask(answer=ending == "one_for_an_answer")),
+                ]
+            # An ask that has looked in the cache runs or waits by the next turn of the loop.
+            while max(runs, parts.calls.count("lookup")) < len(asks):
+                await asyncio.sleep(0.001)
+            if ending == "first_gone":
+                asks[0].cancel()
+                await asyncio.wait([asks[0]])
+                assert not held[0].done()  # the first ask's permit outlasts it
+            finish.set()
+            answers = await asyncio.gather(*asks, return_exceptions=True)
+        assert not parts._running
+        assert not errors  # an ended run left the entry of the one that replaced it
+        assert len(held) == (0 if ending == "skip_cache" else describes)
+        assert parts.calls.count("keep") == (
+            0 if ending in {"refused", "skip_cache"} else describes
+        )
+        kept = {
+            "kept": 1,
+            "first_gone": 1,
+            "late_in_budget": 1,
+            "late_in_deadline": 1,
+            "one_for_an_answer": 2,
+        }.get(ending, 0)
+        assert len(parts._entries) == kept
+        return runs, answers
+
+    runs, answers = asyncio.run(ask_at_once())
+
+    assert runs == describes
+    assert [
+        "part" if isinstance(a, described.DescribedPart) else type(a).__name__ for a in answers
+    ] == ends
 
 
 def _fell_back_definite() -> Resolution:

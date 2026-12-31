@@ -977,6 +977,7 @@ def _check_proxy_problem(label: str, response: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+_HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 _ROUTE_PARAMETER = re.compile(r"\{([a-z][a-z0-9]*)(\+)?\}")
 _ROUTE_LITERAL = re.compile(r"[A-Za-z0-9_-]+")
 _ROUTE_GROUPS = {
@@ -1097,8 +1098,31 @@ def _v2_recovery_routes(contents: bytes) -> _Routes:
     return _Routes(json.loads(contents, object_pairs_hook=_reject_duplicate_keys))
 
 
-def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any]) -> list[str]:
-    """Check the website's pattern overlaps and the available recovery operations."""
+def _unlisted_operations(
+    routes: Sequence[Mapping[str, Any]], openapi: Mapping[str, Any]
+) -> list[str]:
+    """The version 1 operations of the surfaces the website mirrors that no row lists. The
+    website sends such an address no notice, and no replacement once it is retired."""
+
+    def shape(path: str) -> str:
+        return re.sub(r"\{[^}]*\}", "{}", path)
+
+    listed = {(method, shape(row["path"])) for row in routes for method in row["methods"]}
+    mirrored = tuple(f"/api/{surface}" for surface in set(_ROUTE_GROUPS.values()))
+    return [
+        f"route-tombstones.json: {method.upper()} {path} has no row"
+        for path, operations in openapi.get("paths", {}).items()
+        if any(path == prefix or path.startswith(prefix + "/") for prefix in mirrored)
+        for method in operations
+        if method in _HTTP_METHODS and (method.upper(), shape(path)) not in listed
+    ]
+
+
+def _check_route_tombstones(
+    document: dict[str, Any], schema: Mapping[str, Any], openapi: Mapping[str, Any]
+) -> list[str]:
+    """Check the website's pattern overlaps, the recovery operations, and that no operation
+    it mirrors is missing."""
     patterns = schema["x-segment-patterns"]
     v2 = _v2_recovery_routes(V2_OPENAPI_PATH.read_bytes()) if IN_APIS else None
     if v2 is None:
@@ -1107,7 +1131,7 @@ def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any])
             "is checked against a v2 operation",
             file=sys.stderr,
         )
-    problems: list[str] = []
+    problems = _unlisted_operations(document["routes"], openapi)
     prior: list[tuple[dict[str, Any], tuple[str, ...]]] = []
     for row in document["routes"]:
         path = row["path"]
@@ -5797,7 +5821,9 @@ def validate() -> list[str]:
     )
     problems.extend(
         tombstone_errors
-        or _check_route_tombstones(tombstones, validators["route-tombstones.schema.json"].schema)
+        or _check_route_tombstones(
+            tombstones, validators["route-tombstones.schema.json"].schema, openapi
+        )
     )
     if proxy_rows and not any(
         row["code"] == "route_removed" and row["status"] == 410 for row in proxy_rows
