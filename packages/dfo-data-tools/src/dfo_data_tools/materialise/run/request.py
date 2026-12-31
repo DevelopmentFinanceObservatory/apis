@@ -98,8 +98,8 @@ class MaterialisationRequest:
     leave_out_missing_rates: bool = False
     # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
     # `dcid:` shape states them (`dfo_apis.datasets.identities.shape.resolve_shape`), passed into the trace's
-    # `resolved_stat_vars` entry. None on a request of a described identity, which states its
-    # members' arcs itself; `stated_unit` is set from the `statType` on both.
+    # `resolved_stat_vars` entry. None on a request of a described identity that states its
+    # members' arcs itself, which an unresolved denominator does not; `stated_unit` is set from the `statType` on both.
     stat_type: str | None = None
     measurement_denominator: str | None = None
     # The unit the mint writes into a row whose facet states none, read from the `StatVar`'s

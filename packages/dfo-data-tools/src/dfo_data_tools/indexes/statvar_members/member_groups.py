@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import NamedTuple, cast
 
@@ -158,6 +158,9 @@ class Member:
     stat_var: str
     constraints: Mapping[str, str]
     declared_roles: tuple[str, ...]
+    unresolved_denominator: str | None = None
+    """The `measurementDenominator` the variable names, under an ask whose denominator is
+    unresolved (`PerCapita`). `None` under any other ask, or for a target without a dcid."""
 
 
 @dataclass(frozen=True)
@@ -646,6 +649,7 @@ class ProvisionalDenominatorReader:
     def __init__(self, graph: MemberArcReader) -> None:
         self._graph = graph
         self._provisional: dict[str, bool] = {}
+        self._named: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def node_subjects(
@@ -691,6 +695,13 @@ class ProvisionalDenominatorReader:
         }
         with self._lock:
             self._read_types(sorted(targets - self._provisional.keys()))
+            self._named.update(
+                (dcid, target)
+                for dcid, arcs in read.items()
+                if arcs is not None
+                for target in arcs[_MEASUREMENT_DENOMINATOR]
+                if self._provisional.get(target)
+            )
         # Copies, so a reader that caches its results keeps the originals.
         return {
             dcid: None
@@ -706,6 +717,13 @@ class ProvisionalDenominatorReader:
             }
             for dcid, arcs in read.items()
         }
+
+    def naming_denominators(self, members: Sequence[Member]) -> tuple[Member, ...]:
+        """`members`, each with the unresolved denominator its arcs name."""
+        return tuple(
+            replace(member, unresolved_denominator=self._named.get(member.stat_var))
+            for member in members
+        )
 
     def _read_types(self, targets: Sequence[str]) -> None:
         """Record whether each target is typed exactly `ProvisionalNode`. A target whose

@@ -7,7 +7,10 @@ from __future__ import annotations
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import (
+    resolve_definition_members,
+    to_materialisation_request,
+)
 from dfo_apis.search.families.values.measure_election import bound_values_from_bindings
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -241,6 +244,34 @@ def test_measurement_denominator_unresolved_selects_only_the_unresolvable_arc_me
     shapes = _resolve(identity, graph=_denominator_graph())
 
     assert [shape.stat_var for shape in shapes] == ["dcid:GdpPerCapita_Unresolved"]
+
+
+def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved():
+    """`PerCapita` has a dcid and no definition, so Search leaves it unresolved. A build that
+    lost it would title GDP per capita "GDP"."""
+    graph = FakeMintGraphReader(
+        arcs={
+            "PerCapita": {"typeOf": ("ProvisionalNode",)},
+            "GdpPerCapita": {
+                "typeOf": ("StatisticalVariable",),
+                "populationType": ("Country",),
+                "measuredProperty": ("amount",),
+                "statType": ("measuredValue",),
+                "measurementDenominator": ("PerCapita",),
+                "observationProperties": (),
+            },
+        }
+    )
+    identity = _identity(measured_property="amount", population_type="Country", slots=[])
+    identity["shape"] |= {
+        "stat_type": "measuredValue",
+        "measurement_denominator": {"unresolved": True},
+    }
+
+    [shape] = _resolve(identity, graph=graph)
+    request = to_materialisation_request(identity, shape=shape, code_index=_denominator_index())
+
+    assert (request.stat_type, request.measurement_denominator) == ("measuredValue", "PerCapita")
 
 
 def test_absent_measurement_denominator_selects_only_the_member_with_no_denominator_arc():
