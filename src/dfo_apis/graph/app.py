@@ -52,7 +52,7 @@ from collections.abc import Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -168,7 +168,6 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.app import Surface
-from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
@@ -282,10 +281,8 @@ def graph_surface(
     catalogue = get_catalogue_service()
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
-    doors: tuple[DoorContribution, ...] = ()
     codes: CodeCatalogue = {}
     capability_version = PLATFORM_CAPABILITY_VERSION
-    router = flatten(doors)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -791,26 +788,20 @@ def graph_surface(
         name="graph",
         description="Resolve names to graph nodes and read nodes, members, sources and documentation.",
         prefix="/api/graph",
-        router=router,
+        router=APIRouter(),
         capability_version=capability_version,
         codes=codes,
-        classify=classify_by_door(doors, _classify_runtime_exception),
+        classify=_classify_runtime_exception,
         exception_types=(
             GraphDepsNotSet,
             DcpExecutorSaturated,
             DcpExecutorShutDown,
-            *(exc_type for door in doors for exc_type in door.exception_types),
         ),
         exception_exemplars=(
             GraphDepsNotSet(),
             DcpExecutorSaturated(),
             DcpExecutorShutDown(),
-            *(exemplar for door in doors for exemplar in door.exception_exemplars),
         ),
         lifespan=lifespan,
-        registry_endpoints={
-            key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
-        },
         request_scope=request_scope,
-        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )

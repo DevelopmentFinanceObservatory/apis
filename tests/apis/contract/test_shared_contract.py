@@ -26,12 +26,10 @@ def test_rendering_defaults_preserve_the_callers_cut(model, cut):
     assert model.model_validate({**defaults, **cut}).without_party_totals is True
 
 
-def test_every_action_names_an_active_registry_code():
+def test_every_action_names_a_registry_code():
     codes = [row["code"] for row in actions()["codes"]]
     assert codes
-    assert [
-        code for code in codes if code not in REGISTRY or REGISTRY[code].lifecycle != "active"
-    ] == []
+    assert set(codes) - REGISTRY.codes == set()
 
 
 def test_spec_kit_dependencies_are_workspace_members():

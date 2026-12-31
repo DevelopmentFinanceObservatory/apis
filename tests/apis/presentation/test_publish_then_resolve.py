@@ -15,8 +15,6 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.wire.reply import serialize_create_reply
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -27,10 +25,9 @@ from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
-from dfo_data_tools.platform.web.app import Surface, create_app
-from dfo_data_tools.platform.web.doors import endpoint_exemplars
+from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_surface
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -96,23 +93,12 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         client=FakeGCSClient(),
     )
     snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-    publisher = publisher_door(
+    datasets = publisher_surface(
         fake_deps_cell(
             artifact_store=artifact_store,
             snapshot_reader=snapshot_reader,
             version_writer=LiveVersionRecordWriter(store=store),
         )
-    )
-    datasets = Surface(
-        name="datasets",
-        prefix="/api/datasets",
-        router=publisher.router,
-        capability_version=DATASETS_CAPABILITY_VERSION,
-        codes=DATASETS_CODE_CATALOGUE,
-        classify=publisher.classify,
-        exception_types=publisher.exception_types,
-        exception_exemplars=endpoint_exemplars((publisher,)),
-        middleware=publisher.middleware,
     )
     frame_store = LiveFrameStore(
         snapshots=snapshot_reader,

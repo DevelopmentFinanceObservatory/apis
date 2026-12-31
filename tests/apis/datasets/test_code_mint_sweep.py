@@ -63,12 +63,6 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         # `UnavailableRoot.of` names an unreadable root with the code its
         # `FrameUnavailable` or `SnapshotRevoked` refusal already carries.
         ("src/dfo_apis/datasets/analysis/runner/verification.py", "of", "refused.code"),
-        # `RefreshNotPermitted.code`, a class attribute the sweep collects.
-        (
-            "src/dfo_apis/datasets/admission/live_refresh.py",
-            "classify_live_refresh_exception",
-            "exc.code",
-        ),
         (
             "src/dfo_apis/datasets/wire/refusals/conversion.py",
             "classify_conversion_exception",

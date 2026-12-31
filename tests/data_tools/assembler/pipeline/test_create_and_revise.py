@@ -35,7 +35,6 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_resolved_frame,
     malaria_ethiopia_rows,
 )
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 # -- create / envelope validity -----------------------------------------------
@@ -291,8 +290,7 @@ def test_a_span_frame_refuses_binding_invalid_where_it_cannot_bind(
             revision_store=revision_store,
             release_registry=release_registry,
         )
-    with bound_registry_endpoint("presentation.write"):
-        problem = binding_invalid_spec(excinfo.value)
+    problem = binding_invalid_spec(excinfo.value)
     assert (problem.code, problem.pointer) == ("binding_invalid", pointer)
     assert [one.ref for one in problem.alternatives or ()] == alternatives
 
@@ -442,8 +440,7 @@ def test_a_span_refusal_with_nothing_to_compare_offers_a_table_and_a_stat_card(
             revision_store=revision_store,
             release_registry=release_registry,
         )
-    with bound_registry_endpoint("presentation.write"):
-        problem = binding_invalid_spec(excinfo.value)
+    problem = binding_invalid_spec(excinfo.value)
     assert [one.ref for one in problem.alternatives or ()] == ["table", "stat_card"]
 
 

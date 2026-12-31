@@ -9,14 +9,8 @@ uses platform code `unsupported_schema_version` (422) with `retryable=False`, ou
 `schema_invalid` and `frame_unavailable` vary by cause. Each response's `retryable` value is
 authoritative. `request_invalid` has a retryable headline mode but always returns false.
 
-Every classifier reads a refusal's status from the code registry under the endpoint the platform
-binds for the route (`dfo_data_tools.platform.wire.problem.refused`), and a door's exemplars are checked against
-the registry at startup (`dfo_data_tools.platform.web.doors.check_endpoint_exemplars`). `schema_invalid`, `binding_invalid`, `constraint_violation`, `request_invalid`, and
-`resource_exhausted` are 400 on the write routes, and `frame_unavailable` 404. The render routes
-serve `binding_invalid` and `constraint_violation` at 422 and `frame_unavailable`,
-`release_mismatch`, and `resource_exhausted` at 409. Their caller replays a stored intent and
-cannot correct it, so there `retryable` is true only when the same request may succeed later. `dfo_apis.presentation.wire.refusals` names the code of each
-`FrameUnavailable` reason.
+Each code has one status, which `dfo_apis.presentation.wire.refusals.SHARE_STATUSES` lists, and
+`frame_unavailable_spec` there names the code of each `FrameUnavailable` reason.
 
 `schema_invalid`, `binding_invalid`, and `constraint_violation` use `correct_and_retry`, which
 `retryable_for` answers false. The request must change before it can succeed, and a client

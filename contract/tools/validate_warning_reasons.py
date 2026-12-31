@@ -13,7 +13,7 @@ Run with: uv run contract/tools/validate_warning_reasons.py
 
 Beyond schema conformance, this checks what the schema cannot express:
 entries are sorted by (`code`, `reason`), each (`code`, `reason`) pair appears
-once, every `code` is an active warning in registries/codes.json, and the
+once, every `code` is a warning in registries/codes.json, and the
 packaged mirror (`packages/spec-kit/src/dfo_spec_kit/registry/warning-reasons.json`)
 is byte-identical to the canonical file. It does not import `dfo_spec_kit`.
 """
@@ -69,14 +69,10 @@ def check_entries(registry: dict[str, Any], codes: dict[str, Any]) -> list[str]:
         for (code, reason), count in sorted(counts.items())
         if count > 1
     )
-    active_warnings = {
-        entry["code"]
-        for entry in codes["entries"]
-        if entry["classification"] == "warning" and entry["lifecycle"] == "active"
-    }
+    warnings = {e["code"] for e in codes["entries"] if e["classification"] == "warning"}
     problems.extend(
-        f"code is not an active warning in registries/codes.json: {code!r}"
-        for code in sorted({code for code, _ in keys} - active_warnings)
+        f"code is not a warning in registries/codes.json: {code!r}"
+        for code in sorted({code for code, _ in keys} - warnings)
     )
     return problems
 

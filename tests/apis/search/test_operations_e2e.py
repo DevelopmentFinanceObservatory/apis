@@ -13,7 +13,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import pytest
-from dfo_spec_kit.registry import load_registry
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
@@ -958,9 +957,9 @@ def test_a_posted_operation_over_a_named_category_opens_its_slot_with_no_bind_cl
 
 
 @pytest.mark.parametrize("door", ["raw_text", "parsed"])
-def test_every_door_the_registry_names_warns_slot_defaulted(door):
+def test_every_resolve_door_warns_slot_defaulted(door):
     """A part asking for "aid flows" to Kenya defaults the flow to ODA and warns
-    slot_defaulted on each resolve door, and the registry row names that door."""
+    slot_defaulted on each resolve door."""
     part = ParsedPart(variable_text="aid flows", entities=[ParsedEntity(text="Kenya")])
     request = make_request("aid flows to Kenya") if door == "raw_text" else _posted(part)
     response = offline_resolve(
@@ -973,13 +972,6 @@ def test_every_door_the_registry_names_warns_slot_defaulted(door):
     flow_filter = filter_for(response.parts[0].spec, "crsTypeOfFlow")
     assert flow_filter.provenance == "declared_default"
     assert _slot_defaulted_warnings(response) == [_ODA_DEFAULT_NOTE]
-    doors = {
-        door
-        for mapping in load_registry()[SLOT_DEFAULTED].mappings
-        if mapping.endpoint == "search.resolve"
-        for door in mapping.doors or ()
-    }
-    assert door in doors
 
 
 def _dropped_section(prompt: str) -> list[str]:

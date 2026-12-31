@@ -2,7 +2,7 @@
 
 The analysis runner stores a frame it computed with `store_published_frame` and records it with
 `record_published_frame`. `publish_frame` calls the two over rows a test states, so a test
-reaches both with any frame, lineage, steps or recipe. `publisher_door` mounts the same calls
+reaches both with any frame, lineage, steps or recipe. `publisher_surface` mounts the same calls
 behind the platform's refusal handling, holding the frame under a ledger reservation while it is
 stored and nothing while it is recorded, as a run does. The application serves no such route.
 """
@@ -39,8 +39,10 @@ from dfo_apis.datasets.models.recipe import Recipe
 from dfo_apis.datasets.render.renditions import linked_stored_frame, stored_frame_sha256
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, classify_store_exception
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
 from dfo_apis.datasets.wire.refusals.failures import classify_failure
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,
@@ -52,12 +54,14 @@ from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers
+from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal, classify_refusal
 
 PUBLISH_PATH = "/api/datasets/test-published-frames"
 
 _ARTIFACT_FAILURES = (ArtifactRecordConflictError, ArtifactInventoryError, ArtifactWriteError)
+# `publisher_surface`'s own statuses, of refusals that no route of the application answers.
+_REFUSAL_STATUSES = {"publish_conflict": 409, "snapshot_revoked": 410}
 _REQUIRED = ("spec_id", "content_version", "role_keys", "rows", "input_content_versions")
 _OPTIONAL = ("schema_version", "steps", "recipe")
 
@@ -180,11 +184,19 @@ def publish_frame(
 def _classify(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, _ARTIFACT_FAILURES):
         return classify_failure(exc)
-    return classify_refusal(exc)
+    if isinstance(exc, Refusal) and exc.code in _REFUSAL_STATUSES:
+        return ProblemSpec(
+            _REFUSAL_STATUSES[exc.code],
+            exc.code,
+            exc.retryable,
+            str(exc),
+            constraint_id=exc.constraint_id,
+        )
+    return classify_refusal(exc) or classify_store_exception(exc)
 
 
-def publisher_door(deps: DepsCell) -> DoorContribution:
-    """A door that publishes the frame a JSON body states, through the stores of `deps`."""
+def publisher_surface(deps: DepsCell) -> Surface:
+    """A Datasets surface that publishes the frame a JSON body states, through the stores of `deps`."""
     router = APIRouter()
 
     def publish(body: dict[str, Any]) -> dict[str, object]:
@@ -244,10 +256,12 @@ def publisher_door(deps: DepsCell) -> DoorContribution:
         return await run_in_threadpool(publish, body)
 
     router.add_api_route(PUBLISH_PATH, handler, methods=["POST"])
-    return DoorContribution(
+    return Surface(
+        name="datasets",
+        prefix="/api/datasets",
         router=router,
-        registry_endpoints={},
-        classify=combine_classifiers(_classify, classify_store_exception),
+        capability_version=DATASETS_CAPABILITY_VERSION,
+        codes=DATASETS_CODE_CATALOGUE,
+        classify=_classify,
         exception_types=(Refusal, *_ARTIFACT_FAILURES, DatasetsStoreUnavailable),
-        endpoint_exemplars={},
     )

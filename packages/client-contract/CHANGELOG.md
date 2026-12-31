@@ -16,6 +16,7 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 
 ### Changed
 
+- `tools/validate_client_contract.py` checks no `gap_kind` against the code registry, which has no `no_data_reason` channel. `choose` still goes with `choice` and only with it. The rows of `actions.json` stay as they are.
 - `gap_kind` moves from `scenario.schema.json` to `actions.schema.json#/$defs/gap_kind`, which the provenance and saved-file schemas reference. The classes that a client raises move to `client-codes.schema.json#/$defs/error_class`.
 - The `base-url` rule's public default is `https://developmentfinance.org/v2`. A base URL with no path gets `/v2`, and one whose path ends in `/api` or `/api/v1` raises `base_url_invalid`. Its vectors are the clients' own.
 - `client-codes.json` lists `node_not_held` and `share_not_replaceable`, which a client raises itself.
