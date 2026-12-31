@@ -4660,7 +4660,7 @@ def _menu_choices(
     "girls education" reads nothing, because it lies outside 110 and has no "education",
     so "education" keeps 110 and "girls" stays unread.
 
-    A code below a hit that a term of `terms` outside the phrase names is that term's, and
+    A code below a hit that a term of the variable outside the phrase names is that term's, and
     reads nothing here: 14031 is "basic drinking water supply" in "basic drinking water supply
     and sanitation", so "sanitation" stays unread. A hit of the menu reads both phrases, as
     130 reads "population policies" beside "reproductive health".
@@ -4686,7 +4686,10 @@ def _menu_choices(
                 continue
             match = _code_match(_broadest_reading(row, menu, index), menu)
             if dcid not in menu.hits and any(
-                term.code_dcid == dcid and not _reads_in_place_of(match, term) for term in terms
+                term.code_dcid == dcid
+                and term.start is not None
+                and not _reads_in_place_of(match, term)
+                for term in terms
             ):
                 continue
             if not all(

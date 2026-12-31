@@ -730,6 +730,15 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("remittances", "personal transfers received"),
             )
         ),
+        # The flow of "humanitarian aid" is in the sector's name.
+        (
+            "Humanitarian aid, basic nutrition and primary education in Kenya",
+            [_part("humanitarian aid"), _part("basic nutrition")],
+            [
+                ("humanitarian aid", [], [], ()),
+                ("aid for basic nutrition and primary education", [], [], ()),
+            ],
+        ),
         # A sector that several parts could take is of none.
         (
             "Aid to Kenya for rural health, education and energy",
@@ -814,6 +823,20 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                     "Aid to Kenya for primary and secondary education",
                     "aid for primary education",
                     "aid for primary education and secondary education",
+                ),
+                (
+                    "Aid to Kenya for energy, HIV/AIDS and tourism",
+                    "aid for energy",
+                    "aid for energy and HIV and AIDS and tourism",
+                ),
+                *(
+                    (f"Aid to Kenya for {people}'s health", *[f"aid for {people}'s health"] * 2)
+                    for people in ("women", "children")
+                ),
+                (
+                    "US aids to Kenya for health and education",
+                    "aids for health",
+                    "aids for health and education",
                 ),
                 (
                     "Humanitarian aid and health aid to Kenya",

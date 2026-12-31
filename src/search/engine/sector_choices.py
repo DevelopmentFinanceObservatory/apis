@@ -197,12 +197,14 @@ def _without_names(read: _Read, kept: Collection[QualifierSpan]) -> str:
     listed = read.listed
     if official := " and ".join(span.matched_text for span in read.official if span in kept):
         return read.text[: listed[0].start] + official + read.text[listed[-1].end :]
-    return " ".join(
+    left = " ".join(
         token.text
         for token in read.tokens
         if not any(span.start <= token.start < span.end for span in listed)
         and token.text.casefold() not in _JOINING
     )
+    # The flow can stand in a name alone: "emergency food aid".
+    return left or "aid"
 
 
 def _with_codes(
@@ -302,7 +304,8 @@ def sector_readings(
 ) -> tuple[tuple[NamedChoice, ...], list[tuple[str, ParsedPart]]]:
     """The names `part` asks by, and each combination of their meanings: its sectors, in quotes,
     and the part that asks for them. A sector inside another of its combination is left out of it
-    (`_widest`), and combinations left with the same sectors are one. Empty where a name also
+    (`_widest`), and combinations left with the same sectors, or the same names of them, are one.
+    Empty where a name also
     means what is no sector, where the part posts a code, and past `_MOST_COMBINATIONS`."""
     asking = [] if part.purpose_codes else _asking(part.variable_text, part.qualifiers)
     named = _choices(asking)
@@ -317,5 +320,6 @@ def sector_readings(
         label = " and ".join(f'"{sector}"' for sector in sectors or [s.matched_text for s in kept])
         codes = [*itertools.chain.from_iterable(widest)]
         meant = frozenset([*codes, *(dcid for span in kept for dcid in _meant(span))])
-        readings.setdefault(meant, (label, _with_codes(part, codes, asking, kept)))
+        if all(label != own for own, _ in readings.values()):
+            readings.setdefault(meant, (label, _with_codes(part, codes, asking, kept)))
     return named, [*readings.values()]

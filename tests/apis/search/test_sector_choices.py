@@ -107,6 +107,22 @@ def test_official_names_in_the_list_stay_beside_the_codes(text, readings):
     assert with_added_codes(part) == (asked[0][1] if len(asked) == 1 else part)
 
 
+@pytest.mark.parametrize(
+    ("text", "readings"),
+    [
+        (
+            "emergency food aid and refugees",
+            [("emergency food aid", ["930"]), ("aid", ["720"])],
+        ),
+        # Two meanings of one label are one.
+        ("aid for humanitarian aid and emergency", [("aid for humanitarian aid", [])]),
+    ],
+)
+def test_a_flow_inside_a_name_leaves_readings_that_can_be_asked(text, readings):
+    _, asked = sector_readings(ParsedPart(variable_text=text))
+    assert [(part.variable_text, part.purpose_codes) for _, part in asked] == readings
+
+
 def test_a_long_list_of_names_that_can_mean_several_sectors_has_no_readings():
     names = [choice.words[0] for choice in SECTOR_CHOICES if len(choice.readings) > 1][:8]
     part = ParsedPart(variable_text=f"aid for {' and '.join(names)}")

@@ -2529,6 +2529,23 @@ def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
     assert {q.text: summary(q) for q in qualifiers if q.text != "ODA"} == expected
 
 
+def test_a_chosen_code_reads_its_phrase_beside_the_question_s_own_copy_of_a_term(
+    search_settings,
+) -> None:
+    """The question's terms have no place in the variable, so "elections" of the question is
+    not outside the phrase "government elections" that 15151 is chosen for."""
+    search_settings(qualifier_coverage="refuse")
+    state = _model_choice_state("government elections ODA", ["CRSPurposeCode15151"])
+    state.query_qualifier_matches = {
+        vocabulary: (*own, *(dataclasses.replace(match, start=None, end=None) for match in own))
+        for vocabulary, own in state.query_qualifier_matches.items()
+    }
+    _run_vet(state)
+    state.bindings = list(state.bind_result.bindings)
+    read = {q.text: q.disposition for q in _resolve_query_qualifiers(state) if q.text != "ODA"}
+    assert read == {"government elections": "bound"}
+
+
 _IMPUTED_SECTORS_SV = (
     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
     "CRSPurposeCode11220_Nominal"

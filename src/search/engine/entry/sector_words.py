@@ -248,7 +248,7 @@ def _with_listed(
         for i in aid:
             beside = (held.beside_read(item, parts[i]) for item in items if item not in lacks)
             missing[i] += chain(*beside)
-        flow, (start, end) = read[aid[0]].variable_text, measures[aid[0]].span
+        flow, (start, end) = _flow_of([(parts[i].variable_text, measures[i].span) for i in aid])
         spans = {i: measures[i].span for i in aid}
         for i in listed:
             text = parts[i].variable_text
@@ -296,6 +296,16 @@ def _with_listed(
         for i in aid:
             missing[i] += unnamed
     return read, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in missing]
+
+
+def _flow_of(measures: Iterable[tuple[str, Run]]) -> tuple[str, Run]:
+    """The first of `measures` that asks for aid outside its list of sectors, whose characters it
+    comes with, else "aid for": the flow of "humanitarian aid" is in the sector's name."""
+    for measure, (start, end) in measures:
+        own = f"{measure[:start]} {measure[end:]}"
+        if any(writes_words(own, flow) for flow in question_words(own).flows):
+            return measure, (start, end)
+    return "aid for ", (len("aid for "), len("aid for "))
 
 
 def _with_sectors(measure: str, end: int, sectors: Iterable[str]) -> str:
@@ -493,7 +503,10 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
     starts = {name.start for name in names}
     inside = {at for name in names for at in range(name.start + 1, name.end)}
     plain = PLAIN_WORDS | CONJUNCTIONS | _LIST_WORDS | _FIGURE_WORDS
+    # "Aids" is a word for aid and a sector's name, which it is after another word for aid.
     flows = _flow_runs(words)
+    first = min((run[0] for run in flows), default=0)
+    flows = [run for run in flows if run[0] == first or not starts.issuperset(range(*run))]
     out = words.as_well_as.union(at for run in (*places, *flows) for at in range(*run))
     out |= {at for at, token in enumerate(words.tokens) if _is_place(words, token)}
     out |= _left_out(words, names) | _before_codes(words, starts | inside)
@@ -1694,7 +1707,12 @@ class _PartWords:
     def _unclaimed(self, parts: Sequence[ParsedPart]) -> list[bool]:
         """Whether each word is in no field of `parts` but an entity, and could name a sector."""
         claimed = self.words.claimed(parts, entities=False)
-        held = {fold_word(word) for text in claimed for word in folded_words(text)}
+        held = {
+            fold_word(own)
+            for text in claimed
+            for word in folded_words(text)
+            for own in (word, re.sub(r"['\u2019]s\Z", "", word))
+        }
         return [
             at not in self.words.as_well_as
             and word not in PLAIN_WORDS
