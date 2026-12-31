@@ -53,12 +53,15 @@ settlement takes back what the call did not cost, so one never settled stays cha
 | first-party  | `tier:other`, day                  | the rest of the daily ceiling               |
 | every tier   | `tier:total`, day                  | the daily ceiling                           |
 
-One caller spends at most `SpendSettings.caller_fraction` of its share in a day. The same
-statement adds a reservation to the `spend` day row of each key the caller's answers count under
-(`V2Caller.count_keys`), so a guest is held by its address as well as by its subject, and an
-account's API keys and website token share one row. An answer that is the caller's only use of
-the day passes that cap whatever it costs, its later reservations included (`held_micros`), so
-the cap never refuses a caller's first question. The first-party tier has no cap and no such
+One caller's cap is `SpendSettings.caller_fraction` of its share for the day. The same statement
+adds a reservation to the `spend` day row of each of the caller's `V2Caller.spend_keys`, so a
+guest is held by its address as well as by its subject, and an account by one row however it
+asks. An answer reserves while everything else the row counts, what is spent and what other
+answers have reserved, is below the cap. So a reservation far above an answer's cost, such as
+the Gemini route's for six parts, refuses nobody who has spent little, and the row passes the cap
+by at most the last answer admitted, however many ask at once: the next one counts it. The
+answer's own earlier reservations (`held_micros`) do not count against its later ones. A first
+question asked alone is never refused by the cap. The first-party tier has no cap and no such
 row: its callers are our own services acting for nobody they name, each on behalf of many
 people. A service that relays a request names the visitor or the account, which is then the caller
 (`dfo_apis.v2.callers`). A fraction of 1 writes no caller row.
@@ -73,9 +76,9 @@ total alone leaves room for it, open reservations refused it, and they settle wi
 so the cause is `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent, and the
 cause is `spend_share_spent` with `Retry-After` until the window ends. Of several rows that
 refuse a reservation, one whose spent total alone refuses it is reported, with its own window.
-A caller at its own cap is refused `429 allowance_exhausted` until 00:00 UTC, as a daily count
-refuses it (`CallerSpendExhausted`), or `503 model_unavailable`, cause `spend_in_flight`, when
-its own open reservations fill the cap.
+A caller whose spent total is at its own cap is refused `429 allowance_exhausted` until 00:00 UTC,
+as a daily count refuses it (`CallerSpendExhausted`). One whose other answers in progress fill
+the cap is refused `503 model_unavailable`, cause `spend_in_flight`.
 
 A call made with an API key is also counted in the account's `call` row, and in a row of the key
 when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
@@ -390,16 +393,15 @@ class SpendExhausted(ProblemError):
 
 
 class CallerSpendExhausted(ProblemError):
-    """One caller's spend for the day would pass its part of its share
-    (`SpendSettings.caller_fraction`), counting what is spent and what its open reservations
-    have. `window` holds both in micro-USD, and the response does not state them.
+    """One caller's spend for the day is at its part of its share
+    (`SpendSettings.caller_fraction`), counting what is spent and what its other answers have
+    reserved. The response does not state the amounts.
 
-    `in_flight` says the caller's spent total alone leaves room, so its own open reservations
+    `in_flight` says the spent total alone is below the cap, so its other answers in progress
     refused it: `503 model_unavailable`, as for a share (`SpendExhausted`). Otherwise it is a
     daily allowance of the caller, refused as one until 00:00 UTC."""
 
-    def __init__(self, *, window: Window, in_flight: bool) -> None:
-        self.window = window
+    def __init__(self, *, reset_seconds: int, in_flight: bool) -> None:
         self.in_flight = in_flight
         if in_flight:
             super().__init__(
@@ -412,9 +414,9 @@ class CallerSpendExhausted(ProblemError):
             return
         super().__init__(
             "allowance_exhausted",
-            detail="what is left of this caller's part of today's model spend does not cover "
-            "this question; it starts again at 00:00 UTC",
-            retry_after=window.reset_seconds,
+            detail="this caller has used its part of today's model spend; it starts again at "
+            "00:00 UTC",
+            retry_after=reset_seconds,
             params={"allowance": allowance(SPEND_CLASS)},
         )
 
@@ -471,6 +473,8 @@ class _Add:
     reserve_micros: int = 0
     spend_micros: int = 0
     spend_limit_micros: int | None = None
+    held_micros: int = 0
+    """What the row holds for the same answer already, which its limit leaves room for."""
 
     @property
     def row(self) -> tuple[str, str, int | None]:
@@ -635,7 +639,7 @@ class SpendLedger:
     ) -> Reservation:
         """Add `max_cost_micros` to the caller's tier rows and its own spend rows, and `parts`
         to its daily `answer` count, all or none. `held_micros` is what the same answer has
-        reserved already, which the caller's cap leaves room for (module docstring). A `spent`
+        reserved already, which its caller's cap does not count (module docstring). A `spent`
         reservation joins the rows' spent total at once and is never counted out, so a call
         whose settlement never comes is charged its whole reservation. A service call reserves
         so, since nothing closes its calls; an answer reserves in its slot, since
@@ -645,7 +649,7 @@ class SpendLedger:
             CountExhausted: the `answer` count would pass the tier's daily limit.
             SpendExhausted: the share's day, the anonymous hour, or the whole day would pass
                 its ceiling, counting what is spent and what open reservations have.
-            CallerSpendExhausted: the caller's own spend would pass its cap.
+            CallerSpendExhausted: the caller's spend, this answer's aside, is at its cap.
             LedgerUnavailable: the store failed, the statement timed out, or its locks were not
                 granted within `RESERVE_WAIT_S`.
         """
@@ -687,16 +691,18 @@ class SpendLedger:
                 )
             )
         if caller.tier is not Tier.FIRST_PARTY and self._settings.caller_fraction < 1:
-            cap = int(daily_ceiling * self._settings.caller_fraction)
+            cap = max(1, int(daily_ceiling * self._settings.caller_fraction))
             adds.extend(
                 _Add(
                     caller_key=key,
                     metered_class=SPEND_CLASS,
                     day=day,
                     **amounts,
-                    spend_limit_micros=max(cap, held_micros + max_cost_micros),
+                    # Admits the answer while the rest of the row is below the cap.
+                    spend_limit_micros=cap - 1 + held_micros + max_cost_micros,
+                    held_micros=held_micros,
                 )
-                for key in caller.count_keys
+                for key in caller.spend_keys
             )
         if parts > 0:
             adds.extend(self._count_adds(caller, parts, day))
@@ -1002,6 +1008,11 @@ class SpendLedger:
         add = refused.add
         used = refused.used or {}
         if add.metered_class == SPEND_CLASS:
+            in_flight = _in_flight(add, used)
+            if add.caller_key not in _SHARED_KEYS:
+                return CallerSpendExhausted(
+                    reset_seconds=seconds_to_reset(now), in_flight=in_flight
+                )
             hourly = add.hour is not None
             limit = add.spend_limit_micros or 0
             spent = _bigint(used, "spend_micros")
@@ -1010,9 +1021,6 @@ class SpendLedger:
                 used=spent + _bigint(used, "reserved_micros"),
                 reset_seconds=_seconds_to_hour_end(now) if hourly else seconds_to_reset(now),
             )
-            in_flight = _in_flight(add, used)
-            if add.caller_key not in _SHARED_KEYS:
-                return CallerSpendExhausted(window=window, in_flight=in_flight)
             if add.caller_key != TOTAL_KEY or share is None:
                 share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
             return SpendExhausted(share=share, hourly=hourly, window=window, in_flight=in_flight)
@@ -1036,9 +1044,9 @@ class _StoreFailed(Exception):
 
 
 def _in_flight(add: _Add, used: Mapping[str, object] | None) -> bool:
-    """Whether the spend row's spent total in `used` alone leaves room for `add`, so open
-    reservations refused it."""
-    spent = _bigint(used or {}, "spend_micros")
+    """Whether the spend row's spent total in `used`, with what the same answer holds there,
+    leaves room for `add`, so other answers' open reservations refused it."""
+    spent = _bigint(used or {}, "spend_micros") + add.held_micros
     return spent + add.reserve_micros + add.spend_micros <= (add.spend_limit_micros or 0)
 
 

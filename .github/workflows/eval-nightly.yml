@@ -266,6 +266,8 @@ jobs:
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
           RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
+          # Asks every question as a first-party caller, which has no daily cap on model spend.
+          DATASETS_FIRST_PARTY_PRINCIPAL: ${{ secrets.DATASETS_FIRST_PARTY_PRINCIPAL }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}

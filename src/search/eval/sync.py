@@ -423,6 +423,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                     samples=_NIGHTLY_SAMPLES,
                     concurrency=1,
                     gate=gate,
+                    principal=ctx.first_party_principal,
                     observer_url=ctx.parser_observer,
                 )
             else:
@@ -773,6 +774,12 @@ def _run_nightly(
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
         principal = os.environ.get("RECORDS_PRINCIPAL", "")
+        first_party = os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", "")
+        if api_version == 2 and not first_party:
+            print(
+                "::warning::DATASETS_FIRST_PARTY_PRINCIPAL is unset, so the questions count as "
+                "one guest's, whose daily model spend stops the run part way."
+            )
         ctx = ScoreContext(
             schema=WireSchema.from_openapi(schema)
             if api_version == 2
@@ -785,6 +792,7 @@ def _run_nightly(
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url if api_version == 2 else None,
             records_principal=principal,
+            first_party_principal=first_party,
             members=members_door_reader(url) if api_version == 1 else None,
         )
         return nightly(by_file, url=url, ctx=ctx)

@@ -14,7 +14,9 @@ Every call then draws its bound from what the answer reserved, in memory, and it
 gives back what it did not cost, so later calls draw it again. The answer is admitted or
 refused whole at that first reservation, before any call is sent. A call whose bound passes
 what the answer has left writes one more ledger reservation for the shortfall, logged at
-warning, and is refused only when the ledger refuses that reservation. Once one of the
+warning, and is refused only when the ledger refuses that reservation. An answer writes its ledger
+reservations one at a time, since each states what the answer holds already, which its caller's
+cap does not count. Once one of the
 answer's reservations is refused, every later call raises that refusal before it is sent.
 The parts the question read finds past those the body asked (`found_parts`) are reserved
 once, at the first call after the read. When the answer's events end, on
@@ -194,6 +196,8 @@ class RequestSpend:
         self._free_micros = 0
         self._charged_micros = 0
         self._closed = False
+        # Held while an answer writes a ledger reservation (module docstring).
+        self._writing = asyncio.Lock()
         # The parts counted, by the UTC day that counted them.
         self._counted: Counter[date] = Counter()
         # The outcome of the reservation that admits the request: `None` until one is
@@ -351,6 +355,17 @@ class RequestSpend:
                 refused it.
             CancelledError: the call was cancelled while the reservation was written.
         """
+        if not self._answer:
+            return await self._write_one(amount, admitting=admitting)
+        async with self._writing:
+            # A sibling's write can have been refused, or the answer closed, during the wait.
+            if self.refusal is not None:
+                raise self.refusal
+            if self._closed:
+                raise _ended()
+            return await self._write_one(amount, admitting=admitting)
+
+    async def _write_one(self, amount: int, *, admitting: bool) -> Reservation:
         parts, self.pending_parts = self.pending_parts, 0
         try:
             reservation = await self._ledger_reserve(amount, parts, admitting=admitting)

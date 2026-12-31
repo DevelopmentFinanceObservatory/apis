@@ -15,6 +15,7 @@ import pytest
 
 from dfo_apis.contract import code_rules
 from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
+from dfo_apis.search.runtime import config as search_config
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -36,6 +37,7 @@ from dfo_apis.v2.limits.ledger import (
 )
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.limits.spend import SERVICE_CALLER, RequestSpend
+from dfo_apis.v2.limits.stages import answer_reserve_micros
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -818,15 +820,16 @@ def _own_spend(store, key: str) -> int | None:
             _SIGNED_IN,
             V2Caller(
                 Tier.SIGNED_IN,
-                _SIGNED_IN.key,
+                "account",
                 credential=Credential.API_KEY,
-                keyed=KeyedAccount(account=_SIGNED_IN.key, key_id="k1", daily_limit=100_000),
+                keyed=KeyedAccount(account="account", key_id="k1", daily_limit=100_000),
+                spend_key=_SIGNED_IN.key,
             ),
             V2Caller(Tier.SIGNED_IN, "user:" + "d" * 32),
             600_000,
         ),
     ],
-    ids=["address", "guest-at-another-address", "account-and-its-key"],
+    ids=["address", "guest-at-another-address", "relayed-account-and-its-key"],
 )
 def test_a_caller_at_its_cap_is_refused_and_another_of_its_share_is_answered(
     store, caller, same, other, cap
@@ -840,7 +843,6 @@ def test_a_caller_at_its_cap_is_refused_and_another_of_its_share_is_answered(
             ledger.reserve(refused_caller, 8_258, parts=1, now=_NOON)
         problem = refused.value
         assert (problem.code, problem.retry_after) == ("allowance_exhausted", 12 * 3600)
-        assert (problem.window.limit, problem.window.used) == (cap, cap)
     # The refused reservations wrote neither their spend nor their parts.
     assert _spend(store, "total", "2026-12-14") == cap
     assert _count(store, caller.key) is None
@@ -868,13 +870,59 @@ def test_our_own_services_spend_past_a_callers_cap(store, caller):
     assert _own_spend(store, caller.key) is None
 
 
-def test_reservations_racing_at_the_cap_admit_what_it_has_room_for(store, monkeypatch):
-    """After 380,000 of 400,000 the cap holds one more reservation of 15,000. The rest are
-    refused for the seconds it is open."""
+@pytest.mark.parametrize("binder", ["jev", "gemini", "shadow"])
+@pytest.mark.parametrize("parser_url", ["", "https://parser.example"], ids=["alone", "parser"])
+def test_a_caller_below_its_cap_reserves_a_whole_answer_and_passes_the_cap_by_one(
+    store, binder, parser_url
+):
+    """Six parts reserve up to 441,450 of an anonymous caller's 400,000."""
+    settings = search_config.settings().model_copy(
+        update={"binder": binder, "parser_service_url": parser_url}
+    )
+    whole = answer_reserve_micros(settings, parts=6)
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 3_000, now=_NOON), 3_000)
+    ledger.settle(ledger.reserve(_ANONYMOUS, whole, now=_NOON), 1_000)
+
+    # Answers left open count against the next, so the cap is passed once.
+    admitted = 0
+    with pytest.raises(CallerSpendExhausted) as refused:
+        while admitted < 50:
+            ledger.reserve(_SIGNED_IN, whole, now=_NOON)
+            admitted += 1
+    assert refused.value.cause == "spend_in_flight"
+    assert 600_000 <= admitted * whole < 600_000 + whole
+
+
+@pytest.mark.parametrize(
+    ("settled", "cause"),
+    [(330_000, None), (399_999, None), (400_000, "allowance_exhausted")],
+)
+def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, cause):
+    """An answer that holds 50,000 tops up by 57,000 while the caller's other spend is below
+    400,000. At 400,000 it is refused for the day, not for the seconds its own is open."""
+    ledger = SpendLedger(store=store, settings=_CAPPED)
+    ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
+    ledger.settle(ledger.reserve(_ANONYMOUS, settled, now=_NOON), settled)
+
+    def top_up() -> None:
+        ledger.reserve(_ANONYMOUS, 57_000, held_micros=50_000, now=_NOON)
+
+    if cause is None:
+        top_up()
+        return
+    with pytest.raises(CallerSpendExhausted) as refused:
+        top_up()
+    assert refused.value.code == cause
+
+
+def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
+    """After 390,000 of 400,000, one reservation of 15,000 passes the cap. The rest are refused
+    for the seconds it is open."""
     monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
     monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
     ledger = SpendLedger(store=store, settings=_CAPPED)
-    ledger.settle(ledger.reserve(_ANONYMOUS, 380_000, now=_NOON), 380_000)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 390_000, now=_NOON), 390_000)
     start = threading.Barrier(6)
 
     def race(_: int) -> object:
@@ -891,11 +939,11 @@ def test_reservations_racing_at_the_cap_admit_what_it_has_room_for(store, monkey
     assert {(each.code, each.cause, each.retry_after) for each in refused} == {
         ("model_unavailable", "spend_in_flight", IN_FLIGHT_RETRY_S)
     }
-    assert _own_spend(store, _ANONYMOUS.key) == 395_000
+    assert _own_spend(store, _ANONYMOUS.key) == 405_000
 
     ledger.settle(admitted, 1_000)
     ledger.reserve(_ANONYMOUS, 15_000, now=_NOON)
-    assert _own_spend(store, _ANONYMOUS.key) == 396_000
+    assert _own_spend(store, _ANONYMOUS.key) == 406_000
 
 
 def test_a_first_question_past_the_cap_is_answered_with_its_top_ups_and_the_next_is_not(store):
@@ -920,6 +968,29 @@ def test_a_first_question_past_the_cap_is_answered_with_its_top_ups_and_the_next
 
     assert asyncio.run(run()) == 2
     assert (_own_spend(store, _SIGNED_IN.key) or 0) > 300_000
+
+
+def test_one_answers_simultaneous_top_ups_are_all_admitted(store):
+    """At US$1 an account's cap is 60,000. Two calls of its only answer each top up by more than
+    that at the same moment, and neither counts as another answer's use."""
+    ledger = SpendLedger(
+        store=store, settings=SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal("0.1"))
+    )
+    model = "gemini-3.5-flash-lite"
+
+    async def run() -> int:
+        only = RequestSpend(ledger=ledger, caller=_SIGNED_IN, parts=1, per_answer=True)
+        await only.reserve(model=model, input_tokens=10, capped=True)
+        await asyncio.wait_for(
+            asyncio.gather(
+                *(only.reserve(model=model, input_tokens=500_000, capped=True) for _ in range(2))
+            ),
+            timeout=20,
+        )
+        await only.close()
+        return only.ledger_reservations
+
+    assert asyncio.run(run()) == 3
 
 
 def test_a_fraction_of_one_lets_one_caller_fill_its_share(store):

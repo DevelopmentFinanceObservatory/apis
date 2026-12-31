@@ -44,6 +44,8 @@ def test_native_nightly_requires_the_records_credential():
     assert "native_v2" not in _WORKFLOW[True]["workflow_dispatch"]["inputs"]
     run = _step("Run the nightly eval")
     assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+    first_party = "DATASETS_FIRST_PARTY_PRINCIPAL"
+    assert run["env"][first_party] == f"${{{{ secrets.{first_party} }}}}"
     job = _WORKFLOW["jobs"]["nightly"]
     assert job["env"]["EVAL_API_VERSION"] == "2"
     assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]

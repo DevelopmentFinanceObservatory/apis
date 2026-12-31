@@ -1022,6 +1022,7 @@ def _problem(problem: ProblemError, headers: Mapping[str, str]) -> Response:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
         headers=merged,
     )
@@ -1034,6 +1035,7 @@ def _error_frame(problem: ProblemError) -> str:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
     )
     return f"event: error\ndata: {dumps(body)}\n\n"

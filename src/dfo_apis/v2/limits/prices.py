@@ -142,10 +142,11 @@ class SpendSettings(BaseSettings):
     `DFO_SPEND_ANONYMOUS_SHARE` of it, and spend at most `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`
     of that share in one clock hour. Signed-in and first-party callers share the rest.
 
-    One anonymous or signed-in caller spends at most `DFO_SPEND_CALLER_FRACTION` of its share
-    in a day, and 1 sets no such cap (`ledger.SpendLedger.reserve`). While the fraction is below
-    `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`, a caller's day is less than the anonymous hour, so
-    the cap also keeps one caller from emptying the hour.
+    One anonymous or signed-in caller is refused once it has spent `DFO_SPEND_CALLER_FRACTION`
+    of its share in a day, so it passes that by at most its last answer. 1 sets no such cap
+    (`ledger.SpendLedger.reserve`). While the fraction is below
+    `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`, a caller's day of settled answers is less than the
+    anonymous hour, so the cap also keeps one caller from spending the hour.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_SPEND_", extra="ignore")

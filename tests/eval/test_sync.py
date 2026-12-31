@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from dfo_evals.langfuse_sink import DatasetItemRef, PushIncompleteError, PushTimeoutError
 from dfo_evals.records import FaultClass, read_run
 from dfo_evals.report import input_digest
@@ -1080,6 +1081,28 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
     with pytest.raises(m._InfraError, match="RECORDS_PRINCIPAL"):
         m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2", "http://app/v2"]
+
+
+def test_the_native_nightly_asks_as_a_first_party_caller(tmp_path, monkeypatch):
+    """Its questions have no caller's daily cap on model spend."""
+    by_file = _write(tmp_path / "corpus", {"eth": ETHIOPIA})
+    sent: list[str] = []
+
+    async def run_cases(cases, *, principal="", **_):
+        sent.append(principal)
+        return await _down_run_cases(cases)
+
+    monkeypatch.setattr(m, "run_v2_cases", run_cases)
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "records-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
+        fake_catalogue_service,
+    )
+    monkeypatch.setattr("search.eval.live_clients.score_clients", _fake_score_clients)
+    schema = yaml.safe_load(Path("contract/v2/openapi.yaml").read_text())
+    m._run_nightly(by_file, "http://app", schema, current_release(), api_version=2)
+    assert sent == ["test-only"]
 
 
 @pytest.mark.parametrize(

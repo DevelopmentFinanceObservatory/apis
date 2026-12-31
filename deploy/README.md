@@ -1461,10 +1461,14 @@ One call went uncounted. The time includes the wait for a connection and each fu
 
 `DFO_SPEND_CEILING_USD` (US$10) is the most `/v2` spends on models in a UTC day. Anonymous callers share 40% of it, at most a sixth of that in a clock hour. Signed-in callers and our own services share the rest.
 
-One caller spends at most `DFO_SPEND_CALLER_FRACTION` of its share in a day. At the default of a tenth that is US$0.40 for an anonymous caller and US$0.60 for an account. A caller at its cap gets `429 allowance_exhausted` until 00:00 UTC, while cached answers and every other caller's questions are served. The first question of a day is answered whatever it costs, if the share has room.
+One caller is refused once it has spent `DFO_SPEND_CALLER_FRACTION` of its share in a day. At the default of a tenth that is US$0.40 for an anonymous caller and US$0.60 for an account. It then gets `429 allowance_exhausted` until 00:00 UTC, while cached answers and every other caller's questions are served.
 
-- A caller is the visitor's address, or the account with all its API keys. People behind one address share one cap, and so do the users of a hosted client that calls from its provider's addresses. Callers whose address cannot be read share one cap too.
-- Our own services have no cap when they act for nobody they name. A request the website, the assistant or Studio relays counts under the visitor or account it names. A Studio conversation that names neither counts as a caller of its own.
+A question is answered whatever it costs while the caller's spend, its other answers in progress included, is below the cap. So a caller can pass the cap by its last answer alone. An answer in progress counts at the most it can cost: for six parts, US$0.05 to US$0.09 with `SEARCH_BINDER=jev` and US$0.40 to US$0.44 with `gemini` or `shadow`, the higher figure without a parser service. A first question asked alone is therefore never refused by the cap, and one asked beside others can get `503 model_unavailable` for the seconds they run.
+
+- A caller is the visitor's address, or the account. An IPv6 address counts by its /56 block, usually one household or office, so someone who holds a larger block has a cap for each /56 in it. People behind one address share one cap, and so do the users of a hosted client that calls from its provider's addresses. Callers whose address cannot be read share one cap too.
+- An account has one cap for its website token, its API keys and the questions the website or Studio relays for it. That needs `DFO_CALLER_HMAC_KEY` to equal the website's `CALLER_HMAC_KEY`. Without it, relayed questions have a cap of their own.
+- Our own services have no cap when they act for nobody they name. A request the website, the assistant or Studio relays counts under the visitor or account it names. All Studio conversations that name neither share one cap.
+- The nightly evaluation asks as a first-party caller, with the repository secret `DATASETS_FIRST_PARTY_PRINCIPAL`. Without the secret it asks as one guest, and the cap stops it part way.
 - To change the cap, set the variable on `SERVICE_APIS`, which a new revision reads when it starts. `1` removes it. Keep it below a sixth, or one anonymous caller can spend the hour of all of them.
 
 ### What the load test has to settle

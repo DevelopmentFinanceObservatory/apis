@@ -47,7 +47,7 @@ def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
         for each in counted
     }
     assert named == daily
-    spent = ledger.CallerSpendExhausted(window=window, in_flight=False)
+    spent = ledger.CallerSpendExhausted(reset_seconds=60, in_flight=False)
     assert spent.params == {"allowance": "model_spend"}
 
 

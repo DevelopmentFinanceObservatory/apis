@@ -76,21 +76,29 @@ _SPENT = Window(limit=1, used=1, reset_seconds=60)
 
 
 @pytest.mark.parametrize(
-    ("refusal", "status", "code"),
+    ("refusal", "status", "code", "params"),
     [
         (
             SpendExhausted(share=Share.ANONYMOUS, hourly=False, window=_SPENT),
             503,
             "model_unavailable",
+            None,
         ),
-        (CallerSpendExhausted(window=_SPENT, in_flight=False), 429, "allowance_exhausted"),
+        (
+            CallerSpendExhausted(reset_seconds=60, in_flight=False),
+            429,
+            "allowance_exhausted",
+            {"allowance": "model_spend"},
+        ),
     ],
     ids=["share", "caller"],
 )
-def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(refusal, status, code):
+def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
+    refusal, status, code, params
+):
     """A signed-in question is answered and stored in the response cache; the same question asked
     anonymously is a cache hit and is answered; another anonymous question needs the model
-    and is refused."""
+    and is refused, in JSON and in an event stream alike."""
     ledger = SpentAnonymousShare(refusal)
     cache = ResponseCache()
     services = AnswerServices(
@@ -105,16 +113,17 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(refus
     llm = PinnedReader()
     app = _app(services, _cell(llm=SpendingLLM(llm), cache=cache))
 
-    async def run() -> tuple[Reply, Reply, Reply]:
+    async def run() -> tuple[Reply, Reply, Reply, Reply]:
         signed_in = await call(app, {"question": QUERY_A}, headers=_SIGNED_IN)
         await _drained()
         hit = await call(app, {"question": QUERY_A})
         miss = await call(app, {"question": QUERY_B})
+        streamed = await call(app, {"question": QUERY_B}, sse=True)
         await _drained()
-        return signed_in, hit, miss
+        return signed_in, hit, miss, streamed
 
     with _pinned_date():
-        signed_in, hit, miss = asyncio.run(run())
+        signed_in, hit, miss, streamed = asyncio.run(run())
     assert signed_in.status == 200
     assert ledger.granted
     assert {caller.tier for caller in ledger.granted} == {"signed-in"}
@@ -122,5 +131,8 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(refus
     assert hit.status == 200
     assert hit.json()["parts"] == signed_in.json()["parts"]
     assert (miss.status, miss.json()["code"], miss.json()["retry_after"]) == (status, code, 60)
+    assert miss.json().get("params") == params
+    (error,) = [data for kind, data in streamed.events() if kind == "error"]
+    assert (error["code"], error.get("params")) == (code, params)
     assert ledger.refused
     assert all(caller.anonymous for caller in ledger.refused)
