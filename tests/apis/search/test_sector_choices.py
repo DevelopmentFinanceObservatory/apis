@@ -95,6 +95,8 @@ def test_a_name_of_one_reading_is_read_as_its_codes():
         # 113 and 11260 lie in 110, as do both sectors of "schools".
         ("aid for education and secondary education", [([], "aid for education")]),
         ("aid for education and schools", [([], "aid for education")]),
+        # "Health" is 120 and 130, which hold both meanings of "maternal health".
+        ("aid for health and maternal health", [([], "aid for health")]),
     ],
 )
 def test_official_names_in_the_list_stay_beside_the_codes(text, readings):

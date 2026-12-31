@@ -32,6 +32,7 @@ from dfo_apis.search.reading.words.function_words import (
     TIME_WORDS,
 )
 from dfo_apis.search.reading.words.word_runs import run_starts
+from dfo_apis.search.scope.axes.sector import concept_grouping
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -116,6 +117,12 @@ def _purpose_dcids(span: QualifierSpan) -> list[str]:
         for row in span.rows
         if isinstance(row, CodeRow) and row.code_system == _PURPOSE_SYSTEM
     ]
+
+
+def _meant(span: QualifierSpan) -> frozenset[str]:
+    """The purposes the bind reads an official name as: 120 and 130 for "health"."""
+    grouping = concept_grouping(_PURPOSE_SYSTEM, span.matched_text)
+    return frozenset(grouping.codes if grouping else _purpose_dcids(span))
 
 
 def _read(text: str) -> _Read:
@@ -268,8 +275,14 @@ def _widest(
     def inside(own: Iterable[str], wider: Iterable[str]) -> bool:
         return all(any(index.code_within(code, other) for other in wider) for code in own)
 
-    kept = [span for span in official if not inside(_purpose_dcids(span), dcids.values())]
-    named = {own[0] for span in kept if len(own := _purpose_dcids(span)) == 1}
+    kept = [span for span in official if not inside(_meant(span), dcids.values())]
+    # A name that several purposes have and no grouping declares may be read as any of them.
+    named = {
+        dcid
+        for span in kept
+        if len(_purpose_dcids(span)) == 1 or concept_grouping(_PURPOSE_SYSTEM, span.matched_text)
+        for dcid in _meant(span)
+    }
     left = [
         code
         for code, dcid in dcids.items()
@@ -297,6 +310,6 @@ def sector_readings(
         sectors = [" plus ".join(r.label or "" for r in _refs(codes)) for codes in widest if codes]
         label = " and ".join(f'"{sector}"' for sector in sectors or [s.matched_text for s in kept])
         codes = [*itertools.chain.from_iterable(widest)]
-        meant = frozenset([*codes, *(dcid for span in kept for dcid in _purpose_dcids(span))])
+        meant = frozenset([*codes, *(dcid for span in kept for dcid in _meant(span))])
         readings.setdefault(meant, (label, _with_codes(part, codes, asking, kept)))
     return named, [*readings.values()]

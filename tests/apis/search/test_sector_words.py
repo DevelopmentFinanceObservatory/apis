@@ -11,7 +11,11 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.models.request import PARSED_MAX_PART_QUALIFIERS, ParsedPart
+from dfo_apis.search.models.request import (
+    PARSED_MAX_PART_QUALIFIERS,
+    ParsedEntity,
+    ParsedPart,
+)
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -328,11 +332,6 @@ _EDUCATION = "education, level unspecified"
                     "aid for primary education and basic nutrition",
                 ),
                 (
-                    "Aid to Kenya for tourizm, energy and health",
-                    "aid for health",
-                    "aid for health and tourizm and energy",
-                ),
-                (
                     "For my thesis, health and education aid to Kenya",
                     "health aid",
                     "health and education aid",
@@ -353,11 +352,6 @@ _EDUCATION = "education, level unspecified"
                     "Aid to Kenya for education and multisector education & training",
                     "aid for multisector education & training",
                     "aid for multisector education & training and education",
-                ),
-                (
-                    "Aid to Kenya for health and preveniton of violent extremism",
-                    "aid for health",
-                    "aid for health and preveniton of violent extremism",
                 ),
                 # "Information" is the first word of a sector's name.
                 (
@@ -542,6 +536,27 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                     (),
                 ),
                 ("health and GDP", *[["aid for health", "GDP"]] * 2, ()),
+                # An item with no sector's name is said, unless another measure can stand for it.
+                (
+                    "tourizm, energy and health",
+                    ["aid for health"],
+                    ["aid for health and energy"],
+                    ("tourizm",),
+                ),
+                (
+                    "health and preveniton of violent extremism",
+                    *[["aid for health"]] * 2,
+                    ("preveniton of violent extremism",),
+                ),
+                (
+                    "education and the largest donors",
+                    *[["aid for education"]] * 2,
+                    ("largest donors",),
+                ),
+                ("health and economic growth", *[["aid for health", "GDP growth"]] * 2, ()),
+                # Words that introduce a list, and one before "for", are no item of it.
+                ("both health and education", *[["aid for health and education"]] * 2, ()),
+                ("both health and education", ["aid"], ["aid for health and education"], ()),
                 # A word that a part leaves out beside its sector's name is said.
                 ("rural energy", *[["aid for energy"]] * 2, ("rural",)),
                 ("energy projects", *[["aid for energy"]] * 2, ()),
@@ -566,6 +581,30 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                     ("primary education",),
                 ),
             )
+        ),
+        *(
+            (query, [_part("aid for education")], [("aid for education", [], [], ())])
+            for query in (
+                "Aid projects for education in Kenya",
+                "ODA grants and loans for education to Kenya",
+                "German and Kenyan education aid",
+            )
+        ),
+        (
+            "Compare health and education aid to Kenya",
+            [_part("health aid")],
+            [("health aid", [], [], ("education",))],
+        ),
+        # A code stays for a sector that the question names outside the list.
+        (
+            "Aid for energy in Kenya, for education and tourism",
+            [_part("aid", "230", "110", "332")],
+            [("aid for education and tourism", ["230"], [], ())],
+        ),
+        (
+            "Aid to Kenya excluding energy and tourism",
+            [_part("aid")],
+            [("aid", [], ["excluding energy and tourism"], ())],
         ),
         (
             "Aid to Kenya for rural energy and tourism",
@@ -1173,3 +1212,12 @@ def test_an_official_name_put_back_reads_whole_as_its_code() -> None:
             continue
         named = {code.code for code in index.codes_by_text(read.variable_text[len("aid for ") :])}
         assert row["code"] in named, row["name"]
+
+
+def test_each_place_of_a_question_is_asked_for_a_sector_the_reader_left_out() -> None:
+    parts = [
+        _part("aid for health").model_copy(update={"entities": [ParsedEntity(text=place)]})
+        for place in ("Kenya", "Uganda")
+    ]
+    reading = read_parser_query(parts, query="Aid to Kenya and to Uganda for health and education")
+    assert [part.variable_text for part in reading.parts] == ["aid for health and education"] * 2

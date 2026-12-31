@@ -34,6 +34,7 @@ from dfo_apis.search.scope.axes.sector import concept_grouping
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
+from dfo_data_tools.indexes.code_index.tokens import Token
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
@@ -127,8 +128,13 @@ _LIST_JOINS = re.compile(r"\s*(?:[,;/&]|\band\b|\bor\b|\s)*\s*", re.IGNORECASE)
 # What joins the sectors of one list: "health, education as well as for the energy sector". The
 # group is the word that says another item follows, which a comma alone does not.
 _SECTOR_JOINS = re.compile(
-    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the)\s+)*", re.IGNORECASE
+    r"(?=\s*[,;/&]|\s+(?:and|or|plus|as\s+well)\b)"
+    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the)\s+)*",
+    re.IGNORECASE,
 )
+
+# Words that introduce the items of a list and are part of none: "both health and education".
+_LIST_WORDS = frozenset({"both", "either", "also", "including"})
 
 _YEAR = re.compile(r"(?:19|20)\d\d")
 
@@ -177,11 +183,11 @@ def _with_listed(
     A part whose measure is only sectors of the list by their labels takes the flow of one that
     asks for aid for another: "basic nutrition" beside "aid for primary education" is "aid for
     basic nutrition". "Remittances", a synonym of 24050, is a measure of its own. An item in no
-    field joins the measure of the last part that asks for aid for the list, a sector's name or
-    not ("primery education"), so the search applies it or refuses it by its words. The parts of
-    a question that compares stand apart, so each says that it does not apply the item, as does
-    one whose measure has no room. So does a part of the words that it leaves out beside a
-    sector's name ("rural" of "rural energy")."""
+    field with a sector's name joins the measure of the last of the parts that are counted
+    together, so the search applies it or refuses it by its other words ("primery education").
+    A part says that it does not apply any other item, one of a question that compares, one its
+    measure has no room for, and the words that it leaves out beside a sector's name ("rural" of
+    "rural energy")."""
     read: list[ParsedPart] = [*parts]
     missing: list[list[str]] = [[] for _ in parts]
     if not any(map(_asks_for_aid, parts)):
@@ -190,7 +196,8 @@ def _with_listed(
     lists = _sector_lists(words, held.places)
     compares = not COMPARISON_CONNECTIVES.isdisjoint(words.folded)
     if len(parts) == 1 and not compares and held.bare(parts[0], coded=True):
-        return [_with_items(parts[0], [items for items in lists if len(items) > 1], held)], missing
+        part, left = _with_items(parts[0], [items for items in lists if len(items) > 1], held)
+        return [part], [left]
     measures = [_measure_sectors(part.variable_text) for part in parts]
     for items in lists:
         texts = [words.text(*item) for item in items]
@@ -213,27 +220,62 @@ def _with_listed(
                 if len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
                     read[i] = parts[i].model_copy(update={"variable_text": measure})
         left = held.lacking(items, read)
-        last, (_, end) = aid[-1], measures[aid[-1]][0]
-        measure = read[last].variable_text
-        measure = " and ".join([measure[:end], *left]) + measure[end:]
-        if (len(parts) == 1 or not compares) and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
-            read[last] = read[last].model_copy(update={"variable_text": measure})
-        else:
-            for i in aid:
-                missing[i] += left
+        # Another measure can stand for an item under a name of its own: "GDP growth" for
+        # "economic growth".
+        others = any(not _asks_for_aid(part) for part in read)
+        named = [text for text in left if _names_sector(text)]
+        unnamed = [text for text in left if text not in named and not others]
+        for i in _last_counted(read, aid):
+            measure, (_, end) = read[i].variable_text, measures[i][0]
+            measure = " and ".join([measure[:end], *named]) + measure[end:]
+            if named and not compares and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
+                read[i] = read[i].model_copy(update={"variable_text": measure})
+            else:
+                unnamed += [text for text in named if text not in unnamed]
+        for i in aid:
+            missing[i] += unnamed
     return read, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in missing]
 
 
-def _with_items(part: ParsedPart, lists: Iterable[Sequence[Run]], words: _PartWords) -> ParsedPart:
+def _with_items(
+    part: ParsedPart, lists: Sequence[Sequence[Run]], words: _PartWords
+) -> tuple[ParsedPart, list[str]]:
     """The only `part`, "aid" with no sector, asking for the items of `lists` in place of the codes
-    that a reader gave for their names. A code that the question writes stays."""
-    codes = [code for code in part.purpose_codes if words.writes(code)]
+    that a reader gave for their names, and the items that name no sector. A code that the question
+    writes as a number, or names outside `lists`, stays."""
+    items = [*chain(*lists)]
+    apart = [
+        name
+        for name in widest(words.written, lambda name: True)
+        if not any(start <= name.start < end for start, end in items)
+    ]
+    codes = [
+        code
+        for code in part.purpose_codes
+        if words.writes(code) or any(code in name.codes for name in apart)
+    ]
     own = part.model_copy(update={"purpose_codes": codes})
-    items = words.lacking([*chain(*lists)], [own])
-    measure = f"{part.variable_text} for {' and '.join(items)}"
-    if not items or len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
-        return part
-    return own.model_copy(update={"variable_text": measure})
+    left = words.lacking(items, [own])
+    named = [text for text in left if _names_sector(text)]
+    measure = f"{part.variable_text} for {' and '.join(named)}"
+    if not named or len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
+        return part, []
+    rest = [text for text in left if text not in named]
+    return own.model_copy(update={"variable_text": measure}), rest
+
+
+def _names_sector(text: str) -> bool:
+    """Whether `text` has a sector's name, or a name of `SECTOR_CHOICES`, beside any other word:
+    "primery education", "hospitals"."""
+    return bool(question_words(text).sector_names() or name_words(text) & CHOICE_WORDS)
+
+
+def _last_counted(parts: Sequence[ParsedPart], among: Iterable[int]) -> list[int]:
+    """Of the positions `among` those of `parts`, the last of each set that the search counts
+    together: the parts that differ in their measure alone. One for each country of "aid to Kenya
+    and to Uganda for health"."""
+    last = {parts[i].model_copy(update={"variable_text": "-"}).model_dump_json(): i for i in among}
+    return [*last.values()]
 
 
 def _is_labels(text: str) -> bool:
@@ -258,6 +300,23 @@ def _measure_sectors(measure: str) -> tuple[Run, list[str]]:
     return (words.tokens[first].start, words.tokens[last - 1].end), names
 
 
+def _is_place(words: QuestionWords, token: Token) -> bool:
+    """Whether `token` is of a country or region, under any name of it: "French"."""
+    return any(place.start <= token.start < place.end for place in words.places)
+
+
+def _left_out(words: QuestionWords, names: Sequence[SectorName]) -> set[int]:
+    """The words from the first cue that leaves out one of `names` to the end of the question:
+    "excluding energy and tourism". A cue within a name is none: "sectors not specified"."""
+    spans = [(words.tokens[n.start].start, words.tokens[n.end - 1].end) for n in names]
+    cues = [cue.start() for start, _ in spans if (cue := words.left_out_by(start))]
+    first = min(
+        (cue for cue in cues if not any(start <= cue < end for start, end in spans)),
+        default=len(words.query),
+    )
+    return {at for at, token in enumerate(words.tokens) if token.start >= first}
+
+
 def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]]:
     """The lists of `words` with a sector's name in them, each as the runs of its items.
 
@@ -268,13 +327,15 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
     names = widest(words.names_outside(places), lambda name: True)
     starts = {name.start for name in names}
     inside = {at for name in names for at in range(name.start + 1, name.end)}
-    plain = PLAIN_WORDS | CONJUNCTIONS
+    plain = PLAIN_WORDS | CONJUNCTIONS | _LIST_WORDS
     flows = [run for flow in words.flows for run in words.runs(folded_words(flow))]
     out = words.as_well_as.union(at for run in (*places, *flows) for at in range(*run))
+    out |= {at for at, token in enumerate(words.tokens) if _is_place(words, token)}
+    out |= _left_out(words, names)
     items: list[Run] = []
     for at, word in enumerate(words.folded):
         end = items[-1][1] if items else -1
-        if end == at and at in inside:
+        if end == at and at in inside and at - 1 not in out:
             items[-1] = (items[-1][0], at + 1)
         elif at in out or word.isdigit() or (word in plain and at not in starts):
             continue
