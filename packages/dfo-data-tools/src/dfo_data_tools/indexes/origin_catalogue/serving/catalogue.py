@@ -195,9 +195,11 @@ class SourceDocumentation:
     `partial_periods` maps each child that states a `partialObservationDate`
     to it: the period (`2025`) for which the child's import has only part
     of the source's data, as the pipeline marks it. A child the pipeline does
-    not mark is left out. `documents` maps each of the four document
-    properties a sole child includes to its distinct stored values,
-    MCF-escaped Markdown. It is empty for an entry with several children."""
+    not mark is left out. `citations` maps each child that states one
+    `licenseAttribution` to it, for children that do not agree on `citation`.
+    `documents` maps each of the four document
+    properties that every child states alike to its distinct stored values,
+    MCF-escaped Markdown."""
 
     provenances: tuple[str, ...] = ()
     publisher: str | None = None
@@ -208,6 +210,7 @@ class SourceDocumentation:
     next_expected_update: str | None = None
     documents: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     partial_periods: Mapping[str, str] = field(default_factory=dict)
+    citations: Mapping[str, str] = field(default_factory=dict)
 
 
 class Undocumented(LookupError):

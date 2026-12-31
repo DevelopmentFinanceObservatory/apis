@@ -342,7 +342,7 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
 
 
 def test_a_candidate_named_by_another_row_s_words_is_pinned_apart_from_it():
-    """The destination posts the candidate label "Congo [Republic]" pinned to the Republic,
+    """The destination posts the candidate label "Republic of the Congo" pinned to the Republic,
     and the origin "Congo" is asked. Every option answers, and the Republic option pins
     both ends to the Republic without posting one entity under two texts."""
     client = _congo_flow_client()
@@ -353,7 +353,7 @@ def test_a_candidate_named_by_another_row_s_words_is_pinned_apart_from_it():
             "variable_text": "aid",
             "entities": [
                 {"text": "Congo", "role_text": "from"},
-                {"text": "Congo [Republic]", "role_text": "to", "dcid": COG},
+                {"text": "Republic of the Congo", "role_text": "to", "dcid": COG},
             ],
         },
     )
@@ -362,7 +362,7 @@ def test_a_candidate_named_by_another_row_s_words_is_pinned_apart_from_it():
     for option in no_data["options"]:
         response = client.post("/api/search/resolve", json={"input": option["data_query"]})
         assert response.status_code == 200, (option["label"], response.text)
-    (republic,) = [o for o in no_data["options"] if o["label"] == "Congo [Republic]"]
+    (republic,) = [o for o in no_data["options"] if o["label"] == "Republic of the Congo"]
     assert _pins(republic) == [("from", COG), ("to", COG)]
 
 

@@ -379,7 +379,9 @@ def run_probes(base: str, world: str) -> None:
         call("GET", "/v2/graph/node", params={"name": "Kenya"})
         call("GET", "/v2/graph/node", params={"kind": "place"})
         call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})
-        call("GET", "/v2/graph/node/members", params={"id": "dc/g/DAC", "relation": "includes"})
+        members = {"id": "dc/g/DAC", "relation": "includes"}
+        call("GET", "/v2/graph/node/members", params=members)
+        call("GET", "/v2/graph/node/members", params=members | {"projection": "places"})
         probe_saved_frame_reference(http, ids)
         assert call("POST", "/internal/search/restore", json={}).status_code == 401
         share = "/internal/presentation/shares/Saved001"

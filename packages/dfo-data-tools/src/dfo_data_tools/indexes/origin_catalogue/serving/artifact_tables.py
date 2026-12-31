@@ -496,6 +496,7 @@ def encode_source_documentation(documentation: Mapping[str, SourceDocumentation]
             "next_expected_update": entry.next_expected_update,
             "documents": {prop: list(values) for prop, values in entry.documents.items()},
             "partial_periods": dict(entry.partial_periods),
+            "citations": dict(entry.citations),
         }
         for ref, entry in sorted(documentation.items())
     ]

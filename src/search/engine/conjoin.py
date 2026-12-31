@@ -545,6 +545,39 @@ def _entity_options(
     return options
 
 
+def _suggested_place_options(region: RegionResult, _part: ParsedPart) -> list[NoDataOption | None]:
+    """The options of a refusal of names that offers places (`RegionResult.suggested_places`):
+    one per place where one name is refused, else one that asks for the first place of every
+    refused name. None where a refused name is left out of the question or asked for its
+    members."""
+    form = asked_form(region)
+    offered = region.suggested_places
+    rows = () if form is None else form.entities or ()
+    named = [row for row in rows if row.identity in offered]
+    if form is None or not named or any(row.excluded or row.members for row in named):
+        return []
+    if len(offered) == 1:
+        ((refused, places),) = offered.items()
+        choices = [{refused: place} for place in places]
+    else:
+        choices = [{refused: places[0] for refused, places in offered.items()}]
+
+    def asking(row: ParsedEntity, choice: Mapping[str, tuple[str, str]]) -> ParsedEntity:
+        if (place := choice.get(row.identity)) is None:
+            return row
+        dcid, name = place
+        return row.model_copy(update={"text": name, "name": None, "dcid": dcid})
+
+    return [
+        _option(
+            [region.words_of(refused) for refused in choice],
+            join_labels(list(dict.fromkeys(name for _dcid, name in choice.values()))),
+            form.model_copy(update={"entities": [asking(row, choice) for row in rows]}),
+        )
+        for choice in choices
+    ]
+
+
 def _source_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
     """One option per ambiguous source wording and candidate, setting the candidate's ref on
     every ref-less mention with that wording. A wording mentioned twice gives its options
@@ -876,6 +909,8 @@ _OPTION_BUILDERS: dict[
     "unit_not_resolved": _unit_options,
     "denominator_not_available": _held_instead_options,
     "qualifier_not_bound": _headline_options,
+    "entity_not_resolved": _suggested_place_options,
+    "entity_role_not_admitted": _suggested_place_options,
 }
 
 

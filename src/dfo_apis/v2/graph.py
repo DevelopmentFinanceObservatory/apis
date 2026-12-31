@@ -69,7 +69,6 @@ from dfo_apis.graph.operations.members import (
     code_roots,
     members_failure,
     membership_policy,
-    membership_roots,
     read_members_page,
 )
 from dfo_apis.graph.operations.node import (
@@ -462,8 +461,10 @@ def _typed_detail(node: NodeResponse) -> dict[str, Any]:
         relation = _LINK_RELATIONS.get(key)
         if relation is None:
             continue
-        query = urlencode({"id": node.ref, "relation": relation})
-        links[key] = f"{_PATH}/members?{query}"
+        params = {"id": node.ref, "relation": relation}
+        if key == "countries":
+            params["projection"] = DEFAULT_PROJECTION.value
+        links[key] = f"{_PATH}/members?{urlencode(params)}"
     detail["links"] = links
     if isinstance(node, SourceNode | DatasetNode | ProvenanceNode):
         query = urlencode({"id": node.ref})
@@ -632,7 +633,13 @@ async def _lookup(
             resolution = result.model_dump(mode="json", by_alias=True)
             resolution["status"] = _RESOLUTION_STATUS[result.status]
             if isinstance(result.members, str) and result.entity is not None:
-                query = urlencode({"id": result.entity.ref, "relation": "includes"})
+                query = urlencode(
+                    {
+                        "id": result.entity.ref,
+                        "relation": "includes",
+                        "projection": DEFAULT_PROJECTION.value,
+                    }
+                )
                 resolution["members"] = f"{_PATH}/members?{query}"
             items[-1]["resolution"] = resolution
     return {"mode": "lookup", "items": items}
@@ -681,12 +688,15 @@ async def _browse(
             ]
         case "code" | "group" | "place":
             if kind == "code":
-                roots = code_roots(get_index())
+                counts = [(root.ref, root.label, root.count) for root in code_roots(get_index())]
             else:
-                roots = membership_roots(
-                    membership_policy(runtime.membership), "group" if kind == "group" else "region"
-                )
-            items = [_summary(root.ref, kind, root.label) | {"count": root.count} for root in roots]
+                member_kind = "group" if kind == "group" else "region"
+                counts = [
+                    (held.ref, held.label, len(held.places()))
+                    for held in membership_policy(runtime.membership)
+                    if held.kind == member_kind
+                ]
+            items = [_summary(ref, kind, label) | {"count": count} for ref, label, count in counts]
         case "class" | "property":
             match_type = kind.capitalize()
             terms, cut, listing = await _model_terms(runtime)
@@ -1164,7 +1174,7 @@ def graph_router(
         id: str,
         relation: Relation,
         as_of: str | None = None,
-        projection: Projection | None = None,
+        projection: Projection | Literal["places"] | None = None,
         page_size: PageSize = 50,
         page_token: str | None = None,
     ) -> Response:
@@ -1180,9 +1190,11 @@ def graph_router(
                 v1_relation = _RELATIONS[relation]
                 if relation == "includes":
                     policy = membership_policy(runtime.membership)
+                    party = None if id in policy else get_index().parties.get(id)
+                    if party is not None and party.totals is not None and party.totals in policy:
+                        id = party.totals
                     if id in policy and policy.get(id).kind == "region":
                         v1_relation = "countries"
-                    projection = projection or DEFAULT_PROJECTION
                 if (
                     relation == "variable"
                     and id
@@ -1198,7 +1210,7 @@ def graph_router(
                     runtime,
                     id,
                     v1_relation,
-                    projection=projection,
+                    projection=None if projection == "places" else projection,
                     as_of=day,
                     page_token=page_token,
                     page_size=page_size,

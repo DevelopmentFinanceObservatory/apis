@@ -1889,7 +1889,7 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     if change == "revision":
         _two_card_share(presentation, old_id, mode=mode, owner="account", revision=2)
     elif change == "owner":
-        assert mapping.reconcile_owners(presentation, {old_id: "account"}) == 1
+        assert mapping.reconcile_owners(presentation, {old_id: "account"}) == {"named": 1}
 
     if gone == "withdrawn" and mode == "live" and change != "owner":
         # A stored page would show the card closed for good, so each run lists the share again.

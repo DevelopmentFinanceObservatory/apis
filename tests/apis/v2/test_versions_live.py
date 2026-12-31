@@ -2967,6 +2967,14 @@ def test_a_file_not_yet_written_is_pending_on_route_8_and_answers_file_pending(
         file_format,
         f"{cv}:{file_format}",
     )[0]
+    # A file queued for longer than a running worker takes waits for one to start.
+    _sql(
+        "UPDATE datasets.operation SET submitted_at = submitted_at - interval '20 seconds' "
+        "WHERE id = %s RETURNING id",
+        job_id,
+    )
+    starting = _data(rig, cv, file_format)
+    assert 20 <= int(starting.headers["retry-after"]) <= 30
     rig.runtime.job_store.claim(job_id, submission_count=0)
     claimed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
     assert claimed.headers["retry-after"] == "3"

@@ -2013,14 +2013,14 @@ def _run_file(
             if definition is None:
                 job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
                 return
-            if (data_built_at := v2_versions.stated_data_built_at(version)) is None:
-                with services.store.transaction() as tx:
-                    data_built_at = v2_versions.data_built_at(tx, version)
+            with services.store.transaction() as tx:
+                data_built_at = v2_versions.data_built_at(tx, version)
+                recorded_sources = v2_versions.recorded_sources(tx, version.version_id)
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
                 data_built_at=data_built_at,
-                emit_v2_paths=deps.settings.site.emit_v2_paths,
+                recorded_sources=recorded_sources,
             )
         try:
             with phase("write_files"):

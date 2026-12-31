@@ -193,7 +193,7 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
     page, total = page_table(io.BytesIO(stored["data"]), offset=0, page_size=10)
     header, *lines = csv.reader(io.StringIO(stored["csv"].decode()))
     workbook = io.BytesIO()
-    write_xlsx(stored["data"], sink=workbook)
+    write_xlsx(stored["data"], facts={}, sink=workbook)
     sheet = openpyxl.load_workbook(io.BytesIO(workbook.getvalue()))["data"]
     xlsx_header, *xlsx_rows = ([cell.value for cell in row] for row in sheet.iter_rows())
 

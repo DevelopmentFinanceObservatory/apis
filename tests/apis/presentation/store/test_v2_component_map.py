@@ -1394,12 +1394,21 @@ def test_owner_export_advances_the_current_mapping_without_replacing_its_revisio
     _share(presentation, "oldOneAb", owner=None)
     assert _map(presentation, store, copies).deferred == 0
     page = mapping.mapped_component_id(presentation, "oldOneAb")
-    assert mapping.reconcile_owners(presentation, {"oldOneAb": "account"}) == 1
+    assert mapping.reconcile_owners(presentation, {"oldOneAb": "account"}) == {"named": 1}
+    assert mapping.reconcile_owners(presentation, {"oldOneAb": "account"}) == {"page_waits": 1}
     assert _map(presentation, store, copies).deferred == 0
     with presentation.transaction() as tx:
         assert tx.fetch_one(
             "SELECT owner, current_revision FROM presentation.v2_component WHERE id = %s", (page,)
         ) == {"owner": "account", "current_revision": 1}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.component_subject (owner_kind, owner, state) "
+            "VALUES ('user', 'closed', 'deleted')"
+        )
+    exported = {"oldOneAb": "closed", "neverWas": "account"}
+    assert mapping.reconcile_owners(presentation, exported) == {"account_closed": 1, "absent": 1}
+    assert mapping.reconcile_owners(presentation, {"oldOneAb": "account"}) == {"kept": 1}
 
 
 @pytest.mark.live
@@ -2320,7 +2329,7 @@ def test_a_withdrawn_slot_is_replaced_only_until_its_page_is_stored(
     assert writer_fixtures._component(presentation, replacement)["drawn_on"] == _DERIVED
 
     # The page shows the replacement, so a later run on the same revision leaves it closed.
-    assert mapping.reconcile_owners(presentation, {"liveOneA": "account"}) == 1
+    assert mapping.reconcile_owners(presentation, {"liveOneA": "account"}) == {"named": 1}
     assert _map(presentation, store, copies, after="cmp_z").deferred == 0
     with presentation.transaction() as tx:
         assert tx.fetch_one(

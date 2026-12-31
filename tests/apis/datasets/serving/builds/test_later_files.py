@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.builds.files import (
 )
 from dfo_apis.datasets.serving.builds.later_files import (
     BundleInputs,
+    _sources,
     csv_table_schema,
     write_bundle,
     write_xlsx,
@@ -44,7 +45,7 @@ def test_an_xlsx_strips_a_header_and_a_cell_a_workbook_cannot_hold():
     )
     sink = io.BytesIO()
 
-    write_xlsx(named.getvalue(), sink=sink)
+    write_xlsx(named.getvalue(), facts={}, sink=sink)
 
     sheet = openpyxl.load_workbook(io.BytesIO(sink.getvalue()))["data"]
     assert [[cell.value for cell in row] for row in sheet.iter_rows()] == [
@@ -161,6 +162,23 @@ class _Files:
         return io.BytesIO(self._stored[file_format])
 
 
+def test_a_bundle_keeps_every_source_its_version_cites():
+    """Two sources share a name, and nothing is recorded of one, whose input's row is gone. The
+    other was renamed since."""
+    documented = {"attribution": "Cite A."}
+    recorded = [{"ref": "a", "label": "New name", "documentation": documented}]
+    cited = [{"source": "Aid", "ref": "a"}, {"source": "Aid", "ref": "b", "attribution": "Cite B."}]
+
+    for facts, texts in (
+        (cited, {"a": "Cite A.", "b": "Cite B."}),
+        ([{"source": "New name"}], {"a": "Cite A."}),
+        # The input was built again since with another text.
+        ([{"source": "Aid", "ref": "a", "attribution": "As cited."}], {"a": "As cited."}),
+    ):
+        sources = _sources({"citation": facts}, recorded)
+        assert {each.ref: each.documentation.attribution for each in sources} == texts
+
+
 def _row(stat_var: str, provider: str, **cells: object) -> dict[str, object]:
     return {
         "stat_var": stat_var,
@@ -246,6 +264,7 @@ def test_every_relation_a_bundle_declares_joins_the_csv_in_it(tmp_path, rows, co
             ),
             site_url="https://site.test",
             data_built_at=None,
+            recorded_sources=(),
         ),
         sink=sink,
     )

@@ -156,6 +156,7 @@ def graph_client(
     store = _Store()
     graph = _Graph(
         nodes={
+            "country/GLP": {"typeOf": ("Country",), "name": ("Guadeloupe",)},
             "country/KEN": {
                 "typeOf": ("Country",),
                 "name": ("Kenya",),
@@ -536,6 +537,39 @@ def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -
     assert invalid_date.json()["parameter"] == "as_of"
 
 
+@pytest.mark.parametrize(
+    ("node", "projection", "listed"),
+    [
+        pytest.param("asia", None, True, id="a-region"),
+        pytest.param("asia", "places", True, id="a-region-by-name"),
+        pytest.param("asia", "countries", False, id="un-members-alone"),
+        pytest.param("DACMiddleEast", None, True, id="a-regional-total"),
+    ],
+)
+def test_graph_includes_lists_every_place_a_figure_counts(
+    graph_client, node, projection, listed
+) -> None:
+    client, _, _ = graph_client
+    params = {"id": node, "relation": "includes", "page_size": 200}
+    page = client.get(
+        f"{_PATH}/members", params=params | ({"projection": projection} if projection else {})
+    )
+    assert page.status_code == 200, page.text
+    body = page.json()
+    assert ("country/PSE" in {item["id"] for item in body["items"]}) is listed
+    assert body["count"] == len(body["items"])
+    if node == "asia" and listed:
+        regions = client.get(_PATH, params={"kind": "place", "page_size": 200}).json()["items"]
+        assert body["count"] == next(item["count"] for item in regions if item["id"] == node)
+
+
+def test_a_member_the_membership_has_no_name_for_takes_the_graphs(graph_client) -> None:
+    client, _, _ = graph_client
+    params = {"id": "Caribbean", "relation": "includes", "projection": "territories"}
+    items = client.get(f"{_PATH}/members", params=params).json()["items"]
+    assert {"id": "country/GLP", "label": "Guadeloupe"} in items
+
+
 def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client) -> None:
     client, _, _ = graph_client
     assert client.get(f"{_PATH}/detail", params={"id": "country/KEN"}).json() == _KENYA
@@ -877,3 +911,16 @@ def test_runtime_failures_have_transport_independent_kinds():
     assert runtime_failure(DcpExecutorSaturated()) is RuntimeFailure.BUSY
     assert runtime_failure(DcpExecutorShutDown()) is RuntimeFailure.SHUTTING_DOWN
     assert runtime_failure(ValueError("unrelated")) is None
+
+
+def test_a_regions_countries_link_lists_the_countries_its_block_counts(graph_client) -> None:
+    client, _, _ = graph_client
+
+    (region,) = client.get(NODES_PATH, params={"id": "oceania"}, headers=_FIRST_PARTY).json()[
+        "items"
+    ]
+
+    links = region["detail"]["links"]
+    listed = client.get(links["countries"])
+    everywhere = client.get(f"{_PATH}/members", params={"id": "oceania", "relation": "includes"})
+    assert 0 < listed.json()["count"] < everywhere.json()["count"]

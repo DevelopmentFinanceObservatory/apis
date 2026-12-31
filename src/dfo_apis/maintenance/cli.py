@@ -1560,7 +1560,9 @@ def build_parser() -> argparse.ArgumentParser:
     mapper.add_argument("--after", default="", help="resume after this old id")
     mapper.add_argument("--limit", type=int, default=500, help="maximum old ids per batch")
     mapper.add_argument(
-        "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
+        "--owner-export",
+        metavar="PATH_OR_GS_URI",
+        help="a JSON object mapping share ids to their website owners, in a file or a gs:// object",
     )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
     mapper.add_argument(
