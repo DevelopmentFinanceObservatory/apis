@@ -1,7 +1,6 @@
-"""Assembler operations for writes, frame descriptions, and component readback.
+"""Assembler operations for revises, frame descriptions, and component readback.
 
-`write_revision` validates intent before resolving and minting a candidate. A
-create allocates an id before the write transaction. A revise reads the current
+`write_revision` validates intent before resolving and minting a candidate. It reads the current
 component first, since tolerant validation needs its `type`. The transaction
 rechecks current state and rebuilds the candidate if it changed. Revises keep the
 frame and its stored rendering because `frame_ref` is create-only. No write pins

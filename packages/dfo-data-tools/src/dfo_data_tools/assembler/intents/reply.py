@@ -90,13 +90,10 @@ class WriteReply:
 
 
 def build_changed_fields(
-    *, current_intent: Mapping[str, object] | None, patch: Mapping[str, object]
+    *, current_intent: Mapping[str, object], patch: Mapping[str, object]
 ) -> tuple[ChangedField, ...]:
     """Returns patch fields with prior and new scalar values. Composite values are withheld
-    with `disclosed=False`. The merger rejects create-only keys. Creates return
-    an empty tuple."""
-    if current_intent is None:
-        return ()
+    with `disclosed=False`. The merger rejects create-only keys."""
     fields = []
     for field, new_value in patch.items():
         prior_value = current_intent.get(field)

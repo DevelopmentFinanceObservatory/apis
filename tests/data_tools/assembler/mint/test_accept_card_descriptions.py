@@ -98,6 +98,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.data_tools.assembler._pipeline_support import computed_record, malaria_intent
+from tests.stored_components import create_component, mint_component_id, store_component
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_NAME = "OECD Creditor Reporting System (CRS)"
@@ -301,15 +302,17 @@ def write(
     release_registry,
     component_id: str | None = None,
 ) -> WriteReply:
-    return write_revision(
-        intent=intent,
-        component_id=component_id,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-        vocabulary_source=vocabulary_source(vocabulary),
-        clock=_clock,
-    )
+    shared = {
+        "intent": intent,
+        "frame_store": frame_store,
+        "revision_store": revision_store,
+        "release_registry": release_registry,
+        "vocabulary_source": vocabulary_source(vocabulary),
+        "clock": _clock,
+    }
+    if component_id is None:
+        return create_component(**shared)
+    return write_revision(component_id=component_id, **shared)
 
 
 def _bytes(payload: Mapping[str, object]) -> bytes:
@@ -433,7 +436,7 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
     source = vocabulary_source(todays_vocabulary())
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
-    created = write_revision(
+    created = create_component(
         intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
@@ -483,7 +486,7 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
     source = vocabulary_source(vocabulary)
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
-    created = write_revision(
+    created = create_component(
         intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
@@ -610,30 +613,25 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         if recorded
         else frame
     )
-    component_id = revision_store.allocate_component_id()
+    component_id = mint_component_id()
     payload = legacy["resolved_payload"] | {
         "component_id": component_id,
         "catalog_version": release.catalog_version,
         "schema_version": release.schema_version,
     }
-    with revision_store.begin_write(
-        component_id=component_id,
-        is_create=True,
-        composition_id=None,
-    ) as ctx:
-        ctx.append(
-            record=RevisionRecord(
-                component_id=component_id,
-                revision=1,
-                stored_intent=legacy["stored_intent"],
-                resolved_payload=payload,
-                catalog_version=release.catalog_version,
-                schema_version=release.schema_version,
-                formatter_profile=release.formatter_profile,
-                series_coordinates=legacy["series_coordinates"],
-            ),
-            composition_entry=None,
-        )
+    store_component(
+        revision_store,
+        record=RevisionRecord(
+            component_id=component_id,
+            revision=1,
+            stored_intent=legacy["stored_intent"],
+            resolved_payload=payload,
+            catalog_version=release.catalog_version,
+            schema_version=release.schema_version,
+            formatter_profile=release.formatter_profile,
+            series_coordinates=legacy["series_coordinates"],
+        ),
+    )
 
     revised = write(
         {"title": legacy["stored_intent"]["title"]},
@@ -2125,9 +2123,8 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
         description_reader=_RecordReader(record),
     )
 
-    created = write_revision(
+    created = create_component(
         intent=member_intent(malaria_frame(frame_ref=frame_ref), "source_card"),
-        component_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3438,11 +3435,10 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
         snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
     )
 
-    created = write_revision(
+    created = create_component(
         intent=member_intent(
             malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
         ),
-        component_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3485,11 +3481,10 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
         ),
     )
 
-    created = write_revision(
+    created = create_component(
         intent=member_intent(
             malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
         ),
-        component_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -3530,11 +3525,10 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
         caplog.at_level("WARNING", logger="dfo_data_tools.description.text.compose"),
         pytest.raises(SchemaInvalid) as refused,
     ):
-        write_revision(
+        create_component(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
             ),
-            component_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -3584,11 +3578,10 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     )
 
     with caplog.at_level("INFO", logger="dfo_apis.presentation.frames"):
-        created = write_revision(
+        created = create_component(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
             ),
-            component_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,

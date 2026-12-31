@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import secrets
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import UTC, datetime, timedelta
@@ -35,21 +33,19 @@ from dfo_apis.presentation.store.shares import (
     live_share_frames,
     payload_refusal,
 )
-from dfo_apis.presentation.store.store_errors import GeneratedIdCollision
 from dfo_apis.stores.database.connection import connect
 from dfo_apis.stores.database.migrate import apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.assembler.core.ports import (
-    DraftNotFound,
     EditConflict,
     FrameRef,
-    PriorCreate,
     RevisionRecord,
-    WriteTokenInUse,
 )
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.presentation.store.conftest import none_withdrawn
+from tests.stored_components import mint_component_id, store_component
+from tests.stored_shares import store_next_revision
 
 _DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
 _BOOKKEEPING_SCHEMA = "presentation"
@@ -386,9 +382,8 @@ def _connect_as_runtime():
 
 
 def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_canvas(live_store):
-    """Under the runtime role, a create, a replace and an import that write a card share with
-    several cards make it a canvas: 0020's trigger converts the create and the import, and the
-    replace sets the kind itself. A card share of one card per revision stays a card, and a
+    """Under the runtime role, a create and a later revision that write a card share with several
+    cards make it a canvas by 0020's trigger. A card share of one card per revision stays a card, and a
     canvas or conversation keeps its kind."""
     _apply()
     pool = ConnectionPool(connect=_connect_as_runtime, size=2)
@@ -411,15 +406,15 @@ def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_can
         created = create("card", ["cmp_a", "cmp_b"])
         one = create("card", ["cmp_a"])
         grown = create("card", ["cmp_a"])
-        shares.replace_share(
+        store_next_revision(
+            shares,
             share_id=grown,
-            revision=1,
             cards=[_share_card("cmp_b"), _share_card("cmp_c")],
             renderings={},
         )
         replaced_with_one = create("card", ["cmp_a"])
-        shares.replace_share(
-            share_id=replaced_with_one, revision=1, cards=[_share_card("cmp_b")], renderings={}
+        store_next_revision(
+            shares, share_id=replaced_with_one, cards=[_share_card("cmp_b")], renderings={}
         )
         canvas = create("canvas", ["cmp_a", "cmp_b"])
         conversation = create("conversation", ["cmp_a", "cmp_b"], mode="snapshot")
@@ -439,7 +434,7 @@ def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_can
     }
 
 
-# -- idempotent create against Postgres: the write-token index and the race it settles
+# -- stored components against Postgres
 
 
 @pytest.fixture
@@ -464,39 +459,9 @@ def _record(component_id: str) -> RevisionRecord:
     )
 
 
-def _create(
-    store: LivePresentationStore, *, write_token_sha256: bytes, create_request_sha256: bytes
-) -> str:
-    with store.begin_write(
-        component_id=store.allocate_component_id(),
-        is_create=True,
-        composition_id=None,
-        write_token_sha256=write_token_sha256,
-        create_request_sha256=create_request_sha256,
-    ) as ctx:
-        ctx.append(record=_record(ctx.component_id), composition_entry=None)
-    return ctx.component_id
-
-
-def test_prior_create_reads_back_the_component_its_digest_names(presentation_store):
-    digest = secrets.token_bytes(32)
-    request_digest = secrets.token_bytes(32)
-    component_id = _create(
-        presentation_store, write_token_sha256=digest, create_request_sha256=request_digest
-    )
-
-    assert presentation_store.prior_create(write_token_sha256=digest) == PriorCreate(
-        component_id=component_id, composition_id=None, create_request_sha256=request_digest
-    )
-    assert presentation_store.prior_create(write_token_sha256=secrets.token_bytes(32)) is None
-
-
 def test_a_read_revision_carries_the_column_default_s_creation_instant(presentation_store):
-    component_id = _create(
-        presentation_store,
-        write_token_sha256=secrets.token_bytes(32),
-        create_request_sha256=secrets.token_bytes(32),
-    )
+    component_id = mint_component_id()
+    store_component(presentation_store, record=_record(component_id))
 
     current = presentation_store.read_current(component_id=component_id)
     revision = presentation_store.read_revision(component_id=component_id, revision=1)
@@ -504,130 +469,6 @@ def test_a_read_revision_carries_the_column_default_s_creation_instant(presentat
     assert current is not None and revision is not None
     assert current.created_at is not None and current.created_at.utcoffset() is not None
     assert revision.created_at == current.created_at
-
-
-def test_a_committed_digest_refuses_a_second_create_as_write_token_in_use(presentation_store):
-    digest = secrets.token_bytes(32)
-    _create(presentation_store, write_token_sha256=digest, create_request_sha256=b"\x01" * 32)
-    loser_id = presentation_store.allocate_component_id()
-
-    with (
-        pytest.raises(WriteTokenInUse),
-        presentation_store.begin_write(
-            component_id=loser_id,
-            is_create=True,
-            composition_id=None,
-            write_token_sha256=digest,
-        ),
-    ):
-        pass
-
-    with pytest.raises(DraftNotFound):
-        presentation_store.read_current(component_id=loser_id)
-
-
-def test_a_component_id_collision_stays_a_generated_id_collision(presentation_store):
-    component_id = _create(
-        presentation_store,
-        write_token_sha256=secrets.token_bytes(32),
-        create_request_sha256=b"\x01" * 32,
-    )
-
-    with (
-        pytest.raises(GeneratedIdCollision),
-        presentation_store.begin_write(
-            component_id=component_id,
-            is_create=True,
-            composition_id=None,
-            write_token_sha256=secrets.token_bytes(32),
-        ),
-    ):
-        pass
-
-
-def _race(presentation_store, *, digest: bytes, winner_commits: bool):
-    """Hold the winner's create open on one connection while the loser inserts the same digest
-    on another, check the loser is still waiting, then let the winner commit or roll back.
-    Return the winner's component id, the loser's exception, and the loser's component id."""
-    winner_inserted = threading.Event()
-    release_winner = threading.Event()
-
-    class _Abort(Exception):
-        pass
-
-    def winner() -> str:
-        with (
-            contextlib.suppress(_Abort),
-            presentation_store.begin_write(
-                component_id=presentation_store.allocate_component_id(),
-                is_create=True,
-                composition_id=None,
-                write_token_sha256=digest,
-                create_request_sha256=b"\x01" * 32,
-            ) as ctx,
-        ):
-            ctx.append(record=_record(ctx.component_id), composition_entry=None)
-            winner_inserted.set()
-            assert release_winner.wait(timeout=30)
-            if not winner_commits:
-                raise _Abort
-        return ctx.component_id
-
-    def loser() -> str:
-        with presentation_store.begin_write(
-            component_id=presentation_store.allocate_component_id(),
-            is_create=True,
-            composition_id=None,
-            write_token_sha256=digest,
-            create_request_sha256=b"\x02" * 32,
-        ) as ctx:
-            ctx.append(record=_record(ctx.component_id), composition_entry=None)
-        return ctx.component_id
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        winner_future = pool.submit(winner)
-        assert winner_inserted.wait(timeout=30)
-        loser_future = pool.submit(loser)
-        try:
-            # The loser's insert waits on the winner's uncommitted index entry.
-            with pytest.raises(FuturesTimeout):
-                loser_future.result(timeout=1.0)
-        finally:
-            release_winner.set()
-        winner_id = winner_future.result(timeout=30)
-        loser_error = loser_future.exception(timeout=30)
-    loser_id = loser_future.result() if loser_error is None else None
-    return winner_id, loser_error, loser_id
-
-
-def test_the_loser_of_a_create_race_raises_write_token_in_use_after_the_winner_commits(
-    presentation_store,
-):
-    digest = secrets.token_bytes(32)
-
-    winner_id, loser_error, _loser_id = _race(
-        presentation_store, digest=digest, winner_commits=True
-    )
-
-    assert isinstance(loser_error, WriteTokenInUse)
-    prior = presentation_store.prior_create(write_token_sha256=digest)
-    assert prior is not None
-    assert prior.component_id == winner_id
-    assert prior.create_request_sha256 == b"\x01" * 32
-
-
-def test_the_loser_of_a_create_race_proceeds_when_the_winner_rolls_back(presentation_store):
-    digest = secrets.token_bytes(32)
-
-    _winner_id, loser_error, loser_id = _race(
-        presentation_store, digest=digest, winner_commits=False
-    )
-
-    assert loser_error is None
-    prior = presentation_store.prior_create(write_token_sha256=digest)
-    assert prior is not None
-    assert prior.component_id == loser_id
-    assert prior.create_request_sha256 == b"\x02" * 32
 
 
 def _share_card(component_id: str) -> ShareCard:
@@ -638,7 +479,7 @@ def _share_card(component_id: str) -> ShareCard:
     )
 
 
-def test_a_share_keeps_its_slots_across_replacements_and_reads_absent_once_deleted(live_store):
+def test_a_share_reads_its_latest_revision_and_is_absent_once_deleted(live_store):
     _apply()
     shares = LiveShareStore(store=live_store)
     digest = secrets.token_bytes(32)
@@ -651,8 +492,8 @@ def test_a_share_keeps_its_slots_across_replacements_and_reads_absent_once_delet
         cards=[_share_card("cmp_a"), ShareCard(component_id="cmp_n", revision=2, frame=None)],
         renderings={},
     )
-    replaced = shares.replace_share(
-        share_id=created.id, revision=1, cards=[_share_card("cmp_c")], renderings={}
+    replaced = store_next_revision(
+        shares, share_id=created.id, cards=[_share_card("cmp_c")], renderings={}
     )
 
     assert shares.read_share(share_id=created.id) == replaced
@@ -729,58 +570,8 @@ def test_a_live_share_converts_to_a_snapshot_keeping_the_frames_its_slots_serve(
         other = shares.create_share(
             kind="card", mode="live", title=None, write_token_sha256=None, cards=[], renderings={}
         )
-        shares.replace_share(
-            share_id=other.id, revision=1, cards=[_share_card("cmp_c")], renderings={}
-        )
+        store_next_revision(shares, share_id=other.id, cards=[_share_card("cmp_c")], renderings={})
         shares.snapshot_share(share_id=other.id, revision=1, frames={}, renderings={})
-
-
-def test_a_share_sample_draws_live_shares_within_its_window_with_their_shown_slots(live_store):
-    _apply()
-    shares = LiveShareStore(store=live_store)
-    # A window of its own, since the live database keeps every test's shares.
-    start = datetime(2001, 1, 1, tzinfo=UTC) + timedelta(days=secrets.randbelow(3000))
-
-    def created(offset: int, cards: int) -> tuple[str, datetime]:
-        share = shares.create_share(
-            kind="canvas",
-            mode="snapshot",
-            title="Sampled",
-            write_token_sha256=None,
-            cards=[_share_card(f"cmp_{n}") for n in range(cards)],
-            renderings={},
-        )
-        at = start + timedelta(hours=offset)
-        with live_store.transaction() as tx:
-            tx.execute(
-                "UPDATE presentation.share SET created_at = %s WHERE id = %s", (at, share.id)
-            )
-        return share.id, at
-
-    (first, first_at), (second, second_at) = created(0, 2), created(1, 0)
-    gone, _ = created(2, 1)
-    shares.delete_share(share_id=gone)
-
-    window = shares.sample_shares(
-        limit=10, created_after=start, created_before=start + timedelta(days=1)
-    )
-    capped = shares.sample_shares(
-        limit=1, created_after=start, created_before=start + timedelta(days=1)
-    )
-    after = shares.sample_shares(
-        limit=10, created_after=start + timedelta(hours=1), created_before=start + timedelta(days=1)
-    )
-
-    assert sorted((share.id, share.mode, share.created_at, share.slots) for share in window) == (
-        sorted(
-            [
-                (first, "snapshot", first_at, 2),
-                (second, "snapshot", second_at, 0),
-            ]
-        )
-    )
-    assert len(capped) == 1
-    assert [share.id for share in after] == [second]
 
 
 def test_a_slot_check_and_served_frames_round_trip(live_store):
@@ -831,8 +622,8 @@ def test_a_slot_check_and_served_frames_round_trip(live_store):
             frame=frame,
             rendering={"columns": ["a"]},
         )
-    shares.replace_share(share_id=share.id, revision=1, cards=[], renderings={})
-    # A read that loaded revision 1 before the replace records nothing after it.
+    store_next_revision(shares, share_id=share.id, cards=[], renderings={})
+    # A read that loaded revision 1 before a later one was stored records nothing after it.
     shares.record_served(
         share_id=share.id, revision=1, slot=1, card=card, frame=newer, rendering=None
     )
@@ -858,7 +649,7 @@ def test_a_timeline_pages_by_keyset_once_each_in_order_through_one_instant(live_
     share = shares.create_share(
         kind="card", mode="live", title=None, write_token_sha256=None, cards=cards, renderings={}
     )
-    shares.replace_share(share_id=share.id, revision=1, cards=[], renderings={})
+    store_next_revision(shares, share_id=share.id, cards=[], renderings={})
 
     whole = shares.served_frames(share_id=share.id, limit=10)
     pages = [shares.served_frames(share_id=share.id, limit=2)]
@@ -878,12 +669,12 @@ def test_a_timeline_pages_by_keyset_once_each_in_order_through_one_instant(live_
     assert [entry for page in pages for entry in page.entries] == list(whole.entries)
 
 
-def test_a_replace_waiting_on_the_share_lock_dates_its_revision_and_history_after_the_wait(
+def test_a_conversion_waiting_on_the_share_lock_dates_its_revision_and_history_after_the_wait(
     live_store,
 ):
-    """A replace that began while another transaction held the share row commits after it, so
-    its revision and history entries are dated after that transaction's last instant, and two
-    replaces list in the order they committed."""
+    """A snapshot conversion that began while another transaction held the share row commits
+    after it, so its revision and history entries are dated after that transaction's last
+    instant."""
     _apply()
     shares = LiveShareStore(store=live_store)
     share = shares.create_share(
@@ -894,34 +685,29 @@ def test_a_replace_waiting_on_the_share_lock_dates_its_revision_and_history_afte
         cards=[_share_card("cmp_a")],
         renderings={},
     )
+    newer = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with live_store.transaction() as tx:
             tx.execute("SELECT 1 FROM presentation.share WHERE id = %s FOR UPDATE", (share.id,))
             waiting = pool.submit(
-                shares.replace_share,
+                shares.snapshot_share,
                 share_id=share.id,
                 revision=1,
-                cards=[_share_card("cmp_b")],
+                frames={1: newer},
                 renderings={},
             )
             with pytest.raises(FuturesTimeout):
                 waiting.result(timeout=0.5)
             released = tx.fetch_one("SELECT clock_timestamp() AS at")["at"]
-        first = waiting.result(timeout=10)
-    second = shares.replace_share(
-        share_id=share.id, revision=2, cards=[_share_card("cmp_c")], renderings={}
-    )
+        snapshot = waiting.result(timeout=10)
 
     entries = shares.served_frames(share_id=share.id, limit=10).entries
-    assert [(entry.component_id, entry.first_served_at) for entry in entries] == [
-        ("cmp_c", second.revised_at),
-        ("cmp_b", first.revised_at),
-        ("cmp_a", share.revised_at),
+    assert [(entry.frame, entry.first_served_at) for entry in entries] == [
+        (newer, snapshot.revised_at),
+        (_share_card("cmp_a").frame, share.revised_at),
     ]
-    assert released < first.revised_at < second.revised_at
-    between = second.revised_at - timedelta(microseconds=1)
-    assert next(e.component_id for e in entries if e.first_served_at <= between) == "cmp_b"
+    assert released < snapshot.revised_at
 
 
 def test_count_drawing_cards_counts_a_frames_heads_and_revisions_by_its_pair(live_store):

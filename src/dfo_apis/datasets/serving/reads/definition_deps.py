@@ -113,7 +113,6 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
     return ServeDeps(
         sdmx=deps.sdmx,
         graph=deps.graph,
-        artifact_store=deps.artifact_store,
         materialiser_build=deps.materialiser_build,
         capability_version=deps.capability_version,
         ceiling=deps.ceiling,
@@ -121,9 +120,6 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
         enrichment=deps.enrichment,
         code_index=deps.code_index,
         rate_cache=deps.rate_cache,
-        version_writer=deps.version_writer,
-        snapshot_reader=deps.snapshot_reader,
-        materialise_ledger=deps.materialise_ledger,
         deadline=deps.deadline,
         settings=deps.settings,
     )

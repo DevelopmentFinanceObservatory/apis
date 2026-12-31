@@ -36,6 +36,7 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_resolved_frame,
 )
 from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
+from tests.stored_components import create_component
 
 _SPEC_ID = "spec_" + "a" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
@@ -93,7 +94,8 @@ def _intent(frame, *, member: str, recipients, **fields):
 def write(frame_store, revision_store, release_registry):
     def _write(frame, intent, **kwargs):
         frame_store.put(resolved_frame=frame)
-        return write_revision(
+        written = write_revision if "component_id" in kwargs else create_component
+        return written(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,

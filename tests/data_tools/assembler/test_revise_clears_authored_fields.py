@@ -16,17 +16,18 @@ from tests.data_tools.assembler._pipeline_support import (
     malaria_intent,
     stat_card_intent,
 )
+from tests.stored_components import create_component
 
 
 def _write(intent, *, frame_store, revision_store, release_registry, component_id=None):
-    return write_revision(
-        intent=intent,
-        component_id=component_id,
-        composition_id=None,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
+    stores = {
+        "frame_store": frame_store,
+        "revision_store": revision_store,
+        "release_registry": release_registry,
+    }
+    if component_id is None:
+        return create_component(intent=intent, **stores)
+    return write_revision(intent=intent, component_id=component_id, **stores)
 
 
 def _changed_field(reply, name):

@@ -11,8 +11,9 @@ WHERE timestamp >= @window_start AND timestamp < @window_end
   AND JSON_VALUE(resource.labels.revision_name) = @revision;
 
 -- A stream can fail after sending HTTP 200. Keep both latency populations.
--- `route` is null on the lines of `/v2` requests. Only a question that reached Search has
--- `search.answered`, so a request refused before it is not in the sample.
+-- `route` is null on the lines of `/v2` requests, so the sample is the lines that carry
+-- `search.answered`. A question carries none, and is not counted, when its caller left before
+-- the result, or when it was refused before Search or for capacity.
 CREATE TEMP TABLE requests AS
 SELECT DATE(timestamp) AS day,
   JSON_VALUE(json_payload.instance_id) AS instance,

@@ -1495,7 +1495,6 @@ def test_native_context_uses_public_schema_and_records_principal():
         "components": {"schemas": {"Answer": {"properties": {"status": {"type": "string"}}}}}
     }
     ctx = reads.context(document, "head", url="https://app.test")
-    assert ctx.api_version == 2
     assert ctx.schema.has("status")
     assert not ctx.schema.has("kind")
     assert ctx.for_case().datasets is not None

@@ -38,7 +38,6 @@ from dfo_apis.datasets.analysis.runner import answers, computing
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
     request_key,
-    run_analysis,
     stored_answered,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -60,6 +59,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index

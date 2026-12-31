@@ -9,6 +9,7 @@ import pytest
 
 from dfo_data_tools.assembler.pipeline.write import write_revision
 from tests.data_tools.assembler._pipeline_support import malaria_intent
+from tests.stored_components import create_component
 
 _PLAIN = {"base_content_version": "cv_plain", "minting": None}
 _CUT = {"base_content_version": "cv_plain", "minting": {"without_party_totals": True}}
@@ -27,21 +28,13 @@ class _FailingRevisionStore:
     def read_revision(self, **kwargs):
         return self._inner.read_revision(**kwargs)
 
-    def prior_create(self, **kwargs):
-        return self._inner.prior_create(**kwargs)
-
-    def allocate_component_id(self):
-        return self._inner.allocate_component_id()
-
     def begin_write(self, **kwargs):
         raise self._exc
 
 
 def _create(frame_store, revision_store, release_registry, intent):
-    return write_revision(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -59,7 +52,6 @@ def test_create_and_revise_pin_nothing(frame_store, revision_store, release_regi
     write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -68,15 +60,22 @@ def test_create_and_revise_pin_nothing(frame_store, revision_store, release_regi
     assert frame_store.pins == ()
 
 
-def test_a_failed_create_pins_nothing(frame_store, revision_store, release_registry):
+def test_a_failed_revise_pins_nothing(frame_store, revision_store, release_registry):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
+    created = _create(frame_store, revision_store, release_registry, intent)
     failing_store = _FailingRevisionStore(
         inner=revision_store, exc=RuntimeError("write transaction failed")
     )
 
     with pytest.raises(RuntimeError, match="write transaction failed"):
-        _create(frame_store, failing_store, release_registry, intent)
+        write_revision(
+            intent={"title": "New title"},
+            component_id=created.component_id,
+            frame_store=frame_store,
+            revision_store=failing_store,
+            release_registry=release_registry,
+        )
 
     assert frame_store.pins == ()
 
@@ -109,7 +108,6 @@ def test_a_revise_keeps_the_rendering_the_create_recorded(
     write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -129,10 +127,8 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -142,7 +138,6 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
     concurrent = write_revision(
         intent={"title": "Concurrent title"},
         component_id=created.component_id,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -155,7 +150,6 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
     result = write_revision(
         intent={"window": {"start": "2016", "end": "2024"}},
         component_id=created.component_id,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,

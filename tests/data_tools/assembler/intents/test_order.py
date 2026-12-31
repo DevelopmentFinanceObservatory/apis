@@ -13,6 +13,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
+from tests.stored_components import create_component
 
 _SPEC_ID = "spec_" + "b" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
@@ -74,7 +75,8 @@ def _intent(frame, *, member, recipients, **fields):
 def write(frame_store, revision_store, release_registry):
     def _write(frame, intent, **kwargs):
         frame_store.put(resolved_frame=frame)
-        return write_revision(
+        written = write_revision if "component_id" in kwargs else create_component
+        return written(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,

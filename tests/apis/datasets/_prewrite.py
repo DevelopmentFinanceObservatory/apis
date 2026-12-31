@@ -5,14 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.reads.persisted_responses import (
-    ServeDeps,
-)
-from dfo_apis.datasets.serving.reads.serve import (
-    DescribedVersion,
-    build_version,
-    describe_version,
-)
 from dfo_apis.datasets.wire.records.versions import BuildStart
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -25,6 +17,12 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._v1_serve import (
+    DescribedVersion,
+    RecordingServeDeps,
+    build_version,
+    describe_version,
+)
 
 
 def prewrite(
@@ -44,7 +42,7 @@ def prewrite(
         identity_bytes=b"{}",
         identity_digest="sha256:fixture",
     )
-    deps = ServeDeps(
+    deps = RecordingServeDeps(
         sdmx=sdmx,
         graph=graph,
         artifact_store=FakeArtifactStore(),

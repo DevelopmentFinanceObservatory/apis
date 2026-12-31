@@ -328,7 +328,6 @@ class NightlyCase:
                 known_task_failure="task_outcome" in known,
                 new_case=True,
                 has_base=False,
-                api_version=_API_VERSION,
             )
         return judgements
 
@@ -766,7 +765,6 @@ def _run_nightly(
             sdmx=clients.sdmx,
             coverage=clients.coverage,
             catalogue=catalogue,
-            api_version=_API_VERSION,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url,
             records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),

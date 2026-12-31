@@ -32,6 +32,7 @@ from tests.data_tools.assembler._pipeline_support import (
     multi_recipient_frame,
     stored_resolved_frame,
 )
+from tests.stored_components import create_component
 
 _TARGET = FrameRef(
     spec_id=malaria_ethiopia_frame_ref().spec_id,
@@ -65,9 +66,6 @@ class _AppendRefusingStore:
     def begin_write(self, **kwargs):
         raise AssertionError("a render opened a write")
 
-    def allocate_component_id(self):
-        raise AssertionError("a render allocated a component id")
-
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
@@ -75,7 +73,7 @@ class _AppendRefusingStore:
 def _create(*, frame_store, revision_store, release_registry, **overrides):
     frame, intent = malaria_intent(**overrides)
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -192,7 +190,7 @@ def test_a_target_frame_lacking_the_selected_series_refuses_as_a_write_does_and_
     stored_intent = revision_store.read_current(component_id=created.component_id).stored_intent
 
     with pytest.raises(BindingInvalid) as from_write:
-        write_revision(
+        create_component(
             intent={**stored_intent, "frame_ref": _TARGET_BODY},
             frame_store=frame_store,
             revision_store=revision_store,
@@ -261,7 +259,7 @@ def test_an_intent_stored_under_the_first_release_renders_under_the_current_one(
     )
     frame = multi_recipient_frame()
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -321,7 +319,7 @@ def test_a_line_chart_stored_over_the_series_cap_renders(
         _moved_frame(recipients=recipients), frame_ref=malaria_ethiopia_frame_ref()
     )
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -376,7 +374,7 @@ def test_a_revision_minted_under_a_newer_release_refuses(frame_store, revision_s
 
 
 def test_a_note_has_no_rendering_on_a_frame(frame_store, revision_store, release_registry):
-    created = write_revision(
+    created = create_component(
         intent={"type": "note_narration", "text": "A note."},
         frame_store=frame_store,
         revision_store=revision_store,
@@ -451,7 +449,7 @@ def test_a_write_binding_a_key_without_a_basis_draws_the_frame_s_one_cell(
     that currency, prices and base year, `USD/constant/2024/donor`."""
     frame = _converted_frame(malaria_ethiopia_frame_ref(), bases=("donor",))
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -490,7 +488,7 @@ def test_a_card_bound_to_a_key_without_a_basis_renders_on_a_rebuilt_frame_of_one
     stored = _converted_frame(malaria_ethiopia_frame_ref(), bases=(None,))
     frame_store.put(resolved_frame=stored)
     frame_store.put(resolved_frame=_converted_frame(_TARGET, bases=bases))
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -580,7 +578,7 @@ def test_a_card_selecting_a_sector_label_renders_on_a_frame_of_sector_dcids(
             codes_by_label=codes_by_label,
         )
     )
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {

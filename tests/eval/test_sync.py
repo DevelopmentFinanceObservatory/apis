@@ -232,7 +232,6 @@ def score_context(graph) -> ScoreContext:
     return ScoreContext(
         schema=WireSchema.from_openapi(OPENAPI),
         graph=graph,
-        api_version=2,
         datasets=read_dataset,
         members=read_members,
     )

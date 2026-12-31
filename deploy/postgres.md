@@ -97,9 +97,10 @@ Caller allowances live in `datasets.caller_allowance`, which migration
 `0039_caller_allowance.sql` creates. The pin door writes it as the datasets
 runtime role whenever a caller without the pin grant pins, so the migration
 must be applied before the image that opens the pin door takes traffic.
-Migration `0042_caller_allowance_card.sql` admits the `card` kind, which the
-Presentation components door spends, so it must be applied before the image
-that spends it takes traffic.
+Migration `0042_caller_allowance_card.sql` admits the `card` kind. No route
+spends it: the kinds in use are `share`, `pin`, `pin_budget` and
+`open_pin_budget` (`AllowanceKind` in
+`src/dfo_apis/datasets/admission/allowance.py`).
 
 Derived-frame recipes live in `datasets.frame_recipe`, which migration
 `0023_frame_recipe.sql` creates. The analysis runner writes to it when it

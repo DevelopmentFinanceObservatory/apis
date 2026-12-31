@@ -25,7 +25,6 @@ from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.intents.reply import WriteReply
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
@@ -34,6 +33,7 @@ from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.stored_components import create_component
 
 _FRAME_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 _FRAME_UNIT = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
@@ -68,7 +68,7 @@ class _Deployment:
     release_registry: FakeReleaseRegistry
 
     def create(self, member: str, *, select: dict[str, object]) -> WriteReply:
-        reply = write_revision(
+        reply = create_component(
             intent={"type": member, "frame_ref": _FRAME_REF, "select": select},
             frame_store=self.frame_store,
             revision_store=self.revision_store,

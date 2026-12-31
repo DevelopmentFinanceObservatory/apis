@@ -11,7 +11,6 @@ from typing import cast
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.catalogue.limits import MAX_INTENT_BYTES
 from dfo_data_tools.assembler.core.errors import (
-    BindingInvalid,
     ReleaseMismatch,
     ResourceExhausted,
 )
@@ -20,7 +19,6 @@ from dfo_data_tools.assembler.core.ports import (
     EditConflict,
     FrameStore,
     ReleaseRegistry,
-    ResolvedFrame,
     RevisionRecord,
     RevisionStore,
     VocabularySource,
@@ -107,8 +105,7 @@ def remint_component(
 def write_revision(
     *,
     intent: Mapping[str, object],
-    component_id: str | None = None,
-    composition_id: str | None = None,
+    component_id: str,
     frame_store: FrameStore,
     revision_store: RevisionStore,
     release_registry: ReleaseRegistry,
@@ -116,7 +113,7 @@ def write_revision(
     clock: Callable[[], datetime.datetime] = utc_now,
     rehearse: bool = False,
 ) -> WriteReply:
-    """Create a component, or revise the one at `component_id`.
+    """Revise the component at `component_id`.
 
     The revision written includes its description, worded from `vocabulary_source`, when it
     draws observation group from a frame whose version has a description record
@@ -128,8 +125,9 @@ def write_revision(
     A write pins nothing. A card's frame stays in the working tier for 30 days from when DFO
     stored it, until a share first includes the card.
     Each revision stores the rendering of the frame it draws (`RevisionRecord.frame_rendering`).
-    A create stores the one the frame's records give, and every revise keeps the one the
-    component was created with, `None` for a component created before renderings were recorded.
+    A revise draws the current revision's frame, since `frame_ref` is create-only, so it keeps
+    the rendering the component was created with, `None` for a component created before
+    renderings were recorded.
 
     A revise whose head was minted under a newer catalogue release than this deployment's
     raises `ReleaseMismatch` before any frame work, and again if a concurrent write moves the
@@ -138,65 +136,44 @@ def write_revision(
     With `rehearse` the revision is minted and not appended."""
     _check_intent_size(intent=intent)
     release = release_registry.pinned()
-    is_create = component_id is None
-    current: RevisionRecord | None
-    if is_create:
-        current = None
-    else:
-        if composition_id is not None:
-            raise BindingInvalid(
-                pointer="/composition_id",
-                dimension="",
-                legal_values=(),
-                truncated=False,
-                detail="composition membership is set at creation; a revise cannot carry composition_id",
-            )
-        # An unknown `component_id` raises `DraftNotFound` here, before any frame work.
-        current = revision_store.read_current(component_id=component_id)
-        if current is None:
-            raise EditConflict
-        require_release_not_behind(head=current, release=release)
-
-    # Allocate before the candidate so its description identifies the component. The store owns
-    # id formats.
-    working_component_id = component_id if not is_create else revision_store.allocate_component_id()
+    # An unknown `component_id` raises `DraftNotFound` here, before any frame work.
+    current = revision_store.read_current(component_id=component_id)
+    if current is None:
+        raise EditConflict
+    require_release_not_behind(head=current, release=release)
 
     def described(revision: int) -> DescribedRevision | None:
         if vocabulary_source is None:
             return None
         return DescribedRevision(
             vocabulary_source=vocabulary_source,
-            component_id=working_component_id,
+            component_id=component_id,
             revision=revision,
         )
 
-    revision = (current.revision + 1) if current else 1
+    revision = current.revision + 1
     candidate = build_candidate(
         patch=intent,
         current=current,
-        is_create=is_create,
+        is_create=False,
         release=release,
         frame_store=frame_store,
         clock=clock,
         described=described(revision),
     )
     is_noop = False
-    with revision_store.begin_write(
-        component_id=working_component_id,
-        is_create=is_create,
-        composition_id=composition_id,
-    ) as ctx:
+    with revision_store.begin_write(component_id=component_id) as ctx:
         live_current = ctx.current
+        if live_current is None:
+            raise EditConflict
         require_release_not_behind(head=live_current, release=release)
         if live_current != current:
-            if not is_create and live_current is None:
-                raise EditConflict
             current = live_current
-            revision = (current.revision + 1) if current else 1
+            revision = current.revision + 1
             candidate = build_candidate(
                 patch=intent,
                 current=current,
-                is_create=is_create,
+                is_create=False,
                 release=release,
                 frame_store=frame_store,
                 clock=clock,
@@ -215,8 +192,7 @@ def write_revision(
         )
 
         if (
-            current is not None
-            and _structurally_equal(envelope, current.resolved_payload)
+            _structurally_equal(envelope, current.resolved_payload)
             and series_coordinates_equal(
                 candidate=series_coordinates, stored=current.series_coordinates
             )
@@ -242,9 +218,7 @@ def write_revision(
                 schema_version=release.schema_version,
                 formatter_profile=release.formatter_profile,
                 series_coordinates=series_coordinates,
-                frame_rendering=_frame_rendering(
-                    current=current, resolved_frame=candidate.resolved_frame
-                ),
+                frame_rendering=current.frame_rendering,
             )
             composition_entry = (
                 CompositionAppend(composition_id=ctx.composition_id, actor="model")
@@ -254,7 +228,7 @@ def write_revision(
             composition_revision = (
                 None if rehearse else ctx.append(record=record, composition_entry=composition_entry)
             )
-            minted_composition_id = ctx.composition_id
+            composition_id = ctx.composition_id
 
     if is_noop:
         # Membership lookup uses a separate transaction, so it follows this commit.
@@ -273,11 +247,9 @@ def write_revision(
             formatter_profile=noop_formatter_profile,
         )
 
-    changed = build_changed_fields(
-        current_intent=current.stored_intent if current else None, patch=intent
-    )
+    changed = build_changed_fields(current_intent=current.stored_intent, patch=intent)
     return build_reply(
-        composition_id=minted_composition_id,
+        composition_id=composition_id,
         composition_revision=composition_revision,
         changed=changed,
         stored_intent=candidate.stored_intent,
@@ -287,27 +259,13 @@ def write_revision(
     )
 
 
-def _frame_rendering(
-    *, current: RevisionRecord | None, resolved_frame: ResolvedFrame | None
-) -> Mapping[str, object] | None:
-    """The rendering a new revision drawing `resolved_frame` stores. A create stores the one
-    the frame's records give. A revise draws the current revision's frame, since `frame_ref` is
-    create-only, so it keeps the current revision's rendering, `None` for a revision stored
-    before renderings were recorded."""
-    if resolved_frame is None:
-        return None
-    if current is not None:
-        return current.frame_rendering
-    return resolved_frame.rendering
-
-
-def require_release_not_behind(*, head: RevisionRecord | None, release: CatalogueRelease) -> None:
+def require_release_not_behind(*, head: RevisionRecord, release: CatalogueRelease) -> None:
     """Raise `ReleaseMismatch` when `head` was minted under a newer release than `release`.
 
     Writing would move the head back to an older release, whose intent schema may refuse the
     head's stored intent. This happens on an instance left behind by a rollback. The write
     succeeds once the newer release serves again."""
-    if head is None or _calver(head.catalog_version) <= _calver(release.catalog_version):
+    if _calver(head.catalog_version) <= _calver(release.catalog_version):
         return
     raise ReleaseMismatch(
         catalog_version=head.catalog_version,

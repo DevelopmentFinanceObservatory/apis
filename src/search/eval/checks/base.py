@@ -1,7 +1,7 @@
 """The scoring core: verdicts, the wire schema, path reads, and the check registry.
 
 A check reads named JSON paths from the raw response dict a Search app returned. Whether a
-path exists is decided by that app's ``GET /api/search/json-schema`` document, parsed into a
+path exists is decided by the ``Answer`` schema of that app's served OpenAPI, parsed into a
 ``WireSchema``: a path the schema lacks is UNVERIFIABLE (the field was renamed or removed on
 that side), and a path the schema has but the body omits reads as None, because the resolve
 endpoint serialises with ``exclude_none``. ``read_path`` raises ``Unverifiable`` for the
@@ -156,7 +156,7 @@ _ANY: Any = True
 
 @dataclass
 class WireSchema:
-    """The response half of one app's ``GET /api/search/json-schema`` document.
+    """The ``Answer`` schema of one app's served OpenAPI.
 
     Paths are dotted property names from the response root, with ``[]`` after a property
     whose value is an array to step into its items (``parts[].spec.definition``). A key
@@ -168,13 +168,8 @@ class WireSchema:
     _known: dict[str, bool] = field(default_factory=dict, repr=False)
 
     @classmethod
-    def from_document(cls, document: Mapping[str, Any]) -> WireSchema:
-        """Parse the JSON body ``GET /api/search/json-schema`` returns."""
-        return cls(response=document["response"])
-
-    @classmethod
     def from_openapi(cls, document: Mapping[str, Any]) -> WireSchema:
-        """Read the native Answer schema and its references from the served OpenAPI."""
+        """Read the ``Answer`` schema and its references from the served OpenAPI."""
         schemas = document["components"]["schemas"]
         return cls(response={**schemas["Answer"], "$defs": schemas})
 
@@ -250,13 +245,12 @@ class MembersRefused(Exception):
 @dataclass(frozen=True)
 class ScoreContext:
     schema: WireSchema
-    """The responding app's ``GET /api/search/json-schema``, parsed."""
+    """The responding app's answer schema, parsed."""
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
     catalogue: Any | None = None
     side: Literal["head", "base"] = "head"
-    api_version: Literal[1, 2] = 1
     guide_index_complete: bool | None = None
     """Whether the native app proved a complete guide index for this run. None when the run
     has no such proof by design, as against a deployed app."""
@@ -276,8 +270,8 @@ class ScoreContext:
 
     members: MembersReader | None = None
     """The responding app's member read (``v2_members.members_reader``): the wire states how
-    many StatVars a dataset serves, and the read names them (``served_stat_vars``). None
-    leaves a check that needs them unverifiable on an app whose wire does not list them."""
+    many StatVars a dataset serves, and the read names them. None leaves a check that needs
+    them unverifiable."""
     run_agreement: tuple[int, int] | None = None
     """``(agreeing, completed)`` for the run of samples the scored sample belongs to: the
     size of its modal answer group (``runner.modal_sample``) and how many of its samples
@@ -285,7 +279,7 @@ class ScoreContext:
 
     def for_case(self) -> ScoreContext:
         """Give one case fresh deduplicated native resource readers."""
-        if self.api_version != 2 or self.source_url is None:
+        if self.source_url is None:
             return self
         from search.eval.v2_datasets import dataset_reader
         from search.eval.v2_members import members_reader
@@ -295,38 +289,6 @@ class ScoreContext:
             datasets=dataset_reader(self.source_url),
             members=members_reader(self.source_url, principal=self.records_principal),
         )
-
-
-class SpecRead(Protocol):
-    """A Spec body in a response, read at its schema path ``at``."""
-
-    @property
-    def at(self) -> str: ...
-
-    def read(self, path: str, ctx: ScoreContext) -> Any: ...
-
-
-# Where an app built before the members door lists the statistical variables a Spec serves.
-_WIRE_MEMBERS = "resolved.stat_vars.items"
-
-
-def served_stat_vars(spec: SpecRead, ctx: ScoreContext) -> list[str] | None:
-    """The statistical variables a mint of ``spec`` serves, as the responding app states them, or None
-    when it states them nowhere the check can read.
-
-    An app whose schema declares ``resolved.stat_vars.items`` lists them in the answer, and
-    its ``ref``s are read there. Any other app names them through its members door
-    (``ScoreContext.members``), so each side of a paired run is scored by its wire.
-    A failed door read raises one of ``READ_ERRORS``, and a refusal of the definition
-    ``MembersRefused``.
-    """
-    items_at = join(spec.at, _WIRE_MEMBERS)
-    if ctx.schema.has(items_at):
-        items = spec.read(_WIRE_MEMBERS, ctx) or []
-        return [read_path(item, "ref", ctx, at=f"{items_at}[]") for item in items]
-    if ctx.members is None:
-        return None
-    return ctx.members(spec.read("spec_id", ctx), spec.read("definition", ctx))
 
 
 class Unverifiable(Exception):
@@ -480,17 +442,15 @@ def answer_kind(response: Mapping[str, Any], ctx: ScoreContext) -> object:
     """The root ``kind``, or ``problem`` for a problem document (``problem_code``)."""
     if problem_code(response) is not None:
         return "problem"
-    if ctx.api_version == 2:
-        status = read_path(response, "status", ctx)
-        if status == "declined":
-            refusal = response.get("refusal")
-            return (
-                "catalogue"
-                if isinstance(refusal, Mapping) and refusal.get("code") == "catalogue_question"
-                else "declined"
-            )
-        return "resolution" if isinstance(status, str) else None
-    return read_path(response, "kind", ctx)
+    status = read_path(response, "status", ctx)
+    if status == "declined":
+        refusal = response.get("refusal")
+        return (
+            "catalogue"
+            if isinstance(refusal, Mapping) and refusal.get("code") == "catalogue_question"
+            else "declined"
+        )
+    return "resolution" if isinstance(status, str) else None
 
 
 @dataclass(frozen=True)
@@ -553,11 +513,11 @@ def _at_position(
 def asks_which_entity(part: PartView, ctx: ScoreContext) -> bool:
     """Whether a native part refuses to choose between the entities one asked name matches.
 
-    v1 refuses such a name as no data for ``entity_ambiguous``. v2 states it as a candidates
+    The corpus names such an answer no data for ``entity_ambiguous``. The answer is a candidates
     part whose every reading is there because the name is ambiguous, and which binds the
     asked name to no node. An ambiguous sector is another reason, and its name is a slot's.
     """
-    if ctx.api_version != 2 or part.status != "candidates":
+    if part.status != "candidates":
         return False
     candidates, names = part.body.get("candidates"), part.body.get("names")
     if not isinstance(candidates, list) or not candidates or not isinstance(names, list):
@@ -684,6 +644,19 @@ def score_results(
     }
 
 
+def score(
+    case: Case,
+    response: Mapping[str, Any],
+    ctx: ScoreContext,
+    *,
+    skip: Collection[CheckName] = (),
+) -> dict[str, Verdict]:
+    """Every registered check's verdict for ``case`` on one raw response, leaving out the
+    checks in ``skip``."""
+    results = score_results(case, response, ctx, skip=skip)
+    return {name: result.verdict for name, result in results.items()}
+
+
 def _run(fn: CheckFn, case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
     return guarded(lambda: fn(case, response, ctx))
 
@@ -736,16 +709,3 @@ def score_with_answer(
     known = case.known_failure.checks if case.known_failure else ()
     results[ANSWER] = answer_result(results, known=known)
     return results
-
-
-def score(
-    case: Case,
-    response: Mapping[str, Any],
-    ctx: ScoreContext,
-    *,
-    skip: Collection[CheckName] = (),
-) -> dict[str, Verdict]:
-    """Every registered check's verdict for ``case`` on one raw response, leaving out the
-    checks in ``skip``."""
-    results = score_results(case, response, ctx, skip=skip)
-    return {name: result.verdict for name, result in results.items()}

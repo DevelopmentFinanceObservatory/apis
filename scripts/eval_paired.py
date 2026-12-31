@@ -254,7 +254,6 @@ class Reads:
             coverage=self.coverage,
             catalogue=self.catalogue,
             side=side,
-            api_version=API_VERSION,
             # A proof that failed has already raised (`_guide_proof`).
             guide_index_complete=True,
             parser_observer=self.head_parser_observer
@@ -370,7 +369,6 @@ class CaseState:
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
                 new_case=self.new_case or check in self.dropped_known,
-                api_version=API_VERSION,
             )
 
     def waiting_for(self, outcome: Outcome) -> bool:

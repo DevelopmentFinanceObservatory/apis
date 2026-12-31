@@ -21,13 +21,13 @@ from dfo_data_tools.assembler.intents.resolve import resolve_selectors
 from dfo_data_tools.assembler.mint.builders import default_window
 from dfo_data_tools.assembler.mint.dispatch import mint_component, stamp_envelope
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
-from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_resolved_frame,
 )
 from tests.data_tools.assembler._pipeline_support import stored_resolved_frame
+from tests.stored_components import create_component
 
 
 def _selectors():
@@ -88,10 +88,6 @@ def test_select_field_carries_name_only():
     assert changed[0].disclosed is False
     assert changed[0].prior is None
     assert changed[0].new is None
-
-
-def test_create_carries_no_changed_fields():
-    assert build_changed_fields(current_intent=None, patch={"title": "New title"}) == ()
 
 
 def test_cleared_scalar_field_carries_the_genuine_prior_and_new_none():
@@ -661,7 +657,7 @@ def _order_write(
         "select": {"stat_var": _ORDER_STAT_VAR, **select},
         **fields,
     }
-    return write_revision(
+    return create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,

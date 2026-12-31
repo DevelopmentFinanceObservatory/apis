@@ -90,7 +90,7 @@ def render_citations(
     coverage_index: CoverageIndex,
 ) -> RenderCitations:
     """The sources a head-hit render of `options` from the stored version `manifest` cites,
-    and whether the graph reads behind them answered (`serve.bundle_citations`): a bundle's
+    and whether the graph reads behind them answered (`persisted_responses.bundle_citations`): a bundle's
     stored citation with its empty fields filled by a live graph read within the request
     deadline, and the stored citation unread for any other rendering. It reads records alone,
     so a render reads it before it takes a ledger reservation, and the holder waits on no

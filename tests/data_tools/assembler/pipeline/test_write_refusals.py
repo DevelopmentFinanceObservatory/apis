@@ -1,4 +1,5 @@
-"""Pin `write_revision` schema, binding, unknown-id, frame, and resource refusals."""
+"""Pin the schema, binding, unknown-id, frame, and resource refusals of `build_candidate` and
+`write_revision`."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame, malaria_ethiopia_rows
 from tests.data_tools.assembler._pipeline_support import malaria_intent, stored_resolved_frame
+from tests.stored_components import create_component
 
 
 def _release_excluding(release, member):
@@ -47,10 +49,8 @@ def test_patch_with_one_illegal_field_among_three_applies_nothing(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -64,7 +64,6 @@ def test_patch_with_one_illegal_field_among_three_applies_nothing(
                 "not_a_real_field": 1,
             },
             component_id=created.component_id,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -85,10 +84,8 @@ def test_create_missing_select_carries_minimal_intent(
     del intent["select"]
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -106,10 +103,8 @@ def test_create_missing_type_is_correct_and_retry_naming_the_legal_types(
     del intent["type"]
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -130,10 +125,8 @@ def test_create_with_a_garbage_type_is_schema_invalid_not_release_mismatch(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -158,10 +151,8 @@ def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ReleaseMismatch) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -177,10 +168,8 @@ def test_empty_select_refuses_binding_invalid(frame_store, revision_store, relea
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -201,10 +190,8 @@ def test_two_arrayed_dimensions_in_line_chart_select_refuses_binding_invalid(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -245,7 +232,7 @@ def test_unbound_facet_splitting_one_series_carries_structural_view(
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_revision(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -254,8 +241,6 @@ def test_unbound_facet_splitting_one_series_carries_structural_view(
                 },
                 "select": {"recipient": "country/ETH"},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -297,7 +282,7 @@ def test_comparable_units_required_is_still_reachable_from_the_write_path(
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(ConstraintViolation) as excinfo:
-        write_revision(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -306,8 +291,6 @@ def test_comparable_units_required_is_still_reachable_from_the_write_path(
                 },
                 "select": {"stat_var": "dcid:X", "unit": ["unit/USD", "unit/EUR"]},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -367,7 +350,7 @@ def test_a_chart_over_series_with_different_units_refuses_comparable_units(
     frame_store.put(resolved_frame=rf)
 
     with pytest.raises(ConstraintViolation) as excinfo:
-        write_revision(
+        create_component(
             intent={
                 "type": member,
                 "frame_ref": {
@@ -376,8 +359,6 @@ def test_a_chart_over_series_with_different_units_refuses_comparable_units(
                 },
                 "select": {"stat_var": ["dcid:GDP", "dcid:Population"]},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -436,7 +417,7 @@ def test_series_units_compare_by_their_frame_cells_not_their_labels(
     frame_store.put(resolved_frame=rf)
 
     def write(member):
-        return write_revision(
+        return create_component(
             intent={
                 "type": member,
                 "frame_ref": {
@@ -445,8 +426,6 @@ def test_series_units_compare_by_their_frame_cells_not_their_labels(
                 },
                 "select": {"stat_var": ["dcid:A", "dcid:B"]},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -471,29 +450,11 @@ def test_revising_an_unknown_component_id_raises_draft_not_found(
         write_revision(
             intent={"title": "New title"},
             component_id="cmp_never_created",
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
         )
     assert excinfo.value.subject_kind == "component"
-
-
-def test_creating_into_an_unknown_composition_id_raises_draft_not_found(
-    frame_store, revision_store, release_registry
-):
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-    with pytest.raises(DraftNotFound) as excinfo:
-        write_revision(
-            intent=intent,
-            component_id=None,
-            composition_id="cps_never_minted",
-            frame_store=frame_store,
-            revision_store=revision_store,
-            release_registry=release_registry,
-        )
-    assert excinfo.value.subject_kind == "composition"
 
 
 def test_ops_ref_resolves_once_the_frame_store_holds_it(
@@ -510,7 +471,7 @@ def test_ops_ref_resolves_once_the_frame_store_holds_it(
         )
     )
 
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -524,8 +485,6 @@ def test_ops_ref_resolves_once_the_frame_store_holds_it(
             "window": {"start": "2015", "end": "2024"},
             "title": "Derived frame",
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -548,7 +507,7 @@ def test_ops_ref_with_an_ocv_content_version_resolves_once_the_frame_store_holds
         )
     )
 
-    created = write_revision(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -562,8 +521,6 @@ def test_ops_ref_with_an_ocv_content_version_resolves_once_the_frame_store_holds
             "window": {"start": "2015", "end": "2024"},
             "title": "Derived frame",
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -589,14 +546,12 @@ def test_unpublished_ops_ref_still_refuses_with_ops_unsupported(revision_store, 
             raise AssertionError("pin should not run after an ops_unsupported refusal")
 
     with pytest.raises(FrameUnavailable) as excinfo:
-        write_revision(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32},
                 "select": {"recipient": "country/ETH"},
             },
-            component_id=None,
-            composition_id=None,
             frame_store=_UnpublishedOpsFrameStore(),
             revision_store=revision_store,
             release_registry=release_registry,
@@ -627,10 +582,8 @@ def test_an_oversized_create_refuses_before_pinning_or_storing(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_revision(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -646,10 +599,8 @@ def test_an_oversized_revise_refuses_and_leaves_the_head_revision(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_revision(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -660,7 +611,6 @@ def test_an_oversized_revise_refuses_and_leaves_the_head_revision(
         write_revision(
             intent={"title": "New title"},
             component_id=created.component_id,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -680,10 +630,8 @@ def test_the_envelope_cap_measures_compact_utf8_json(
     frame, intent = malaria_intent(title="Paludisme en Éthiopie : décaissements")
     frame_store.put(resolved_frame=frame)
     measuring_store = FakeRevisionStore()
-    measured = write_revision(
+    measured = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=measuring_store,
         release_registry=release_registry,
@@ -692,10 +640,8 @@ def test_the_envelope_cap_measures_compact_utf8_json(
     monkeypatch.setattr(candidate_module, "MAX_ENVELOPE_BYTES", size + slack)
 
     def write():
-        return write_revision(
+        return create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=FakeRevisionStore(),
             release_registry=release_registry,

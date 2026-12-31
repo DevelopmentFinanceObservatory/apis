@@ -34,7 +34,6 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReas
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_under
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
-    run_analysis,
     stored_answer,
 )
 from dfo_apis.datasets.analysis.runner.computing import (
@@ -69,6 +68,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

@@ -14,6 +14,7 @@ from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._pipeline_support import stat_card_intent
+from tests.stored_components import create_component
 
 
 def _zero_from_value_frame():
@@ -78,10 +79,8 @@ def _positive_from_value_frame():
 
 
 def _write(intent, *, frame_store, revision_store, release_registry):
-    return write_revision(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
