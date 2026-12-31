@@ -1422,7 +1422,7 @@ def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
         (
             "Aid to Kenya for Communications and Tourism",
             [_sector_part("aid", "Kenya", "Communications and Tourism")],
-            [("aid for Communications and Tourism", [], [], ["Kenya"])],
+            [("aid", ["220", "332"], [], ["Kenya"])],
         ),
         # "health" stands for a group of codes.
         (

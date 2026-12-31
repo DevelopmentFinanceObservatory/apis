@@ -107,6 +107,14 @@ def test_official_names_in_the_list_stay_beside_the_codes(text, readings):
     assert with_added_codes(part) == (asked[0][1] if len(asked) == 1 else part)
 
 
+def test_a_long_list_of_names_that_can_mean_several_sectors_has_no_readings():
+    names = [choice.words[0] for choice in SECTOR_CHOICES if len(choice.readings) > 1][:8]
+    part = ParsedPart(variable_text=f"aid for {' and '.join(names)}")
+    assert len(named_choices(part.variable_text)) == 8
+    assert sector_readings(part) == ((), [])
+    assert with_added_codes(part) == part
+
+
 def test_a_qualifier_keeps_its_official_names():
     part = ParsedPart(variable_text="aid", qualifiers=["basic nutrition and secondary education"])
     read = with_added_codes(part)

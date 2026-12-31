@@ -12,6 +12,7 @@ the table.
 
 import functools
 import itertools
+import math
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 
@@ -48,6 +49,9 @@ _OFFICIAL_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
 _THE = frozenset({"the"})
 _JOINING = FUNCTION_WORDS | UNION_CONNECTIVES
 _PLAIN = _JOINING | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | TIME_WORDS
+
+# The combinations of meanings a part is read in, past which it refuses by its names.
+_MOST_COMBINATIONS = 64
 
 
 @dataclass(frozen=True)
@@ -299,10 +303,12 @@ def sector_readings(
     """The names `part` asks by, and each combination of their meanings: its sectors, in quotes,
     and the part that asks for them. A sector inside another of its combination is left out of it
     (`_widest`), and combinations left with the same sectors are one. Empty where a name also
-    means what is no sector, and where the part posts a code."""
+    means what is no sector, where the part posts a code, and past `_MOST_COMBINATIONS`."""
     asking = [] if part.purpose_codes else _asking(part.variable_text, part.qualifiers)
     named = _choices(asking)
     if any(name.choice.beyond for name in named):
+        return (), []
+    if math.prod(len(name.choice.readings) for name in named) > _MOST_COMBINATIONS:
         return (), []
     readings: dict[frozenset[str], tuple[str, ParsedPart]] = {}
     for picked in itertools.product(*(name.choice.readings for name in named)) if named else ():

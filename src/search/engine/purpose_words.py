@@ -33,12 +33,28 @@ def purpose_only_words(index: CodeIndex) -> frozenset[str]:
     """The folded words that the names of purpose codes hold and no name of another code
     system does: "secondary", and neither "bilateral" nor "development"."""
     words = code_name_words(index)
-    purposes: set[str] = set()
-    others: set[str] = set()
-    for row in index.codes:
-        held = purposes if row.code_system in SECTOR_PROPERTIES else others
-        held.update(word for text in names_of(row) for word in words[text])
-    return frozenset(purposes - others - {fold_word(word) for word in FUNCTION_WORDS})
+    purposes = {
+        word
+        for row in index.codes
+        if row.code_system in SECTOR_PROPERTIES
+        for text in names_of(row)
+        for word in words[text]
+    }
+    return frozenset(purposes - other_name_words(index) - {fold_word(w) for w in FUNCTION_WORDS})
+
+
+@functools.lru_cache(maxsize=4)
+def other_name_words(index: CodeIndex) -> frozenset[str]:
+    """The folded words that the names of codes of another system than purposes hold:
+    "bilateral", "international"."""
+    words = code_name_words(index)
+    return frozenset(
+        word
+        for row in index.codes
+        if row.code_system not in SECTOR_PROPERTIES
+        for text in names_of(row)
+        for word in words[text]
+    )
 
 
 @functools.lru_cache(maxsize=4)

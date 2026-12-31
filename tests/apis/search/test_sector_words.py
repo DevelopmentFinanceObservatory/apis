@@ -179,6 +179,34 @@ _EDUCATION = "education, level unspecified"
                     "aid for basic health care and basic nutrition",
                 ),
                 ("110, tourism and energy", ["110"], "aid for tourism and energy"),
+                ("health and purpose code 110", ["110"], "aid for health"),
+                ("health projects and energy programmes", [], "aid for health and energy"),
+            )
+        ),
+        # Codes of every name of the list stay, and the group of codes that "health" is.
+        *(
+            (f"Aid to Kenya for {sectors}", _part("aid", *codes), measure, left, [])
+            for sectors, codes, measure, left in (
+                (
+                    "education and vocational training",
+                    ["110", "11330"],
+                    "aid",
+                    ["110", "11330"],
+                ),
+                (
+                    "health projects and education programmes",
+                    ["120", "110"],
+                    "aid for health",
+                    ["110"],
+                ),
+            )
+        ),
+        # A word before the first name that may say whose aid is asked is no part of the sector.
+        *(
+            ("Bilateral education and health aid to Kenya", _part("aid", *codes), *read)
+            for codes, read in (
+                (["110", "120"], ("health aid", ["110"], ["Bilateral"])),
+                (["110"], ("aid for education and health", [], ["Bilateral"])),
             )
         ),
         # A name stands before the measure or after "for", "in" or "on".
@@ -361,6 +389,7 @@ _EDUCATION = "education, level unspecified"
                 ),
             )
         ),
+        ("Foreign health aid to Kenya", _part("health aid"), "health aid", [], []),
         # Words beside a sector the measure has, and those after a comma alone, are no item.
         *(
             (f"Aid to Kenya for {rest}", _part(measure), measure, [], [])
@@ -582,6 +611,37 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ),
             )
         ),
+        # A sector's name with another word may be what the other measure asks for.
+        (
+            "Aid to Kenya for health and energy consumption",
+            [_part("aid for health"), _part("electricity consumption")],
+            [
+                ("aid for health", [], [], ("energy consumption",)),
+                ("electricity consumption", [], [], ()),
+            ],
+        ),
+        # The aid that a share is of keeps its own sector.
+        *(
+            (
+                f"What share of education aid to Kenya goes to {first} and basic nutrition?",
+                [_part(f"aid for {first}"), _part("education aid")],
+                [
+                    (f"aid for {first} and basic nutrition", [], [], ()),
+                    ("education aid", [], [], ()),
+                ],
+            )
+            for first in ("primary education", "secondary education")
+        ),
+        # "USAID" is the United States, which a part posts under another name.
+        (
+            "USAID education and health aid to Kenya",
+            [
+                _part("health aid").model_copy(
+                    update={"entities": [ParsedEntity(text="United States")]}
+                )
+            ],
+            [("health and education aid", [], [], ())],
+        ),
         *(
             (query, [_part("aid for education")], [("aid for education", [], [], ())])
             for query in (
@@ -598,7 +658,7 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
         # A code stays for a sector that the question names outside the list.
         (
             "Aid for energy in Kenya, for education and tourism",
-            [_part("aid", "230", "110", "332")],
+            [_part("aid", "230", "110")],
             [("aid for education and tourism", ["230"], [], ())],
         ),
         (
