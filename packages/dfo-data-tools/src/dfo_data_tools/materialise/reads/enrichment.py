@@ -14,7 +14,7 @@ import functools
 import re
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 
@@ -357,23 +357,30 @@ def _server_of(ref: str, catalogue: Catalogue) -> NameServer | None:
 
 
 def refs_at_fault(exc: BaseException) -> bool:
-    """Whether the failed read `exc` got an answer that refuses its refs, which every later read
-    of them repeats: a node the graph omits, a read that does not advance or passes the byte cap,
-    a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`."""
+    """Whether the failed read `exc` got an answer that every later read of its refs repeats: a
+    node the graph omits, a read that does not advance or passes the byte cap, or a refusal of the
+    request (`request_refused`)."""
+    repeats = GraphNotAdvancingError | GraphOmittedDcidsError | GraphCapExceededError
+    return request_refused(exc) or any(isinstance(link, repeats) for link in _causes(exc))
+
+
+def request_refused(exc: BaseException) -> bool:
+    """Whether the server or its front door refused the request of the failed read `exc` for the
+    refs it names: a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`. The
+    error does not say which ref is at fault."""
+    return any(
+        isinstance(link, FrontDoorRefused)
+        or (isinstance(link, GraphReadError) and link.upstream_status in _REQUEST_REFUSED_STATUSES)
+        for link in _causes(exc)
+    )
+
+
+def _causes(exc: BaseException) -> Iterator[BaseException]:
+    """`exc` and each error it was raised from."""
     link: BaseException | None = exc
     while link is not None:
-        if isinstance(
-            link,
-            GraphNotAdvancingError
-            | GraphOmittedDcidsError
-            | GraphCapExceededError
-            | FrontDoorRefused,
-        ) or (
-            isinstance(link, GraphReadError) and link.upstream_status in _REQUEST_REFUSED_STATUSES
-        ):
-            return True
+        yield link
         link = link.__cause__
-    return False
 
 
 def _node_fields(dcid: str, node: Mapping[str, tuple[str, ...]]) -> dict[str, str]:

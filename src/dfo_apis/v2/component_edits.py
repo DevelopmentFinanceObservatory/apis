@@ -37,7 +37,7 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.component_access import actor_key, component_owner, owner_model
 from dfo_apis.v2.component_render import stored_payload
 from dfo_apis.v2.frame_rows import served_rows
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import dataset_unknown, moved_to
 from dfo_apis.v2.limits.ledger import component_count_keys
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -58,10 +58,10 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
     return written_text(payload)
 
 
-_DROPPED = re.compile("[\u200b\u202a-\u202e\u2066-\u2069\ufeff]")
-"""The zero-width space and byte order mark, and the embeddings, overrides and isolates of text
-direction. A text reads the same without them, and an override shows it in another order than it
-has. The marks U+200E, U+200F and U+061C stay, since text in right-to-left scripts is typed with
+_DROPPED = re.compile("[\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
+"""The zero-width space and byte order mark, the embeddings, overrides and isolates of text
+direction, and the format characters that Unicode deprecates (U+206A to U+206F). A text reads the
+same without them, and an override shows it in another order than it has. The marks U+200E, U+200F and U+061C stay, since text in right-to-left scripts is typed with
 them, and so do the joiners U+200C and U+200D, which emoji and several scripts are written with."""
 
 _FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
@@ -69,10 +69,15 @@ _FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\
 of its code as tags, which end in a cancel tag."""
 
 _UNSEEN = re.compile(
-    "[\U000e0000-\U000e007f\U000e0100-\U000e01ef\u2060]|[\u180b-\u180d\u180f\ufe00-\ufe0f]{2,}"
+    "[\U000e0000-\U000e007f\U000e0100-\U000e01ef\u2060-\u2064\u3164]|[\u180b-\u180d\u180f\ufe00-\ufe0f]{2,}"
 )
 """Tags outside a `_FLAG`, variation selectors that no emoji takes, two or more selectors in a row,
-and the word joiner. A page shows none of them, and they can hold text that a person does not see."""
+the word joiner, the operators of mathematics that have no sign (U+2061 to U+2064) and the Hangul
+filler. A page shows none of them, and they can hold text that a person does not see."""
+
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+"""Control characters, lone surrogates, and the line and paragraph separators, which a browser and
+a file do not break a line at alike."""
 
 
 def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
@@ -80,8 +85,7 @@ def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
     `_DROPPED`.
 
     Raises:
-        ProblemError: `request_invalid` for a control character, a lone surrogate or one of
-            `_UNSEEN`, and for a title or note that has no character left.
+        ProblemError: `request_invalid` for a character of `_REFUSED_CATEGORIES` or `_UNSEEN`, and for a title or note that has no character left.
     """
     written = dict(body)
     for key in ("title", "text", "note"):
@@ -95,7 +99,7 @@ def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
             (
                 char
                 for char in text
-                if char not in multiline and unicodedata.category(char) in {"Cc", "Cs"}
+                if char not in multiline and unicodedata.category(char) in _REFUSED_CATEGORIES
             ),
             None if found is None else found[0][-1],
         )
@@ -205,25 +209,35 @@ def _check_selection(
 
 
 def _source(
-    runtime: DatasetsRuntime, body: dict[str, Any]
+    runtime: DatasetsRuntime, body: dict[str, Any], *, copied: bool
 ) -> tuple[str | None, str | None, str | None]:
+    """The dataset, fixed version and drawn version of `body`'s source, which is stored in `body`
+    under the id its dataset moved to. A source that names no version follows its dataset, and
+    one that `body` has `copied` from a stored component goes on following it.
+
+    Raises:
+        ProblemError: `dataset_not_carried_over` for a new source that follows a dataset the
+            importer set aside, `dataset_unknown` for one with no version to draw, and the
+            refusals of `available_version` and `_check_selection`.
+    """
     source = body.get("source")
     if source is None:
         return None, None, None
     dataset, fixed = source["dataset"], source.get("version")
     with runtime.store.transaction() as tx:
-        mapping = v2_versions.get_id_mapping(tx, dataset)
+        new_id = moved_to(tx, dataset, stored=copied or fixed is not None)
         if fixed is not None:
             known = v2_versions.get_version(tx, fixed)
             if known is None or known.dataset_id != dataset:
                 pinned = pinned_version_under(tx, dataset, fixed)
                 if pinned is not None:
                     dataset, fixed = pinned.dataset_id, pinned.new_version
-                elif mapping is not None:
-                    dataset = mapping.new_id
+                elif new_id is not None:
+                    dataset = new_id
             drawn = fixed
         else:
-            dataset = mapping.new_id if mapping is not None else dataset
+            if new_id is not None:
+                dataset = new_id
             head = v2_versions.get_head(tx, dataset)
             if head is None or head.dataset.latest_version is None:
                 raise dataset_unknown(dataset)
@@ -245,7 +259,10 @@ def component_edit(
     items: tuple[PageItem, ...] = (),
     items_changed: bool = False,
     preserve_legacy_hold: bool = False,
+    copied: bool = False,
 ) -> Edit:
+    """The write that makes a component from `body`, or that revises `current`. `copied` says that
+    `body`'s source is that of a stored component (`_source`)."""
     identity = (current.owner_kind, current.owner) if current else component_owner(caller)
     owner = owner_model(identity)
     kind = body["kind"]
@@ -294,7 +311,7 @@ def component_edit(
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             _check_selection(runtime, version, kind=kind, state=body)
     else:
-        dataset, fixed, drawn = _source(runtime, body)
+        dataset, fixed, drawn = _source(runtime, body, copied=copied)
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=actor_key(caller),

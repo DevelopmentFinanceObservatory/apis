@@ -25,9 +25,9 @@ from tests.apis.datasets import _definition_feed as definition_fixture
 from tests.apis.datasets import _groupby_doubles as family_fixture_fixtures
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._frame_doubles import link_frame1_only
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_surface
 from tests.apis.datasets._rendering_store_doubles import _RenderableArtifactStore
-from tests.apis.datasets._snapshot_doubles import make_client_for_door
+from tests.apis.datasets._snapshot_doubles import make_client_for_surface
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
 if TYPE_CHECKING:
@@ -192,7 +192,7 @@ def publish_client(
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=store),
     )
-    return make_client_for_door(publisher_door(deps))
+    return make_client_for_surface(publisher_surface(deps))
 
 
 def publish(client: httpx.Client | TestClient, body: Mapping[str, object]) -> httpx.Response:

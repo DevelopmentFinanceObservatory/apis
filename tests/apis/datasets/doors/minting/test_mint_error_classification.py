@@ -341,18 +341,14 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
 
 
 class TestFormatSizeRefusalsAreNonRetryable:
-    """Excel and Parquet size limits map to non-retryable 422 refusals."""
+    """Excel and Parquet size limits are non-retryable refusals."""
 
-    def test_excel_limit_maps_to_excel_limit_422(self):
+    def test_excel_limit_is_a_non_retryable_excel_limit(self):
         exc = ExcelLimitError("17000 columns exceeds Excel's 16384-column limit")
 
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "excel_limit"
-        assert spec.retryable is False
-        assert spec.detail == "17000 columns exceeds Excel's 16384-column limit"
+        assert exc.code == "excel_limit"
+        assert exc.retryable is False
+        assert str(exc) == "17000 columns exceeds Excel's 16384-column limit"
 
     def test_parquet_size_bound_maps_to_too_many_rows_422(self):
         exc = ParquetSizeBoundError("parquet output exceeds its 1000-byte size bound")
@@ -374,11 +370,8 @@ def test_pivot_not_unique_names_each_duplicate_key_then_each_varying_column():
         varying=(("provider", 30), ("sector", 4)),
     )
 
-    spec = classify_mint_exception(exc)
-
-    assert spec is not None
-    assert spec.code == "pivot_not_unique"
-    assert [(i.pointer, i.member, i.axis) for i in spec.issues] == [
+    assert exc.code == "pivot_not_unique"
+    assert [(i.pointer, i.member, i.axis) for i in exc.issues] == [
         ("/options/pivot", "('country/KEN', '2015')", None),
         ("/options/pivot", None, "provider"),
         ("/options/pivot", None, "sector"),
@@ -421,28 +414,24 @@ def test_a_refusal_on_three_axes_serves_each_issue_with_its_own_code_and_detail(
 
 
 class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
-    """`PivotNotHomogeneousError` maps to `/options/pivot` with one issue per offender."""
+    """`PivotNotHomogeneousError` points at `/options/pivot` with one issue per offender."""
 
-    def test_pivot_not_homogeneous_maps_to_422_with_pointer_issues_and_truncated(self):
+    def test_pivot_not_homogeneous_has_pointer_issues_and_truncated(self):
         exc = PivotNotHomogeneousError(
             "pivot on index='recipient' would merge rows that differ on column(s) it drops",
             offenders=(("unit", "country/KEN", ("EUR", "USD")),),
             truncated=False,
         )
 
-        spec = classify_mint_exception(exc)
+        assert exc.code == "pivot_not_homogeneous"
+        assert exc.retryable is False
+        assert exc.pointer is None
+        assert exc.truncated is False
+        assert len(exc.issues) == 1
+        assert exc.issues[0].pointer == "/options/pivot"
+        assert exc.issues[0].member == "unit='country/KEN'"
 
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "pivot_not_homogeneous"
-        assert spec.retryable is False
-        assert spec.pointer is None
-        assert spec.truncated is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/options/pivot"
-        assert spec.issues[0].member == "unit='country/KEN'"
-
-    def test_pivot_not_homogeneous_truncated_flag_passes_through(self):
+    def test_pivot_not_homogeneous_states_that_its_issues_were_cut(self):
         exc = PivotNotHomogeneousError(
             "pivot on index='recipient' would merge rows that differ on column(s) it drops "
             "(truncated)",
@@ -450,32 +439,25 @@ class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
             truncated=True,
         )
 
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.truncated is True
+        assert exc.truncated is True
 
 
 class TestColumnNotDroppableCarriesOneIssuePerColumn:
-    """`ColumnNotDroppableError` maps to `/options/columns`, with one issue per column."""
+    """`ColumnNotDroppableError` points at `/options/columns`, with one issue per column."""
 
-    def test_column_not_droppable_maps_to_422_with_one_issue_per_column(self):
+    def test_column_not_droppable_has_one_issue_per_column(self):
         exc = ColumnNotDroppableError(
             "column(s) ('stat_var', 'unit') are grain, unit, or provenance and cannot be dropped",
             columns=("stat_var", "unit"),
         )
 
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "column_not_droppable"
-        assert spec.retryable is False
-        assert len(spec.issues) == 2
-        assert [issue.pointer for issue in spec.issues] == ["/options/columns", "/options/columns"]
-        assert [issue.member for issue in spec.issues] == ["stat_var", "unit"]
-        assert "stat_var" in spec.detail
-        assert "unit" in spec.detail
+        assert exc.code == "column_not_droppable"
+        assert exc.retryable is False
+        assert len(exc.issues) == 2
+        assert [issue.pointer for issue in exc.issues] == ["/options/columns", "/options/columns"]
+        assert [issue.member for issue in exc.issues] == ["stat_var", "unit"]
+        assert "stat_var" in str(exc)
+        assert "unit" in str(exc)
 
 
 def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation_warning():

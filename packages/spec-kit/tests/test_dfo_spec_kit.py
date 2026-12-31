@@ -2,14 +2,15 @@
 
 import subprocess
 import sys
+from importlib.metadata import version
 
 import dfo_spec_kit
 from dfo_spec_kit import identity
 
 
 def test_version() -> None:
-    """Test that version is defined."""
-    assert dfo_spec_kit.__version__ == "0.2.0"
+    """`__version__` is the version of the installed package."""
+    assert dfo_spec_kit.__version__ == version("dfo-spec-kit")
 
 
 def test_identity_version_constant() -> None:

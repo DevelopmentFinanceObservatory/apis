@@ -174,7 +174,7 @@ def checking(
         try:
             return read(dcids)
         except GRAPH_ERRORS as error:
-            omitted = _omitted_of(error).intersection(dcids)
+            omitted = omitted_of(error).intersection(dcids)
             if scope.omitted or not omitted:
                 fail(error)
                 raise
@@ -201,7 +201,7 @@ def checking(
         _CHECKS.reset(token)
 
 
-def _omitted_of(error: BaseException) -> frozenset[str]:
+def omitted_of(error: BaseException) -> frozenset[str]:
     """The nodes the graph omitted from the read that raised `error`, read off the typed fault
     the graph client raises its read error from. Empty for a failure of anything else."""
     cause: BaseException | None = error

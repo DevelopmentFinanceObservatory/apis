@@ -25,7 +25,7 @@ x-request-checks:
   cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows If-None-Match. POST /v2/search/resolve and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
   credentials: On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.
 x-input-bounds:
-  description: Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each. derive_name_characters is the longest name an input or a step of a new calculation can have. A name has the letters a to z in either case, digits, and the characters _ . and - alone. derive_graph_members is the most members that the filters and the leave_out lists of a new calculation can name beside the codes, providers and recipients that the API lists. A component title, text or note has no control character, no word joiner (U+2060), no variation selector from U+E0100 to U+E01EF, no two variation selectors in a row, and no tag character (U+E0000 to U+E007F) outside the emoji flag of a part of a country. It is stored without zero-width spaces (U+200B), byte order marks (U+FEFF), and the embeddings, overrides and isolates of text direction (U+202A to U+202E and U+2066 to U+2069).
+  description: Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each. derive_name_characters is the longest name an input or a step of a new calculation can have. A name has the letters a to z in either case, digits, and the characters _ . and - alone. derive_graph_members is the most members that the filters and the leave_out lists of a new calculation can name beside the codes, providers and recipients that the API lists. A component title, text or note has no control character, no line or paragraph separator (U+2028 and U+2029), no word joiner (U+2060), no invisible operator (U+2061 to U+2064), no Hangul filler (U+3164), no variation selector from U+E0100 to U+E01EF, no two variation selectors in a row, and no tag character (U+E0000 to U+E007F) outside the emoji flag of a part of a country. It is stored without zero-width spaces (U+200B), byte order marks (U+FEFF), the embeddings, overrides and isolates of text direction (U+202A to U+202E and U+2066 to U+2069), and the deprecated format characters (U+206A to U+206F).
   question_characters: 2000
   parts: 6
   page_items: 24
@@ -1885,7 +1885,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/StoredShareCreate" }
-      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, dataset_not_carried_over, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
       responses:
         "201":
           description: Create a share with a write token that also keys retries.
@@ -2465,7 +2465,7 @@ paths:
           in: query
           description: Filter the values by substring.
           schema: { type: string, minLength: 1, maxLength: 200 }
-      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: The frame view.
@@ -4452,7 +4452,7 @@ components:
       type: string
       pattern: "^cv_[0-9a-f]{32}$"
     DatasetOrOldId:
-      description: A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.
+      description: A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. An old id that was set aside when the old ids were mapped answers 410 dataset_not_carried_over. A version stored under it is still served.
       oneOf:
         - $ref: "#/components/schemas/SpecId"
         - type: string
@@ -7782,7 +7782,14 @@ components:
                 properties:
                   dataset: { $ref: "#/components/schemas/DatasetOrOldId" }
                   version: { $ref: "#/components/schemas/VersionId" }
-        steps: { $ref: "#/components/schemas/StoredDerivedV2/properties/steps" }
+        steps:
+          allOf:
+            - $ref: "#/components/schemas/StoredDerivedV2/properties/steps"
+            - type: array
+              items:
+                type: object
+                properties:
+                  as: { type: string, pattern: "^[A-Za-z0-9_.-]{1,64}$" }
 
     DatasetCreateRequest:
       oneOf:

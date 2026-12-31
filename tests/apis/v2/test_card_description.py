@@ -4,17 +4,19 @@ warnings of the version, and what nobody counted."""
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 from types import SimpleNamespace
 from typing import get_args
 
 import pytest
 
 from dfo_apis.contract import caveat_severity
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.presentation.components.card_description import CardDescriber
 from dfo_apis.stores.database.stored_facts import BuildFacts, FindingFacts, FindingKind, ZeroFacts
 from dfo_data_tools.assembler.mint.provenance import WARNINGS_AS_CAVEATS
 from dfo_data_tools.description.records.card_facts import UnitWords
-from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact, LabelEvidence
 from dfo_data_tools.description.records.steps import (
     ComposedUnit,
     LeftOut,
@@ -23,6 +25,7 @@ from dfo_data_tools.description.records.steps import (
     VariableSide,
 )
 from dfo_data_tools.description.text.compose import describe_card
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.v2.support import contract, facts_of
 from tests.data_tools.description.text.test_accept_compose import (
     GNI,
@@ -367,3 +370,36 @@ def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silen
     says = {step["op"] for step in steps if "both report" in step["text"]}
     says |= {step["op"] for step in steps if "skipping absent" in step["text"]}
     assert says == {"aggregate", "share", "quotient", "sum"} - silent
+
+
+def test_a_card_names_a_member_that_its_version_stored_no_name_for():
+    """An earlier build stored the names of the graph alone."""
+    listed = [party for party in get_index().parties.values() if party.label][:3]
+    members = [*(party.dcid for party in listed), "a caller's"]
+    out = [{"column": "provider", "values": members}]
+    record = computed_record(
+        [
+            retrieve("s0", ODA),
+            Step(id="s1", op="aggregate", input="s0", params={"leave_out": out}),
+        ],
+        [],
+        [ODA],
+    )
+    stored = LabelEvidence(ref=listed[0].dcid, label="Of the graph", read=date(2024, 1, 1))
+    evidence = record.evidence.model_copy(update={"labels": [stored]})
+    held = StoredDescription(record.model_copy(update={"evidence": evidence}))
+    describer = CardDescriber(
+        reads=SimpleNamespace(code_index=get_index()),
+        component_id="",
+        revision=1,
+        version=SimpleNamespace(),
+        warnings=(),
+        severity=caveat_severity,
+        frame=lambda: None,
+    )
+
+    # A label that repeats its id is no name.
+    labels = {listed[1].dcid: "Of the frame", listed[2].dcid: listed[2].dcid}
+    known = describer._known(held, labels=labels)
+
+    assert known == {listed[2].dcid: listed[2].label}

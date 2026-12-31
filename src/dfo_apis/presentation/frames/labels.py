@@ -72,6 +72,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     step_named_refs,
     title_named,
 )
+from dfo_apis.datasets.versions.manifests.member_names import known_labels
 from dfo_apis.presentation.frames.refs import (
     FAMILY_REF_PREFIX,
     capped_refs,
@@ -347,7 +348,9 @@ def resolve_ref_labels(
     provenance cells and `warned_provenances` are named as `label_refs` names a provenance.
     `leading_refs`, then a composed unit's `StatVar` sides, count as stat_var refs ahead of the
     columns' refs, and a composed unit's string sides as unit refs. A ref in `named` is left
-    out of the read. Each bare dcid in `worded` counts under the first cap after `leading_refs`.
+    out of the read. Each bare dcid in `worded` counts under the first cap after `leading_refs`, and
+    one that the graph gives no name has that of the code index or the membership policy
+    (`known_labels`), since a sentence that names it states no id.
     A ref in `described` that is a provenance cell past the cap joins the frame's read.
     The other bare dcids in `described` that no frame ref reads and `named` omits
     are read in their order, up to `_DESCRIPTION_LABEL_CAP`, in a separate label read
@@ -383,7 +386,8 @@ def resolve_ref_labels(
         deadline=deadline,
         described=described_refs(described, read=set(refs.values()), named=named | coded.keys()),
     )
-    return {**labels, **coded}, resolved, unread
+    known = known_labels(labels, worded, index=deps.code_index)
+    return {**labels, **known, **coded}, resolved, unread
 
 
 def row_variables(doc: Mapping[str, object]) -> frozenset[str]:

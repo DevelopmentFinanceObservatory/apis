@@ -131,6 +131,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
 from dfo_data_tools.materialise.reads import provenance_doc
@@ -3218,21 +3219,26 @@ def test_load_names_each_variable_of_a_join_of_two_quotients_from_the_step_that_
     assert graph.node_arcs_many_calls[0] == ("country/ETH",)
 
 
-@pytest.mark.parametrize("joined", [False, True])
-def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: bool):
+@pytest.mark.parametrize(
+    ("joined", "in_graph"),
+    [(False, True), (True, True), (False, False)],
+    ids=["alone", "joined", "named-by-the-policy"],
+)
+def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(
+    joined: bool, in_graph: bool
+):
     """A sum keeps its input's variable, so the frame's label for it says who is left out, on the
     side of a join that leaves them out alone. The bare dcid keeps the variable's own label, by
     which the card names the version the sum read."""
     version = {"id": _AID_VERSION[0], "content_version": _AID_VERSION[1]}
     income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
+    member, name = "country/GBR", "United Kingdom"
+    if not in_graph:
+        member = "groups/WB.IncomeGroup.Low"
+        name = shared_membership_policy().get(member).label
     steps: list[dict[str, object]] = [
         {"id": "s1", "op": "retrieve", "input": version},
-        {
-            "id": "s2",
-            "op": "aggregate",
-            "input": "s1",
-            "params": {"leave_out": [{"column": "financingProvider", "values": ["country/GBR"]}]},
-        },
+        _sum_without("s2", "s1", member),
     ]
     if joined:
         steps += [
@@ -3249,7 +3255,7 @@ def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: b
         graph_labels={
             "Amount_Oda": "Gross ODA",
             "GNI": "Gross national income",
-            "country/GBR": "United Kingdom",
+            **({member: name} if in_graph else {}),
         },
     )
     held = [
@@ -3260,7 +3266,7 @@ def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: b
 
     labels = store.load(frame_ref=frame_ref).labels
 
-    assert labels["dcid:Amount_Oda"] == "Gross ODA from providers other than United Kingdom"
+    assert labels["dcid:Amount_Oda"] == f"Gross ODA from providers other than {name}"
     assert labels["Amount_Oda"] == "Gross ODA"
     assert labels.get("dcid:GNI") == ("Gross national income" if joined else None)
 

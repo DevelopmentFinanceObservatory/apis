@@ -49,4 +49,17 @@ def with_known_names(
     return named
 
 
-__all__ = ["names_to_read", "with_known_names"]
+def known_labels(
+    labels: Mapping[str, str], refs: Iterable[str], *, index: CodeIndex
+) -> dict[str, str]:
+    """The name of each of `refs` that `labels` has none for and that has one elsewhere
+    (`with_known_names`). A label that repeats its ref is no name."""
+    fields = {ref: {"label": label} for ref, label in labels.items() if label != ref}
+    lacking = [ref for ref in dict.fromkeys(refs) if ref not in fields]
+    if not lacking:
+        return {}
+    named = with_known_names(fields, lacking, index=index)
+    return {ref: named[ref]["label"] for ref in lacking if ref in named}
+
+
+__all__ = ["known_labels", "names_to_read", "with_known_names"]

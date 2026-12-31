@@ -171,7 +171,7 @@ async def post_cases(
     concurrency: int,
 ) -> dict[str, dict[str, Any]]:
     from search.eval.native_replay import HEADERS, replay_case
-    from search.eval.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH
+    from search.eval.runner import RESOLVE_PATH
 
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
@@ -187,7 +187,6 @@ async def post_cases(
             raise BankError(f"{case_id}: HTTP {response.status_code}")
         return {
             "status": response.status_code,
-            "degraded": response.headers.get(DEGRADED_LEG_HEADER) == "1",
             "answer": neutral(response.json()),
         }
 
@@ -450,7 +449,11 @@ def run(
         with manifest.open("x", encoding="utf-8") as stream:
             stream.write(canonical(metadata) + "\n")
     else:
-        expected = metadata["answers"]
+        # A bank recorded before December 2026 also has a `degraded` flag, always false on `/v2`.
+        expected = {
+            key: {name: value for name, value in answer.items() if name != "degraded"}
+            for key, answer in metadata["answers"].items()
+        }
         changes = sorted(
             key
             for key in answers.keys() | expected.keys()
@@ -458,9 +461,7 @@ def run(
         )
         if changes:
             raise BankError(f"answer differences: {', '.join(changes)}")
-    print(
-        f"{metadata['scope']}: {len(answers)} eligible answers, {sum(answer['degraded'] for answer in answers.values())} degraded"
-    )
+    print(f"{metadata['scope']}: {len(answers)} eligible answers")
 
 
 def main() -> None:

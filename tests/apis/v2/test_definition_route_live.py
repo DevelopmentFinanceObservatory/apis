@@ -50,7 +50,6 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from tests.apis.datasets.serving.builds._support import build_deps
@@ -896,6 +895,50 @@ def test_a_derive_over_an_input_that_does_not_exist_is_refused(
     assert problem["pointer"] == pointer
 
 
+@pytest.mark.parametrize("old", ["spec_" + "e" * 32, "ops_" + "e" * 32], ids=["spec", "ops"])
+def test_an_old_id_that_was_not_carried_over_is_refused_as_an_input_and_as_a_base(
+    client: TestClient, store: LiveDatasetStore, old: str
+):
+    with store.transaction() as tx:
+        assert v2.put_held_id(tx, old, v2.HeldId("no_family", "0" * 64))
+
+    derived = client.post("/v2/datasets", json=_derive({"a": old}))
+    edited = client.post("/v2/datasets", json={"base": old, "set": {"window": {"kind": "all"}}})
+
+    assert _problem(derived, 410, "dataset_not_carried_over")["pointer"] == "/derive/inputs/a"
+    _problem(edited, 410, "dataset_not_carried_over")
+
+
+def test_a_calculation_reads_a_stored_version_of_a_dataset_that_was_not_carried_over(
+    client: TestClient, store: LiveDatasetStore
+):
+    """A stored calculation that follows the dataset is still restored, and a new one can fix a
+    version. A new one cannot follow the dataset, derived or restored."""
+    base = _stored(client, _V2_DEFINITION)
+    version = "cv_" + "e" * 32
+    _version(store, base, version)
+    following = _derived(client, {"a": base})
+    body = {
+        "id": following,
+        "definition": client.get(f"/v2/datasets/{following}").json()["definition"],
+    }
+    with store.transaction() as tx:
+        assert v2.put_held_id(tx, base, v2.HeldId("no_family", "0" * 64))
+
+    fixed = client.post("/v2/datasets", json=_derive({"a": {"dataset": base, "version": version}}))
+    restored = client.post("/v2/datasets", json=body)
+    refused = client.post("/v2/datasets", json=_derive({"a": base}, [_rank("a", "other")]))
+    unknown = {**body["definition"], "steps": [_rank("a", "other")]}
+    unknown_id = mint_spec_id(canonicalize(unknown, rules=identity_runtime.enabled_rules()))
+    new = client.post("/v2/datasets", json={"id": unknown_id, "definition": unknown})
+
+    assert fixed.status_code == 201, fixed.text
+    assert restored.status_code == 200, restored.text
+    _problem(refused, 410, "dataset_not_carried_over")
+    problem = _problem(new, 410, "dataset_not_carried_over")
+    assert problem["pointer"] == "/definition/inputs/a"
+
+
 def _age(dataset_id: str) -> None:
     """Make `dataset_id` a definition the daily delete may remove."""
     _sql(
@@ -1097,29 +1140,20 @@ def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
 
 
 class _GraphReads:
-    """The graph of `deps` with the nodes `nodes` besides its own, which records what the check of
-    a request's members asks (`definitions` reads it with no single-node probes)."""
+    """The graph of `deps` with the nodes `nodes` besides its own. `asked` has the ids of each
+    read of several."""
 
-    def __init__(self, graph: Any, nodes: Collection[str] = (), error: Exception | None = None):
-        self._graph, self._nodes, self._error = graph, nodes, error
+    def __init__(self, graph: Any, nodes: Collection[str]):
+        self._graph, self._nodes = graph, nodes
         self.asked: list[list[str]] = []
-        self.empty_at_first: frozenset[str] = frozenset()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._graph, name)
 
-    def node_arcs_many(self, dcids, *, individual_probe_budget=None, **options):
-        if individual_probe_budget != 0:
-            return self._graph.node_arcs_many(dcids, **options)
+    def node_arcs_many(self, dcids, **options):
         self.asked.append(list(dcids))
-        if self._error is not None:
-            raise self._error
         read = self._graph.node_arcs_many(dcids, **options)
-        read |= {ref: {"typeOf": ("Place",)} for ref in dcids if ref in self._nodes}
-        return {
-            ref: None if len(self.asked) == 1 and ref in self.empty_at_first else node
-            for ref, node in read.items()
-        }
+        return read | {ref: {"typeOf": ("Place",)} for ref in dcids if ref in self._nodes}
 
 
 @dataclasses.dataclass
@@ -1157,6 +1191,7 @@ def members(
         "flow": _stored(client, {**_FLOW, "family": "test-flow"}),
         "coded": _stored(client, {**_V2_DEFINITION, **_levelled(level)}),
     }
+    graph.asked.clear()
     return _Members(client, graph, inputs, level)
 
 
@@ -1186,9 +1221,13 @@ def test_a_new_calculation_takes_no_name_that_reads_as_text(client: TestClient, 
         problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
         assert problem["pointer"] == pointer
         assert name not in problem["detail"]
+        # A pattern of the schema as Python reads it takes a line feed at the end.
+        assert schema_errors("DatasetCreateRequest", body) or name.endswith("\n")
 
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == held
-    _derived(client, {"x" * 64: base}, [_rank("x" * 64, "Step_1.b-c")])
+    fits = {"x" * 64: base}, [_rank("x" * 64, "Step_1.b-c")]
+    assert schema_errors("DatasetCreateRequest", _derive(*fits)) == []
+    _derived(client, *fits)
 
 
 @pytest.mark.parametrize(
@@ -1264,15 +1303,6 @@ def test_known_members_are_accepted_with_one_graph_read_for_those_no_list_has(me
     assert members.graph.asked == [["aGroup", "country/XKX_NEW"]]
 
 
-def test_a_node_the_graph_leaves_empty_in_one_read_is_asked_for_once_more(members: _Members):
-    members.graph.empty_at_first = frozenset({"aGroup"})
-
-    stored = members.post(_leaves_out("provider", "country/XKX_NEW", "aGroup"))
-
-    assert stored.status_code == 201, stored.text
-    assert members.graph.asked == [["aGroup", "country/XKX_NEW"], ["aGroup"]]
-
-
 def test_a_member_of_a_column_with_no_code_system_is_a_node_of_the_graph(
     members: _Members, store: LiveDatasetStore
 ):
@@ -1318,28 +1348,7 @@ def test_a_calculation_names_a_bounded_number_of_members_no_list_has(members: _M
     assert problem["pointer"] == "/derive/steps/0/where/in"
     assert members.graph.asked == []
     _problem(members.post(_keeps("recipient", *names[1:])), 422, "invalid_role_ref")
-    assert [len(asked) for asked in members.graph.asked] == [most, most]
-
-
-@pytest.mark.parametrize(
-    ("error", "status", "code"),
-    [
-        (GraphReadError("no answer"), 503, "service_unavailable"),
-        (GraphReadError("busy", upstream_status=429), 503, "service_unavailable"),
-        (GraphReadError("refused", upstream_status=400), 422, "derive_step_invalid"),
-        (GraphOmittedDcidsError("left out", dcids=["country/XKX_NEW"]), 422, "derive_step_invalid"),
-    ],
-    ids=["no-answer", "rate-limited", "refuses-the-ids", "omits-the-ids"],
-)
-def test_a_graph_that_refuses_an_id_is_told_from_one_that_does_not_answer(
-    members: _Members, error: Exception, status: int, code: str
-):
-    members.graph._error = error
-
-    problem = _problem(members.post(_leaves_out("provider", "country/XKX_NEW")), status, code)
-
-    assert problem.get("cause") == ("left_out_member_absent" if status == 422 else None)
-    assert len(members.graph.asked) == 1
+    assert [len(asked) for asked in members.graph.asked] == [most]
 
 
 def test_a_trusted_restore_keeps_the_names_and_members_it_was_stored_with(

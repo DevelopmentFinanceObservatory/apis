@@ -150,6 +150,7 @@ from dfo_apis.presentation.wire.path_params import (
 )
 from dfo_apis.presentation.wire.refusals import (
     frame_unavailable_spec,
+    refused,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
@@ -185,7 +186,7 @@ from dfo_data_tools.platform.wire.caller import (
     Caller,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)

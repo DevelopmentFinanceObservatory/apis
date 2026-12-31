@@ -187,13 +187,6 @@ stability = "provisional"
 reason = "bundled-data"
 
 [[export]]
-name = "Lifecycle"
-module = "dfo_spec_kit.registry"
-kind = "alias"
-stability = "provisional"
-reason = "bundled-data"
-
-[[export]]
 name = "CodeMapping"
 module = "dfo_spec_kit.registry"
 kind = "model"

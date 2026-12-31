@@ -16,7 +16,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
-from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
@@ -46,5 +46,10 @@ def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:
         )
     if isinstance(exc, RateTableInvalidError):
         detail = exc.detail or str(exc)
-        return refused("request_invalid", detail=detail, retryable=exc.retryable)
+        return ProblemSpec(
+            status=400,
+            code="request_invalid",
+            detail=detail,
+            retryable=exc.retryable,
+        )
     return None

@@ -21,7 +21,7 @@ class MaterialisationError(Refusal):
     """Base for deterministic refusals rendered as typed HTTP problems. Each named subclass sets
     `code` and `status`, and `retryable` where a retry can succeed. `status` serves surfaces
     that render the refusal themselves. The Datasets surface reads the code registry's status
-    for the endpoint the route serves (`dfo_data_tools.platform.wire.codes.registered_status`).
+    (`dfo_data_tools.platform.wire.codes.registered_status`).
 
     `pointer` names a location in the body a caller posted, as the reshape refusals' `/options`
     paths do. `facet_pointer` locates a facet refusal in the materialisation request

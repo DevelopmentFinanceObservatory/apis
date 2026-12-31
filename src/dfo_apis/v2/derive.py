@@ -111,7 +111,9 @@ in this order:
    where no name of the step has a row, and at a `filter` what route 5 answers a definition that
    binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
    other. One graph read asks for all, at most `derive_graph_members` of them, else `400
-   request_invalid`. A graph that does not answer: `503 service_unavailable`. A period that a
+   request_invalid`, and an id that it answers empty is read again alone before it counts as
+   unknown (`_not_in_graph`). A graph that refuses to read the ids says nothing of any one of them:
+   `400 request_invalid`. One that does not answer: `503 service_unavailable`. A period that a
    `filter` keeps with `in` is a period, and a `filter` on `value` has no `in`, else `400
    request_invalid`.
 
@@ -124,14 +126,16 @@ later names.
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
 definition as written, with no input replaced, since its bytes must hash to its id. A restore
 of the bytes the registry holds under its id runs the input and depth checks alone
-(`check_held_inputs`), so it keeps whatever names and members it was stored with. An old id
-among its inputs is checked as the dataset it moved to unless the original dataset still
-owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
+(`check_held_inputs`), so it keeps whatever names and members it was stored with. A restore under
+an id the registry does not hold is a new calculation, so its names are checked, and an input that
+follows a dataset the importer set aside refuses it. An old id among its inputs is checked as the
+dataset it moved to unless the original dataset still owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
 every key column of both sides under one name no `by`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -178,15 +182,22 @@ from dfo_apis.v2.edit_checks import (
     GRAPH_ERRORS,
     graph_unavailable,
     is_listed_party,
+    omitted_of,
 )
-from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
+from dfo_apis.v2.known import (
+    DatasetMoved,
+    DefinitionQuarantined,
+    KnownDefinition,
+    check_moved,
+    definition_at_id,
+)
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_unknown, withdrawal_problem
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
-from dfo_data_tools.materialise.reads.enrichment import refs_at_fault
+from dfo_data_tools.materialise.reads.enrichment import request_refused
 from dfo_data_tools.materialise.reads.graph import GraphReader
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -330,10 +341,13 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     return dataset_id, canonical
 
 
-def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+def check_restored(
+    runtime: DatasetsRuntime, definition: Mapping[str, Any], *, registered: bool
+) -> None:
     """Run the checks of the module docstring on the restored derived `definition` as
-    written: bounds, inputs, depth, lines and the tree. The canonicaliser and the id check
+    written: bounds, names, inputs, depth, lines, the tree and members. The canonicaliser and the id check
     run where the restore is stored, so a definition the canonicaliser refuses is left to it.
+    `registered` says whether the registry holds the id the restore names.
 
     Raises:
         ProblemError: as the module docstring lists, at `/definition`.
@@ -342,7 +356,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
     _check_names(inputs, steps, pointer=pointer)
-    tree = _restored_inputs(runtime, inputs, pointer=pointer)
+    tree = _restored_inputs(runtime, inputs, pointer=pointer, registered=registered)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -363,16 +377,25 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
     Raises:
         ProblemError: as the module docstring's steps 2 and 3 list, at `/definition`.
     """
-    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition")
+    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition", registered=True)
     _promote(runtime, tree)
 
 
-def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
+def _restored_inputs(
+    runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str, registered: bool
+) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
     tree = _tree(runtime)
     with runtime.store.transaction() as tx:
         for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+            _resolved_input(
+                tx,
+                value,
+                pointer=f"{pointer}/inputs/{name}",
+                tree=tree,
+                restored=True,
+                registered=registered,
+            )
     return tree
 
 
@@ -445,13 +468,20 @@ def _dataset_id_form(value: str) -> bool:
 
 
 def _resolved_input(
-    tx: Transaction, value: object, *, pointer: str, tree: _Tree, restored: bool = False
+    tx: Transaction,
+    value: object,
+    *,
+    pointer: str,
+    tree: _Tree,
+    restored: bool = False,
+    registered: bool = False,
 ) -> object:
     """The input `value` as it is stored, an old dataset id replaced by its identity version 2
     id and a mapped `cv_` by its kept version, after the input's existence and its depth are
-    checked."""
+    checked. A calculation the registry holds (`registered`) still follows a dataset the importer
+    set aside, and a new one does not."""
     if isinstance(value, str):
-        known = _known(tx, value, pointer=pointer, tree=tree)
+        known = _known(tx, value, pointer=pointer, tree=tree, carried_over=not registered)
         _check_depth(tx, known, pointer=pointer, tree=tree)
         return known.dataset.id
     assert isinstance(value, dict)
@@ -468,18 +498,30 @@ def _resolved_input(
 
 
 def _known(
-    tx: Transaction, value: str | dict[str, str], *, pointer: str, tree: _Tree
+    tx: Transaction,
+    value: str | dict[str, str],
+    *,
+    pointer: str,
+    tree: _Tree,
+    carried_over: bool = False,
 ) -> KnownDefinition:
     """The input dataset, following a move unless a restored version still belongs to it.
+    `carried_over` refuses a dataset that the importer set aside, as a new calculation that
+    follows its latest version is. One over a stored version of it, and a stored calculation,
+    still read it.
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
-            not have among them, at `pointer`.
+            not have among them, and `410 dataset_not_carried_over` for one the importer set
+            aside, where `carried_over` or for an `ops_` id. Each is at `pointer`.
     """
     dataset_id = _dataset_of(value)
-    if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
-        raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
+        if carried_over or re.fullmatch(_OPS_ID, dataset_id):
+            with contextlib.suppress(DatasetMoved):
+                check_moved(tx, dataset_id)
+                if re.fullmatch(_OPS_ID, dataset_id):
+                    raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.")
         return tree.at_id(tx, tree.target(tx, value)[0])
     except ProblemError as problem:
         problem.pointer = pointer
@@ -1033,21 +1075,17 @@ def _check_members(
                 continue
             asked = _not_listed(ids, index=index) if word in PARTY_WORDS else ids
             unlisted.append((at, verb, word, asked))
-        absent, refused = _not_in_graph(
+        absent = _not_in_graph(
             deps.graph,
             unlisted,
             deadline=sdmx_deadline(runtime.settings.definition_timeout_seconds),
+            pointer=f"{pointer}/steps",
         )
     for at, verb, word, ids in unlisted:
         if unknown := [ref for ref in ids if ref in absent]:
-            named = ", ".join(unknown[:_NAMED_CODES])
             detail = (
-                f"The graph cannot read the ids that the steps name, {named} among them."
-                if refused
-                else f"No {word} has the id {named}."
-            )
-            detail += f" Name a {word} by its id" + (
-                ", such as country/KEN." if word in PARTY_WORDS else "."
+                f"No {word} has the id {', '.join(unknown[:_NAMED_CODES])}. Name a {word} by its id"
+                + (", such as country/KEN." if word in PARTY_WORDS else ".")
             )
             raise _member_unknown(verb, "invalid_role_ref", detail=detail, pointer=at)
 
@@ -1108,43 +1146,55 @@ def _not_listed(ids: Sequence[str], *, index: CodeIndex) -> list[str]:
 
 
 def _not_in_graph(
-    graph: GraphReader, stated: Sequence[_Stated], *, deadline: float
-) -> tuple[set[str], bool]:
-    """The ids of `stated` that are no node of `graph` under any name, and whether the graph refused
-    the read because of an id, which then counts for every one it was asked for.
+    graph: GraphReader, stated: Sequence[_Stated], *, deadline: float, pointer: str
+) -> set[str]:
+    """Ids of `stated` that are no node of `graph` under any name, empty where each is a node.
 
-    One read asks for all of them, and one more for those it left empty, as the graph can leave a
-    node empty in a read of several. No id is read by itself.
+    One read asks for them all, and the client reads each that it answers empty again alone, since
+    the graph can leave a node empty in a read of several. A name counts as no node only where that
+    read answers it empty or leaves it out. The first name left out ends the read, so the others are
+    asked for again, until an id has no other name. An id that no node can have is refused with no
+    read.
 
     Raises:
         ProblemError: `400 request_invalid` at the step whose members pass `derive_graph_members`,
-            and a retryable `503 service_unavailable` when the graph does not answer.
+            and at `pointer`, the steps, where the graph refuses to read the ids together. A
+            retryable `503 service_unavailable` when the graph does not answer.
     """
     aliases = enabled_rules().aliases
     most = input_bounds()["derive_graph_members"]
-    names: dict[str, tuple[str, ...]] = {}
+    names: dict[str, list[str]] = {}
     for at, _, _, ids in stated:
-        names |= {ref: node_names(ref, aliases) for ref in ids}
+        names |= {ref: list(filter(_NODE_ID.fullmatch, node_names(ref, aliases))) for ref in ids}
         if len(names) > most:
             raise _invalid(
                 f"The steps name more than {most} members that are no provider or recipient the "
                 "API lists. Name fewer.",
                 pointer=at,
             )
-    asked = sorted({name for known in names.values() for name in known if _NODE_ID.fullmatch(name)})
-    found: set[str] = set()
-    try:
-        for _ in range(2):
-            if left := [name for name in asked if name not in found]:
-                read = graph.node_arcs_many(
-                    left, properties=("typeOf",), individual_probe_budget=0, deadline=deadline
-                )
-                found.update(name for name in left if read.get(name) is not None)
-    except (*GRAPH_ERRORS, GraphCapExceededError) as exc:
-        if refs_at_fault(exc):
-            return {ref for ref in names if found.isdisjoint(names[ref])}, True
-        raise graph_unavailable() from None
-    return {ref for ref, known in names.items() if found.isdisjoint(known)}, False
+    if impossible := {ref for ref, known in names.items() if not known}:
+        return impossible
+    asked = sorted({name for known in names.values() for name in known})
+    absent: set[str] = set()
+    while left := [name for name in asked if name not in absent]:
+        try:
+            read = graph.node_arcs_many(left, properties=("typeOf",), deadline=deadline)
+        except (*GRAPH_ERRORS, GraphCapExceededError) as exc:
+            if request_refused(exc):
+                raise _invalid(
+                    "The graph refuses to read the members that the steps name by id together, "
+                    "and does not say which it refuses. Name fewer of them to find it.",
+                    pointer=pointer,
+                ) from None
+            if not (omitted := omitted_of(exc).intersection(left)):
+                raise graph_unavailable() from None
+            absent |= omitted
+            if unknown := {ref for ref, known in names.items() if absent.issuperset(known)}:
+                return unknown
+        else:
+            absent |= {name for name in left if read[name] is None}
+            break
+    return {ref for ref, known in names.items() if absent.issuperset(known)}
 
 
 def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:

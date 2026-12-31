@@ -78,8 +78,7 @@ def test_refuses(mutate: Callable[[dict[str, Any]], None]) -> None:
             id="unregistered-code",
         ),
         pytest.param(_codes_with(classification="refusal"), id="refusal-code"),
-        pytest.param(_codes_with(lifecycle="retired"), id="retired-code"),
     ],
 )
-def test_refuses_a_code_that_is_not_an_active_warning(codes: dict[str, Any]) -> None:
+def test_refuses_a_code_that_is_not_a_warning(codes: dict[str, Any]) -> None:
     assert _problems(_REGISTRY, codes)

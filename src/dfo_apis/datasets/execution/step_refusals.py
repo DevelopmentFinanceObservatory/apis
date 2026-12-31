@@ -14,7 +14,7 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import unit_cell_from_json
 
-from dfo_analysis_engine.definition.lines import Lines, party_word
+from dfo_analysis_engine.definition.lines import Lines, column_word, party_word
 from dfo_analysis_engine.definition.periods import relative_periods, stated_period, years_operation
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
@@ -31,7 +31,6 @@ from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_runni
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.materialise.vocabulary.named_members import UNNAMED
-from dfo_data_tools.platform.vocabulary.roles import unnamed_text
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
@@ -200,10 +199,12 @@ _MARK = "\x00"
 _VARIABLE_MARK = "\x01"
 
 
-# Encloses the ids of members that a definition names. A definition can state any text as an id, so
-# those with no name are counted, and no id of theirs is written.
+# Encloses the ids of members that a definition names, each with its place in `leave_out` after it
+# where it has one. A definition can state any text as an id, so one with no name has its place in
+# the id's stead, and no id of theirs is written.
 _STATED_MARK = "\x02"
 _STATED_BETWEEN = "\x03"
+_STATED_PLACE = "\x04"
 
 
 # What the engine adds to the two units of a refusal.
@@ -379,6 +380,10 @@ def _step_detail(
             "{step} cannot use the rows it reads. Add a filter step before it that keeps fewer.",
         )
     present, expected = _cells(refusal)
+    column = refusal.fix.get("column", "")
+    left_out = [
+        _placed(member, of_column, name, definition) for of_column, member in _left_out(refusal)
+    ]
     detail = words.format(
         step=step,
         present=present,
@@ -386,9 +391,9 @@ def _step_detail(
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=_OR_A_MEAN if verb in _REDUCING else "",
-        member=_stated([refusal.fix.get("member", "")]),
-        members=_with_no_row([each["member"] for each in refusal.fix.get("members", ())]),
-        group=_stated([refusal.fix.get("group", "")]),
+        member=_stated([left_out[0] if left_out else ""]),
+        members=_with_no_row(left_out),
+        group=_stated([_placed(refusal.fix.get("group", ""), column, name, definition)]),
         held_by=_some_of(refusal.fix.get("held_by", ()), count=refusal.fix.get("held_by_count", 0)),
     )
     return detail[0].upper() + detail[1:]
@@ -407,20 +412,80 @@ def _with_no_row(members: Sequence[str]) -> str:
     return f"{_stated(members)}, {clause}"
 
 
+def _left_out(refusal: Refusal) -> list[tuple[str, str]]:
+    """The members of `leave_out` that `refusal` is about, each after its column."""
+    if members := refusal.fix.get("members"):
+        return [(each["column"], each["member"]) for each in members]
+    fix = refusal.fix
+    return [(fix["column"], fix["member"])] if {"column", "member"} <= fix.keys() else []
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a definition leaves a member out, each number from 0: the step, the entry of its
+    `leave_out`, whose `column` it is, and the value of the entry."""
+
+    step: int
+    entry: int
+    column: str
+    value: int
+
+
+def _place_of(
+    member: str, column: str, name: str | None, definition: Mapping[str, Any]
+) -> _Place | None:
+    """Where `definition` leaves out `member` of the frame's `column`: in the step `name`, else in
+    the last step before it that does, since a step can be refused for what one before it left out.
+    `None` where an input left it out."""
+    word, steps = column_word(column), definition["steps"]
+    last = next((at for at, step in enumerate(steps) if step["as"] == name), len(steps) - 1)
+    for number in range(last, -1, -1):
+        for at, entry in enumerate(steps[number].get("leave_out", ())):
+            if entry["column"] == word and member in entry["values"]:
+                return _Place(number, at, word, entry["values"].index(member))
+    return None
+
+
+def left_out_pointer(refused: AnalysisRefused, definition: Mapping[str, Any]) -> str | None:
+    """The pointer into `{"derive": definition}` of the one member of `leave_out` that `refused` is
+    about, or of `leave_out` for several. `None` for another refusal, and where an input left the
+    member out."""
+    step = None if refused.path is None else step_at(definition, refused.path)
+    name = None if step is None else step["as"]
+    members = _left_out(refused.refusal)
+    if refused.refusal.fix.get("parameter") != "leave_out" or not members:
+        return None
+    column, member = members[0]
+    if (place := _place_of(member, column, name, definition)) is None:
+        return None
+    at = f"/derive/steps/{place.step}/leave_out"
+    return f"{at}/{place.entry}/values/{place.value}" if len(members) == 1 else at
+
+
+def _placed(member: str, column: str, name: str | None, definition: Mapping[str, Any]) -> str:
+    """`member` for `_stated`, with its place in `leave_out` after it, by the stored order that the
+    pointer of `left_out_pointer` counts in too."""
+    if (place := _place_of(member, column, name, definition)) is None:
+        return member
+    return f"{member}{_STATED_PLACE}{place.column} {place.value + 1} in the stored leave_out"
+
+
 def _stated(refs: Sequence[str]) -> str:
-    """The members `refs` that a definition names, marked for `_named`."""
+    """The members `refs` that a definition names (`_placed`), marked for `_named`."""
     return f"{_STATED_MARK}{_STATED_BETWEEN.join(refs)}{_STATED_MARK}"
 
 
 def _stated_words(stated: str, labels: Labels) -> str:
-    """The members of `stated`, a text of `_stated`: the first `_MOST_NAMED` by name and id, with
-    those of them that have no name counted, and how many more there are."""
-    refs = stated.split(_STATED_BETWEEN)
+    """The members of `stated`, a text of `_stated`: the first `_MOST_NAMED` by name and id, those of
+    them with no name by their place, and how many more there are. One with neither, which an
+    input left out, is a member with no name."""
+    refs = [each.partition(_STATED_PLACE)[::2] for each in stated.split(_STATED_BETWEEN)]
     first = refs[:_MOST_NAMED]
-    names = labels(sorted(first))
-    words = [f"{_MARK}{ref}{_MARK}" for ref in first if names.get(ref)]
-    if unnamed := len(first) - len(words):
-        words.append(UNNAMED if len(refs) == 1 else unnamed_text(unnamed))
+    names = labels(sorted({ref for ref, _ in first}))
+    words = [
+        f"{_MARK}{ref}{_MARK}" if names.get(ref) else f"{UNNAMED} ({place})" if place else UNNAMED
+        for ref, place in first
+    ]
     if more := len(refs) - len(first):
         return f"{', '.join(words)} and {more} more"
     return " and ".join(filter(None, (", ".join(words[:-1]), *words[-1:])))
@@ -1007,6 +1072,7 @@ def _sentence(text: str) -> str:
 
 __all__ = [
     "Labels",
+    "left_out_pointer",
     "levels_mixed_detail",
     "ratio_detail",
     "ratio_of_totals",
