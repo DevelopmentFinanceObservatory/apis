@@ -1512,6 +1512,7 @@ _NAME_BY_COMPOSER_VERSION = {
     "10": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
     "11": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
     "12": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "13": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 

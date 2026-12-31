@@ -220,8 +220,7 @@ def _cell_text(row: Mapping[str, Any], column: str) -> str:
         cell = _unit_cell(value)
         if not isinstance(cell, Mapping):
             return _unit_text(stated or cell)
-        # The label of any other quotient states its prices alone.
-        if "numerator" in cell and stated and (stated == RATIO or PER in stated):
+        if "numerator" in cell and stated and _names_both(stated):
             return str(stated)
         if "currency" in cell and "prices" in cell:
             return unit_key_text(cell) if stated in (None, _unit_text(cell)) else str(stated)
@@ -584,11 +583,13 @@ def _key_number(
     row: Mapping[str, Any],
     font: _Font,
 ) -> None:
+    """Draw the figure of `row` with its year and unit, then its change, then what it is the figure
+    of (`_figure_of`)."""
     value = _number(row.get(VALUE_COLUMN))
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
     draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
-    unit = _unit_text(row.get(UNIT_COLUMN), one=value == 1)
+    unit = _stated_unit(row) or _unit_text(row.get(UNIT_COLUMN), one=value == 1)
     detail = " · ".join(part for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), unit) if part)
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
@@ -600,6 +601,38 @@ def _key_number(
         draw.text(
             (31, 204), f"{difference} · {' to '.join(change['basis'])}", fill=_DARK, font=font
         )
+    lines = textwrap.wrap(_figure_of(row), width=_FIGURE_TEXT, max_lines=5, placeholder=" …")
+    draw.multiline_text((31, 250), "\n".join(lines), fill=_DARK, font=font)
+
+
+_FIGURE_TEXT = 82
+"""The most characters of a line under a key number."""
+
+
+def _figure_of(row: Mapping[str, Any]) -> str:
+    """The measure, the parties and the codes of the one figure `row`, which its dataset can have
+    beside those of other parties: "Gross ODA · Germany · Ethiopia"."""
+    columns = [STAT_VAR_COLUMN, *_roles(columns=tuple(row))]
+    return " · ".join(
+        dict.fromkeys(text for column in columns if (text := _cell_text(row, column)))
+    )
+
+
+def _stated_unit(row: Mapping[str, Any]) -> str | None:
+    """The unit of `row` in the words of its label, `None` for a row without one or whose label
+    states the prices of a quotient alone."""
+    stated = row.get(f"{UNIT_COLUMN}_label")
+    cell = _unit_cell(row.get(UNIT_COLUMN))
+    if not stated or (
+        isinstance(cell, Mapping) and "numerator" in cell and not _names_both(stated)
+    ):
+        return None
+    return str(stated)
+
+
+def _names_both(label: str) -> bool:
+    """Whether the `label` of a quotient names both units, where any other states its prices."""
+    return label == RATIO or PER in label
 
 
 def component_png(

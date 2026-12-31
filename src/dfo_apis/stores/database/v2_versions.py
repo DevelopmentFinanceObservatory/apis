@@ -1480,14 +1480,14 @@ def oldest_built_at(tx: Transaction, read: Mapping[str, datetime]) -> dict[str, 
 @dataclass(frozen=True)
 class Naming:
     """What the names of a version's variables rest on (`builds.variable_names`): the version and
-    its dataset, the versions it read, the title its facts state, the step they record for each
-    variable it wrote, and the `dcid:` variables that the trace of a base version resolved to.
+    its dataset, the versions it read, its short name (`version_title`), the step they record for
+    each variable it wrote, and the `dcid:` variables that the trace of a base version resolved to.
     `years` are the first and last year that its rows have, `None` where they are not known."""
 
     version_id: str
     dataset_id: str
     inputs: Mapping[str, str]
-    sentence: str | None = None
+    title: str | None = None
     written_by: Mapping[str, str] = field(default_factory=dict)
     resolved: tuple[str, ...] = ()
     years: tuple[int, int] | None = None
@@ -1501,10 +1501,32 @@ def covered_years(coverage: object) -> tuple[int, int] | None:
     return (first, last) if isinstance(first, int) and isinstance(last, int) else None
 
 
+def version_title(facts: Mapping[str, object]) -> str | None:
+    """The short name of the version with the stored `facts`, `None` where they state none."""
+    return _title(facts.get("title"), facts.get("sentence"))
+
+
+def unit_words(unit: Mapping[str, Any] | None) -> str | None:
+    """The words of the `unit` of a version's facts, both sides of a quotient that has no label."""
+    if unit is None:
+        return None
+    if isinstance(label := unit.get("label"), str):
+        return label
+    sides = [unit.get(side, {}).get("label") for side in ("numerator", "denominator")]
+    return " per ".join(sides) if all(sides) else None
+
+
+def _title(title: object, sentence: object) -> str | None:
+    """`title`, else the `sentence` of a version stored before builds gave a title, whose sentence is
+    its short name."""
+    return next((each for each in (title, sentence) if isinstance(each, str) and each), None)
+
+
 def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming]:
     """The naming of each of `version_ids` that has a row, by id, in one read of what it holds."""
     rows = tx.fetch_all(
-        "SELECT id, dataset_id, inputs, facts -> 'sentence' AS sentence, "
+        "SELECT id, dataset_id, inputs, facts -> 'title' AS title, "
+        "facts -> 'sentence' AS sentence, "
         "jsonb_build_object('facts_format', facts -> 'facts_format', "
         f"'{BUILD}', jsonb_strip_nulls(jsonb_build_object("
         f"'variables', facts #> '{{{BUILD},variables}}'))) AS recorded, "
@@ -1518,7 +1540,7 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
             version_id=cast(str, row["id"]),
             dataset_id=cast(str, row["dataset_id"]),
             inputs=cast("Mapping[str, str]", row["inputs"]),
-            sentence=sentence if isinstance(sentence := row["sentence"], str) else None,
+            title=_title(row["title"], row["sentence"]),
             written_by=build_facts(cast("Mapping[str, object]", row["recorded"])).written_by,
             resolved=()
             if row["inputs"]

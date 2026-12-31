@@ -162,6 +162,7 @@ class AmountsFacts(_Member):
     by_variable: tuple[DeclaredFacts, ...] = ()
     unsure_at: tuple[str, ...] = ()
     not_amounts: tuple[str, ...] = ()
+    per: tuple[str | None, ...] = ()
     stated: StatedFacts | None = None
 
 
@@ -317,6 +318,7 @@ def stored_facts(
     unit: Mapping[str, object] | None,
     files: Mapping[str, object],
     release: str | None = None,
+    title: str | None = None,
     sentence: str | None = None,
     preview: Sequence[Mapping[str, object]] | None = None,
     citation: Sequence[Mapping[str, object]] | None = None,
@@ -335,6 +337,7 @@ def stored_facts(
     `one_year_members` only where it `has_one_year_members`, `None` included."""
     members: dict[str, object] = {
         "release": release,
+        "title": title or None,
         "sentence": sentence or None,
         "rows_sha256": rows_sha256,
         "coverage": coverage,

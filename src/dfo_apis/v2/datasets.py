@@ -874,8 +874,8 @@ def dataset_body(
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
     (`stored_definition`), since a version 1 definition has no public form in the contract's
     schema. A dataset known only by its definition row has no dataset row, so no latest version.
-    `sentence` is the title of the latest version of a base dataset, and is left out while the dataset
-    has none, and for a calculation, whose sentence is each version's own.
+    `title` and `sentence` are those of the latest version of a base dataset, and are left out while the
+    dataset has none, and for a calculation, whose versions each have their own.
     `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
     under the serving release `serving`, also while route 8 leaves its next build for later.
     `as_input` is what a calculation over the dataset reads (`_input_facts`), with
@@ -893,9 +893,12 @@ def dataset_body(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
-    sentence = None if latest is None or latest.inputs else latest.facts.get("sentence")
-    if isinstance(sentence, str):
-        body["sentence"] = sentence
+    if latest is not None and not latest.inputs:
+        body |= {
+            member: text
+            for member in ("title", "sentence")
+            if isinstance(text := latest.facts.get(member), str)
+        }
     if definition is not None:
         body["definition"] = definition
     facts = _input_facts(tx, known, definition, observed_between_parties=observed_between_parties)

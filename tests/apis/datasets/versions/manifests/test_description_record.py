@@ -57,6 +57,7 @@ from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,
     DescriptionRecord,
+    DimensionFacts,
     DimensionValue,
     InputVersion,
     LabelEvidence,
@@ -287,7 +288,9 @@ def test_a_mint_record_holds_the_versions_variables_series_and_evidence() -> Non
     assert method_status_build().startswith("sha256:")
 
 
-def test_a_mint_record_of_variables_the_index_does_not_hold_has_no_dimensions() -> None:
+def test_a_mint_record_of_variables_the_index_does_not_hold_has_what_the_definition_narrows() -> (
+    None
+):
     manifest = _family_raw()
     trace = _with_trace(
         manifest,
@@ -299,8 +302,17 @@ def test_a_mint_record_of_variables_the_index_does_not_hold_has_no_dimensions() 
     record = _mint(manifest, trace=trace)
 
     assert record.variables is not None
-    assert record.variables.dimensions is None
-    assert record.index_stamp is None
+    assert record.variables.dimensions == [
+        DimensionFacts(
+            property="testAxis",
+            within=None,
+            within_set=["TestAxisA", "TestAxisB"],
+            values=None,
+            undeclared_variables=0,
+            partial=False,
+        )
+    ]
+    assert record.index_stamp == _bound_stamp()
 
 
 def test_a_mint_record_of_variables_the_index_does_not_hold_lists_its_open_roles() -> None:
@@ -326,7 +338,7 @@ def test_a_mint_record_of_variables_the_index_does_not_hold_lists_its_open_roles
     assert [
         (dimension.property, [(value.value, value.variables) for value in dimension.values or []])
         for dimension in record.variables.dimensions
-    ] == [("financingRecipient", [("country/KEN", 1), ("country/NGA", 2)])]
+    ] == [("financingRecipient", [("country/KEN", 1), ("country/NGA", 2)]), ("testAxis", [])]
     assert record.index_stamp == _bound_stamp()
 
 
@@ -334,7 +346,7 @@ def test_a_mint_record_of_variables_the_index_does_not_hold_lists_its_open_roles
     ("shape_denominator", "stated", "expected"),
     [
         pytest.param(None, [None], None, id="control-no-denominator"),
-        pytest.param("Count_Person", [None], "Count_Person", id="the-shape-names-it"),
+        pytest.param({"ref": "Count_Person"}, [None], "Count_Person", id="the-shape-names-it"),
         pytest.param({"unresolved": True}, ["PerCapita"], "PerCapita", id="the-variable-states-it"),
         pytest.param(
             {"unresolved": True}, ["PerCapita", "Count_Person"], None, id="variables-differ"
@@ -1637,8 +1649,13 @@ _LIFE_EXPECTANCY_IN_EAST_AFRICA = {
             _LIFE_EXPECTANCY_IN_EAST_AFRICA,
             "LifeExpectancy_Person",
             ["country/KEN", "country/TZA", "country/UGA"],
-            {"LifeExpectancy_Person": "Life Expectancy"},
-            "Life Expectancy",
+            {
+                "LifeExpectancy_Person": "Life Expectancy",
+                "country/KEN": "Kenya",
+                "country/TZA": "Tanzania",
+                "country/UGA": "Uganda",
+            },
+            "Life Expectancy in Kenya, Tanzania and Uganda",
             id="life-expectancy-at-three-places",
         ),
         pytest.param(

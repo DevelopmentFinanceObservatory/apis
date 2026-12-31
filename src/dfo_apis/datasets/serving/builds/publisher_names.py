@@ -1,5 +1,6 @@
 """The names that `/v2` gives the series whose name in the graph states another base year than their
-amounts are at. `series_prices.toml` lists each with its publisher's own name. `/api` and Search
+amounts are at, or leaves out what they are measured against, as the poverty line of a poverty rate.
+`series_prices.toml` lists each with its publisher's own name. `/api` and Search
 give the graph's."""
 
 from __future__ import annotations

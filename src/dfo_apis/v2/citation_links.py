@@ -23,6 +23,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.citations import CITE_PREFIX, cite_as
+from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.caching import CacheClass
@@ -98,11 +99,23 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> tuple[Version, datetim
 
 
 def landing_page(version: Version, *, data_built_at: datetime | None, site: str) -> str:
-    """The HTML landing page of `version`: its sentence, dataset, build time, for a calculation
-    when its data were built (`v2_versions.data_built_at`) where that is known, citation link
-    and the links of its CSV and Parquet files."""
+    """The HTML landing page of `version`: its title, sentence, dataset, build time, for a
+    calculation when its data were built (`v2_versions.data_built_at`) where that is known, what a
+    reader of its figures should know (`reader_warnings`), citation link with the date until which
+    the version is kept, and the links of its CSV and Parquet files."""
+    title = v2_versions.version_title(version.facts) or version.version_id
     sentence = version.facts.get("sentence")
-    title = sentence if isinstance(sentence, str) and sentence else version.version_id
+    says = f"<p>{html.escape(str(sentence))}</p>" if sentence and sentence != title else ""
+    notes = "".join(
+        f"<li>{html.escape(str(warning['detail']))}</li>"
+        for warning in reader_warnings(version.facts)
+    )
+    kept = (
+        f"<p>This version is kept until {wire_time(version.expires_at)}, unless saved work uses it. "
+        "Download the files to keep the figures for longer.</p>"
+        if version.expires_at is not None
+        else ""
+    )
     link = cite_as(version.version_id, site=site)
     data_of = (
         f" from data of {wire_time(data_built_at)}" if version.inputs and data_built_at else ""
@@ -116,10 +129,11 @@ def landing_page(version: Version, *, data_built_at: datetime | None, site: str)
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title></head><body>"
-        f"<h1>{html.escape(title)}</h1>"
+        f"<h1>{html.escape(title)}</h1>{says}"
         f"<p>Version {html.escape(version.version_id)} of dataset "
         f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}{data_of}.</p>"
-        f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>'
+        f"{f'<h2>About these figures</h2><ul>{notes}</ul>' if notes else ''}"
+        f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>{kept}'
         f'<p><a href="{html.escape(version_href(version.dataset_id, version.version_id))}">'
         "Version facts</a></p>"
         f"<ul>{files}</ul></body></html>\n"

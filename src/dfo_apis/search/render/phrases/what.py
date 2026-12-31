@@ -19,9 +19,9 @@ from dfo_apis.search.render.phrases.labels import (
     humanize,
     join_labels,
 )
-from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, is_price_basis
+from dfo_data_tools.indexes.code_index.views.ratio_base import ratio_base_owner
 from dfo_data_tools.indexes.unit_words.unit_class import (
     UnitClass,
     classify_unit,
@@ -549,15 +549,9 @@ def _per_head(
 
 
 def _ratio_base_owner(facets: Mapping[str, ResolvedFacet], wording: RoleWording) -> str | None:
-    """The noun of the party whose total the answer's ratio divides by, as the one
-    dataset it serves from declares it (`DatasetDeclaration.ratio_base_axis`), else `None`:
-    for a dataset that declares none, and for observations from several datasets, as a composite's
-    are when its components read several (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`)."""
+    """The noun of the party whose total the answer's ratio divides by (`ratio_base_owner`), else
+    `None`."""
     provenance = facets.get("provenance")
     if provenance is None or provenance.ref is None:
         return None
-    datasets = provenance_datasets(provenance.ref)
-    dataset = get_index().datasets.get(datasets[0]) if len(datasets) == 1 else None
-    if dataset is None or dataset.ratio_base_axis is None:
-        return None
-    return wording.noun(dataset.ratio_base_axis).singular
+    return ratio_base_owner([provenance.ref], index=get_index(), wording=wording)

@@ -32,7 +32,7 @@ from dfo_apis.stores.database.stored_facts import (
     stored_facts,
 )
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
-from dfo_apis.v2.citation_links import citation_router, prefers_html
+from dfo_apis.v2.citation_links import citation_router, landing_page, prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import RuntimeCell
@@ -123,6 +123,7 @@ _KNOWN = NativePrices(
     by_variable=frozenset({("SV_a", _DOLLARS), ("SV_b", _DOLLARS), ("SV_d", _LOCAL)}),
     unsure_at=frozenset({"country/JAM"}),
     not_amounts=frozenset({"share"}),
+    per=frozenset({"person"}),
     stated=("current", frozenset({("dcid:SV_a", None), ("dcid:SV_b", "constant")})),
 )
 
@@ -295,3 +296,23 @@ def test_a_citation_link_refusal_is_a_problem_naming_its_parameter(path, status,
     assert "pointer" not in response.json()
     if status == 404:
         assert response.headers["vary"] == "Accept"
+
+
+@pytest.mark.parametrize("kept_until", [None, datetime(2027, 1, 30, 9, tzinfo=UTC)])
+def test_a_landing_page_says_what_its_figures_are_and_how_long_the_version_is_kept(kept_until):
+    left_out = "The published total of this group also counts Africa, unallocated."
+    facts = {
+        "title": "ODA to Africa",
+        "sentence": "ODA to Africa, 2022. Unit: Current US dollars per person.",
+        "warnings": [
+            {"code": "members_left_out", "severity": "warn", "detail": left_out},
+            {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An old catalogue."},
+        ],
+    }
+    version = _version(facts=facts, expires_at=kept_until)
+
+    page = landing_page(version, data_built_at=None, site=_SITE)
+
+    assert "<h1>ODA to Africa</h1>" in page
+    assert facts["sentence"] in page and left_out in page and "An old catalogue." not in page
+    assert ("kept until 2027-01-30T09:00:00Z" in page) == (kept_until is not None)

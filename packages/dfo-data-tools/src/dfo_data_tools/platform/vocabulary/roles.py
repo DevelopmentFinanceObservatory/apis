@@ -149,6 +149,9 @@ class RoleNoun:
 COUNTRY_NOUN = RoleNoun("country", "countries", preposition="in")
 """The noun of places where every one is a country."""
 
+PLACE_NOUN = RoleNoun("place", "places", preposition="in")
+"""The noun of the places a series is about."""
+
 
 @dataclass(frozen=True, slots=True)
 class RoleWording:
@@ -210,6 +213,23 @@ def residual_members_text(axis: RoleAxis, count: int, noun: RoleNoun) -> str:
     if axis == "destination":
         return f"{count} unallocated amount{'' if count == 1 else 's'}"
     return f"{count} unspecified {noun.singular if count == 1 else noun.plural}"
+
+
+MEMBER_NOUNS = frozenset(
+    {"countries", "states", "donors", "providers", "recipients", "creditors", "debtors"}
+)
+"""The plural nouns that end a group's label where it names the members already."""
+
+
+def members_phrase(count: int | None, label: str, *, region: bool) -> str:
+    """Name `count` members of the group or `region` with that `label`: "the 54 countries in
+    Africa", "the 27 European Union members", "the 32 DAC donors". Without a `count` the number is
+    left out."""
+    size = "" if count is None else f"{count} "
+    if region:
+        return f"the {size}countries in {label}"
+    noun = "" if label.rsplit(" ", 1)[-1].lower() in MEMBER_NOUNS else " members"
+    return f"the {size}{label}{noun}"
 
 
 def role_wording(family: FlowFamily | None) -> RoleWording:

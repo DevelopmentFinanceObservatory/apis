@@ -66,6 +66,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
 from dfo_apis.datasets.analysis.builds.added_codes import codes_lacking
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    CalculationSentence,
     calculation_sentence,
     one_year_facts,
 )
@@ -944,16 +945,28 @@ class DerivedBuild:
         source, prices = self.source, named.prices
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
-        sentence = None
-        if named.words is not None:
-            with unworded(made.version_id):
-                sentence = calculation_sentence(
-                    named.words,
-                    bases=bases,
-                    definitions=definitions,
-                    last=self.definition["steps"][-1]["as"],
-                    findings=[each.finding for each in stated],
-                )
+
+        def sentence(
+            coverage: Mapping[str, object], unit: Mapping[str, object] | None
+        ) -> CalculationSentence | None:
+            if named.words is not None:
+                with unworded(made.version_id):
+                    return calculation_sentence(
+                        named.words,
+                        bases=bases,
+                        definition=self.definition,
+                        definitions=definitions,
+                        inputs={
+                            name: source.version(version.version_id)
+                            for name, version in self.versions.items()
+                        },
+                        lines=self.lines,
+                        findings=[each.finding for each in stated],
+                        coverage=coverage,
+                        unit=unit,
+                    )
+            return None
+
         with self.services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, made.version_id)
         declared = names_under(

@@ -5814,7 +5814,7 @@ components:
             prefixItems: [{ type: integer }, { type: integer }]
             items: false
             minItems: 2
-        about: { type: string, description: "The measure the option would serve when it differs from the part's." }
+        about: { type: string, description: "What sets the figures of the option apart from the part's: the measure where it is another, and on a source, what of a provider's aid it counts where that is not what the part counts, such as bilateral flows only." }
         caveats:
           type: array
           description: Codes for how its numbers differ beyond the measure, such as overlapping_reporters or concept_narrower. For the source the part serves these codes are also its warnings.
@@ -6179,9 +6179,12 @@ components:
         kind:
           type: string
           enum: [base, derived]
+        title:
+          type: string
+          description: The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own title.
         sentence:
           type: string
-          description: The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence.
+          description: The sentence of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence.
         definition: { $ref: "#/components/schemas/StoredDefinitionV2" }
         as_input: { $ref: "#/components/schemas/DatasetAsInput" }
         variables:
@@ -8087,9 +8090,12 @@ components:
         built_at: { type: string, format: date-time }
         data_built_at: { $ref: "#/components/schemas/DataBuiltAt" }
         release: { $ref: "#/components/schemas/ReleaseId" }
+        title:
+          type: string
+          description: "A short name for the version, for a heading, a list or a file. It names the measure and the parties, and two versions can have the same one. Use sentence to tell versions apart. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. Absent where the build could not write it, and on a version built before versions had a title, whose sentence is its short name."
         sentence:
           type: string
-          description: "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
+          description: "What the version holds, complete enough that two datasets with different rows read differently. Of a base version, its title, the years, the unit, the sources, what of a provider's aid the figures count, and what the title leaves out, such as the members of a long list. Of a derived version, its last step with every choice it makes, the years, the unit, the steps before it and the sentence of each dataset it reads. The build writes it once, and every read of the version gives the same. Absent where the build could not write it."
         rows_sha256:
           type: string
           description: The SHA-256 of the canonical row bytes alone. It says whether the rows changed across versions and across a rebuild. Two derived versions with identical rows and different inputs have different ids and the same rows_sha256.

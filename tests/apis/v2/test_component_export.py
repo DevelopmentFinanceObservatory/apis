@@ -249,6 +249,28 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
     assert expected in text
 
 
+def test_a_key_number_says_what_it_is_the_figure_of(monkeypatch):
+    """The dataset of the figure can have those of other donors."""
+    text = _drawn_text(monkeypatch)
+    row = {
+        "stat_var": "dcid:Aid",
+        "stat_var_label": "Gross ODA",
+        "financingProvider": "country/DEU",
+        "financingProvider_label": "Germany",
+        "financingRecipient": "country/ETH",
+        "financingRecipient_label": "Ethiopia",
+        "time_period": "2023",
+        "value": 289_000_000,
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+    }
+
+    component_png({"kind": "key_number", "payload": {"rows": [row]}})
+
+    assert "Gross ODA · Germany · Ethiopia" in text
+    assert "2023 · Current US dollars" in text
+
+
 def test_a_table_names_a_unit_that_no_conversion_made_as_its_rows_do(monkeypatch):
     text = _drawn_text(monkeypatch)
     converted = '{"currency":"USD","prices":"current"}'

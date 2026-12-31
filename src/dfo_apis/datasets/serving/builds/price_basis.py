@@ -20,12 +20,13 @@ from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
+from dfo_apis.datasets.serving.builds.native_units import PERSON, NativeBasis, stated_unit
 from dfo_apis.datasets.serving.reads.other_amounts import (
     declared_names,
     shape_member,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
+from dfo_apis.datasets.versions.manifests.description_facts import measurement_denominator
 from dfo_apis.stores.database.stored_facts import (
     AmountsFacts,
     DeclaredFacts,
@@ -49,11 +50,18 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     no_one_base_year,
     rate_currency,
 )
-from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
+from dfo_data_tools.indexes.unit_words.unit_class import (
+    denominator_noun,
+    is_per_head_denominator,
+    is_purchasing_power,
+    is_unnamed_currency,
+)
 from dfo_data_tools.materialise.facets.other_amounts import declared_series
 from dfo_data_tools.materialise.output.projection import PriceBasis
 
 _DATASET = "spec_"
+_WRITTEN = ("ops_", "mv_")
+"""The starts of the id of a variable that a step of two sides wrote."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +83,8 @@ class NativePrices:
     (`base_year_not_checked`). `not_amounts` is what the steps under the frame give that is no
     amount of what their inputs are amounts of, each by the word that
     `analysis.builds.stored_kinds.not_amounts` has for it. Where there is one, a value with no unit
-    is not known to be money. `stated` has the prices that the variables of a base version state:
+    is not known to be money. `per` is what the values of the variables of the source are divided by
+    (`NativeBasis.per`), `None` for those of undivided amounts. `stated` has the prices that the variables of a base version state:
     first the prices they share, then each variable that states others, with its own. It names the
     units of that version's rows alone, so a union does not keep it."""
 
@@ -92,6 +101,7 @@ class NativePrices:
     by_variable: frozenset[tuple[str, SeriesAmount]] = frozenset()
     unsure_at: frozenset[str] = frozenset()
     not_amounts: frozenset[str] = frozenset()
+    per: frozenset[str | None] = frozenset()
     stated: tuple[PriceBasis | None, frozenset[tuple[str, PriceBasis | None]]] | None = None
 
     def __or__(self, other: NativePrices) -> NativePrices:
@@ -109,6 +119,7 @@ class NativePrices:
             by_variable=self.by_variable | other.by_variable,
             unsure_at=self.unsure_at | other.unsure_at,
             not_amounts=self.not_amounts | other.not_amounts,
+            per=self.per | other.per,
         )
 
     @property
@@ -174,7 +185,23 @@ class NativePrices:
 
     def named_basis(self) -> Callable[[object], NativeBasis | None]:
         """What the native units of a row are named at, by its `stat_var`: `basis_of`, or the prices
-        that the variable itself states where they are others (`stated`)."""
+        that the variable itself states where they are others (`stated`), with what its values are
+        divided by. A variable that a step of two sides wrote is a quotient of its own, of which
+        `per` says nothing."""
+        per = next(iter(self.per)) if len(self.per) == 1 else None
+        basis_of = self._stated_basis()
+        if per is None:
+            return basis_of
+
+        def divided(stat_var: object) -> NativeBasis | None:
+            basis = basis_of(stat_var)
+            if isinstance(stat_var, str) and bare_dcid(stat_var).startswith(_WRITTEN):
+                return basis
+            return replace(basis or NativeBasis(None), per=per)
+
+        return divided
+
+    def _stated_basis(self) -> Callable[[object], NativeBasis | None]:
         if self.stated is None:
             return self.basis_of
         shared, listed = self.stated
@@ -269,6 +296,7 @@ def stored_amounts(prices: NativePrices) -> AmountsFacts:
         ),
         unsure_at=_sorted(prices.unsure_at),
         not_amounts=_sorted(prices.not_amounts),
+        per=() if prices.per == {None} else _sorted(prices.per),
         stated=stated,
     )
 
@@ -324,6 +352,7 @@ def read_amounts(stored: AmountsFacts | None, *, dataset_id: str) -> NativePrice
         ),
         unsure_at=frozenset(stored.unsure_at),
         not_amounts=frozenset(stored.not_amounts),
+        per=frozenset(stored.per or (None,)),
         stated=None
         if stored.stated is None
         else (stored.stated.prices, frozenset(stored.stated.variables.items())),
@@ -382,7 +411,17 @@ def native_prices(
     )
     shared = of_variable(None)
     own = frozenset((ref, prices) for ref in refs if (prices := of_variable(ref)) != shared)
-    return replace(found, stated=(shared, own) if shared or own else None)
+    return replace(
+        found,
+        per=frozenset({divided_by_word(measurement_denominator(identity, trace))}),
+        stated=(shared, own) if shared or own else None,
+    )
+
+
+def divided_by_word(denominator: str | None) -> str | None:
+    """The word for the total that a measure over `denominator` is divided by (`NativeBasis.per`),
+    `None` for an undivided one and for a total with no noun."""
+    return PERSON if is_per_head_denominator(denominator) else denominator_noun(denominator)
 
 
 def _series_name(variables: Collection[str]) -> str:
@@ -503,6 +542,7 @@ def _one_place(identity: Mapping[str, object]) -> str | None:
 
 __all__ = [
     "NativePrices",
+    "divided_by_word",
     "native_prices",
     "priced_unit",
     "quotient_prices",
