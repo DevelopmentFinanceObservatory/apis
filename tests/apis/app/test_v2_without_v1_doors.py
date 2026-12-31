@@ -7,6 +7,7 @@ from dataclasses import replace
 from threading import Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import httpx
 import pytest
@@ -23,6 +24,7 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.components import DRAWING_PATH as COMPONENT_DRAWING
 from dfo_apis.v2.components import LEGACY_PATH
@@ -54,6 +56,7 @@ from tests.apis.v2.test_versions_live import (
     _SIGNED_IN,
     _enable_v2_identity,
     _promotable,
+    _Rig,
     _rig,
     _store_definition,
 )
@@ -157,13 +160,22 @@ def _serve_v2():
 
 
 def _install_surfaces(
-    monkeypatch, serve_catalogue, tmp_path, rig, reader, materialiser, components, feed=None
+    monkeypatch,
+    serve_catalogue,
+    tmp_path,
+    rig,
+    reader,
+    materialiser,
+    components,
+    feed=None,
+    stored_shares=None,
+    grants=(),
 ):
     runtime = replace(
         rig.runtime,
         principals=Principals(
             header="x-dfo-principal",
-            secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh)),
+            secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh), *grants),
         ),
     )
     serve_catalogue(origin_snapshot(tmp_path))
@@ -223,9 +235,14 @@ def _install_surfaces(
         "presentation_surface",
         lambda **kw: present(
             **kw,
-            revision_store=FakeRevisionStore(),
-            share_store=SimpleNamespace(served_frames=missing_share),
-            frame_store=FakeFrameStore(),
+            **(
+                stored_shares
+                or {
+                    "revision_store": FakeRevisionStore(),
+                    "share_store": SimpleNamespace(served_frames=missing_share),
+                    "frame_store": FakeFrameStore(),
+                }
+            ),
             allowances=allowance,
             caller_settings=runtime.settings.caller,
             dataset_store=rig.store,
@@ -346,13 +363,24 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
     assert [_rows(store) for store in stores] == before
 
 
-@pytest.mark.live
-@pytest.mark.skipif(
-    not SERVER_DSN or not write_fixtures._PRESENTATION_DSN,
-    reason="set both live store DSNs for the rehearsal",
-)
-@pytest.mark.usefixtures("live_database")
-def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
+class _Journey(NamedTuple):
+    """The served v2 app with a chart of the version that a question's dataset built."""
+
+    client: httpx.Client
+    rig: _Rig
+    components: LiveDatasetStore
+    owner: dict[str, str]
+    job: str
+    dataset: str
+    version: str
+    chart: str
+
+
+@contextmanager
+def _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request, shares=None, grants=()):
+    """Answer `QUESTION`, build its dataset and chart it, all over HTTP. `shares` gives the stores
+    of the share routes from the rig and the component database, and `grants` more first-party
+    secrets."""
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
@@ -372,7 +400,16 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
     rig.deps = replace(rig.deps, sdmx=feed, coverage=FakeCoverageService(index))
     rig.runtime = replace(rig.runtime, definition_deps=lambda: rig.deps)
     _install_surfaces(
-        monkeypatch, serve_catalogue, tmp_path, rig, reader, materialiser, components, feed
+        monkeypatch,
+        serve_catalogue,
+        tmp_path,
+        rig,
+        reader,
+        materialiser,
+        components,
+        feed,
+        shares and shares(rig, components),
+        grants,
     )
     with feed, _serve_v2() as client:
         with _pinned_date():
@@ -401,8 +438,32 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
             headers={**owner, "Idempotency-Key": "9e6d994e4cf5421bbc4ea71e6f427611"},
         )
         assert chart.status_code == 201, chart.text
+        yield _Journey(
+            client=client,
+            rig=rig,
+            components=components,
+            owner=owner,
+            job=made.json()["id"],
+            dataset=dataset,
+            version=version,
+            chart=chart.json()["id"],
+        )
+
+
+_BOTH_STORES = pytest.mark.skipif(
+    not SERVER_DSN or not write_fixtures._PRESENTATION_DSN,
+    reason="set both live store DSNs for the rehearsal",
+)
+
+
+@pytest.mark.live
+@_BOTH_STORES
+@pytest.mark.usefixtures("live_database")
+def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
+    with _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request) as made:
+        client, dataset, version = made.client, made.dataset, made.version
         drawing = client.get(
-            COMPONENT_DRAWING.format(component_id=chart.json()["id"]),
+            COMPONENT_DRAWING.format(component_id=made.chart),
             headers={"x-dfo-principal": _REFRESH},
         )
         assert drawing.status_code == 200, drawing.text
@@ -420,12 +481,12 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
             "/v2/datasets/": dataset,
             "/internal/presentation/datasets/": dataset,
             "/records/": dataset,
-            "/jobs/": made.json()["id"],
-            "/components/": chart.json()["id"],
+            "/jobs/": made.job,
+            "/components/": made.chart,
             "/shares/": "Ab3dEf7h",
             "/versions/": version,
         }
-        _every_get_changes_no_row(client, (database, components), ids)
+        _every_get_changes_no_row(client, (made.rig.store, made.components), ids)
 
 
 @pytest.mark.live

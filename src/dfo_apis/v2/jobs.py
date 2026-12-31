@@ -116,9 +116,10 @@ def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str
 
 def job_result(runtime: DatasetsRuntime, job: Job, *, tells: bool = False) -> dict[str, Any]:
     """A succeeded job's `result`: `kind` `version`, the version it published with its
-    `files` as routes 8 and 10 state them (`versions.version_files`), empty when the row is
-    gone, and for a rebuild that returned another `cv_`, what changed. With `tells`, the caller that the version
-    was built for reads of it here, so the version's delivery line is logged
+    `files` as routes 8 and 10 state them (`versions.version_files`), and for a rebuild that
+    returned another `cv_`, what changed. A version whose row is gone or that was withdrawn has
+    no files and no changes, and its `href` answers why. With `tells`, the caller that the
+    version was built for reads of it here, so the version's delivery line is logged
     (`deliveries.version_requested`)."""
     assert job.result_version is not None
     result: dict[str, Any] = {
@@ -129,7 +130,7 @@ def job_result(runtime: DatasetsRuntime, job: Job, *, tells: bool = False) -> di
     }
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         built = v2_versions.get_version(tx, job.result_version)
-        if built is None:
+        if built is None or v2_versions.get_withdrawal(tx, built.version_id) is not None:
             return result
         result["files"] = version_files(built, later=later_files(tx, built))
         if job.mode.startswith(REBUILD_PREFIX):

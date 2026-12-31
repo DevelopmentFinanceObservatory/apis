@@ -466,6 +466,7 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
             return contextlib.nullcontext(object())
 
     monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)
+    monkeypatch.setattr(jobs.v2_versions, "get_withdrawal", lambda _tx, _id: None)
     monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
     monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
 
