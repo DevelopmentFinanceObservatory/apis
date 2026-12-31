@@ -90,6 +90,7 @@ from collections.abc import Callable, Collection, Generator, Iterable, Mapping, 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from itertools import batched
 from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
@@ -165,6 +166,7 @@ class TakedownLockTimeout(TakedownRefused):
         self.waited_on = waited_on
 
 
+_IDS_PER_READ = 200
 _REPEAT_LONGER = "run it again, with a longer --time-limit when many versions are derived from it"
 
 
@@ -564,9 +566,22 @@ def unrecorded(store: DatasetStore, root: str, pairs: Collection[Pair]) -> set[P
     return {each for each in pairs if pair_name(each) in closed - known}
 
 
-def finish_search(store: DatasetStore, outcome: Takedown) -> None:
-    """Record that the search of `outcome` left nothing to decide."""
+def finish_search(store: DatasetStore, outcome: Takedown, *, inputs: Collection[str] = ()) -> None:
+    """Record that the search of `outcome` left nothing to decide. `inputs` are the versions by which
+    it reached what was made from them (`matching_versions.Matches`). A withdrawn version is not
+    deleted, so with all of them stored once the matches are closed, `withdraw_matches` reached
+    everything that is made from a match.
+
+    Raises:
+        TakedownRefused: One of `inputs` was deleted since. The search is not finished.
+    """
     with store.transaction() as tx:
+        for ids in batched(sorted(inputs), _IDS_PER_READ):
+            if v2_versions.any_deleted(tx, ids):
+                raise TakedownRefused(
+                    "a version that another was made from was deleted while the run searched, so "
+                    "the other was not compared"
+                )
         takedown_searches.finish(tx, outcome.root, started_at=outcome.search_started)
 
 

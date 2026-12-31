@@ -21,9 +21,13 @@ The search takes no lock. The two tables are read in pages of `PAGE` ids, each i
 of its own, and the files of one page are compared before the next page is read. A search that passes
 its time limit raises `SearchCutShort`. What is published while it runs was compared with the rows,
 except a v1 version that a command copies to v2. The v1 table is read first, so that such a version is
-read there or, once it is bound, in v2. The v2 versions with inputs are read last. An input that a
-version still has then was stored when its own page was read, and a version whose input was deleted
-before is compared itself.
+read there or, once it is bound, in v2.
+
+A v2 version whose inputs are all stored is left out, since it is closed with the one it was made from.
+An input can be deleted while the search runs, so after the walk each version left out is looked up
+again, and one that has lost an input is compared itself. The inputs of the others are
+`Matches.inputs`. The takedown ends only when all of those are stored after it closed the matches
+(`takedown.finish_search`), so a deletion later in the run is found too.
 """
 
 from __future__ import annotations
@@ -35,7 +39,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import partial
 from itertools import batched
 from threading import Lock
 from typing import NamedTuple, Protocol, cast
@@ -125,13 +128,15 @@ class Matches:
     """The versions with a withdrawn row, each with the first one it `found`, and those whose rows
     could not be read, each with why. `compared` is how many were read. `closed` are the v1 versions
     revoked before that have one of the rows, and `closed_unread` those revoked before whose rows
-    could not be read. Neither is public."""
+    could not be read. Neither is public. `inputs` are the versions that those left out were made
+    from."""
 
     found: Mapping[VersionReference, WithheldRows]
     unread: Mapping[VersionReference, str]
     compared: int
     closed: frozenset[tuple[str, str]] = frozenset()
     closed_unread: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    inputs: frozenset[str] = frozenset()
 
 
 class _Unread(Exception):
@@ -268,41 +273,55 @@ def find_matches(
     closed_unread: dict[tuple[str, str], str] = {}
     count = 0
     judged = {each if isinstance(each, str) else each[1] for each in skipped}
+    left_out: dict[str, Collection[str]] = {}
     with ThreadPoolExecutor(READERS) as readers:
-        for read_page in (_v1_page, partial(_v2_page, made=False), partial(_v2_page, made=True)):
+
+        def compare(stored: Sequence[_Stored]) -> None:
+            nonlocal count, judged
+            judged |= {
+                each if isinstance(each, str) else each[1] for each in (v.reference for v in stored)
+            }
+            wanted = [
+                each
+                for each in stored
+                if each.reference not in skipped
+                and of_sources(rows, source_refs_of(each.base.trace), index)
+            ]
+            for each, answer in zip(wanted, readers.map(compared, wanted), strict=True):
+                name = each.reference
+                if each.revoked and not isinstance(name, str):
+                    if answer.matched is not None:
+                        closed.add(name)
+                    elif answer.not_checked is not None:
+                        closed_unread[name] = answer.not_checked
+                elif answer.not_checked is not None:
+                    unread[name] = answer.not_checked
+                else:
+                    count += 1
+                    if answer.matched is not None:
+                        found[name] = answer.matched
+
+        for read_page in (_v1_page, _v2_page):
             after: tuple[str, ...] | None = ("", "")
             while after is not None:
                 with _page_transaction(store, ends) as tx:
-                    page, after = read_page(tx, after, rows, shown, until, began)
-                judged |= {
-                    each if isinstance(each, str) else each[1]
-                    for each in (v.reference for v in page)
-                }
-                wanted = [
-                    each
-                    for each in page
-                    if each.reference not in skipped
-                    and of_sources(rows, source_refs_of(each.base.trace), index)
-                ]
-                for each, answer in zip(wanted, readers.map(compared, wanted), strict=True):
-                    name = each.reference
-                    if each.revoked and not isinstance(name, str):
-                        if answer.matched is not None:
-                            closed.add(name)
-                        elif answer.not_checked is not None:
-                            closed_unread[name] = answer.not_checked
-                    elif answer.not_checked is not None:
-                        unread[name] = answer.not_checked
-                    else:
-                        count += 1
-                        if answer.matched is not None:
-                            found[name] = answer.matched
+                    page = read_page(tx, after, rows, shown, until, began)
+                compare(page.stored)
+                left_out |= page.left_out
+                after = page.after
+        for ids in batched(sorted(left_out), PAGE):
+            with _page_transaction(store, ends) as tx:
+                orphans = _stored_v2(tx, _without_an_input(tx, ids))
+            compare(orphans)
+            for each in orphans:
+                del left_out[cast(str, each.reference)]
     # A version whose record went while the search ran can have gone before its page was read.
     with _page_transaction(store, ends) as tx:
         lost |= _without_record(tx, shown)
     for each in sorted(lost - judged):
         unread[each] = f"no record of it is stored, and {', '.join(sorted(shown[each]))} shows it"
-    return Matches(found, unread, count, frozenset(closed), closed_unread)
+    inputs = frozenset(each for its in left_out.values() for each in its)
+    return Matches(found, unread, count, frozenset(closed), closed_unread, inputs)
 
 
 def _time_left(ends: float) -> timedelta:
@@ -543,9 +562,38 @@ def _issued_since(name: str) -> str:
     )
 
 
-type _Page = tuple[list[_Stored], tuple[str, ...] | None]
-"""The versions to compare of one page of ids, and its last id, `None` when no page follows. An id whose
-version is left out is still read, so that no statement looks for a match past the page."""
+class _Page(NamedTuple):
+    """The versions to compare of one page of ids, and its last id, `None` when no page follows. An
+    id whose version is not compared is still read, so that no statement looks for a match past the
+    page. `left_out` has the inputs of each v2 version that is not compared because all are stored."""
+
+    stored: list[_Stored]
+    after: tuple[str, ...] | None
+    left_out: Mapping[str, Collection[str]] = {}
+
+
+# Whether an input of the v2 version `v` has no row.
+_LOST_AN_INPUT = (
+    "EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i "
+    "LEFT JOIN datasets.v2_version b ON b.id = i.value WHERE b.id IS NULL)"
+)
+
+
+def _without_an_input(tx: Transaction, ids: Sequence[str]) -> list[str]:
+    """Those of the v2 versions `ids` that have lost an input and are not withdrawn."""
+    rows = tx.fetch_all(
+        f"SELECT v.id FROM datasets.v2_version v WHERE v.id = ANY(%s) AND {_LOST_AN_INPUT} "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)",
+        (list(ids),),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def _stored_v2(tx: Transaction, ids: Sequence[str]) -> list[_Stored]:
+    return [
+        _Stored(each, v2_base(version), made=bool(version.inputs))
+        for each, version in v2_versions.get_versions(tx, ids).items()
+    ]
 
 
 def _v2_page(
@@ -555,40 +603,35 @@ def _v2_page(
     shown: Collection[str],
     until: datetime | None,
     began: datetime,
-    *,
-    made: bool,
 ) -> _Page:
-    """A page of the versions `made` from others, or of the rest."""
     page = tx.fetch_all(
         "WITH page AS MATERIALIZED (SELECT id, inputs, expires_at, read_at, manifest "
-        "FROM datasets.v2_version WHERE id > %s AND (inputs <> '{}'::jsonb) = %s "
-        "ORDER BY id LIMIT %s) "
-        "SELECT v.id, wanted.live FROM page v LEFT JOIN LATERAL ("
+        "FROM datasets.v2_version WHERE id > %s ORDER BY id LIMIT %s) "
+        "SELECT v.id, v.inputs, wanted.* FROM page v LEFT JOIN LATERAL ("
         # An expired version answers nobody, unless one is made from it, a share has its values
         # (`shown`), or a keep that has not ended can bring it back.
         "SELECT v.expires_at IS NULL OR v.expires_at > %s::timestamptz OR EXISTS ("
         "SELECT 1 FROM datasets.v2_version d "
         "WHERE jsonb_path_query_array(d.inputs, '$.*') ? v.id) OR EXISTS ("
-        "SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL) AS live "
-        "WHERE (v.inputs = '{}'::jsonb OR EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i "
-        "LEFT JOIN datasets.v2_version b ON b.id = i.value WHERE b.id IS NULL)) "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
+        "SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL) AS live, "
+        f"v.inputs = '{{}}'::jsonb OR {_LOST_AN_INPUT} AS alone "
+        "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         f"AND NOT COALESCE(v.read_at >= %s::timestamptz OR {_issued_since('v.id')}, false) "
         f"AND {_may_have("v.manifest -> 'trace'", "v.manifest -> 'output_profile'")}"
         ") wanted ON true ORDER BY v.id",
-        (after[0], made, PAGE, began, until, until, _forms(rows)),
+        (after[0], PAGE, began, until, until, _forms(rows)),
     )
-    # `live` is null for a version that is left out.
-    ids = [
-        cast(str, row["id"])
-        for row in page
-        if row["live"] or (row["live"] is not None and row["id"] in shown)
-    ]
-    stored = [
-        _Stored(each, v2_base(version), made=bool(version.inputs))
-        for each, version in v2_versions.get_versions(tx, ids).items()
-    ]
-    return stored, (cast(str, page[-1]["id"]),) if len(page) == PAGE else None
+    # `live` is null for a version that cannot have the rows.
+    read = [row for row in page if row["live"] or (row["live"] is not None and row["id"] in shown)]
+    return _Page(
+        _stored_v2(tx, [cast(str, row["id"]) for row in read if row["alone"]]),
+        (cast(str, page[-1]["id"]),) if len(page) == PAGE else None,
+        {
+            cast(str, row["id"]): tuple(cast("Mapping[str, str]", row["inputs"]).values())
+            for row in read
+            if not row["alone"]
+        },
+    )
 
 
 def _copies_of(
@@ -683,7 +726,7 @@ def _v1_page(
         for name, row in zip(names, page, strict=True)
         if name in wanted
     ]
-    return stored, names[-1] if len(page) == PAGE else None
+    return _Page(stored, names[-1] if len(page) == PAGE else None)
 
 
 __all__ = [

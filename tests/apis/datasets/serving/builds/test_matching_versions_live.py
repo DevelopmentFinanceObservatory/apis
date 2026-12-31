@@ -1329,7 +1329,7 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
     read: list[str] = []
 
     def then(name: str, page: Callable) -> Callable:
-        def run(*args, **options):
+        def run(*args):
             if read and name not in read:
                 if during == "expires":
                     _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", first)
@@ -1341,7 +1341,7 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
                         *(old, _V1, first, _dataset_of(root)),
                     )
             read.append(name)
-            return page(*args, **options)
+            return page(*args)
 
         return run
 
@@ -1351,37 +1351,64 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
     assert _found(lines) == {first if during == "expires" else f"{old}@{_V1}"}
 
 
-@pytest.mark.parametrize("goes", ["shown", "its input"])
-def test_a_shown_version_whose_record_or_input_goes_during_the_search_is_named(
+def _delete_version(version: str) -> None:
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+    _sql("DELETE FROM datasets.operation")
+    _sql("DELETE FROM datasets.version_source WHERE version_id = %s", version)
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
+
+
+@pytest.mark.parametrize("goes", ["shown", "its input", "its input, made from a match"])
+def test_a_version_whose_record_or_input_goes_during_the_search_is_named(
     store, jobs, buckets, build, take_down, monkeypatch, goes
 ):
-    root, gone = build().result_version, build(_window(2016, 2016)).result_version
-    shown = gone
-    if goes == "its input":
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    shown = gone = match
+    if goes != "shown":
         # By id, the one computed is the first of all and its input is the last.
         shown, gone = "cv_" + "0" * 32, "cv_" + "f" * 32
-        _copy_version(gone, of=root)
+        chain = goes == "its input, made from a match"
+        _copy_version(gone, of=root, inputs=json.dumps({"x": match} if chain else {}))
         _computed_from(store, jobs, buckets, gone, shown, 2001)
     _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = ANY(%s)", [gone, shown])
     page = matching_versions._v2_page
-    read: list[object] = []
 
-    def after_the_record_went(*args, **options):
-        # The input goes after the first page, and before its own.
-        if goes == "its input" and not read:
-            read.append(args)
-            return page(*args, **options)
-        _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
-        _sql("DELETE FROM datasets.operation")
-        _sql("DELETE FROM datasets.version_source WHERE version_id = %s", gone)
-        _sql("DELETE FROM datasets.v2_version WHERE id = %s", gone)
-        return page(*args, **options)
+    def with_a_deletion(*args):
+        if goes == "shown":
+            _delete_version(gone)
+        read = page(*args)
+        if read.after == (shown,):
+            _delete_version(gone)
+        return read
 
     monkeypatch.setattr(takedown_command, "versions_shown", lambda store: {shown: {"aB3dE6gH"}})
     monkeypatch.setattr(matching_versions, "PAGE", 1)
-    monkeypatch.setattr(matching_versions, "_v2_page", after_the_record_went)
+    monkeypatch.setattr(matching_versions, "_v2_page", with_a_deletion)
     status, lines = take_down(root, dry_run=True)
     assert (status, set(_unread(lines))) == (4, {shown})
+
+
+def test_a_takedown_is_unfinished_when_an_input_goes_before_the_matches_are_closed(
+    store, jobs, buckets, build, take_down, monkeypatch
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    middle, last = "cv_" + "f" * 32, "cv_" + "0" * 32
+    _copy_version(middle, of=root, inputs=json.dumps({"x": match}))
+    _computed_from(store, jobs, buckets, middle, last, 2001)
+    withdraw = takedown_command.withdraw_matches
+
+    def after_a_deletion(*args, **options):
+        _delete_version(middle)
+        withdraw(*args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(takedown_command, "withdraw_matches", after_a_deletion)
+        status, lines = take_down(root, matches=1)
+    assert (status, lines[-2]["state"], _unfinished(store)) == (1, "unfinished", [root])
+    assert _closed(store, match, last) == {match}
+
+    status, lines = take_down(root)
+    assert (status, set(_unread(lines))) == (4, {last})
 
 
 @pytest.mark.parametrize("stored", ["frame1", "second copy", "large", "cut of no record"])
