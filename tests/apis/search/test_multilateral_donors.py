@@ -19,12 +19,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -42,6 +40,7 @@ from dfo_data_tools.indexes.code_index.model.multilaterals import (
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -399,16 +398,7 @@ def test_an_open_crs_donor_role_may_hold_a_multilateral():
     entities = {role: refs for role, refs in identity.entities.items() if role != "origin"}
 
     whole = _spec(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid",
-                        identity=identity.model_copy(update={"entities": entities}),
-                    )
-                ]
-            )
-        ),
+        describe_request(identity.model_copy(update={"entities": entities})),
         "health aid",
     )
 

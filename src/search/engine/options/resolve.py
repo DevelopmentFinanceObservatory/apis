@@ -7,7 +7,7 @@ surface.py's job, over the ResolvedOptionsTarget this module returns).
 
 Before any of that, `resolve_options_target` runs the posted identity
 through the authoritative identity core (`identity_edit.
-validate_edited_identity`), the same gate that `region.resubmit_promote`
+validate_edited_identity`), the same gate that `region.definition_phases`
 `_phase_validate` runs first -- `BaseIdentity`'s pydantic schema mirrors most
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
@@ -16,7 +16,7 @@ already gets. Every read after it takes the identity's member query
 (`legacy_read_identity`), so an identity version 2 definition reads a family
 property it omits as unbound and leaves out every `absent` slot. It also runs
 `_check_entity_role_admission`, mirroring
-`region.resubmit_promote._phase_ground_build`'s admission rule. It refuses an
+`region.definition_phases._phase_ground_build`'s admission rule. It refuses an
 observationAbout entity for a role-bearing population, a
 destination/origin entity for a subject-only one, and an entity on
 a flow axis the population declares no role for. The check runs inline against
@@ -46,7 +46,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
   call (`_typed_anchors`). A posted dcid the graph does not include -- absent,
   or present but type-less, indistinguishable through this one batched read
   -- refuses `invalid_role_ref` (422), the same refusal
-  `region.resubmit_promote._phase_where_places` raises for the identical
+  `region.definition_phases._phase_where_places` raises for the identical
   fact (there via `node_labels_batch`; here via `node_types_batch`,
   since a typed anchor is what the surface half needs, not a label).
 - **Facets**: `identity.facets`, passed through unchanged -- a sparse
@@ -56,7 +56,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **The requested window**: `identity.requested_window` (the identity
   core's always-present `IdentityWindow` tagged union), translated to
   the engine's `RequestedWindow` form via
-  `region.resubmit_request._requested_window_from_identity` -- reused
+  `region.definition_request._requested_window_from_identity` -- reused
   rather than re-implemented, since it is already the one place that
   translation happens.
 - **Role names by axis**: `_declared_axis_roles`, computed straight off
@@ -141,8 +141,8 @@ from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.options.population_memo import OptionsPopulationMemo
+from search.engine.region.definition_request import _requested_window_from_identity
 from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
-from search.engine.region.resubmit_request import _requested_window_from_identity
 
 
 def _typed_anchors(

@@ -17,15 +17,11 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER, Resolution
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.projection import _open_axes, project, projection_context
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -34,9 +30,11 @@ from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._base_identity import destination_entity, make_base, origin_entity
 from tests.apis.search.support._builders import binding_set_slot, value_slot
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -104,11 +102,7 @@ def _answer(
         facet_metadata={"facet": FacetMetadata(provenance_id=source, unit="USD")},
     )
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[ResubmitIdentityEntry(variable_text="aid", identity=identity)]
-            )
-        ),
+        describe_request(identity),
         graph=basis._graph("aid", members),
         llm=basis._PickingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -119,9 +113,11 @@ def _answer(
 
 def _bound_axes(response: Resolution) -> dict[str, dict[str, Any]]:
     """The bound entries of the `/v2` part's `open_axes`, by axis."""
-    answer = project(
-        response, context=projection_context(release="release", as_of=date(2025, 1, 1))
-    )
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph())
+    with edit_checks.checking(checks, subject="a test"):
+        answer = project(
+            response, context=projection_context(release="release", as_of=date(2025, 1, 1))
+        )
     (part,) = answer["parts"]
     assert part["status"] == "definite", part
     return {axis["axis"]: axis for axis in part.get("open_axes", []) if axis.get("bound")}

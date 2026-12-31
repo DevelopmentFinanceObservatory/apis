@@ -2873,24 +2873,24 @@ def test_concurrent_allowance_spends_stop_at_the_limit(live_store, together: boo
         assert spent == {"count": 3}
 
 
-def test_a_card_unit_refund_takes_one_back_and_deletes_a_day_left_at_zero(live_store):
+def test_a_share_unit_refund_takes_one_back_and_deletes_a_day_left_at_zero(live_store):
     caller = Caller(kind="address", key="ip:" + uuid4().hex)
-    ledger = LiveAllowanceLedger(store=live_store, limits={AllowanceKind.card: 2})
+    ledger = LiveAllowanceLedger(store=live_store, limits={AllowanceKind.share: 2})
     now = datetime.now(UTC)
 
     def held() -> object:
         with live_store.transaction() as tx:
             return tx.fetch_one(
                 "SELECT count FROM datasets.caller_allowance WHERE caller_key = %s AND kind = %s",
-                (caller.key, AllowanceKind.card.value),
+                (caller.key, AllowanceKind.share.value),
             )
 
-    ledger.spend(caller, AllowanceKind.card, now)
-    ledger.spend(caller, AllowanceKind.card, now)
-    ledger.refund(caller, AllowanceKind.card, now)
+    ledger.spend(caller, AllowanceKind.share, now)
+    ledger.spend(caller, AllowanceKind.share, now)
+    ledger.refund(caller, AllowanceKind.share, now)
     after_one = held()
-    ledger.refund(caller, AllowanceKind.card, now)
-    ledger.refund(caller, AllowanceKind.card, now)
+    ledger.refund(caller, AllowanceKind.share, now)
+    ledger.refund(caller, AllowanceKind.share, now)
 
     assert after_one == {"count": 1}
     assert held() is None
@@ -2946,9 +2946,9 @@ def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
     """A refund that reads the day's last unit while a spend holds the row uncommitted waits for
     the spend, then takes one from the count the spend leaves."""
     caller = Caller(kind="address", key="ip:" + uuid4().hex)
-    limits = {AllowanceKind.card: 5}
+    limits = {AllowanceKind.share: 5}
     now = datetime.now(UTC)
-    LiveAllowanceLedger(store=live_store, limits=limits).spend(caller, AllowanceKind.card, now)
+    LiveAllowanceLedger(store=live_store, limits=limits).spend(caller, AllowanceKind.share, now)
     spend_pool = _pool(size=1)
     refund_pool = _pool(size=1)
     try:
@@ -2961,9 +2961,9 @@ def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
             store=LiveDatasetStore(connections=refund_pool), limits=limits
         )
 
-        spend = _Call(lambda: spender.spend(caller, AllowanceKind.card, now))
+        spend = _Call(lambda: spender.spend(caller, AllowanceKind.share, now))
         assert holder.held.wait(timeout=5), "the spend never reached its commit"
-        refund = _Call(lambda: refunder.refund(caller, AllowanceKind.card, now))
+        refund = _Call(lambda: refunder.refund(caller, AllowanceKind.share, now))
         deadline = time.monotonic() + 5
         while not _waits_on_a_lock(live_store, table="datasets.caller_allowance"):
             assert time.monotonic() < deadline, "the refund never waited on the spend's row"
@@ -2978,7 +2978,7 @@ def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
     with live_store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT count FROM datasets.caller_allowance WHERE caller_key = %s AND kind = %s",
-            (caller.key, AllowanceKind.card.value),
+            (caller.key, AllowanceKind.share.value),
         )
     assert row == {"count": 1}
 

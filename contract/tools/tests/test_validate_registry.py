@@ -40,7 +40,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -918,9 +918,22 @@ def test_http_endpoint_mapping_needs_its_own_operations(
     assert not schema_validator.is_valid({**mapping, "operations": ["GET /unrelated"]})
 
 
-def _v2_document(codes: dict[str, Any], routes: dict[str, list[str]]) -> dict[str, Any]:
+def _v2_document(
+    codes: dict[str, Any], routes: dict[str, list[str]], *, warnings: Sequence[str] = ()
+) -> dict[str, Any]:
     return {
         "x-problem-registry": {"description": "Statuses.", **codes},
+        "x-warning-codes": {
+            "description": "Warnings.",
+            **{code: {"severity": "warn"} for code in warnings},
+        },
+        "components": {
+            "schemas": {
+                "Answer": {"properties": {"parts": {"$ref": "#/components/schemas/Part"}}},
+                "Part": {"properties": {"warnings": {"$ref": "#/components/schemas/Warning"}}},
+                "Warning": {"type": "object"},
+            }
+        },
         "paths": {
             "/v2/answer": {
                 "post": {
@@ -1017,6 +1030,32 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
         "widget_missing": None,
     }
     assert validate_registry.check_v2_codes(entries, document, _V2_SCHEMA) == []
+
+
+def test_each_warning_of_the_v2_document_has_one_warning_mapping() -> None:
+    """The mapping lists the operations whose response holds a warning, and only those."""
+    document = _v2_document({}, {}, warnings=["loose_match"])
+    entry = _entry(list(_OLD_MAPPINGS), code="loose_match")
+
+    missing = validate_registry.check_v2_codes([entry], document, _V2_SCHEMA)
+    assert len(missing) == 1 and "the document gives" in missing[0], missing
+
+    assert validate_registry.write_v2_mappings([entry], document) == []
+    assert entry["mappings"] == [
+        *_OLD_MAPPINGS,
+        {"endpoint": "v2", "operations": ["POST /v2/answer"], "channel": "warning"},
+    ]
+    assert validate_registry.check_v2_codes([entry], document, _V2_SCHEMA) == []
+
+    surplus = validate_registry.check_v2_codes([entry], _v2_document({}, {}), _V2_SCHEMA)
+    assert len(surplus) == 1 and "which the document does not list" in surplus[0], surplus
+
+
+def test_a_warning_of_the_v2_document_needs_an_entry() -> None:
+    document = _v2_document({}, {}, warnings=["loose_match"])
+    assert validate_registry.write_v2_mappings([], document) == ["loose_match"]
+    problems = validate_registry.check_v2_codes([], document, _V2_SCHEMA)
+    assert len(problems) == 1 and "add its entry" in problems[0], problems
 
 
 def _routeless(status: int, *documents: str) -> dict[str, Any]:

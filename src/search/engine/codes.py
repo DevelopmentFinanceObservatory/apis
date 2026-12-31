@@ -6,8 +6,7 @@ all duplicate keys, including identical entries, so shared codes have one
 source. `SEARCH_REFUSAL_CODES` lists contract codes and Search-specific
 refusals, including:
 
-- ``door_not_implemented`` marks an unserved defined door. ``facet_binding_unsupported``
-  marks an unhonoured axis on a served door.
+- ``facet_binding_unsupported`` marks an unhonoured axis on a served door.
 - ``unit_request_unsupported`` when an understood unit falls outside the
   currency/prices/base_year form. Parse failures use ``unit_not_resolved``.
   Unsupported axes use ``facet_binding_unsupported``.
@@ -20,8 +19,8 @@ refusals, including:
 - ``population_empty`` marks a shape with no `StatVar` population in the code index or graph.
   ``exact_binding_unsupported`` marks a posted exact slot binding.
   ``directional_children_unsupported`` reserves flow-axis children scope.
-- ``requested_option_unavailable`` and ``conflicting_requested_options`` refuse the scope
-  entries of a dataset_resubmit identity entry.
+- ``requested_option_unavailable`` and ``conflicting_requested_options`` refuse an
+  option a part cannot take.
   ``resolution_ambiguous`` is also contract-reserved.
 
 ``SEARCH_CODE_CATALOGUE`` supplies client-safe titles and default details.
@@ -54,8 +53,6 @@ SEARCH_REFUSAL_CODES: frozenset[str] = frozenset(
         "option_target_invalid",
         # A resubmitted identity names an open role its elected members do not serve.
         "open_role_unavailable",
-        # A contract-defined door omitted from this deployment.
-        "door_not_implemented",
         # The unit binder understood a request outside its typed form.
         "unit_request_unsupported",
         # Open-axis discovery exceeds a year, row, byte, or value cap.
@@ -107,11 +104,6 @@ SEARCH_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "option_target_invalid": (
         "Option Target Invalid",
         "The posted option target does not match any slot or entity this spec exposes.",
-    ),
-    "door_not_implemented": (
-        "Door Not Implemented",
-        "This deployment does not serve this input door; consult GET "
-        "/api/search/capabilities for per-door liveness.",
     ),
     "unit_request_unsupported": (
         "Unit Request Unsupported",
@@ -315,8 +307,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # Time-text warnings from parsed and dataset-entry handlers.
         "time_text_not_parsed",
         "time_window_defaulted",
-        # Registered, and no stage emits it: a dataset_resubmit placeholder restates its
-        # part's warnings (`ResubmitPlaceholderEntry.warnings`).
+        # Registered, and no stage emits it.
         "part_restated",
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",

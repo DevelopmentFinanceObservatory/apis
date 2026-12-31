@@ -1,9 +1,11 @@
-"""Compose the API surfaces onto `dfo_data_tools.platform`.
+"""Compose the `/v2` routes and the surfaces behind them onto `dfo_data_tools.platform`.
 
+A surface loads the stores, clients and caches the `/v2` routes read, and serves no route.
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 and `DFO_PRESENTATION_SURFACE` gate the other surfaces.
-`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH` mount one `/v2` route group apiece (`dfo_apis.v2`). With all four off, `/v2` is not served. The
-search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
+Each `DFO_V2_MOUNT_*` setting in `_V2_GROUP_FLAGS` mounts one route group (`dfo_apis.v2`).
+With all of them off, `/v2` is not served. The search group reads the `SearchDeps` the Search
+surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
 `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
@@ -255,8 +257,8 @@ def v2_route_groups() -> tuple[str, ...]:
 
 
 def question_version() -> IdentityVersion:
-    """The identity version new questions are answered at: 2 once `/v2` search is mounted and
-    takes them (`DFO_V2_MOUNT_SEARCH` and `DFO_V2_IDENTITY`), and `spec1` while `/api` does."""
+    """The identity version new questions are answered at: 2 when `/v2` search is mounted and
+    takes them (`DFO_V2_MOUNT_SEARCH` and `DFO_V2_IDENTITY`), else `spec1`."""
     from dfo_apis.stores.specs.runtime import opens_new_definitions
 
     return 2 if "search" in v2_route_groups() and opens_new_definitions() else "spec1"
@@ -361,8 +363,7 @@ def _install_readiness(app: FastAPI) -> None:
 
 
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
-    """Zero-argument server factory for an image built without the public v1 packages.
-    `task_client` is `create_app`'s."""
+    """Zero-argument server factory the container runs. `task_client` is `create_app`'s."""
     return create_app(task_client=task_client)
 
 

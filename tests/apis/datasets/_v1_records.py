@@ -39,25 +39,14 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reporter_counts import FramedReporters
 from dfo_apis.datasets.render.reshape import DerivedVersion, FrameMode
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.frame_rendering import (
     RenderCitations,
     linked_rendering,
     render_citations,
     rendered_from_frame,
 )
-from dfo_apis.datasets.serving.reads.persisted_responses import (
-    incomplete_artifact,
-    persisted_response,
-    with_linked_artifacts,
-)
-from dfo_apis.datasets.serving.reads.serve import (
-    ServedDefinition,
-    derived_statistics_file,
-    labelled_profile,
-    measured_derived_profile,
-    serve_definition,
-)
+from dfo_apis.datasets.serving.reads.serve import labelled_profile
 from dfo_apis.datasets.serving.reads.served_definition import (
     rehydrate_stored,
     resolve_served_definition,
@@ -108,6 +97,16 @@ from dfo_data_tools.materialise.output.profile import MeasuredProfile
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from tests.apis.datasets._v1_serve import (
+    ServedDefinition,
+    derived_statistics_file,
+    incomplete_artifact,
+    measured_derived_profile,
+    persisted_response,
+    recording_serve_deps,
+    serve_definition,
+    with_linked_artifacts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +134,7 @@ def record_build(
         return serve_definition(
             stored=stored,
             requests=requests,
-            deps=dataclasses.replace(serve_deps(deps), head_store=deps.head_store),
+            deps=recording_serve_deps(deps, head_store=deps.head_store),
             trigger=trigger,
             start=deps.version_writer.refuse_blocked(stored.spec_id),
             trace_id=trace_id,

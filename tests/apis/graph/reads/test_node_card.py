@@ -1,6 +1,6 @@
-"""A variable's card on the node route and its `facets` list on the members route, read through
-the surface: one profile read per response, place kinds from each place's own node, the national
-currencies once per generation, and a failed read leaving a transient gap."""
+"""A variable's card and the facts it reads: its default facets are the ones a mint with no place
+dispatches, and the facts cache reads names and types in chunks, once per graph release, under
+its own drivers and the caller's deadline."""
 
 from __future__ import annotations
 

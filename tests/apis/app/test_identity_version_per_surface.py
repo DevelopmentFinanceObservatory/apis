@@ -9,22 +9,17 @@ import re
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.stores.specs.issued import (
     IdentityVersion,
     admitting,
 )
 from search.engine.core import resolve_events
+from tests.apis.search.support._described import described
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
     member_walk_reader,
     offline_events,
-    offline_resolve,
 )
 from tests.apis.search.test_response_cache_flow import _new_cache
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
@@ -38,20 +33,11 @@ _EVENTS = {"accept": "text/event-stream"}
 
 
 @pytest.mark.usefixtures("_related_reads_inline")
-def test_a_cached_answer_and_a_resubmitted_part_serve_the_version_they_were_issued_at_alone() -> (
-    None
-):
+def test_a_cached_answer_and_a_describe_serve_the_version_they_were_issued_at_alone() -> None:
     """`/v2` runs the engine with more settings than the version, and they key its entries apart
     too. Here the version is the one thing that differs."""
     cache, graph = _new_cache(), FakeGraph()
     walk = member_walk_reader(graph)
-    with admitting("spec1"):
-        given = offline_resolve(make_request(_QUESTION)).parts[0].spec.definition.identity
-    again = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text="fertility", identity=given)]
-        )
-    )
 
     def versions(version: IdentityVersion) -> list[object]:
         asked = offline_events(
@@ -64,11 +50,9 @@ def test_a_cached_answer_and_a_resubmitted_part_serve_the_version_they_were_issu
             response_cache=cache,
         )
         (answer,) = [event.response for event in asked if hasattr(event, "response")]
-        resubmitted = offline_resolve(again, identity_version=version)
-        return [
-            response.parts[0].spec.definition.identity.identity_version
-            for response in (answer, resubmitted)
-        ]
+        stored = answer.parts[0].spec.definition.identity
+        again = described(stored, identity_version=version)
+        return [part.identity_version for part in (stored, again.spec.definition.identity)]
 
     for version in ("spec1", 2, "spec1", 2):
         with admitting(version):

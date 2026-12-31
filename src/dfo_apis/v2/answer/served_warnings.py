@@ -33,11 +33,10 @@ _OPTIONS = (
     "the answer serves."
 )
 _GUIDES = "The guides description states that the list can be incomplete."
-_NO_CANDIDATE_SET = "A /v2 request posts no candidate set, so no /v2 answer has it."
 
 DROPPED: Mapping[str, str] = {
-    "candidates_collapsed_definite": _NO_CANDIDATE_SET,
-    "candidates_collapsed_no_data": _NO_CANDIDATE_SET,
+    "candidates_collapsed_definite": NOT_EMITTED,
+    "candidates_collapsed_no_data": NOT_EMITTED,
     "default_not_declared": NOT_EMITTED,
     "degenerate_binding_detected": (
         "The part is refused, and its refusal states that no indicator was matched."

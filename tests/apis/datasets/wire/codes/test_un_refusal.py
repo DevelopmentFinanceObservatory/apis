@@ -11,7 +11,6 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.datasets.serving.reads.serve import DescribedVersion
 from dfo_apis.datasets.wire.codes.materialise import UnSystemUnavailable
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -32,6 +31,7 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._prewrite import prewrite
+from tests.apis.datasets._v1_serve import DescribedVersion
 from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
 from tests.data_tools.materialise.frames.test_observation_rows import (
     deployments,  # noqa: F401  (fixture)

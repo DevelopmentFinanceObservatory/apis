@@ -16,7 +16,7 @@ from dfo_data_tools.assembler.intents.reply import (
 )
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import (
     FIXTURE_RETRIEVED_ON,
     build_resolved_frame,
@@ -29,6 +29,7 @@ from tests.data_tools.assembler._pipeline_support import (
     multi_recipient_frame,
     stat_card_intent,
 )
+from tests.stored_components import create_component
 
 # -- get_frame_view ------------------------------------------------------------
 
@@ -124,10 +125,8 @@ def test_get_component_returns_stored_intent_and_fact_summary(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -156,10 +155,8 @@ def test_stat_card_create_reply_agrees_with_a_get_component_readback(
     frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -188,10 +185,8 @@ def test_stat_card_summary_id_is_none_when_stored_entry_has_no_id(
     """A missing stored `id` yields a `None` summary id."""
     frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -216,10 +211,8 @@ def test_stat_card_summary_id_is_none_when_stored_entry_carries_an_empty_id(
     """An empty stored `id` yields summary id `None` and empty coordinates."""
     frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -246,7 +239,7 @@ def test_table_create_reply_agrees_with_a_get_component_readback(
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -261,8 +254,6 @@ def test_table_create_reply_agrees_with_a_get_component_readback(
             # from `point_count`.
             "window": {"start": "2020", "end": "2023"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -320,7 +311,7 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
     rf = donor_and_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
-    table_created = write_component(
+    table_created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -330,8 +321,6 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
             "select": {"stat_var": "dcid:MalariaGrantDisbursements"},
             "window": {"start": "2020", "end": "2021"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -341,7 +330,7 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
         revision_store=revision_store,
     )
 
-    line_chart_created = write_component(
+    line_chart_created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -354,8 +343,6 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
             },
             "window": {"start": "2020", "end": "2021"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -383,7 +370,7 @@ def test_table_readback_keeps_series_distinct_when_two_entities_share_a_label(
     rf = _dual_entity_stat_card_frame()
     frame_store.put(resolved_frame=rf)
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -396,8 +383,6 @@ def test_table_readback_keeps_series_distinct_when_two_entities_share_a_label(
             },
             "window": {"start": "2020", "end": "2020"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -441,10 +426,8 @@ def test_table_readback_with_duplicate_stored_ids_withholds_coordinates_but_keep
         },
         "window": {"start": "2020", "end": "2020"},
     }
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -485,7 +468,7 @@ def test_current_table_candidate_noops_against_historical_row_count_metadata(
         "stat_var": "dcid:MalariaGrantDisbursements",
         "recipient": ["country/ETH", "country/GHA", "country/KEN"],
     }
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -495,8 +478,6 @@ def test_current_table_candidate_noops_against_historical_row_count_metadata(
             "select": select,
             "window": {"start": "2020", "end": "2020"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -509,11 +490,9 @@ def test_current_table_candidate_noops_against_historical_row_count_metadata(
         series_coordinates=with_row_count,
     )
 
-    retried = write_component(
+    retried = write_revision(
         intent={"select": select},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -537,7 +516,7 @@ def test_table_readback_falls_back_when_rows_carry_a_malformed_or_mixed_series_i
     """Untrusted stored `series_id` values use dimensions-keyed grouping."""
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -550,8 +529,6 @@ def test_table_readback_falls_back_when_rows_carry_a_malformed_or_mixed_series_i
             },
             "window": {"start": "2020", "end": "2020"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -596,7 +573,7 @@ def test_table_readback_falls_back_when_a_series_id_collides_across_series(
     every other corruption class this function guards against."""
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -609,8 +586,6 @@ def test_table_readback_falls_back_when_a_series_id_collides_across_series(
             },
             "window": {"start": "2020", "end": "2020"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -647,7 +622,7 @@ def test_table_readback_with_no_series_id_on_any_row_is_a_pre_fix_payload(
     """Legacy table rows without `series_id` group by dimensions without an inconsistency log."""
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -660,8 +635,6 @@ def test_table_readback_with_no_series_id_on_any_row_is_a_pre_fix_payload(
             },
             "window": {"start": "2020", "end": "2020"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -736,7 +709,7 @@ def test_a_table_series_continued_by_estimates_summarises_as_one_series(
         },
     )
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -767,7 +740,7 @@ def test_entity_mode_bar_chart_create_reply_agrees_with_a_get_component_readback
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -780,8 +753,6 @@ def test_entity_mode_bar_chart_create_reply_agrees_with_a_get_component_readback
             },
             "window": {"start": "2020", "end": "2022"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -806,10 +777,8 @@ def test_readback_of_a_bar_chart_payload_missing_the_renamed_axis_keys_raises_re
 ):
     """A bar chart using `x_axis` and `y_axis` fails the release schema with `ReleaseMismatch`."""
     intent = _bar_chart_case(frame_store)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -840,10 +809,8 @@ def test_period_mode_bar_chart_create_reply_agrees_with_readback_on_window(
     """Period-mode `category_axis.window` supplies the summary window on create and readback."""
     frame, intent = bar_chart_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -871,7 +838,7 @@ def test_bar_chart_states_its_default_on_create_and_readback(
     select: dict[str, object] = {"stat_var": "dcid:MalariaGrantDisbursements"}
     if recipient is not None:
         select["recipient"] = recipient
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -881,8 +848,6 @@ def test_bar_chart_states_its_default_on_create_and_readback(
             "select": select,
             "window": {"start": "2022", "end": "2022"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -932,7 +897,7 @@ def test_bar_chart_revise_that_toggles_the_default_states_the_revised_defaults(
             chosen["recipient"] = recipient
         return chosen
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -941,17 +906,13 @@ def test_bar_chart_revise_that_toggles_the_default_states_the_revised_defaults(
             },
             "select": select(created_recipient),
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    revised = write_component(
+    revised = write_revision(
         intent={"select": select(revised_recipient)},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -995,10 +956,8 @@ def test_pre_fix_revision_with_no_series_coordinates_reads_back_empty_coordinate
     """Missing stored series coordinates yield `{}` for each readback series."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1020,7 +979,7 @@ def test_table_readback_tolerates_a_stored_coordinates_list_shorter_than_the_ser
     """A missing coordinate entry leaves row ids intact and returns `{}` only for that lookup."""
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -1033,8 +992,6 @@ def test_table_readback_tolerates_a_stored_coordinates_list_shorter_than_the_ser
             },
             "window": {"start": "2020", "end": "2022"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1094,7 +1051,7 @@ def test_revise_to_a_structurally_identical_member_with_different_coordinates_mi
     """
     rf = _dual_entity_stat_card_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": {
@@ -1103,19 +1060,15 @@ def test_revise_to_a_structurally_identical_member_with_different_coordinates_mi
             },
             "select": {"stat_var": "dcid:X", "recipient": "country/ETH"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
     assert created.fact_summary["series"][0]["coordinates"]["recipient"] == "country/ETH"
 
-    revised = write_component(
+    revised = write_revision(
         intent={"select": {"stat_var": "dcid:X", "recipient": "country/GHA"}},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1141,10 +1094,8 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
     """An identical revise backfills missing coordinates, then the next identical revise no-ops."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1153,11 +1104,9 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
         revision_store=revision_store, component_id=created.component_id, series_coordinates=None
     )
 
-    backfilled = write_component(
+    backfilled = write_revision(
         intent={"title": "Malaria grant disbursements to Ethiopia"},  # already the current value
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1168,11 +1117,9 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
     assert current.revision == 2
     assert current.series_coordinates is not None
 
-    no_op = write_component(
+    no_op = write_revision(
         intent={"title": "Malaria grant disbursements to Ethiopia"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1185,19 +1132,15 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
 def test_get_component_by_revision_after_a_revise(frame_store, revision_store, release_registry):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    write_component(
+    write_revision(
         intent={"title": "Revised title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1215,19 +1158,15 @@ def _two_revision_component(frame_store, revision_store, release_registry) -> Wr
     """Create and revise a component so revision 2 is its head. Returns the create reply."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    write_component(
+    write_revision(
         intent={"title": "Revised title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1282,11 +1221,9 @@ def test_a_revise_of_a_component_that_vanished_mid_flight_gets_edit_conflict(
     revision_store._revisions[component_id] = []
 
     with pytest.raises(EditConflict):
-        write_component(
+        write_revision(
             intent={"title": "one more revise"},
             component_id=component_id,
-            write_token=created.write_token,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -1299,10 +1236,8 @@ def test_get_component_scoped_read_raises_edit_conflict_when_the_component_vanis
     """If revision and head reads both return empty, `get_component` raises `EditConflict`."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1416,10 +1351,8 @@ def test_create_reply_fact_summary_equals_get_component_readback(
 ):
     """Create and readback use the same fact-summary builder for every member."""
     intent = _MEMBER_CASES[member](frame_store)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1437,10 +1370,8 @@ def test_create_reply_resolved_payload_equals_get_component_and_the_stored_row(
 ):
     """Create, readback, and storage carry the same stamped envelope."""
     intent = _MEMBER_CASES[member](frame_store)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1462,19 +1393,15 @@ def test_a_revision_scoped_get_returns_that_revisions_own_envelope(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "Revised title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1502,19 +1429,15 @@ def test_a_no_op_revise_reply_carries_the_heads_stored_envelope(
     """A no-op reply returns the head envelope with its original `provenance.generated_at`."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    no_op = write_component(
+    no_op = write_revision(
         intent={"title": "Malaria grant disbursements to Ethiopia"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1531,7 +1454,7 @@ def test_source_card_create_and_readback_both_carry_source_refs(
 ):
     frame = malaria_ethiopia_resolved_frame()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "source_card",
             "frame_ref": {
@@ -1539,8 +1462,6 @@ def test_source_card_create_and_readback_both_carry_source_refs(
                 "content_version": frame.frame_ref.content_version,
             },
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1569,10 +1490,8 @@ def test_source_card_create_and_readback_both_carry_source_refs(
 def test_note_narration_summary_source_refs_is_null_on_both_paths(
     frame_store, revision_store, release_registry
 ):
-    created = write_component(
+    created = create_component(
         intent={"type": "note_narration", "text": "Disbursements rose each year after 2020."},
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1593,7 +1512,7 @@ def test_token_cap_truncates_series_on_get_the_same_as_on_create(
 
     rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": {
@@ -1606,8 +1525,6 @@ def test_token_cap_truncates_series_on_get_the_same_as_on_create(
             },
             "window": {"start": "2020", "end": "2022"},
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,

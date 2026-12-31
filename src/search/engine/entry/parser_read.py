@@ -63,6 +63,7 @@ from search.engine.entry.clause_places import (
     merges_clauses,
     misreads_clauses,
 )
+from search.engine.entry.correction_tally import note_corrected, tallying_corrections
 from search.engine.entry.corrections import read_parts
 from search.engine.entry.entity_guard import (
     drops_every_place,
@@ -90,6 +91,9 @@ ENTITY_DROPPED = "entity_dropped"
 CLAUSES_MISREAD = "clauses_misread"
 REFUSED = "refused"
 
+# What a search's log line calls a question sent to the parser with its place names in English.
+ENGLISH_NAMES = "english_names"
+
 
 class MeasureLeftOut(Exception):
     """A reading asks for `measure`, which the question leaves out
@@ -105,11 +109,13 @@ class QueryRead:
     """A raw_text query's parsed-door request (`request`) and how it was read (`by`).
     `request` is None when the fallback's reading is one the parsed door refuses, which
     answers as a query naming no measure. `fallback_reason` says why the fallback was asked to
-    read the query, None when it was not."""
+    read the query, None when it was not. `corrections` names those this reading took
+    (`correction_tally`), and none of a reading it replaces."""
 
     request: ParsedInput | None
     by: ReadRecord
     fallback_reason: str | None = None
+    corrections: frozenset[str] = frozenset()
 
 
 @dataclasses.dataclass
@@ -141,6 +147,15 @@ def expected_reader() -> tuple[str, str | None]:
     if not parser_service.BREAKER.admits():
         return fallback_reader_id(), "breaker_open"
     return parser_reader(), None
+
+
+def question_sent(query: str) -> str:
+    """`query` as the parser service is asked it, its place names in English
+    (`entity_guard.with_english_names`)."""
+    sent = with_english_names(query)
+    if sent != query:
+        note_corrected(ENGLISH_NAMES)
+    return sent
 
 
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
@@ -288,19 +303,22 @@ async def read_query(
     misread: QueryRead | None = None
     if settings().parser_service_url:
         try:
-            reply = await parser_service.parse(
-                with_english_names(query), year=year, ceiling_s=deadline - time.monotonic()
-            )
+            with tallying_corrections() as made:
+                reply = await parser_service.parse(
+                    question_sent(query), year=year, ceiling_s=deadline - time.monotonic()
+                )
+                parsed = _parser_reading(
+                    reply,
+                    query=query,
+                    routing=routing,
+                    route_record=route_record,
+                    t0=t0,
+                )
         except parser_service.ParserUnavailable as exc:
             reason = exc.kind
         else:
-            parsed = _parser_reading(
-                reply,
-                query=query,
-                routing=routing,
-                route_record=route_record,
-                t0=t0,
-            )
+            if not isinstance(parsed, str):
+                parsed = dataclasses.replace(parsed, corrections=frozenset(made))
             if isinstance(parsed, str):
                 reason = parsed
             elif parsed.fallback_reason is None:
@@ -325,9 +343,10 @@ async def read_query(
         logger.warning("fallback gave no reading (%s): %s", reader, type(exc).__name__)
         return _standing_in(misread, t0=t0, deadline=deadline)
     try:
-        fallback_request, warnings = _request(
-            read.target, query=query, routing=routing, route_record=route_record
-        )
+        with tallying_corrections() as made:
+            fallback_request, warnings = _request(
+                read.target, query=query, routing=routing, route_record=route_record
+            )
         if fallback_request.target_kind == "resolution":
             warnings = (*warnings, *_misreading_warnings(fallback_request.parts, query=query))
     except (ValidationError, EngineInputError, MeasureLeftOut) as exc:
@@ -351,7 +370,7 @@ async def read_query(
         fallback_request.target_kind if fallback_request is not None else "refused",
     )
     by = ReadRecord(reader=reader, step="fallback_read", ms=ms, warnings=warnings, usage=read.usage)
-    return QueryRead(request=fallback_request, by=by, fallback_reason=reason)
+    return QueryRead(fallback_request, by, fallback_reason=reason, corrections=frozenset(made))
 
 
 def _standing_in(

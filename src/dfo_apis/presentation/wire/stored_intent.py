@@ -1,9 +1,8 @@
-"""A refusal of a revision's stored intent, raised by a route that replays it.
+"""A refusal of a revision's stored intent, raised by a read that replays it.
 
-The render routes (`dfo_apis.presentation.doors.render`) and a share slot's reads
-(`dfo_apis.presentation.shares.slots.serve_on_slot_frame`) draw a stored revision's intent, which
-their caller cannot change. Each runs the draw inside `replaying_stored_intent`, so an
-`AssemblerRefusal` leaves it as `StoredIntentRefused`. The components door's classifier
+A share slot's reads (`dfo_apis.presentation.shares.slots.serve_on_slot_frame`) draw a stored
+revision's intent, which their caller cannot change. They run the draw inside
+`replaying_stored_intent`, so an `AssemblerRefusal` leaves it as `StoredIntentRefused`. The classifier
 (`dfo_apis.presentation.wire.drawing_refusal.classify_components_exception`) classifies such a refusal as
 the one it wraps and states the `retry_mode` of a refusal of a stored intent
 (`dfo_apis.presentation.wire.refusals.retry_mode`): `do_not_retry` where a request's refusal would state

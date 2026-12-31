@@ -140,7 +140,7 @@ class SentenceFacts(StrictModel):
 class ResolvedStatVars(StrictModel):
     """`resolved.stat_vars` on the wire: how many StatVars the answer holds, how many a
     Datasets mint of the Spec's definition serves, and the dates the answer serves over
-    them. The members themselves stay off the wire; `POST /api/datasets/{id}/members`
+    them. The members themselves stay off the wire; `GET /internal/datasets/records/{id}/members`
     lists the ones a mint serves.
 
     member_count is the population confirmed to carry observations at this

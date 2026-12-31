@@ -835,16 +835,16 @@ def test_the_widest_default_scope_reads_its_chunks_side_by_side():
 
 
 class _SlowVariableGraph(ProfileGraph):
-    """Holds every facet read naming `slow` for `delay` seconds."""
+    """Blocks every facet read naming `slow` until `released` is set."""
 
-    def __init__(self, *, slow: str, delay: float, **kwargs) -> None:
+    def __init__(self, *, slow: str, released: threading.Event, **kwargs) -> None:
         super().__init__(**kwargs)
         self._slow = slow
-        self._delay = delay
+        self._released = released
 
     def observation_facets_batch_many(self, **kwargs) -> dict[str, dict[str, list[Facet]]]:
         if self._slow in kwargs["stat_vars"]:
-            time.sleep(self._delay)
+            self._released.wait(30)
         return super().observation_facets_batch_many(**kwargs)
 
 
@@ -854,9 +854,10 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
     """A variable whose reads outlast the flight's budget times out alone: its siblings'
     flights finish and store, so a retry reads only the slow variable, and a batch of cold
     variables makes progress however many it names."""
+    released = threading.Event()
     graph = _SlowVariableGraph(
         slow="Var_B",
-        delay=1.0,
+        released=released,
         facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in PLACES},
         child_places={("Earth", "Country"): list(PLACES)},
     )
@@ -868,11 +869,15 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
         return real_profiles(stat_vars, **kwargs)
 
     monkeypatch.setattr(facet_profile, "read_facet_profiles", recording_profiles)
-    cache = _cache(graph, executor, flight_timeout_s=0.5)
+    # Only the blocked variable can outlast this budget, on a busy machine too.
+    cache = _cache(graph, executor, flight_timeout_s=3.0)
     catalogue, coverage = overlap(), empty_coverage()
 
-    first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
-    second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+    try:
+        first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+        second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+    finally:
+        released.set()
 
     for outcome in (first, second):
         assert outcome["Var_B"] == ProfileUnavailable(stat_var="Var_B", gap=ProfileGap.TIMEOUT)

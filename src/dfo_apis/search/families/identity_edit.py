@@ -335,35 +335,15 @@ def _multilateral_destination(
     )
 
 
-def check_not_composite(identity: BaseIdentity, *, pointer: str) -> None:
-    """Refuse an identity whose `facets.provenance` names a declared composite
-    (`dfo_data_tools.indexes.code_index.model.composites`), at `pointer`, the posted identity's provenance facet.
-
-    No table publishes a composite, so its pin scopes every read to nothing. A Search door
-    resolves the identity its option was set on (`composite_table_identity`) in its place,
-    and this guards the resolve that reads it."""
-    try:
-        ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
-    except CompositeNotServable as exc:
-        raise EngineInputError(str(exc), code="request_invalid", pointer=pointer) from exc
-    if ref is not None:
-        raise EngineInputError(
-            f"provenance {ref!r} is a composite of other tables' series; post each of its "
-            "component identities instead",
-            code="request_invalid",
-            pointer=pointer,
-        )
-
-
 def check_described_arm(shape: IdentityShape, *, pointer: str = "/input/shape") -> None:
     """Refuse a pinned-ask shape (`kind="stat_var"`) posted to a Search door.
 
-    Search doors (a dataset_resubmit identity entry, options) resolve described
+    Search doors (a described dataset, options) resolve described
     asks only -- the pin arm is Datasets' statvar_set identity, never a Search
-    input. `pointer` defaults to the resubmit path's identity shape
-    (`ResubmitIdentityPayload.identity.shape`). A caller whose posted value is under a
-    different wire shape (e.g. options/resolve.py's `OptionsRequest.identity.shape`)
-    passes its pointer so the refusal lands where the client can act on it.
+    input. `pointer` defaults to the resubmit path's identity shape. A caller whose posted
+    value is under a different wire shape (e.g. options/resolve.py's
+    `OptionsRequest.identity.shape`) passes its pointer so the refusal lands where the client
+    can act on it.
     """
     if isinstance(shape, IdentityShapePin):
         raise EngineInputError(

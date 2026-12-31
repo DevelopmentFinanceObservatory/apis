@@ -211,7 +211,7 @@ from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
 from search.engine.region.whole_totals import newer_year_warnings, whole_total_warnings
 
 if TYPE_CHECKING:
-    # Deferred to break the runtime cycle through `resubmit_promote` and this module.
+    # Deferred to break the runtime cycle through `definition_phases` and this module.
     from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
     from dfo_apis.search.runtime.errors import RateGap
     from dfo_apis.search.scope.composite import CompositeMint
@@ -267,7 +267,7 @@ class MintedComposite:
     `read` is the identity its rows were read for, the composite's table identity with each
     population role open within its members, and `populations` the roles bound to a
     population (`identity_edit.TableRead.populations`), as a resubmit of the composite reads
-    them (`resubmit.resolve_spec_resubmit`)."""
+    them (`definition_read.resolve_definition`)."""
 
     mint: CompositeMint
     read: BaseIdentity
@@ -415,7 +415,7 @@ def taker_stat_vars(
     return tuple(served_stat_vars(shape, bindings, role_keys))
 
 
-def resubmit_stat_vars(
+def definition_stat_vars(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> list[str]:
     """The statistical variables the presence read of a resubmitted subject-only `shape` covers: those
@@ -1131,7 +1131,7 @@ class ResolveState:
     # Required so consumers cannot take inconsistent coverage-service reads.
     coverage: CoverageSnapshot
     # The door the leg was posted on, which decides who states each frame field
-    # (`frame.door_frame`). The dataset_resubmit door's parsed entries resolve as parsed.
+    # (`frame.door_frame`).
     door: EntryPath = "parsed"
     # The recall pool the pass elects over: our candidates, or the UN System Data Commons'
     # on the pass that runs when ours ends no_data (`pipeline._fill_gap`).

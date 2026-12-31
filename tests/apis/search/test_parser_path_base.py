@@ -209,7 +209,7 @@ def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
         assert answer.no_data.reason == "denominator_not_available"
         return
     assert answer.status == "definite"
-    shape = answer.model_dump()["entry"]["identity"]["shape"]
+    shape = answer.spec.definition.identity.model_dump()["shape"]
     assert shape["measurement_denominator"] == {"ref": denominator}
     assert "denominator_unverified" not in [warning.code for warning in answer.warnings]
 

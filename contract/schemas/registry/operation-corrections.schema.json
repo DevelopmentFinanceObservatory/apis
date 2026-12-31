@@ -42,7 +42,7 @@
         "endpoint": {
           "description": "The mapping's endpoint, spelled as in the code registry.",
           "type": "string",
-          "pattern": "^[a-z]+\\.[a-z_]+$"
+          "pattern": "^(v2|[a-z]+\\.[a-z_]+)$"
         },
         "channel": {
           "description": "The mapping's channel, spelled as in the code registry.",

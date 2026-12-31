@@ -1,4 +1,4 @@
-"""The document `GET /api/search/json-schema` serves, which the capability token also hashes."""
+"""The schema of the engine's resolve request and response, which the capability token hashes."""
 
 from __future__ import annotations
 
@@ -29,8 +29,7 @@ def _with_declared_datasets(request_schema: dict) -> dict:
 
 
 def schema_payload() -> dict:
-    """The versioned, unauthenticated contract schema. Capabilities are linked by relative
-    path."""
+    """The versioned contract schema."""
     return {
         "schema_version": SCHEMA_VERSION,
         "request": _with_declared_datasets(ResolveRequest.model_json_schema()),

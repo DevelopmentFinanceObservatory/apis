@@ -11,8 +11,8 @@ eligible shapes' vocabularies have read the text.
 The two text doors build one frame and differ in who states each field (`StatedBy`). On
 `raw_text`, extraction states the variable, places, directions, members, dates,
 operations, open roles and dropped phrases, and code readers state the unit phrase and the
-sources. On `parsed`, the caller states all of them. The `dataset_resubmit` door resolves a
-posted identity without recall or bind and builds no frame.
+sources. On `parsed`, the caller states all of them. A described dataset resolves its
+identity without recall or bind and builds no frame.
 
 A field the question leaves unstated includes its default with `stated_by="default"`: the
 window reads every year, the statType is `measuredValue` unless a measure word states
@@ -107,9 +107,7 @@ class Stated[T](_FrameModel):
 class FramePlace(_FrameModel):
     """One place the part names, keyed by the request's text for it."""
 
-    name: str = Field(
-        description="the request's text for the place; the dcid on the dataset_resubmit door"
-    )
+    name: str = Field(description="the request's text for the place")
     stated_by: StatedBy = Field(description="who named the place")
     direction: Direction = Field(description="the flow axis the place is named on")
     direction_stated: bool = Field(
@@ -208,8 +206,7 @@ class Frame(_FrameModel):
 
     `variable`, `places`, `window`, `unit`, `sources`, `operations`, `open_roles` and
     `price_basis` are door-time. `measure`, `normalisation` and `unresolved` are set after
-    recall (`with_recall`), and stay empty on the dataset_resubmit door, which runs no
-    reader. A place's `dcids` and resolved reading are set then too.
+    recall (`with_recall`). A place's `dcids` and resolved reading are set then too.
     """
 
     variable: Stated[str]
@@ -217,10 +214,7 @@ class Frame(_FrameModel):
     window: Stated[FrameWindow]
     unit: Stated[str | IdentityUnitRequest] | None = Field(
         default=None,
-        description=(
-            "the unit request: the phrase on the raw_text and parsed doors, the completed "
-            "request an identity carries on dataset_resubmit"
-        ),
+        description="the unit request, as the request's phrase",
     )
     sources: Stated[tuple[SourceMention, ...]] | None = Field(
         default=None, description="the sources the part names or excludes, when it names any"

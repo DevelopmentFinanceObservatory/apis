@@ -1,4 +1,5 @@
-"""Request and response models for `POST /api/graph/resolve`.
+"""Request and response models for resolving names to graph nodes
+(`dfo_apis.graph.operations.resolve.run_resolve`).
 
 `results` is index-aligned with `texts`, and every result has one shape whatever its status.
 The four statuses are outcomes in HTTP 200 responses: `resolved` names one entity, `ambiguous`

@@ -21,7 +21,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import build_options_response
+from search.engine.options.surface import compute_options
+from search.engine.region.definition_request import options_definition_plan
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import materialise_double_from_obs
 from tests.apis.search.support._options_fixtures import (
@@ -167,7 +168,7 @@ def _present_dcids(
     target = resolve_options_target(req, graph=graph, materialise_graph=materialise_graph)
     if unit_request is not None:
         target = _with_unit_request(target, unit_request, other_facets)
-    response = build_options_response(
+    response = compute_options(
         req,
         target,
         graph=graph,
@@ -175,6 +176,7 @@ def _present_dcids(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
     return {item.value.ref.ref for item in response.options.items}
 
@@ -257,7 +259,7 @@ def test_request_form_unit_with_no_recipe_refuses_with_the_doors_own_code_and_ca
     """{EUR, current} against the same native-USD-only stat_var, under a
     provenance lacking a conversionRecipe: decide_spec_unit raises
     RecipeNotDeclaredError, and the options surface raises the identical
-    EngineInputError shape region/promote_ground.py's _phase_ground_build
+    EngineInputError shape region/definition_ground.py's _phase_ground_build
     raises for it (code, cause.code, pointer)."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     with pytest.raises(EngineInputError) as exc_info:
@@ -305,7 +307,7 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
     target = _with_unit_request(target, IdentityUnitRequest(currency="USD", prices="current"))
 
     before = time.monotonic()
-    build_options_response(
+    compute_options(
         req,
         target,
         graph=graph,
@@ -313,6 +315,7 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
 
     assert deadlines, "the request-form unit decision's own probe must have been issued at all"
@@ -451,7 +454,7 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         "no longer holds"
     )
     target = _with_unit_request(target, IdentityUnitRequest(currency="EUR", prices="current"))
-    response = build_options_response(
+    response = compute_options(
         req,
         target,
         graph=graph,
@@ -459,6 +462,7 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
     present = {item.value.ref.ref for item in response.options.items}
     assert present == {_GTM}

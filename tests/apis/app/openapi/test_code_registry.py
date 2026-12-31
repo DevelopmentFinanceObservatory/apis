@@ -94,6 +94,17 @@ def test_a_warning_classified_registry_code_resolves(client: TestClient):
     assert body["classification"] == "warning"
 
 
+def test_a_warning_only_v2_sends_resolves_with_its_v2_mapping(client: TestClient):
+    resp = client.get("/codes/years_not_final")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["classification"] == "warning"
+    assert body["definition"]
+    assert body["mappings"] == [
+        {"endpoint": V2_ENDPOINT, "channel": "warning", "doors": None, "http_status": None}
+    ]
+
+
 def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
     resp = client.get("/codes/request_invalid")
     assert resp.status_code == 200
@@ -108,7 +119,7 @@ def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
     "code", ["this_code_exists_nowhere", "derive_step_invalid"], ids=["unknown", "v2-only"]
 )
 def test_an_unknown_code_is_404_code_not_found(client: TestClient, code: str):
-    """A code the registry maps only onto `v2` is unknown to the v1 lookup."""
+    """A refusal the registry maps only onto `v2` is unknown to the v1 lookup."""
     if code in REGISTRY:
         assert {m.endpoint for m in REGISTRY[code].mappings} == {V2_ENDPOINT}
     resp = client.get(f"/codes/{code}")
@@ -129,8 +140,8 @@ def test_every_no_data_reason_is_a_registry_code():
 
 @pytest.mark.parametrize("code", sorted(V1_REGISTRY.codes))
 def test_every_v1_registry_code_resolves_200(client: TestClient, code: str):
-    """`/codes/{code}` serves the v1 view of the registry; `/v2` declares its codes in its own
-    document."""
+    """`/codes/{code}` serves the v1 view of the registry, which has the warnings of `/v2` but
+    not its refusals. `/v2` declares both in its own document."""
     resp = client.get(f"/codes/{code}")
     assert resp.status_code == 200
     assert resp.json()["code"] == code

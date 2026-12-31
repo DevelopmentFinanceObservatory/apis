@@ -36,7 +36,6 @@ from dfo_apis.search.families.values.walked_members import (
     ResubmitWalk,
 )
 from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -60,13 +59,14 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region import promote_reread
+from search.engine.region import definition_reread
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.grounding import carrier_flag_warnings
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.place_roles import PlaceRoles
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions, served_stat_vars
 from search.engine.response_cache_keys import is_storable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
@@ -220,9 +220,9 @@ def _resubmit(identity: BaseIdentity, *, member_graph: FakeMintGraphReader):
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
@@ -658,13 +658,13 @@ def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_
         resubmit=ResubmitWalk(subject_ceiling=20_000, full_read_deadline=1_090.0),
     )
     state = SimpleNamespace(
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         deadline=1_045.0,
         role_class_walks=walks,
         variable_text="external debt stocks",
     )
 
-    elected = promote_reread._elected_members(cast(_PromoteState, state))
+    elected = definition_reread._elected_members(cast(_DefinitionState, state))
 
     assert elected == [TOTAL]
     assert state.deadline == 1_090.0
@@ -689,9 +689,9 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
     )
     deadline = time.monotonic() + 30
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
@@ -738,9 +738,9 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups=groups),
+        inp=DefinitionPayload(identity=identity, entity_groups=groups),
         graph=graph,
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability

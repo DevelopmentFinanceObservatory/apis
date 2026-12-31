@@ -16,11 +16,8 @@ import httpx
 import pytest
 
 import search.engine.region.candidate_grounding as candidate_grounding
+import search.engine.region.definition_ground as definition_ground
 import search.engine.region.phase_answer as phase_answer
-import search.engine.region.promote_ground as promote_ground
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
@@ -40,8 +37,9 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_parsed_pipeline as parsed
 from tests.apis.search.support._binders import elected_reply
@@ -228,9 +226,9 @@ def resubmit(
         )
     graph = FakeGraph(nodes=nodes(), detect={}, resolve={}, obs={})
     options = options or EngineOptions()
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=sdmx or FakeSdmxClient(observations={}, availability={}),
         coverage=FakeCoverageService(index).snapshot(),
@@ -282,7 +280,7 @@ def test_an_unchanged_role_resubmit_states_the_sources_its_first_answer_did(
         metadata=TWO_SOURCES,
     )
     assert first.status == "definite", (first.status, first.no_data_reason)
-    plans = spy_plans(monkeypatch, promote_ground)
+    plans = spy_plans(monkeypatch, definition_ground)
 
     again = resubmit(first.specs[0], index)
 
@@ -448,7 +446,7 @@ def test_a_unit_filter_cites_the_sources_the_narrowed_plan_serves(
     )
     assert first.status == "definite", (first.status, first.no_data_reason)
     assert _stated_sources(first.specs[0])[0] == [IDS]
-    plans = spy_plans(monkeypatch, promote_ground)
+    plans = spy_plans(monkeypatch, definition_ground)
 
     again = resubmit(first.specs[0], index, facets={"unit": IdentityBindingValue(ref="EUR")})
 
@@ -596,16 +594,16 @@ def test_a_standard_answer_cites_the_sources_its_plan_serves(monkeypatch, time_t
 
 
 def resubmit_fertility(monkeypatch, spec: Spec, *, facets: dict | None = None):
-    plans = spy_plans(monkeypatch, promote_ground)
+    plans = spy_plans(monkeypatch, definition_ground)
     identity = spec.definition.identity
     if facets is not None:
         identity = BaseIdentity.model_validate(
             {**identity.model_dump(mode="python"), "facets": facets}
         )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(parsed.two_unit_facets_obs())
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=parsed.graph_with_two_unit_facets_on_fertility_kenya(),
@@ -721,9 +719,9 @@ def _two_place_resubmit(spec: Spec, obs: dict, *, facets: dict | None = None):
     payload = spec.definition.identity.model_dump(mode="python")
     if facets is not None:
         payload["facets"] = facets
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=BaseIdentity.model_validate(payload),
         ),
         graph=_two_place_graph(obs),

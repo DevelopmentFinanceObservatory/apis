@@ -14,13 +14,6 @@ import dataclasses
 import re
 from collections.abc import Sequence
 
-from dfo_apis.search.models.parts.asked import (
-    MAX_EXCLUSION_ORGANISATIONS,
-    MAX_EXCLUSION_PHRASE_CHARS,
-    MAX_ORGANISATION_PARTIES,
-    AskedExclusion,
-    AskedOrganisation,
-)
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
@@ -53,7 +46,7 @@ class OrganisationExclusion:
     Bank" names the publisher alone (`ExcludedSource.organisation`,
     `ExcludedSource.publisher`). `organisations` has each such source the entity pack
     stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
-    excludes no party (C170a), so a reading that counts or may count one of them on a flow
+    excludes no party, so a reading that counts or may count one of them on a flow
     axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still includes
     the organisation in that role. `targets` are the positions of the measures the stretch
     qualifies."""
@@ -93,12 +86,10 @@ class OrganisationExclusion:
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
         """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
         one of the organisations `scope` left out (`left_out`), quoting the stretch up to
-        `config.max_dropped_qualifier_length` characters and naming every such organisation,
-        built as every door builds it (`source_choice.organisation_exclusion_warning`)."""
+        `config.max_dropped_qualifier_length` characters and naming every such organisation (`source_choice.organisation_exclusion_warning`)."""
         left_out = [(source.text, source.parties) for source in self.left_out(specs, scope=scope)]
         idle = {
-            normalise_source_text(source.text): True
-            for source in self.counted_idle(specs, scope=scope)
+            normalise_source_text(source.text) for source in self.counted_idle(specs, scope=scope)
         }
         if not left_out:
             return []
@@ -113,28 +104,6 @@ class OrganisationExclusion:
             )
             is not None
         ]
-
-    def asked(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> AskedExclusion | None:
-        """This stretch as a part's question records it (`PartAsked.exclusions`): its quoted
-        phrase and each organisation `scope` left out (`left_out`), with its parties, each
-        cut to the record's bounds (`models.asked`). None where the scope left none out. A
-        rebuilt part warns from this record, so an organisation past the bounds is named by
-        the first answer alone."""
-        organisations = [
-            AskedOrganisation(
-                name=source.text[:MAX_EXCLUSION_PHRASE_CHARS],
-                parties=sorted(source.parties)[:MAX_ORGANISATION_PARTIES],
-            )
-            for source in self.left_out(specs, scope=scope)[:MAX_EXCLUSION_ORGANISATIONS]
-        ]
-        if not organisations:
-            return None
-        return AskedExclusion(
-            phrase=self.stretch.phrase[
-                : min(settings().max_dropped_qualifier_length, MAX_EXCLUSION_PHRASE_CHARS)
-            ],
-            organisations=organisations,
-        )
 
 
 def shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ...]:

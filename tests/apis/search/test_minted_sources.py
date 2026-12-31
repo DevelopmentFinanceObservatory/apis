@@ -1,8 +1,7 @@
 """The sources an answer offers, minted from its origin (`engine.sources.mint.mint_sources`).
 
-The contract: every offered row's entry, posted unchanged through the dataset_resubmit
-door, answers the Spec the row names, on the measure it names, and the way back through
-the origin row answers the first answer's Spec. The index and release are
+The contract: every offered row's dataset, described, answers the Spec the row names, on the
+measure it names, and the origin row's dataset is the first answer's. The index and release are
 `test_iati_dataset`'s. The coverage snapshot holds DAC2a's net and gross ODA, humanitarian
 aid (216) and ODA grants (201) from the UK to Kenya, DAC2a's net ODA from France to Kenya,
 the CRS's gross basic nutrition disbursements from the UK to Kenya and its humanitarian
@@ -26,13 +25,6 @@ from dfo_apis.search.models.parts.asked import (
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.response import (
     DefinitePart,
 )
@@ -47,10 +39,16 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.sources import mint as mint_module
-from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
+from search.engine.sources.mint import (
+    GreyedSource,
+    MintedSource,
+    PartOrigin,
+    SourceOffer,
+    mint_sources,
+)
+from tests.apis.search.support._described import described
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._reading import date, entity
 from tests.apis.search.test_aid_dataset_bind_e2e import arcs
 from tests.apis.search.test_composite_resubmit_mint import dac2a as _dac2a_resubmits
@@ -189,9 +187,7 @@ def asked_part(variable: str, date: dict, entities: Sequence[dict], *recalled: s
 
 
 def _origin(part: DefinitePart) -> PartOrigin:
-    """The origin of `part`: its own, or the one it carries."""
-    if part.origin is not None:
-        return part.origin
+    """The origin of `part`'s source rows."""
     assert part.asked is not None
     return PartOrigin(
         identity=part.spec.definition.identity,
@@ -201,28 +197,22 @@ def _origin(part: DefinitePart) -> PartOrigin:
     )
 
 
-def _post(*entries: ResubmitIdentityEntry) -> list[DefinitePart]:
-    """The parts the dataset_resubmit door answers for `entries`, each definite."""
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=list(entries)), response_options=ResolveOptions()
-        ),
+def _described(identity: BaseIdentity) -> DefinitePart:
+    """The definite part a describe of `identity` answers."""
+    part = described(
+        identity,
         graph=minted_graph("ODA"),
         llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    parts = list(response.parts)
-    for part in parts:
-        assert isinstance(part, DefinitePart), part
-    return parts  # type: ignore[return-value]  # each asserted definite above
+    assert isinstance(part, DefinitePart), part
+    return part
 
 
 def _posted_origin(document: dict, *, elected: Iterable[str] = ()) -> PartOrigin:
-    """The origin of the part the door answers for identity `document`, with the measure
+    """The origin of the part a describe answers for identity `document`, with the measure
     axes in `elected` read as the election's and the others as named."""
-    (part,) = _post(
-        ResubmitIdentityEntry(variable_text="aid", identity=BaseIdentity.model_validate(document))
-    )
+    part = _described(BaseIdentity.model_validate(document))
     assert part.asked is not None
     measure = [
         AskedMeasure(
@@ -265,7 +255,7 @@ def dac2a(code: str, *, finance: bool = False) -> dict:
 
 
 def _menu(origin: PartOrigin) -> tuple[MintedSource, ...]:
-    return mint_sources(origin, identity_version="spec1", variable_text="aid", coverage=_snapshot())
+    return mint_sources(origin, identity_version="spec1", coverage=_snapshot())
 
 
 def _offers(menu: Sequence[MintedSource]) -> dict[str, SourceOffer]:
@@ -279,7 +269,7 @@ def _greyed(menu: Sequence[MintedSource]) -> dict[str, str]:
 def _slots(offer: SourceOffer) -> dict[str, object]:
     """The binding of each bound slot of `offer`'s identity: a code, or a sorted list."""
     out: dict[str, object] = {}
-    for slot in offer.entry.identity.model_dump(mode="json")["slots"]:
+    for slot in offer.identity.model_dump(mode="json")["slots"]:
         binding = slot["binding"]
         if binding["state"] == "value":
             out[slot["property"]] = binding["ref"]
@@ -374,10 +364,9 @@ _OFFERED = {
 
 @pytest.mark.parametrize("name", list(_ORIGINS))
 def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
-    """Each row offered for each origin, its entry posted unchanged through the
-    dataset_resubmit door, answers the row's spec_id on the row's measure label, over the
-    row's years and with its series in the last of them, and carries the origin back. The
-    origin's own row answers the origin's Spec. Every dataset of the quantity has a row, in
+    """Each row offered for each origin, its
+    dataset described, answers the row's spec_id on the row's measure label, over the
+    row's years and with its series in the last of them. The origin's own row answers the origin's Spec. Every dataset of the quantity has a row, in
     serving order."""
     origin = _ORIGINS[name]()
     menu = _menu(origin)
@@ -385,30 +374,23 @@ def test_every_offer_answers_the_spec_and_measure_it_names(name: str):
     assert sorted(offers) == sorted(_OFFERED[name])
     assert [row.dataset for row in menu] == [CRS, _DAC1, DAC2A, _DAC2B, IATI]
 
-    _assert_offers_answer(origin, offers)
+    _assert_offers_answer(offers)
     (home,) = (offer for offer in offers.values() if offer.origin)
-    assert home.spec_id == _post(home.entry)[0].spec.spec_id
-    assert home.entry.identity == origin.identity
+    assert home.spec_id == _described(home.served).spec.spec_id
+    assert home.identity == origin.identity
 
 
-def _assert_offers_answer(origin: PartOrigin, offers: Mapping[str, SourceOffer]) -> None:
-    """Each of `offers`, its entry posted unchanged through the dataset_resubmit door,
-    answers the row's spec_id on the row's measure label, over the row's years and with its
-    series in the last of them, and carries `origin` back with the spec_ids of the menu's
-    rows among its offers, so the click keeps it."""
+def _assert_offers_answer(offers: Mapping[str, SourceOffer]) -> None:
+    """Each of `offers`, its dataset described, answers the row's spec_id on the row's measure
+    label, over the row's years and with its series in the last of them."""
     for dataset, offer in offers.items():
-        (clicked,) = _post(offer.entry)
-        assert clicked.spec.spec_id == offer.spec_id, dataset
-        assert clicked.spec.resolved.measure_label == offer.measure_label, dataset
-        download, headline = clicked.spec.resolved.download, clicked.spec.resolved.headline
+        spec = _described(offer.served).spec
+        assert spec.spec_id == offer.spec_id, dataset
+        assert spec.resolved.measure_label == offer.measure_label, dataset
+        download, headline = spec.resolved.download, spec.resolved.headline
         assert download is not None and download.window is not None, dataset
         assert (download.window.start_year, download.window.end_year) == offer.years, dataset
         assert (None if headline is None else headline.series) == offer.series, dataset
-        assert clicked.origin == offer.entry.origin, dataset
-        assert clicked.origin is not None and clicked.origin.identity == origin.identity, dataset
-        assert {row.spec_id for row in offers.values() if not row.origin} <= set(
-            clicked.origin.offers
-        ), dataset
 
 
 def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytest.MonkeyPatch):
@@ -417,7 +399,7 @@ def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytes
     elected alone would read 2025 for one series and 2024 for two, but the answer elects
     one year over the four (`CoverageIndex.elected_family_year`): 2025, held by one, is
     under half as full as 2024, held by all four. So the row states 2024 and four series,
-    as its posted request answers."""
+    as its dataset answers."""
     patch_coverage(
         monkeypatch,
         [
@@ -438,7 +420,7 @@ def test_a_latest_row_states_the_one_year_its_request_answers(monkeypatch: pytes
 
     home = offers[CRS]
     assert (home.years, home.series) == ((2024, 2024), 4)
-    _assert_offers_answer(origin, {CRS: home})
+    _assert_offers_answer({CRS: home})
 
 
 def test_humanitarian_aid_translates_between_the_crs_purposes_and_dac2a_216():
@@ -487,29 +469,6 @@ def test_oda_grants_read_in_the_crs_as_two_code_systems():
     assert offer.caveats == ("concept_narrower",)
 
 
-def test_a_switch_and_the_way_back_keep_one_menu_across_two_parts():
-    """Two parts, DAC2a's ODA to Kenya and the CRS's basic nutrition aid. Switching the first
-    to IATI rebuilds it as the offer and keeps the second; the switched part carries its
-    origin, which mints the same menu, and the origin's row leads back to the first
-    answer."""
-    oda, nutrition = _ORIGINS["oda-to-kenya"](), _ORIGINS["basic-nutrition-aid-to-kenya"]()
-    menu = _menu(oda)
-    (stay,) = (row for row in _offers(_menu(nutrition)).values() if row.origin)
-    first = _post(_offers(menu)[DAC2A].entry, stay.entry)
-
-    switched = _post(_offers(menu)[IATI].entry, stay.entry)
-
-    assert [part.spec.spec_id for part in switched] == [
-        _offers(menu)[IATI].spec_id,
-        first[1].spec.spec_id,
-    ]
-    assert switched[0].origin == _offers(menu)[IATI].entry.origin
-    assert switched[0].origin is not None and switched[0].origin.identity == oda.identity
-    assert _menu(_origin(switched[0])) == menu
-    (back, kept) = _post(_offers(_menu(_origin(switched[0])))[DAC2A].entry, stay.entry)
-    assert [back.spec.spec_id, kept.spec.spec_id] == [part.spec.spec_id for part in first]
-
-
 def test_a_table_holding_one_flow_scope_is_narrower_than_an_open_answer():
     """IATI's disbursements over every flow read in DAC2a as its own ODA, the one flow the
     table publishes, which the row says, and as its bilateral flows, as a fresh answer reads
@@ -519,7 +478,7 @@ def test_a_table_holding_one_flow_scope_is_narrower_than_an_open_answer():
 
     assert offers[DAC2A].caveats == ("concept_narrower",)
     assert _slots(offers[DAC2A])["dac2aAidType"] == "DAC2aAidType206"
-    assert offers[DAC2A].entry.identity.facets == {
+    assert offers[DAC2A].identity.facets == {
         "provenance": IdentityBindingValue(ref="provenance/ONEDAC2aBilateral")
     }
     assert offers[CRS].caveats == ()
@@ -563,8 +522,8 @@ def test_a_latest_answer_mints_the_latest_year_with_its_held_back_years(
     latest year, keeping the held-back years the origin's window includes."""
     origin = _ORIGINS["oda-to-kenya-latest"]()
     window = origin.identity.requested_window.model_copy(update={"include": include})
-    origin = origin.model_copy(
-        update={"identity": origin.identity.model_copy(update={"requested_window": window})}
+    origin = dataclasses.replace(
+        origin, identity=origin.identity.model_copy(update={"requested_window": window})
     )
 
     offers = _offers(_menu(origin))
@@ -572,7 +531,7 @@ def test_a_latest_answer_mints_the_latest_year_with_its_held_back_years(
     for dataset, offer in offers.items():
         if offer.origin:
             continue
-        posted = offer.entry.identity.requested_window
+        posted = offer.identity.requested_window
         assert (posted.kind, posted.include) == ("latest", include), dataset
 
 
@@ -620,7 +579,7 @@ def test_a_row_counts_the_series_its_facet_pins_admit(
         return
     offer = _offers(menu)[IATI]
     assert offer.years == row
-    (clicked,) = _post(offer.entry)
+    clicked = _described(offer.served)
     window = clicked.spec.resolved.download.window  # type: ignore[union-attr]
     assert window is not None and (window.start_year, window.end_year) == row
 
@@ -650,19 +609,16 @@ def test_a_breakdown_the_question_asks_for_greys_a_dataset_without_it(
     document = {**dac2a("DAC2aAidType206"), "entities": {"origin": [GBR]}}
     document["open_roles"] = ["destination"]
     asked = _posted_origin(document, elected=_MEASURE)
-    filled = asked.model_copy(
-        update={
-            "assumptions": [
-                Assumption(kind="open_role", binding_ref="where:", text="every recipient")
-            ]
-        }
+    filled = dataclasses.replace(
+        asked,
+        assumptions=[Assumption(kind="open_role", binding_ref="where:", text="every recipient")],
     )
 
     assert asked.assumptions == []
     assert _greyed(_menu(asked))[_DAC1] == "role_not_published"
     offer = _offers(_menu(filled))[_DAC1]
-    assert offer.entry.identity.open_roles is None
-    assert offer.entry.identity.entities == {"origin": [GBR]}
+    assert offer.identity.open_roles is None
+    assert offer.identity.entities == {"origin": [GBR]}
 
 
 def test_a_composite_row_counts_the_series_its_components_serve(monkeypatch: pytest.MonkeyPatch):

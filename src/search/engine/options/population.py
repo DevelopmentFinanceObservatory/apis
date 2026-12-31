@@ -135,7 +135,7 @@ def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBindin
     keeps that true structurally too -- an `exact` binding silently read as
     unbound would then be widened by `_widen_hierarchical_slots` as if it
     were `value`, the same failure mode `_binding_from_identity`
-    (`resubmit_request.py`) guards against for the wire-binding side of the
+    (`definition_request.py`) guards against for the wire-binding side of the
     same union.
     """
     result: dict[str, SlotBinding] = {}

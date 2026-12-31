@@ -1,11 +1,11 @@
 """Run eval cases against a Search app over HTTP.
 
-``run_cases`` posts each case once per sample to the selected Search resolve endpoint,
-retries infrastructure failures, app errors and degraded answers, and picks the modal
-sample by a vote over the raw response bodies. The app's request timeout, a 504 with
-problem code ``timeout``, is an infrastructure failure that is not retried: a retry
-waits out the same deadline. ``extend_run`` adds samples to a run and
-votes again. ``fetch_schema`` reads the v1 JSON schema or the v2 OpenAPI document.
+``run_cases`` posts each case once per sample to ``/v2/search/resolve``, retries
+infrastructure failures, app errors and degraded answers, and picks the modal sample by a
+vote over the raw response bodies. The app's request timeout, a 504 with problem code
+``timeout``, is an infrastructure failure that is not retried: a retry waits out the same
+deadline. ``extend_run`` adds samples to a run and votes again. ``fetch_schema`` reads the
+app's OpenAPI document.
 The runner reads responses as plain dicts, so it can score an app built from another
 revision of the response models.
 """
@@ -19,7 +19,6 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Hashable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -27,16 +26,13 @@ import httpx
 from dfo_apis.search.models.request import ResolveRequest
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case
-from search.eval.checks.base import MembersReader, MembersRefused
 from search.eval.dataset import resubmit_identity
 
 logger = logging.getLogger(__name__)
 
-RESOLVE_PATH = "/api/search/resolve"
-V2_RESOLVE_PATH = "/v2/search/resolve"
+RESOLVE_PATH = "/v2/search/resolve"
+SCHEMA_PATH = "/v2/openapi.json"
 PRINCIPAL_HEADER = "x-dfo-principal"
-SCHEMA_PATH = "/api/search/json-schema"
-MEMBERS_PATH = "/api/datasets/{spec_id}/members"
 DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
 # Every request the eval sends names it, so request logs and analytics can leave it out.
 EVAL_HEADERS = {"User-Agent": "dfo-search-eval"}
@@ -66,9 +62,6 @@ _APP_ERROR_STATUS = 500
 
 # Problem codes the app returns when its request model refuses the posted request.
 _REQUEST_REJECTED_CODES = frozenset({"request_invalid", "unsupported_schema_version"})
-
-# Statuses the members door refuses a definition with, as the mint refuses it.
-_DEFINITION_REFUSED_STATUSES = frozenset({409, 422})
 
 # Above the engine's 45-second request deadline, so the app answers before the client gives up.
 _DEFAULT_TIMEOUT_S = 90.0
@@ -162,135 +155,38 @@ def build_request(case: Case) -> dict:
                 "variable_text": case.resubmit.variable_text,
                 "identity": identity.model_dump(mode="json", exclude_unset=True),
             }
-            request_input = {"kind": "dataset_resubmit", "entries": [entry]}
-    options: dict = {"include_skills": True}
-    if case.include_observations:
-        options["include_observations"] = True
-    request = ResolveRequest.model_validate({"input": request_input, "response_options": options})
+            # The app of an older revision answers it as posted, and `route_4_body` asks for
+            # the same dataset by id.
+            return {
+                "input": {"kind": "dataset_resubmit", "entries": [entry]},
+                "response_options": _options(case),
+            }
+    request = ResolveRequest.model_validate(
+        {"input": request_input, "response_options": _options(case)}
+    )
     return request.model_dump(mode="json", exclude_unset=True)
 
 
-async def fetch_schema(
-    url: str, *, client: httpx.AsyncClient | None = None, api_version: int = 1
-) -> dict:
-    """Return the selected API's schema document.
+def _options(case: Case) -> dict[str, bool]:
+    """The response options every request of `case` states."""
+    options = {"include_skills": True}
+    if case.include_observations:
+        options["include_observations"] = True
+    return options
+
+
+async def fetch_schema(url: str, *, client: httpx.AsyncClient | None = None) -> dict:
+    """Return the OpenAPI document of the app at ``url``.
 
     Raises ``httpx.HTTPError`` when the app does not answer with 2xx.
     """
     async with _client_scope(client) as http:
-        if api_version not in (1, 2):
-            raise ValueError(f"unsupported API version: {api_version}")
-        path = "/v2/openapi.json" if api_version == 2 else SCHEMA_PATH
-        response = await http.get(f"{url.rstrip('/')}{path}")
+        response = await http.get(f"{url.rstrip('/')}{SCHEMA_PATH}")
         response.raise_for_status()
         return response.json()
 
 
-def members_door_reader(url: str) -> MembersReader:
-    """Read the statistical variables a mint of a Spec serves from the members door of the app at
-    ``url``, posting the Spec's definition so an unregistered id resolves. Each Spec is
-    read once, and a refusal is kept with its answer.
-
-    A 409 or 422 problem the app marks not retryable, other than one refusing the request's
-    shape, refuses the definition itself and raises ``MembersRefused``, which a check scores
-    as a failure of the answer. Any other failed read raises ``httpx.HTTPError``, which a
-    check scores as an infrastructure error. An error status's message includes the problem
-    ``code`` and ``detail``."""
-    read: dict[str, list[str] | MembersRefused] = {}
-
-    def members(spec_id: str, definition: Mapping[str, Any]) -> list[str]:
-        if spec_id not in read:
-            response = httpx.post(
-                f"{url.rstrip('/')}{MEMBERS_PATH.format(spec_id=spec_id)}",
-                json={"definition": definition},
-                headers=EVAL_HEADERS,
-                timeout=_DEFAULT_TIMEOUT_S,
-                auth=apis_auth(),
-            )
-            if response.is_success:
-                read[spec_id] = [
-                    member["ref"].removeprefix("dcid:") for member in response.json()["members"]
-                ]
-            else:
-                read[spec_id] = _members_refusal(response)
-        found = read[spec_id]
-        if isinstance(found, MembersRefused):
-            raise found
-        return found
-
-    return members
-
-
-def _members_refusal(response: httpx.Response) -> MembersRefused:
-    """The ``MembersRefused`` a refused members read states, or raise its
-    ``httpx.HTTPStatusError`` naming the problem ``code`` and ``detail``."""
-    try:
-        problem = response.json()
-    except ValueError:
-        problem = None
-    if not isinstance(problem, dict):
-        problem = {}
-    code, detail = problem.get("code"), problem.get("detail")
-    if (
-        response.status_code in _DEFINITION_REFUSED_STATUSES
-        and problem.get("retryable") is False
-        and isinstance(code, str)
-        and code not in _REQUEST_REJECTED_CODES
-    ):
-        return MembersRefused(code=code, detail=str(detail))
-    raise httpx.HTTPStatusError(
-        f"members door answered {response.status_code} for {response.request.url}: "
-        f"code={code!r} detail={detail!r}",
-        request=response.request,
-        response=response,
-    )
-
-
 async def run_cases(
-    cases: Sequence[Case],
-    *,
-    url: str,
-    samples: int,
-    concurrency: int,
-    client: httpx.AsyncClient | None = None,
-    backoff_s: float = 2.0,
-    gate: asyncio.Semaphore | None = None,
-    honour_repeat: bool = True,
-) -> dict[str, CaseRun]:
-    """Post every case ``samples`` times to ``<url>/api/search/resolve``, and a case that
-    sets ``repeat`` at least that many times unless ``honour_repeat`` is False, as when
-    extending a run that already took its ``repeat``.
-
-    At most ``concurrency`` posts are in flight at once. A post that fails on transport,
-    times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
-    500 and an answer that reports a degraded leg or a timeout. Each sample gets two
-    retries, ``backoff_s`` apart. A 429 is asked again after the wait it names, up to
-    ``_RATE_WAIT_BUDGET_S`` a sample, and uses no retry. The app's request timeout, a 504 with problem code
-    ``timeout``, is not retried: the sample is infrastructure at once. A sample degraded
-    after the retries is kept and marked degraded, and a 500 after them is kept as the
-    sample.
-    Requests are built before any post, so a case that cannot build one raises before
-    traffic starts. Returns one ``CaseRun`` per case id, in case order. ``client`` defaults
-    to a fresh client closed on return. ``gate``, when given, bounds posts in flight in
-    place of ``concurrency``, so calls running side by side share one bound.
-    """
-    if samples < 1:
-        raise ValueError(f"samples must be at least 1, got {samples}")
-    requests = {case.id: build_request(case) for case in cases}
-    return await _run_requests(
-        cases,
-        requests=requests,
-        endpoint=f"{url.rstrip('/')}{RESOLVE_PATH}",
-        samples=samples,
-        concurrency=concurrency,
-        client=client,
-        backoff_s=backoff_s,
-        gate=gate,
-        honour_repeat=honour_repeat,
-    )
-
-
-async def run_v2_cases(
     cases: Sequence[Case],
     *,
     url: str,
@@ -304,10 +200,28 @@ async def run_v2_cases(
     observer_url: str | None = None,
     observer_client: httpx.AsyncClient | None = None,
 ) -> dict[str, CaseRun]:
-    """Resolve public v2 requests; reject a request v2 cannot state before posting.
+    """Post every case ``samples`` times to ``<url>/v2/search/resolve``, and a case that
+    sets ``repeat`` at least that many times unless ``honour_repeat`` is False, as when
+    extending a run that already took its ``repeat``.
+
+    At most ``concurrency`` posts are in flight at once. A post that fails on transport,
+    times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
+    500 and an answer that reports a degraded leg or a partial part. Each sample gets two
+    retries, ``backoff_s`` apart. A 429 is asked again after the wait it names, up to
+    ``_RATE_WAIT_BUDGET_S`` a sample, and uses no retry. The app's request timeout, a 504
+    with problem code ``timeout``, is not retried: the sample is infrastructure at once. A
+    sample degraded after the retries is kept and marked degraded, and a 500 after them is
+    kept as the sample.
+    Requests are built before any post, so a case that cannot build one, or whose request
+    needs a dataset edit before resolution, raises before traffic starts. Returns one
+    ``CaseRun`` per case id, in case order. ``client`` defaults to a fresh client closed on
+    return. ``gate``, when given, bounds posts in flight in place of ``concurrency``, so
+    calls running side by side share one bound.
 
     ``principal`` is a first-party credential of the app under measure, which answers it at
     the first-party rate. Without one the app counts the posts as a guest's.
+    ``observer_url`` is the loopback parser server that counts each request's parser calls
+    (``_ParserObserver``).
     """
     from search.eval.v2_requests import route_4_body
 
@@ -317,12 +231,12 @@ async def run_v2_cases(
     for case in cases:
         body = route_4_body(build_request(case))
         if body is None:
-            raise ValueError(f"case {case.id}: v2 needs a dataset edit before resolution")
+            raise ValueError(f"case {case.id}: needs a dataset edit before resolution")
         requests[case.id] = body
     return await _run_requests(
         cases,
         requests=requests,
-        endpoint=f"{url.rstrip('/')}{V2_RESOLVE_PATH}",
+        endpoint=f"{url.rstrip('/')}{RESOLVE_PATH}",
         samples=samples,
         concurrency=concurrency,
         client=client,
@@ -427,19 +341,15 @@ async def _run_requests(
 def modal_sample(samples: Sequence[Sample]) -> tuple[int, int]:
     """Return the modal sample's index and the size of its answer group.
 
-    Samples group by HTTP status and answer: per part, the status with the spec id, served
-    count, member digest and role-keyed entities of a definite part, the spec ids of
-    candidates, the no-data reason or unsupported code, and the operations in order. Within the winning
-    group a second vote picks the modal set of equivalent readings. Both votes break ties
-    by sample order. Raises ``ValueError`` on an empty list.
+    Samples group by HTTP status and answer: per part, the status, dataset, served members,
+    named entities, candidates, refusal code and steps in order. A tie breaks by sample
+    order. Raises ``ValueError`` on an empty list.
     """
     if not samples:
         raise ValueError("modal_sample needs at least one sample")
     answers = [(sample.status, _answer_key(sample.body)) for sample in samples]
     winner = _first_modal(answers)
-    group = [i for i, answer in enumerate(answers) if answer == answers[winner]]
-    twins = [_twin_key(samples[i].body) for i in group]
-    return group[_first_modal(twins)], len(group)
+    return winner, answers.count(answers[winner])
 
 
 async def _run_case(
@@ -563,19 +473,15 @@ def _retry_cause(sample: Sample) -> str | None:
         return f"HTTP {_APP_ERROR_STATUS}"
     if not sample.degraded:
         return None
-    diagnostics = sample.body.get("diagnostics")
-    timed_out = isinstance(diagnostics, dict) and diagnostics.get("timed_out") is True
-    if timed_out:
-        return "timed_out"
     if partial := _partial_parts(sample.body):
         return f"partial answer in parts {partial}"
     return f"{DEGRADED_LEG_HEADER} header"
 
 
 def _partial_parts(body: Mapping) -> list[int]:
-    """The positions of a v2 answer's parts marked ``partial``: a deadline or an unfinished
-    read left part of the reading out. A v1 body, which has a root ``kind``, has none."""
-    if "kind" in body or not isinstance(body.get("parts"), list):
+    """The positions of an answer's parts marked ``partial``: a deadline or an unfinished
+    read left part of the reading out."""
+    if not isinstance(body.get("parts"), list):
         return []
     return [
         index
@@ -614,14 +520,10 @@ async def _post(
         raise _InfraFailure(f"HTTP {response.status_code} with a non-JSON body") from exc
     if not isinstance(body, dict):
         raise _InfraFailure(f"HTTP {response.status_code} with a non-object body")
-    diagnostics = body.get("diagnostics")
-    timed_out = isinstance(diagnostics, dict) and diagnostics.get("timed_out") is True
     return Sample(
         body=body,
         status=response.status_code,
-        degraded=timed_out
-        or bool(_partial_parts(body))
-        or response.headers.get(DEGRADED_LEG_HEADER) == "1",
+        degraded=bool(_partial_parts(body)) or response.headers.get(DEGRADED_LEG_HEADER) == "1",
         request_rejected=(response.is_client_error and body.get("code") in _REQUEST_REJECTED_CODES),
         attempts=attempts,
         elapsed_s=elapsed_s,
@@ -658,24 +560,18 @@ def _first_modal(values: Sequence[Hashable]) -> int:
 
 
 def _answer_key(body: Mapping) -> tuple:
-    if body.get("kind") is None and isinstance(body.get("status"), str):
-        return (
-            body["status"],
-            _get(body, "refusal", "code"),
-            tuple(_v2_part_key(part) for part in _items(body.get("parts"))),
-        )
-    if body.get("kind") != "resolution":
-        return (
-            body.get("kind"),
-            body.get("reason"),
-            _get(body, "scope", "place", "ref"),
-            body.get("code"),
-        )
-    return tuple(_part_key(part) for part in _items(body.get("parts")))
+    """An answer's status, refusal and parts, or a problem document's code."""
+    if not isinstance(body.get("status"), str):
+        return (body.get("code"),)
+    return (
+        body["status"],
+        _get(body, "refusal", "code"),
+        tuple(_part_key(part) for part in _items(body.get("parts"))),
+    )
 
 
-def _v2_part_key(part: Mapping) -> tuple:
-    """The versioned answer's dataset, members, named entities and computation."""
+def _part_key(part: Mapping) -> tuple:
+    """The part's dataset, members, named entities and computation."""
     status = part.get("status")
     candidates = _sorted(
         _get(candidate, "dataset", "id") for candidate in _items(part.get("candidates"))
@@ -699,52 +595,6 @@ def _v2_part_key(part: Mapping) -> tuple:
         _get(part, "refusal", "code"),
         names,
         steps,
-    )
-
-
-def _part_key(part: Mapping) -> tuple:
-    status = part.get("status")
-    match status:
-        case "definite":
-            resolved = _get(part, "spec", "resolved")
-            detail: tuple = (
-                _get(part, "spec", "spec_id"),
-                _get(resolved, "stat_vars", "served_count"),
-                _get(resolved, "shape", "member_digest"),
-                _sorted(
-                    (entity.get("ref"), entity.get("role"))
-                    for entity in _items(_get(resolved, "entities"))
-                ),
-            )
-        case "candidates":
-            specs = _items(_get(part, "candidates", "specs"))
-            detail = (_sorted(spec.get("spec_id") for spec in specs),)
-        case "no_data":
-            detail = (_get(part, "no_data", "reason"),)
-        case "unsupported":
-            detail = (_get(part, "unsupported", "code"),)
-        case _:
-            detail = ()
-    # An operation's phrase is wording; verb, axis and target year are the computation.
-    operations = tuple(
-        (op.get("verb"), op.get("over"), op.get("target_year"))
-        for op in _items(part.get("operations"))
-    )
-    return (status, *detail, operations)
-
-
-def _twin_key(body: Mapping) -> tuple:
-    """Per definite part, the spec ids of its equivalent readings, in no fixed order."""
-    if body.get("kind") != "resolution":
-        return ()
-    return tuple(
-        _sorted(
-            twin.get("spec_id")
-            for twin in _items(_get(part, "spec", "resolved", "equivalent_readings"))
-        )
-        if part.get("status") == "definite"
-        else ()
-        for part in _items(body.get("parts"))
     )
 
 

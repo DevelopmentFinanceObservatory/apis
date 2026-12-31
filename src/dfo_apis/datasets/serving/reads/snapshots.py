@@ -1,37 +1,19 @@
-"""The snapshot door serves `GET /api/datasets/{id}/{content_version}`.
+"""Read a stored version of the v1 records and list its servable artefacts.
 
-It reads the stored version and its servable artefacts in one `read_servable_version`
-transaction and lists each artefact under its stable download link, signing nothing. The path
-id resolves to the served ids the registry binds to it, and a version recorded under the posted
-id itself answers too. A request naming the served id honours
-revocations under it, and a request naming a posted id honours revocations under the posted id
-and every served id bound to it. A quarantined path id, or a quarantined served id bound to
-it, refuses `identity_quarantined`. The links
-name the path id, so a click honours the revocations the request did (`render.linked_under`).
-`output_options` uses the current capability document. Each listed file states the move facts
-stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
-its digest when the files state different ones and the manifest's shared `move_facts` is
-absent. A listed file with no read of its facts stored under the serving key, as after the code
-index or the release coverage moved the facts stamp, states none. Working artefacts expire 30 days
-after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
-returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
-A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
-Parquet and CSV listed as its files (`serving.builds.stored_v2`).
+`read_snapshot_manifest` reads the stored version and its servable artefacts in one
+`read_servable_version` transaction and lists each artefact under the path that names it, signing
+nothing. A version is refused `snapshot_revoked` when it is revoked under the id asked for or under
+one of `revoked_under`, the ids the registry binds to it, before expiry is checked. `output_options`
+uses the current capability document. Each listed file states the move facts stored for it
+(`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by its digest when the
+files state different ones and the manifest's shared `move_facts` is absent. A listed file with no
+read of its facts stored under the serving key, as after the code index or the release coverage
+moved the facts stamp, states none. Working artefacts expire 30 days after `stored_at`. Pinned
+artefacts are permanent. An empty servable listable-artefact set raises `ArtifactExpired`.
 
-Reads run on the surface's read executor (`dfo_apis.datasets.execution.deps`). Full capacity or
-shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
-raises an error mapped to 500.
-
-The door also serves `GET /api/datasets/{id}/{content_version}/definition`, the stored
-version's `definition` with its `identity` (`read_version_definition`). It reads the version as
-the snapshot route does, under the same served ids and revocations, and refuses as it does:
-`dataset_unknown`, `identity_quarantined`, `snapshot_not_found` and `snapshot_revoked`. It
-does not list any artefact, so it answers while the version is stored, after its working files expire,
-where the snapshot route answers `artifact_expired`. It rebuilds nothing and is a lookup, so it
-logs no `datasets.delivery` line.
-
-It mounts after the meta door. Its `dfo_spec_id` converter accepts only
-`spec_` ids, so operation ids cannot match its route.
+`servable_snapshot_manifest` gives the same manifest of a version its caller read itself
+(`analysis.roots.recorded`), and `read_snapshot_currency` the manifest with no file listed.
+`dfo_apis.v2.stored_files` lists the saved files of a version by `servable_listable_locations`.
 """
 
 from __future__ import annotations
@@ -277,18 +259,18 @@ def read_snapshot_manifest(
     revoked_under: Sequence[str] = (),
     move_facts_stamp: str | None = None,
 ) -> Manifest:
-    """Load a snapshot and list its servable artefacts under their stable download links.
+    """Load a snapshot and list its servable artefacts under the paths that name them.
 
     `spec_reader` checks the id is registered (`read_stored_version`), and `revoked_under`
     names further ids whose revocation withdraws the version. One
     `read_servable_version` transaction checks the version and its revocation and reads its
-    locations. Listing signs nothing. The download link checks revocation again at the click.
+    locations. Listing signs nothing.
 
     The default read raises `ArtifactExpired` for an empty servable set. A
     rendering-specific read returns matching renderings and statistics
     artefacts (`_narrow_to_rendering`). `rendering_keys` gives the keys from the version read,
     since a default enrichment follows it (`render.resolved_rendering_keys`), so one read
-    answers both. An empty result indicates the definition door to
+    answers both. An empty result tells the caller to
     render that variant fresh. `rendering_servable` answers whether this read lists
     a non-statistics artefact. A bundle under a superseded rendition and an
     incomplete artefact are listed only when pinned, after the current artefacts

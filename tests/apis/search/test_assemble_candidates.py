@@ -102,21 +102,6 @@ def test_assemble_candidates_keeps_the_order_given_as_intent_rank():
     assert part.candidates.ordering == "intent_rank"
 
 
-def test_assemble_candidates_states_the_ordering_a_resubmit_posted():
-    spec_a = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
-    spec_b = make_spec(
-        sv_dcid="Count_Household", purpose_dcid="DAC/Malariacontrol", place_dcid="country/ETH"
-    )
-
-    part = build_candidates_part(
-        [spec_a, spec_b], variable_text="test variable", warnings=[], ordering="broadest_first"
-    )
-
-    assert isinstance(part, CandidatesPart)
-    assert part.candidates.ordering == "broadest_first"
-    assert [s.spec_id for s in part.candidates.specs] == [spec_a.spec_id, spec_b.spec_id]
-
-
 # CandidateSet.truncated
 
 

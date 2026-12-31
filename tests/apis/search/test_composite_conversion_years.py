@@ -303,7 +303,7 @@ def test_a_year_stated_in_each_party_s_own_currency_is_one_the_definition_answer
     def answered(year: int) -> DefinitePart | None:
         window = {"kind": "range", "start_year": year, "end_year": year}
         posted = BaseIdentity.model_validate({**document, "requested_window": window})
-        response = offline_resolve(dac2a.resubmit_request(posted), **clients)
+        response = offline_resolve(dac2a.definition_request(posted), **clients)
         (part,) = response.parts
         return part if isinstance(part, DefinitePart) else None
 

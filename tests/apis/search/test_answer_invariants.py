@@ -1354,7 +1354,7 @@ def _rate_table_reads(now: dict[str, Any]) -> dict[str, int]:
 def _batched_type_read(now: dict[str, Any], limit: dict[str, Any]) -> dict[str, int]:
     """The batched reads a door makes in place of per-node reads `limit` holds. A resubmit
     reads the types of its posted places in one request
-    (`promote_places._phase_where_places`), and grounding reads the types of a Spec's bound
+    (`definition_places._phase_where_places`), and grounding reads the types of a Spec's bound
     entities in one request and the labels of those types in one more
     (`grounding._ground_entities_and_sources`), where the recorded door read each node in
     turn. A door is granted at most one batched read for each per-node read it no longer

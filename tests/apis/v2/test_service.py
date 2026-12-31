@@ -184,10 +184,14 @@ def test_route_two_serves_the_contract_cut_to_the_mounted_operations() -> None:
     assert response.headers["cache-control"] == SHORT
     assert response.headers["content-type"] == "application/json"
     served = response.json()
-    assert served["paths"].keys() == {"/v2", "/v2/openapi.json", CATALOGUE_PATH}
+    assert served["paths"].keys() == {"/v2", "/v2/openapi.json"}
     assert served["paths"] == {path: contract()["paths"][path] for path in served["paths"]}
-    assert {k: v for k, v in served.items() if k != "paths"} == {
-        k: v for k, v in contract().items() if k != "paths"
+    assert served["tags"] == [{"name": "service"}]
+    assert "ServiceDocument" in served["components"]["schemas"]
+    assert "Answer" not in served["components"]["schemas"]
+    cut = {"paths", "tags", "components"}
+    assert {k: v for k, v in served.items() if k not in cut} == {
+        k: v for k, v in contract().items() if k not in cut
     }
 
 

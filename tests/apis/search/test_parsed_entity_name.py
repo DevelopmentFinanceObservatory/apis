@@ -8,10 +8,6 @@ from __future__ import annotations
 
 import pytest
 
-from tests.apis.search.test_choice_options import (
-    FERTILITY,
-)
-
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
@@ -21,6 +17,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
+FERTILITY = "fertility rate"
 _DRC = "Democratic Republic of the Congo"
 _ROC = "Republic of the Congo"
 

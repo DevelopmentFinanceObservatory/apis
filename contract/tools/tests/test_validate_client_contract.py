@@ -254,6 +254,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
             "outside the active refusals",
         ),
         ("actions.json", _drop_action("timed_out"), "'timed_out' has no row"),
+        ("actions.json", _drop_action("out_of_scope"), "'out_of_scope' has no row"),
         (
             "actions.json",
             _add_action({"code": "alternates_unevaluated", "action": "report"}),
@@ -668,6 +669,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         "action-row-missing",
         "action-row-for-a-code-no-v2-reply-carries",
         "action-row-no-data-reason-missing",
+        "action-row-answer-refusal-missing",
         "action-row-for-a-warning",
         "action-row-for-an-unknown-code",
         "actions-unsorted",

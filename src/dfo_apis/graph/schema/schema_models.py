@@ -60,7 +60,7 @@ its coverage entries.
 
 `SchemaCheckRow` is a candidate StatisticalVariable definition and `SchemaFinding` one
 fault `dfo_apis.graph.schema.schema_check` finds in it. `SchemaCheckRequest` includes 1 to
-`CHECK_MAX_ROWS` rows to `POST /api/graph/schema/check`. Every string of a row is bounded at
+`CHECK_MAX_ROWS` rows to `POST /internal/graph/schema/check`. Every string of a row is bounded at
 512 characters, and an empty string counts as absent. A row names at most
 `CHECK_MAX_CONSTRAINT_PROPERTIES` constraint properties and `CHECK_MAX_OBSERVATION_PROPERTIES`
 observation properties. A constraint value is a string, a finite number within plus or minus
@@ -94,7 +94,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
 from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 
 CHECK_MAX_ROWS = 2_000
-"""The most rows one `POST /api/graph/schema/check` request carries."""
+"""The most rows one `POST /internal/graph/schema/check` request carries."""
 
 CHECK_MAX_CONSTRAINT_PROPERTIES = 16
 """The most constraint properties one check row names, twice the most a StatVar row of the
@@ -242,16 +242,16 @@ class SchemaTerm(ResponseModel):
         "declared_by is null"
     )
     declared_by: DeclaredBy | None = Field(
-        description="the origin declaring the term, by the node's rule on /schema/terms and "
-        "always un_system on /schema/terms/un_system; null when the graph names no declaring "
+        description="the origin declaring the term, by the node's rule in the DFO "
+        "graph's list and always un_system in the UN System's; null when the graph names no declaring "
         "Provenance for the term: its listing entries carry none"
     )
 
 
 class SchemaTerms(ResponseModel):
-    """Every Class and Property one graph lists by `typeOf`. `GET /schema/terms` lists the DFO
-    graph's, base Data Commons terms included and the UN origin's left out.
-    `GET /schema/terms/un_system` lists those the UN System Data Commons declares."""
+    """Every Class and Property one graph lists by `typeOf`. `GET /internal/graph/schema/terms`
+    lists the DFO graph's, base Data Commons terms included and the UN origin's left out.
+    `GET /internal/graph/schema/terms/un_system` lists those the UN System Data Commons declares."""
 
     generation: str | None = Field(
         description="the graph generation the list was built from; null when unknown"
@@ -560,7 +560,7 @@ class SchemaCheckResponse(ResponseModel):
 
 
 SEARCH_QUERY_MAX_LENGTH = 256
-"""The longest search query, stripped, `GET /schema/search` takes."""
+"""The longest search query, stripped, `GET /internal/graph/schema/search` takes."""
 
 type SearchVia = Literal["dcid", "name", "indicator"]
 """How a search hit was found: the query is its whole dcid, the entity resolver named it, or

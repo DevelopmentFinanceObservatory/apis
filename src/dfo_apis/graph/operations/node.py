@@ -1,17 +1,19 @@
-"""Serve `GET /api/graph/node/{dcid}` and `POST /api/graph/nodes` as one envelope per node.
+"""Read graph nodes as one envelope each, singly (`build_node_response`) for
+`GET /v2/graph/node/detail` or in a batch (`build_node_batch`) for `GET /v2/graph/node?id=` and
+`GET /internal/graph/nodes`.
 
-Both routes make at most one job on the shared DCP-read executor: the allowlisted arc read,
+Both make at most one job on the shared DCP-read executor: the allowlisted arc read,
 then the classification of every node found (`dfo_data_tools.indexes.entity_resolution.kinds.classify`, over the code index and
 the membership policy), then one batched name read for the label targets the kinds show, skipped
 when none has a target. `GRAPH_NODE_TIMEOUT_SECONDS` bounds the client wait and the deadline
-both reads share. Every worker busy refuses the read at once. The GET route checks
-`DCID_MAX_LENGTH` before reading and returns 400 for longer ids. The allowlist excludes multi-kilobyte
+both reads share. Every worker busy refuses the read at once. A single read checks
+`DCID_MAX_LENGTH` first and raises `DcidTooLong` for longer ids. The allowlist excludes multi-kilobyte
 `geoJson` arcs.
 
-The single read is a batch of one: a missing node answers 404 `node_not_held`, and in a batch
+The single read is a batch of one: a missing node raises `NodeNotHeld`, and in a batch
 it is `{ref, status: "not_held"}`. A group or region the membership policy has opens with or
 without a graph node, since the membership authority vouches for it until the graph includes it,
-as the members route and resolve have it. A code row the code index has opens the same way:
+as members and resolve have it. A code row the code index has opens the same way:
 a parent code DFO declares (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) is a row with no graph
 node until the graph enumerates one, and its envelope takes the row's name as the label and
 its definition as the description. A graph that has the node serves its name and
@@ -36,18 +38,18 @@ waiting until immediately before the request's deadline while those reads run on
 caches. A failed profile read leaves `availability` null with a transient gap. A surface with
 no profile cache leaves it null with the permanent gap `stat_var.availability.not_served`.
 
-`as_of` on the GET route dates a group's or region's membership. On an undated membership it
-refuses 400 `request_invalid` at `/as_of`. Any other kind ignores it.
+`as_of` on a single read dates a group's or region's membership. An undated membership raises
+`AsOfNotRecorded`. Any other kind ignores it.
 
-The GET route answers `public, max-age=300` with an `ETag` when every gap is permanent, and
-`no-store` when a gap comes from a failed read (`gapped_public_json`). The batch is a POST and
-is not cached over HTTP.
+Each function returns beside its answer whether a gap in it comes from a failed read, and the
+route then answers `no-store`.
 
-The batch keeps each envelope it builds with no transient gap in `GraphDeps.node_entries`
+The batch keeps each envelope it builds with no transient gap, and no variable built without its
+availability, in `GraphDeps.node_entries`
 (`dfo_apis.graph.reads.node_cache`), keyed by the generation stamp, the code index, origin catalogue,
 coverage and membership builds, and the dcid, and reads only the dcids it misses there, so a
-batch fully present in the cache skips the graph read. The GET route reads and fills the same
-entries when it has no `as_of`. A GET with `as_of` dates a membership and always reads.
+batch fully present in the cache skips the graph read. A single read uses the same entries when
+it has no `as_of`, and with one always reads the graph.
 """
 
 from __future__ import annotations
@@ -172,7 +174,7 @@ sets it; while it is unset no node is a group or region."""
 
 
 class NodeNotHeld(Exception):
-    """This deployment's graph has no node for the dcid. The door maps it to 404 `node_not_held`."""
+    """This deployment's graph has no node for the dcid. The routes answer it 404 `not_found`."""
 
     def __init__(self, dcid: str) -> None:
         self.dcid = dcid
@@ -360,7 +362,6 @@ class _NodeBuilder:
         block: BaseModel | None
         match kind:
             case "stat_var":
-                built.links["facets"] = members_link(dcid, "facets")
                 block = self._stat_var(dcid, built)
             case "code_system":
                 built.links["codes"] = members_link(dcid, "codes")

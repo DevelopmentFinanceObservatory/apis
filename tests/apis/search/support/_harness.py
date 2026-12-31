@@ -97,6 +97,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
+from search.engine.entry.describe import DescribeRequest
 from search.engine.envelope import _terminal_events
 from search.engine.events import Event
 from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
@@ -1128,7 +1129,7 @@ def make_request(query: str) -> ResolveRequest:
 
 
 def offline_resolve(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     identity_version: IdentityVersion = "spec1",
     graph: EngineGraphClient | None = None,
@@ -1160,8 +1161,8 @@ def offline_resolve(
     fetching without it. Pass `record` to read what the request's log line would
     report.
 
-    A dataset_resubmit over a fixture graph with no `materialise_graph` walks the mint's
-    member enumeration over that graph's nodes (`member_walk_reader`), as a resubmit elects
+    A describe over a fixture graph with no `materialise_graph` walks the mint's
+    member enumeration over that graph's nodes (`member_walk_reader`), as a describe elects
     its members from the identity.
     """
     graph = FAKE_GRAPH if graph is None else graph
@@ -1183,7 +1184,7 @@ def offline_resolve(
 
 
 def offline_events(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     identity_version: IdentityVersion = "spec1",
     graph: EngineGraphClient | None = None,
@@ -1232,9 +1233,11 @@ def offline_events(
 
 
 def _materialise_graph(
-    request: ResolveRequest, graph: EngineGraphClient, materialise_graph: GraphReader | None
+    request: ResolveRequest | DescribeRequest,
+    graph: EngineGraphClient,
+    materialise_graph: GraphReader | None,
 ) -> GraphReader | None:
-    """`materialise_graph`, else for a dataset_resubmit over a fixture graph the mint's
+    """`materialise_graph`, else for a describe over a fixture graph the mint's
     member enumeration over that graph's nodes (`member_walk_reader`)."""
     if (
         materialise_graph is None

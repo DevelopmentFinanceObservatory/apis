@@ -34,8 +34,8 @@ fallback for an unknown prefix, and a term with base and UN provenances both, co
 such as `Dataset`. A term whose entries include only base provenances is the base term the default
 list serves, and is left out. A term whose entries include none is left out and logged. The UN
 deployment lists 2,105 Classes and 6,129 Properties, and declares 219 and 215 of them. The
-mixer's `GET /api/graph/schema/terms` lists every one of the other 1,886 Classes and 5,914
-Properties, so leaving them out drops no term from both routes.
+mixer's list (`GET /internal/graph/schema/terms`) has every one of the other 1,886 Classes and 5,914
+Properties, so leaving them out drops no term from both lists.
 """
 
 from __future__ import annotations

@@ -2,20 +2,20 @@
 
 A place set is a continent, a subregion or a named group. It has one graph node, where the
 graph holds one, and its member places. Each test asks the parsed door, the
-`dataset_resubmit` door or the Datasets mint about the world in `_place_set_world`, and
+describe entry or the Datasets mint about the world in `_place_set_world`, and
 compares the answer with what the world's tables imply.
 
 1. A Spec is read at the dcids its identity binds. Its coverage and its observation series
    are the observations held at those dcids, its observation fetches name no other dcid,
    and its resubmit and its mint read the same list and state the same observations.
-2. A posted identity is read at its own dcids. The resubmit door and the mint keep a
+2. A posted identity is read at its own dcids. A describe and the mint keep a
    region's dcid as its node.
 3. A set binds its node only on a role whose range admits one of the node's types, and only when
    the series holds an observation there in the years asked for. Otherwise it binds its
    members. A rank over the axis a set fills binds its members, and so does a request
    that asks for the set's members.
 4. A role carries an entity group only when the dcids it binds are that set's members.
-5. A definition Search serves, posted back with its entity groups, answers with the same
+5. A definition Search serves, described with its entity groups, answers with the same
    `spec_id` and keeps each group that has a dcid.
 6. No door emits or accepts a Spec that binds more dcids across its roles than the bound.
    A set too large to bind answers `entity_set_too_large` with no member dropped. A role
@@ -31,20 +31,12 @@ from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 
-from dfo_apis.search.models.parts.asked import (
-    AskedQuestion,
-)
 from dfo_apis.search.models.request import (
     Operation,
     ParsedEntity,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
-    CandidatesPart,
     DefinitePart,
-    Part,
-    Resolution,
     ResolveResponse,
 )
 from dfo_apis.search.models.spec.spec import (
@@ -290,7 +282,7 @@ def test_a_resubmitted_identity_is_read_at_its_own_dcids(
     if held_observations(stat_var, {_SUBJECT: [dcid]}, year):
         check_posted(doors, stat_var, identity, year=year)
     else:
-        assert no_data_reason(doors.resubmit(stat_var, identity)) == "no_observations"
+        assert no_data_reason(doors.resubmit(identity)) == "no_observations"
         assert all(read.dcids <= {dcid} for read in doors.reads("resubmit"))
 
 
@@ -935,16 +927,6 @@ def test_each_part_reads_a_set_as_its_own_entity_asks(doors: Doors) -> None:
         ]
 
 
-def test_a_resubmitted_part_asked_for_a_sets_members_binds_them(doors: Doors) -> None:
-    """A parsed entry of the `dataset_resubmit` door reads `members` as the parsed door
-    does."""
-    asked = the_spec(doors.resubmit_part(WHO, members("Africa")))
-    whole = the_spec(doors.resubmit_part(WHO, "Africa"))
-
-    assert bound(asked) == {_SUBJECT: members_reading(AFRICA)}
-    assert bound(whole) == {_SUBJECT: [AFRICA]}
-
-
 @pytest.mark.parametrize(
     ("entity", "places"),
     [
@@ -1336,124 +1318,37 @@ _AU_WORDS = "african union"
 _AU_LABEL = "African Union"
 
 
-def _questions(part: Part) -> list[AskedQuestion | None]:
-    """Each question record `part` carries: a definite part's, else each reading's in its
-    candidates entry, then in its ready pick entries."""
-    if isinstance(part, DefinitePart):
-        return [None if part.asked is None else part.asked.question]
-    assert isinstance(part, CandidatesPart), part
-    assert isinstance(part.entry, ResubmitCandidatesEntry), part.entry
-    entries = [*part.entry.candidates, *part.reading_entries.values()]
-    return [None if entry.asked is None else entry.asked.question for entry in entries]
-
-
 @pytest.mark.parametrize(
-    ("stat_vars", "names"),
+    ("stat_var", "names"),
     [
-        pytest.param((WDI,), [_AU_WORDS], id="group"),
-        pytest.param((WDI,), [_AU_WORDS, "France"], id="set-beside-a-country"),
+        pytest.param(WDI, [_AU_WORDS], id="group"),
+        pytest.param(WDI, [_AU_WORDS, "France"], id="set-beside-a-country"),
         pytest.param(
-            (AID,),
+            AID,
             [origin(_AU_WORDS), origin("France"), destination("Kenya")],
             id="set-on-a-flow-side",
         ),
-        pytest.param((WHO, WDI), [_AU_WORDS, "France"], id="candidates"),
     ],
 )
-def test_a_group_with_no_node_is_labelled_by_the_registry_and_replays_to_itself(
-    doors: Doors, stat_vars: tuple[str, ...], names: list[str | ParsedEntity]
+def test_a_group_with_no_node_departs_in_the_questions_words(
+    doors: Doors, stat_var: str, names: list[str | ParsedEntity]
 ) -> None:
-    """A group with no node is labelled by the registry on its Spec and in its question
-    record, which keys the question's words by that label, so its departures quote the
-    words. Posting the part's entry back verbatim answers the same part: the same groups,
-    question records and departures."""
-    response = (
-        doors.readings(stat_vars, *names)
-        if len(stat_vars) > 1
-        else doors.first_answer(stat_vars[0], *names)
-    )
-    assert isinstance(response, Resolution)
-    (first,) = response.parts
-    questions = _questions(first)
-    assert questions
-    for question in questions:
-        assert question is not None
-        assert [item.group.label for item in question.named_sets] == [_AU_LABEL]
-        assert question.entity_words == {_AU_LABEL: _AU_WORDS}
+    """A group with no node is labelled by the registry, and the departures it causes quote
+    the question's words for it."""
+    (part,) = doors.first_answer(stat_var, *names).parts
 
-    replayed = doors.replay([first.entry])
-    assert isinstance(replayed, Resolution)
-    (again,) = replayed.parts
-
-    assert _questions(again) == questions
-    if isinstance(first, DefinitePart):
-        assert isinstance(again, DefinitePart)
-        assert again.asked == first.asked
-        assert again.spec.resolved.entity_groups == first.spec.resolved.entity_groups
-        assert again.departures == first.departures
-        assert _AU_WORDS in {d.asked for d in again.departures}
+    assert isinstance(part, DefinitePart)
+    assert _AU_WORDS in {d.asked for d in part.departures}
 
 
-def test_a_group_with_no_node_reads_its_members_in_the_questions_words_on_a_replay(
-    doors: Doors,
-) -> None:
+def test_a_group_with_no_node_reads_its_members_in_the_questions_words(doors: Doors) -> None:
     """ "african union" alone binds the union's members under its group, labelled by the
-    registry, and the departure asks for the group in the question's words. A replay of the
-    entry states the same departure."""
+    registry, and the departure asks for the group in the question's words."""
     response = doors.first_answer(WDI, _AU_WORDS)
     served = group(the_spec(response))
     assert served is not None
     assert (served["ref"], served["label"], served["group_id"]) == (None, _AU_LABEL, "groups/AU")
     assert departure_asks(response, "group_read_as_members") == [_AU_WORDS]
-
-    (part,) = response.parts
-    replayed = doors.replay([part.entry])
-
-    assert group(the_spec(replayed)) == served
-    assert departure_asks(replayed, "group_read_as_members") == [_AU_WORDS]
-
-
-def test_a_posted_group_with_no_node_takes_the_registrys_label(doors: Doors) -> None:
-    """An identity entry posting the union's group under another label, beside the identity
-    and in its question record, is answered under the registry's label, as the first answer
-    named it."""
-    (part,) = doors.first_answer(WDI, _AU_WORDS).parts
-    assert isinstance(part, DefinitePart)
-    entry = part.entry
-    assert isinstance(entry, ResubmitIdentityEntry)
-    assert entry.entity_groups is not None
-    assert entry.asked is not None and entry.asked.question is not None
-    question = entry.asked.question
-    forged = entry.model_copy(
-        update={
-            "entity_groups": {
-                role: posted.model_copy(update={"label": "Posted"})
-                for role, posted in entry.entity_groups.items()
-            },
-            "asked": entry.asked.model_copy(
-                update={
-                    "question": question.model_copy(
-                        update={
-                            "named_sets": [
-                                item.model_copy(
-                                    update={
-                                        "group": item.group.model_copy(update={"label": "Posted"})
-                                    }
-                                )
-                                for item in question.named_sets
-                            ]
-                        }
-                    )
-                }
-            ),
-        }
-    )
-
-    (again,) = doors.replay([forged]).parts
-
-    assert isinstance(again, DefinitePart)
-    assert again.spec.resolved.entity_groups == part.spec.resolved.entity_groups
-    assert again.asked == part.asked
 
 
 # Invariant 5.
@@ -1491,9 +1386,7 @@ def test_a_served_definition_resubmits_to_itself_with_its_groups(
         {group_dcid} if group_dcid else set()
     )
 
-    again = the_spec(
-        doors.resubmit(stat_var, spec.definition.identity, spec.resolved.entity_groups)
-    )
+    again = the_spec(doors.resubmit(spec.definition.identity, spec.resolved.entity_groups))
 
     assert again.spec_id == spec.spec_id
     assert _named_groups(again) == _named_groups(spec)
@@ -1503,7 +1396,7 @@ def test_a_flow_definition_naming_a_region_resubmits_with_its_group(doors: Doors
     spec = the_spec(doors.first_answer(AID, origin("France"), destination("Africa")))
     assert _named_groups(spec) == {"destination": (AFRICA, LABEL[AFRICA])}
 
-    again = the_spec(doors.resubmit(AID, spec.definition.identity, spec.resolved.entity_groups))
+    again = the_spec(doors.resubmit(spec.definition.identity, spec.resolved.entity_groups))
 
     assert again.spec_id == spec.spec_id
     assert _named_groups(again) == _named_groups(spec)
@@ -1629,7 +1522,7 @@ def test_a_resubmit_binding_more_dcids_than_the_bound_is_refused(
     search_settings(max_child_places=sum(len(dcids) for dcids in entities.values()) - 1)
 
     with pytest.raises(EngineInputError) as refused:
-        doors.resubmit(stat_var, identity)
+        doors.resubmit(identity)
 
     assert refused.value.code == "request_invalid"
     assert refused.value.pointer is not None

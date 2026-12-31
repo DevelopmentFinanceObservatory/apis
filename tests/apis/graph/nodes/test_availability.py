@@ -10,9 +10,7 @@ import pytest
 
 from dfo_apis.graph.nodes.availability import (
     COUNTRIES_ONLY_GAP,
-    FacetFilter,
     build_availability,
-    facet_items,
     held_facets,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -590,43 +588,3 @@ def test_a_role_bearing_cards_default_is_the_profiles_coverage_election():
     default = read.availability.default
     assert default.facets == [f.facet_id for f in profile.default] == ["fWide"]
     assert (default.source.ref, default.without_data) == (_CRS, 0)
-
-
-# --- the `facets` list relation ----------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("where", "count", "first"),
-    [
-        pytest.param(FacetFilter(), 279, "weo-Estimated-CurrencyEUR", id="open"),
-        pytest.param(FacetFilter(unit="CurrencyEUR"), 2, "weo-Estimated-CurrencyEUR", id="unit"),
-        pytest.param(
-            FacetFilter(measurement_method="Estimated"),
-            138,
-            "weo-Estimated-CurrencyEUR",
-            id="method",
-        ),
-        pytest.param(
-            FacetFilter(source=_WEO, unit="CurrencyUSD"),
-            2,
-            "weo-Estimated-CurrencyUSD",
-            id="source-and-unit",
-        ),
-        pytest.param(FacetFilter(source=_WDI), 0, None, id="another-source"),
-    ],
-)
-def test_facet_items_filter_by_source_unit_or_method_in_facet_id_order(where, count, first):
-    catalogue = _catalogue((_WEO, DFO))
-    items = facet_items(
-        held=held_facets(
-            stat_var=_GDP, profile=_weo_profile(), coverage=_empty_coverage(), catalogue=catalogue
-        ),
-        catalogue=catalogue,
-        labels={},
-        where=where,
-    )
-
-    refs = [item.ref for item in items]
-    assert len(refs) == count
-    assert refs == sorted(refs)
-    assert (refs[0] if refs else None) == first

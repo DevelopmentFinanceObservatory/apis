@@ -69,7 +69,7 @@ uv run ty check src/dfo_client_contract
 
 ## Actions
 
-`actions.json` has one row per active refusal code in `registries/codes.json` that reaches a problem document (`problem_details`) or a no_data part's `reason` (`no_data_reason`), and that a `/v2`, `/v` or platform reply carries, sorted by code. Seven refusals inside a `/v2` answer have no row, and a client reads the refusal's `action` for them: `catalogue_question`, `description_unavailable`, `no_member_asserts_bound_properties`, `no_member_has_data_at_place`, `only_alternate_has_data`, `out_of_scope` and `requires_analysis`. `action` is the caller's next step, and each client maps it to one error class.
+`actions.json` has one row per active refusal code in `registries/codes.json` that reaches a problem document (`problem_details`), a no_data part's `reason` (`no_data_reason`) or the `refusal` of a `/v2` answer (`answer_refusal`), and that a `/v2`, `/v` or platform reply carries, sorted by code. `action` is the caller's next step, and each client maps it to one error class.
 
 | `action`              | Error class               | The caller                                       |
 | --------------------- | ------------------------- | ------------------------------------------------ |

@@ -1,5 +1,5 @@
-"""Background mint admission (`dfo_apis.datasets.admission.background_admission`): a mint posted with
-`X-DFO-Mint-Admission: background` is admitted as the background caller class, only without
+"""Background mint admission (`dfo_apis.datasets.admission.background_admission`): work of
+the background caller class is admitted only without
 waiting and within its seats and its ledger cap, and is refused 503 `mint_background_declined`
 otherwise. Once admitted it runs as a foreground mint does, so a foreground caller of the same
 subject joins it. A foreground caller takes every limit as usual.

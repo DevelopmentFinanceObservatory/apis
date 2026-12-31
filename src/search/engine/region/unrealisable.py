@@ -41,9 +41,9 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import BoundValuesUnrealisable
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.materialise_step import Departed
 from search.engine.region.phase_election import _settle_sole_options
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import (
     Requirement,
     ResolveState,
@@ -232,7 +232,7 @@ def _require(state: ResolveState, requirements: Iterable[Requirement]) -> None:
         state.requirements = with_requirement(state.requirements, requirement)
 
 
-def unbind_posted(state: _PromoteState, unrealisable: BoundValuesUnrealisable) -> None:
+def unbind_posted(state: _DefinitionState, unrealisable: BoundValuesUnrealisable) -> None:
     """Unbind a minimal set of the values of `unrealisable` from a resubmit's
     `state.bindings` (`BoundValuesUnrealisable.relaxation`, every posted property
     request-named), each dropped as `drop_posted_values` drops it."""
@@ -242,9 +242,9 @@ def unbind_posted(state: _PromoteState, unrealisable: BoundValuesUnrealisable) -
     state.bindings = without_values(state.bindings, properties)
 
 
-def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
+def drop_posted_values(state: _DefinitionState, prop: str, values: Sequence[str]) -> None:
     """Record that the resubmit's answer cannot apply the `values` posted on `prop`, as a
-    code requirement on them (`_PromoteState.requirements`), so it refuses on them
+    code requirement on them (`_DefinitionState.requirements`), so it refuses on them
     (`requirements.settle_posted`). The values with a name depart `measure_not_applied`
     under it (`binding_ref` `how:<property>`) if the answer leaves them unapplied. The
     refusal identifies the rest by dcid."""
@@ -264,7 +264,7 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
     )
 
 
-def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
+def disclose_posted_values(state: _DefinitionState, prop: str, values: Sequence[str]) -> None:
     """Record that no member the resubmit reads includes the `values` posted on `prop`, as
     a requirement no answer is judged on (`unjudged_requirement`) for each, so the answer
     reads what its members contain and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name

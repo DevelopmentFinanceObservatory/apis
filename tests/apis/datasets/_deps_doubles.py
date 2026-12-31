@@ -63,7 +63,6 @@ def fake_deps(**overrides: object) -> Deps:
         "materialise_ledger": build_ledger(settings),
         "work_executor": build_work_executor(settings),
         "keeping": None,
-        "v2_files": None,
     }
     defaults.update(
         offline_version_pair(

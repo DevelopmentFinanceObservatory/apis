@@ -36,17 +36,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ParsedInput,
-    ParsedPart,
-    RawTextInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ParsedInput, ParsedPart, RawTextInput, ResolveRequest
 from dfo_apis.search.models.response import (
     CandidatesPart,
     DefinitePart,
@@ -58,6 +48,7 @@ from dfo_apis.search.models.response import (
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+    PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -66,6 +57,7 @@ from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
 from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowRange,
@@ -88,13 +80,14 @@ from search.engine.region import (
 )
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region import trailing as trailing_module
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.region.place_roles import group_request_names, query_role_axes
 from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.region.state import ResolveState
 from search.engine.region.whole_totals import covers_unpublished
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
+from tests.apis.search.support._described import describe_request, edited_scope, roles_asked_as
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
@@ -290,8 +283,8 @@ def _available(part: DefinitePart) -> list[dict[str, Any] | None]:
 
 
 def _under_total_oda(spec: Spec) -> DefinitePart:
-    """The answer to `spec`'s identity resubmitted under `provider:contributions`, DAC2a's
-    aid type 206 read bare, which counts the core contributions the bilateral reading
+    """The answer to a describe of `spec`'s identity edited to `provider:contributions`,
+    DAC2a's aid type 206 read bare, which counts the core contributions the bilateral reading
     leaves out."""
     switch = Entry(
         axis="provider",
@@ -299,19 +292,16 @@ def _under_total_oda(spec: Spec) -> DefinitePart:
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=f"{spec.spec_id}:provider"),
     )
+    edited = edited_scope(spec.definition.identity, [switch])
+    assert isinstance(edited, PartScope), edited
+    return _described(edited.compiled.identity)
+
+
+def _described(identity: BaseIdentity) -> DefinitePart:
+    """The part a describe of `identity` answers."""
     return _part(
         offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=spec.definition.identity,
-                            scope_entries=[switch],
-                        )
-                    ]
-                )
-            ),
+            describe_request(identity),
             graph=whole_total_graph(),
             llm=ScriptedLLM(VARIABLE),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -2269,61 +2259,6 @@ def test_imputed_aid_drafted_with_another_aid_type_binds_its_own_and_departs_the
     ] == [("measure_not_applied", "how:dac2aAidType")]
 
 
-def test_a_resubmitted_candidate_set_states_the_total_for_its_own_reading(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A candidate set posted back holds DAC2a's donors, whose dataset publishes the
-    official donors' total, and the CRS's, which publishes none. The rebuilt set states the
-    total once, stamped with DAC2a's reading."""
-    coverage(monkeypatch)
-    opened = {
-        "entities": [TO_ETHIOPIA],
-        "open_roles": ["donor"],
-        "time": "2021",
-        "variable": VARIABLE,
-    }
-    dac2a = _spec(_resolve(opened))
-    crs = _spec(_resolve(opened, members=CRS_ONLY))
-    assert [source.ref for source in crs.resolved.trace.resolved_sources] == [CRS_PROVENANCE]
-
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitCandidatesEntry(
-                        variable_text=VARIABLE,
-                        ordering="intent_rank",
-                        truncated=False,
-                        candidates=[
-                            ResubmitCandidate(identity=spec.definition.identity)
-                            for spec in (dac2a, crs)
-                        ],
-                    )
-                ]
-            )
-        ),
-        graph=whole_total_graph(),
-        llm=ScriptedLLM(VARIABLE),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-
-    assert isinstance(response, Resolution), response
-    (part,) = response.parts
-    assert isinstance(part, CandidatesPart), part
-    stated = [
-        (warning.spec_id, (warning.params or {}).get("total"))
-        for warning in part.warnings
-        if warning.code == "whole_total_available"
-    ]
-    assert stated == [(dac2a.spec_id, OFFICIAL)]
-    # The fresh DAC2a reading is the composite of its bilateral destinations, which the set
-    # posts back and answers as posted.
-    readings = {spec.spec_id: spec for spec in part.candidates.specs}
-    assert (readings[dac2a.spec_id].definition.identity.facets or {})[
-        "provenance"
-    ] == IdentityBindingValue(ref=DAC2A_BILATERAL)
-
-
 def test_a_resubmit_refusing_its_posted_aid_type_states_the_total_beside_its_flagged_match(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -2344,15 +2279,7 @@ def test_a_resubmit_refusing_its_posted_aid_type_states_the_total_beside_its_fla
     graph._nodes[DAC2A_MEMBER]["arcs"]["dac2aAidType"] = {"nodes": [{"dcid": "DAC2aAidType999"}]}
 
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=VARIABLE, identity=posted.definition.identity
-                    )
-                ]
-            )
-        ),
+        describe_request(posted.definition.identity),
         graph=graph,
         llm=ScriptedLLM(VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -3285,30 +3212,6 @@ def test_a_total_dac2b_publishes_unmarked_binds_as_a_named_party(
     ] == []
 
 
-def test_all_donors_off_oda_keys_its_words_by_the_set_it_reads_alone(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """ "All donors" on DAC2b's other official flows reads the official and private donors'
-    totals, since DAC2b counts no official finance alone, so the question record keys the
-    words by that set's label alone and not by the official donors' label DAC2a reads."""
-    coverage(monkeypatch)
-    answer = _dac2b_part(
-        monkeypatch,
-        {
-            "entities": [TO_ETHIOPIA, {"role": "from", "text": "all donors"}],
-            "time": "2020",
-            "variable": "other official flows",
-        },
-        origin=OFFICIAL,
-        destination=ETH,
-    )
-
-    assert isinstance(answer.entry, ResubmitIdentityEntry)
-    asked = answer.entry.asked
-    assert asked is not None and asked.question is not None
-    assert asked.question.entity_words == {"all donors including private": "all donors"}
-
-
 @pytest.mark.parametrize(
     ("elected", "menu", "official_keyed"),
     [
@@ -3335,7 +3238,8 @@ def test_all_donors_keys_the_official_label_where_some_shape_reads_official_dono
     words = group_request_names(state)  # ty: ignore[invalid-argument-type]
 
     assert (_OFFICIAL_LABEL in words) is official_keyed
-    assert all(text == "all donors" for text, _reading in words.values())
+    assert "all donors including private" in words
+    assert set(words.values()) == {"all donors"}
 
 
 def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(
@@ -3370,49 +3274,17 @@ def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(
     assert "official_donors_read" not in [d.code for d in dac2b.departures]
 
 
-@pytest.mark.parametrize(
-    "posted",
-    [
-        pytest.param(None, id="no-group-posted"),
-        pytest.param(
-            {
-                "origin": EntityGroup.model_validate(
-                    {**_OFFICIAL_GROUP, "side_classes": ["official"]}
-                )
-            },
-            id="side-classes-posted",
-        ),
-    ],
-)
-def test_a_resubmit_restores_the_whole_population_from_the_identity(
-    monkeypatch: pytest.MonkeyPatch, posted: dict[str, EntityGroup] | None
+def test_a_describe_restores_the_whole_population_from_the_identity(
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    """A resubmit of the answer's identity reads the official donors' total as the donor
+    """A describe of the answer's identity reads the official donors' total as the donor
     side's whole population again, and answers the same Spec, with the classes DAC2a
-    publishes on the donor side whatever group it posts. Its door holds no words of the
-    request, so the departures state only what the answer shows: the total read whole, and
-    the official donors ODA reads."""
+    publishes on the donor side. It holds no words of the request, so the departures state
+    only what the answer shows: the total read whole, and the official donors ODA reads."""
     coverage(monkeypatch)
     first = _spec(_resolve({"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}))
 
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=VARIABLE,
-                        identity=first.definition.identity,
-                        entity_groups=posted,
-                    )
-                ]
-            )
-        ),
-        graph=whole_total_graph(),
-        llm=ScriptedLLM(VARIABLE),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-
-    answer = _part(response)
+    answer = _described(first.definition.identity)
     assert answer.spec.spec_id == first.spec_id
     assert _group(answer.spec, "origin") == _OFFICIAL_SERVED
     (departure,) = [d for d in answer.departures if d.code == "whole_total_read"]
@@ -3927,7 +3799,7 @@ _TRAILING_GRID = [
 
 
 @pytest.mark.parametrize(("named", "last", "years", "stale", "lag", "first"), _TRAILING_GRID)
-def test_a_trailing_ask_and_the_resubmit_of_its_spec_read_the_whole_total_alike(
+def test_a_trailing_ask_and_the_describe_of_its_spec_read_the_whole_total_alike(
     monkeypatch: pytest.MonkeyPatch,
     named: bool,
     last: int,
@@ -3937,7 +3809,7 @@ def test_a_trailing_ask_and_the_resubmit_of_its_spec_read_the_whole_total_alike(
     first: int,
 ):
     """France's aid to all recipients, named or left unnamed, over "the last N years" in
-    2026, binds and labels its recipient side as a resubmit of the Spec it answers with does:
+    2026, binds and labels its recipient side as a describe of the Spec it answers with does:
     the same entities, the same group with its whole reading, and the same `whole_total_read`
     departure, whatever the marker's years, the stale years, the first year a read lists and
     where France's series ends.
@@ -3951,28 +3823,11 @@ def test_a_trailing_ask_and_the_resubmit_of_its_spec_read_the_whole_total_alike(
     ask = _part(
         _resolve({"entities": entities, "time": f"last {years} years", "variable": VARIABLE})
     )
-    resubmit = _part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=ask.spec.definition.identity,
-                            entity_groups=ask.spec.resolved.entity_groups,
-                        )
-                    ]
-                )
-            ),
-            graph=whole_total_graph(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
-    )
+    again = _described(ask.spec.definition.identity)
 
-    assert resubmit.spec.definition.identity == ask.spec.definition.identity
-    assert _group(resubmit.spec, "destination") == _group(ask.spec, "destination")
-    assert (_whole_read(resubmit) is None) == (_whole_read(ask) is None)
+    assert again.spec.definition.identity == ask.spec.definition.identity
+    assert _group(again.spec, "destination") == _group(ask.spec, "destination")
+    assert (_whole_read(again) is None) == (_whole_read(ask) is None)
 
 
 def _with_private_donors_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[int, int]) -> None:
@@ -3991,37 +3846,18 @@ def _with_private_donors_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[in
     )
 
 
-def _resubmitted(ask: DefinitePart, *, year: int | None = None, groups=None) -> DefinitePart:
-    """`ask`'s Spec resubmitted with its groups, or `groups`, over `year` where given."""
+def _described_over(ask: DefinitePart, year: int | None) -> DefinitePart:
+    """The answer to a describe of `ask`'s identity, over `year` where given."""
     identity = ask.spec.definition.identity
     if year is not None:
         identity = identity.model_copy(
             update={"requested_window": IdentityWindowRange(start_year=year, end_year=year)}
         )
-    return _part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=identity,
-                            entity_groups=ask.spec.resolved.entity_groups
-                            if groups is None
-                            else groups,
-                        )
-                    ]
-                )
-            ),
-            graph=whole_total_graph(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
-    )
+    return _described(identity)
 
 
 @pytest.mark.parametrize(
-    ("asked", "resubmitted"),
+    ("asked", "moved_to"),
     [
         pytest.param(2021, None, id="read-whole"),
         pytest.param(1995, None, id="before-the-private-marker"),
@@ -4029,23 +3865,23 @@ def _resubmitted(ask: DefinitePart, *, year: int | None = None, groups=None) -> 
         pytest.param(2021, 1995, id="moved-out-of-the-private-marker"),
     ],
 )
-def test_a_whole_total_set_and_the_resubmit_of_its_spec_state_the_donor_group_alike(
-    monkeypatch: pytest.MonkeyPatch, asked: int, resubmitted: int | None
+def test_a_whole_total_set_and_the_describe_of_its_spec_state_the_donor_group_alike(
+    monkeypatch: pytest.MonkeyPatch, asked: int, moved_to: int | None
 ):
     """ "All donors including private" to Ethiopia reads DAC2a's official donors' total on
     ODA, whose donor side holds no private donor, whatever years the private donors' marker
-    holds (2009 to 2024). The role reads the official donors whole, and a resubmit of the
-    Spec, posting its groups back, states the same group, its window moved or not."""
+    holds (2009 to 2024). The role reads the official donors whole, and a describe of the
+    Spec states the same group, its window moved or not."""
     _with_private_donors_marker(monkeypatch, (2009, 2024))
     coverage(monkeypatch, years=tuple(range(1990, 2024)))
     entities = [TO_ETHIOPIA, {"role": "from", "text": "all donors including private"}]
 
     ask = _part(_resolve({"entities": entities, "time": str(asked), "variable": VARIABLE}))
-    resubmit = _resubmitted(ask, year=resubmitted)
+    again = _described_over(ask, moved_to)
 
     assert _origin(ask.spec) == [OFFICIAL]
     assert _group(ask.spec, "origin") == _OFFICIAL_SERVED
-    assert _group(resubmit.spec, "origin") == _OFFICIAL_SERVED
+    assert _group(again.spec, "origin") == _OFFICIAL_SERVED
 
 
 _RETIRED_DONOR_GROUP = EntityGroup(
@@ -4096,16 +3932,16 @@ def test_a_whole_group_posted_on_a_role_not_read_whole_is_checked_as_any_group(
     coverage(monkeypatch, years=tuple(range(1990, 2024)))
     entities = [TO_ETHIOPIA, donors]
     ask = _part(_resolve({"entities": entities, "time": str(year), "variable": VARIABLE}))
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=ask.spec.definition.identity, entity_groups={"origin": posted}
     )
 
     if refused:
         with pytest.raises(EngineInputError) as raised:
-            resubmit_named_groups(payload, graph=whole_total_graph(), deadline=None)
+            definition_named_groups(payload, graph=whole_total_graph(), deadline=None)
         assert raised.value.code == "request_invalid"
         return
-    assert resubmit_named_groups(payload, graph=whole_total_graph(), deadline=None) == ()
+    assert definition_named_groups(payload, graph=whole_total_graph(), deadline=None) == ()
 
 
 def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_does(
@@ -4116,7 +3952,7 @@ def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_d
     but a member passed over in election holds 1989, so the answer settles on 1990 to 2024,
     inside the marker's years. The answer reads the side it named whole over the range it
     settled on, whatever the binding judged of the span before, so it labels the side as a
-    resubmit of its Spec does."""
+    describe of its Spec does."""
     _with_recipients_marker(monkeypatch, (1984, 2024))
     _in_2026(monkeypatch)
     coverage(monkeypatch, years=tuple(range(1960, 2025)))
@@ -4130,31 +3966,14 @@ def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_d
     ask = _part(
         _resolve({"entities": _ALL_RECIPIENTS_NAMED, "time": "last 45 years", "variable": VARIABLE})
     )
-    resubmit = _part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=ask.spec.definition.identity,
-                            entity_groups=ask.spec.resolved.entity_groups,
-                        )
-                    ]
-                )
-            ),
-            graph=whole_total_graph(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
-    )
+    again = _described(ask.spec.definition.identity)
 
     window = ask.spec.definition.identity.requested_window
     assert (window.start_year, window.end_year) == (1990, 2024)
     whole = _group(ask.spec, "destination")
     assert whole is not None and whole["whole_of"] == ["official", "residual"]
-    assert _group(resubmit.spec, "destination") == whole
-    assert _whole_read(ask) is not None and _whole_read(resubmit) is not None
+    assert _group(again.spec, "destination") == whole
+    assert _whole_read(ask) is not None and _whole_read(again) is not None
 
 
 def _with_recipients_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[int, int]) -> None:
@@ -4253,12 +4072,12 @@ def test_a_trailing_span_whose_newest_year_precedes_the_judged_years_answers_no_
     "beside",
     [pytest.param({"role": "from", "text": "private donors"}, id="private-donors")],
 )
-def test_two_named_donor_totals_read_as_the_whole_set_on_a_resubmit_of_their_identity(
+def test_two_named_donor_totals_read_as_the_whole_set_on_a_describe_of_their_identity(
     monkeypatch: pytest.MonkeyPatch, beside: dict[str, str]
 ):
     """ "Official donors" beside "private donors" binds the two totals as named parties,
     though together they are the whole total set "all donors including private". The
-    Spec's identity does not carry the request's words, so a resubmit of it reads the side
+    Spec's identity does not carry the request's words, so a describe of it reads the side
     as that set and departs `whole_total_read`."""
     coverage(monkeypatch)
     ask = _part(
@@ -4270,32 +4089,15 @@ def test_two_named_donor_totals_read_as_the_whole_set_on_a_resubmit_of_their_ide
             }
         )
     )
-    resubmit = _part(
-        offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        ResubmitIdentityEntry(
-                            variable_text=VARIABLE,
-                            identity=ask.spec.definition.identity,
-                            entity_groups=ask.spec.resolved.entity_groups,
-                        )
-                    ]
-                )
-            ),
-            graph=whole_total_graph(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
-    )
+    again = _described(ask.spec.definition.identity)
 
-    for answer in (ask, resubmit):
+    for answer in (ask, again):
         assert sorted(_origin(answer.spec) or ()) == [OFFICIAL, PRIVATE]
     assert ask.spec.resolved.entity_groups is None
     assert _whole_read(ask) is None
-    whole_set = _group(resubmit.spec, "origin")
+    whole_set = _group(again.spec, "origin")
     assert whole_set is not None and whole_set["whole_of"] == ["official", "private"]
-    assert _whole_read(resubmit) is not None
+    assert _whole_read(again) is not None
 
 
 @pytest.mark.parametrize(
@@ -4323,7 +4125,7 @@ def test_two_named_donor_totals_read_as_the_whole_set_on_a_resubmit_of_their_ide
         ),
     ],
 )
-def test_a_resubmit_reads_a_posted_role_whole_only_where_its_group_and_identity_do(
+def test_a_role_is_read_whole_only_where_its_group_and_identity_do(
     monkeypatch: pytest.MonkeyPatch,
     part: list[dict[str, str]],
     role: str,
@@ -4331,7 +4133,7 @@ def test_a_resubmit_reads_a_posted_role_whole_only_where_its_group_and_identity_
     posted: EntityGroup | None,
     whole: str | None,
 ):
-    """A resubmit reads a role it posts a group on as a whole population only where the
+    """An identity read with a group on a role reads it as a whole population only where the
     identity reads the role whole and the group states one (`EntityGroup.whole_of`) or is the
     plain set a first answer states for a whole total set, posting no dcid, total or
     `group_id`, as a first answer's relabel does: such a group posted on official and private
@@ -4350,24 +4152,9 @@ def test_a_resubmit_reads_a_posted_role_whole_only_where_its_group_and_identity_
     if posted is None:
         served = (first.resolved.entity_groups or {})[role]
         assert served.whole_of
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=VARIABLE,
-                        identity=identity,
-                        entity_groups={role: served if posted is None else posted},
-                    )
-                ]
-            )
-        ),
-        graph=whole_total_graph(),
-        llm=ScriptedLLM(VARIABLE),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
+    with roles_asked_as({role: served if posted is None else posted}):
+        answer = _described(identity)
 
-    answer = _part(response)
     group = _group(answer.spec, role)
     assert (None if group is None else (group["label"], bool(group.get("whole_of")))) == (
         None if whole is None else (whole, True)

@@ -86,8 +86,8 @@ otherwise. `datasets_takedown_unfinished` follows when something is left, with w
 Both exit 1 when something failed, 3 while a version is `withdrawing`, 4 when anything else is left,
 and 0 when nothing is. What else is left can be matches that `--matches` did not count, versions that
 could not be compared, a component, page or old card not withdrawn, copies at the edge not purged, as
-in every run while `DFO_TAKEDOWN_COMPONENTS` is off, and shares for a person to settle. `/api` quotes
-the `--reason` to anyone who asks for a v1 id of a version closed.
+in every run while `DFO_TAKEDOWN_COMPONENTS` is off, and shares for a person to settle. The `--reason`
+stays on record with each version closed, and a refusal of the version can quote it.
 `admin withdraw` withdraws nothing while components are off, exits 1 and says so on its
 `datasets_maintenance_failed` line. Nothing records a refused `admin withdraw`.
 
@@ -136,8 +136,7 @@ run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
-`/api` marks nothing stale: a dataset whose head names a version taken down answers its `410` until
-a `POST` more than a recheck window after its last build builds it again.
+A dataset behind `/api` has nothing to mark stale, and no route builds its head again.
 Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
@@ -568,7 +567,7 @@ Presentation service. No deploy runs it. A card revision stores the description 
 with, so a saved card keeps the earlier words until it is revised. The task selects each
 component whose head revision includes a description, and `--all` is required because the run
 covers every such card. It revises each through the write path an owner's revise takes, with an
-empty patch and no write token (`dfo_data_tools.assembler.pipeline.write.remint_component`), so
+empty patch (`dfo_data_tools.assembler.pipeline.write.remint_component`), so
 the description is composed again from today's records by the one description builder. A card
 the release leaves as it was comes out unchanged in everything a reader sees and writes nothing
 (`presentation_card_remint_unchanged`). Without `--apply` each revision is minted in the write
@@ -655,7 +654,7 @@ or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
 `recipe.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
-the render door compares them (`dfo_apis.presentation.doors.render`), card revisions record no
+card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
 database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
@@ -1228,7 +1227,7 @@ def build_parser() -> argparse.ArgumentParser:
     takedown.add_argument(
         "--reason",
         required=True,
-        help="why; `/api` quotes it to anyone who asks for a v1 id of the version",
+        help="why; it stays on record, and a refusal of the version can quote it",
     )
     takedown.add_argument(
         "--serving",

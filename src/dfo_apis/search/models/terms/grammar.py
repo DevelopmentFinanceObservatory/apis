@@ -75,9 +75,7 @@ class ProvenanceRef(GraphRef):
     )
     documentation: str = Field(
         default_factory=lambda data: documentation_link(data["ref"]),
-        description=(
-            "the Graph API route of the provenance's document, GET /api/graph/documentation/{dcid}"
-        ),
+        description="the link of the provenance's documentation",
     )
 
 

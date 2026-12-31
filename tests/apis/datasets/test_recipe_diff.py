@@ -38,9 +38,6 @@ from dfo_apis.datasets.analysis.roots.source import (
 )
 from dfo_apis.datasets.analysis.runner import computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.analysis.runner.answers import (
-    run_analysis,
-)
 from dfo_apis.datasets.analysis.runner.computing import (
     compute_analysis,
 )
@@ -106,6 +103,7 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,

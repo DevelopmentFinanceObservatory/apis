@@ -17,7 +17,7 @@ France and from the `EuropeanUnion` node to African countries, from France to th
 to Kenya, and none to `africa`. `UN_SERIES` is a series of
 the UN System Data Commons that holds no observation anywhere.
 
-`Doors` runs the parsed door, the `dataset_resubmit` door and the Datasets mint over one
+`Doors` runs the parsed door, the describe entry and the Datasets mint over one
 set of doubles built from those tables, and keeps each door's observation reads. The
 functions below it read a Spec off the wire, compute what the tables imply for it, and
 check one against the other.
@@ -37,7 +37,6 @@ import pytest
 from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     Operation,
     ParsedEntity,
     ParsedInput,
@@ -45,9 +44,6 @@ from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitEntry,
-    ResubmitIdentityEntry,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.models.response import (
     Resolution,
@@ -79,6 +75,7 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.core import resolve_async
+from search.engine.entry.describe import DescribeRequest
 from tests.apis.datasets._app_factories import recording_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -86,6 +83,7 @@ from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, RecordingV
 from tests.apis.datasets._v1_records import record_definition
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request, roles_asked_as
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import run_pinned
@@ -648,7 +646,7 @@ class Doors:
         return [read for read in self._recorder.reads if read.door == door]
 
     def _resolve(
-        self, door: str, request: ResolveRequest, *, llm: _Bind | None = None
+        self, door: str, request: ResolveRequest | DescribeRequest, *, llm: _Bind | None = None
     ) -> ResolveResponse:
         self._recorder.door = door
         try:
@@ -697,14 +695,6 @@ class Doors:
             ResolveRequest(
                 input=ParsedInput(parts=[_part(stat_var, entities) for stat_var, entities in asks])
             ),
-        )
-
-    def resubmit_part(self, stat_var: str, *entities: str | ParsedEntity) -> ResolveResponse:
-        """The `dataset_resubmit` door's answer to a parsed entry asking for `stat_var` at
-        `entities`."""
-        entry = ResubmitParsedEntry(part=_part(stat_var, entities))
-        return self._resolve(
-            "resubmit", ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
         )
 
     def first_answer(
@@ -796,32 +786,16 @@ class Doors:
 
     def resubmit(
         self,
-        stat_var: str,
         identity: BaseIdentity,
         entity_groups: Mapping[str, EntityGroup] | None = None,
     ) -> ResolveResponse:
-        """The `dataset_resubmit` door's answer to `identity` posted with `entity_groups`."""
-        entry = ResubmitIdentityEntry.model_validate(
-            {
-                "variable_text": VARIABLE_TEXT[stat_var],
-                "identity": identity,
-                "entity_groups": None if entity_groups is None else dict(entity_groups),
-            }
-        )
-        return self._resolve(
-            "resubmit",
-            ResolveRequest(
-                input=DatasetResubmitInput(entries=[entry]),
-                response_options=ResolveOptions(include_observations=True),
-            ),
-        )
-
-    def replay(self, entries: Sequence[ResubmitEntry]) -> ResolveResponse:
-        """The `dataset_resubmit` door's answer to `entries`, each a part's entry as a client
-        posts it back."""
-        return self._resolve(
-            "resubmit", ResolveRequest(input=DatasetResubmitInput(entries=list(entries)))
-        )
+        """The answer to a describe of `identity`, whose roles were asked for as
+        `entity_groups`, in place of the regions the index names for them."""
+        request = describe_request(identity, ResolveOptions(include_observations=True))
+        if entity_groups is None:
+            return self._resolve("resubmit", request)
+        with roles_asked_as(entity_groups):
+            return self._resolve("resubmit", request)
 
     def mint_core(self, identity: BaseIdentity) -> dict[str, Any]:
         """Build the same definition through the shared Datasets operation."""
@@ -1120,7 +1094,7 @@ def check_posted(
     """A resubmit of `identity` keeps its `spec_id`, states the observations the world
     holds at the dcids it binds, and makes no observation read of another dcid. Returns the
     Spec it answers with."""
-    again = the_spec(doors.resubmit(stat_var, identity, entity_groups))
+    again = the_spec(doors.resubmit(identity, entity_groups))
     entities = bound(again)
     assert again.spec_id == mint_identity(identity.model_dump(mode="json", exclude_none=True))[0]
     assert entities == {role: sorted(dcids) for role, dcids in identity.entities.items()}

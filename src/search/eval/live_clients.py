@@ -44,7 +44,7 @@ def live_engine_clients() -> Generator[tuple[LiveGraphClient, LiveSdmxClient]]:
 
     Binds the process-wide catalogue service's loaded snapshot for the block, and the release
     service's served release, so every query in the run reads one catalogue version and one
-    release, and issues identity version 1, as `/api` does. Closes both clients in a finally
+    release, and issues identity version 1. Closes both clients in a finally
     block even when the caller's block raises.
     """
     catalogue = get_catalogue_service()

@@ -34,7 +34,6 @@ from dfo_apis.datasets.analysis.runner import recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
-    run_analysis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
@@ -58,6 +57,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 

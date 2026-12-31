@@ -8,11 +8,9 @@ import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     CandidatesPart,
@@ -22,10 +20,6 @@ from dfo_apis.search.models.response import (
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
-from tests.apis.search.support._axis_doubles import (
-    TOTAL_POPULATION_INDIA_FAMILY,
-    axis_confirming_reader,
-)
 from tests.apis.search.support._binders import (
     BIRTH_RATE_CANDIDATES,
     KeyedBindReplyLLM,
@@ -289,46 +283,6 @@ _IND_OBS = {
         }
     ],
 }
-
-
-def test_resubmit_part_echoes_the_entry_variable_text():
-    """Axis confirmation uses the total-population India family."""
-    graph = FakeGraph(obs=_IND_OBS)
-    inner_graph, materialise_sdmx = materialise_double_from_obs(_IND_OBS)
-    materialise_graph = axis_confirming_reader(*TOTAL_POPULATION_INDIA_FAMILY, inner=inner_graph)
-
-    base = offline_resolve(
-        make_request("total population India"),
-        llm=llm_with_reading(["total population"], ["India"]),
-        graph=graph,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-    ).parts[0]
-    assert base.status == "definite"
-    spec = base.spec
-
-    resubmit_req = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="total population of India",
-                    identity=spec.definition.identity,
-                )
-            ]
-        ),
-    )
-    result = offline_resolve(
-        resubmit_req,
-        graph=graph,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-    )
-
-    assert len(result.parts) == 1
-    assert result.parts[0].variable_text == "total population of India", (
-        "expected the identity entry's posted variable_text to be echoed onto "
-        f"the rebuilt part; got {result.parts[0].variable_text!r}"
-    )
 
 
 # ---------------------------------------------------------------------------

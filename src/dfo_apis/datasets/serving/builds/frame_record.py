@@ -1,12 +1,11 @@
 """Which store records a frame: the v1 version records or `datasets.v2_version`.
 
-Every reader that serves a frame from either store asks `resolve_frame`: the v1 doors through
-`stored_v2.v1_or_v2`, Presentation's frame loads, pins and releases (`presentation.frames`),
-its retention (`presentation.reads.retention`), and the pin door (`doors.stored.pin`). The
-rule: read the v1 records first, and a hit answers. On a v1 miss, read the `datasets.v2_version`
-row by its primary key, with its withdrawal, in one transaction, and take it when its
-`dataset_id` is one of the ids the reader asked under. Nothing is cached, so a version another
-process publishes is found by the next read.
+Every reader that serves a frame from either store asks `resolve_frame`: Presentation's frame
+loads, pins and releases (`presentation.frames`) and its retention
+(`presentation.reads.retention`). The rule: read the v1 records first, and a hit answers. On a v1
+miss, read the `datasets.v2_version` row by its primary key, with its withdrawal, in one
+transaction, and take it when its `dataset_id` is one of the ids the reader asked under. Nothing is
+cached, so a version another process publishes is found by the next read.
 
 The keyed read can fail in its store (`STORE_FAILURES`) after the v1 read has settled that v1
 has no such version. With `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` on

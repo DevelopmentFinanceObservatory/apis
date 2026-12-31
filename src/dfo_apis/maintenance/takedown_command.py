@@ -253,8 +253,8 @@ _NO_UNDO = (
 
 
 _REASON_IS_PUBLIC = (
-    "`/api` quotes the reason to anyone who asks for a v1 id of a version withdrawn, so write "
-    "nothing in it that must stay internal"
+    "the reason stays on record with each version withdrawn, and a refusal of the version can "
+    "quote it, so write nothing in it that must stay internal"
 )
 
 

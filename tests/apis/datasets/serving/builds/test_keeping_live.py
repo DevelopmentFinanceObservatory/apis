@@ -30,7 +30,6 @@ from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
-from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, v1_or_v2
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
@@ -39,18 +38,12 @@ from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken, Source
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
-from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
-    SnapshotNotFound,
     StoredVersion,
     manifest_facts_from_document,
-)
-from dfo_apis.stores.specs.errors import (
-    SpecRegistryStoreError,
-    SpecRegistryUnavailable,
 )
 from dfo_apis.v2.versions import retention
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -1342,47 +1335,6 @@ def test_a_finished_keep_s_charge_stands_through_the_release_of_its_hold(store, 
         [("ended", _CHARGE)],
         {("all", "pin_budget"): 1},
     )
-
-
-class _FailingStore:
-    """A dataset store whose every transaction raises `error`."""
-
-    def __init__(self, error: Exception) -> None:
-        self._error = error
-
-    def transaction(self, *, deadline: float | None = None):
-        raise self._error
-
-
-@pytest.mark.parametrize(
-    ("error", "raised"),
-    [
-        (DatasetStoreConnectionError("connection lost"), SpecRegistryStoreError),
-        (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
-    ],
-)
-@pytest.mark.parametrize("setting", ["DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"])
-def test_a_failed_v2_lookup_after_a_v1_miss_raises_the_error_a_failed_spec_read_does_when_on(
-    copies, monkeypatch, error, raised, setting
-):
-    monkeypatch.setenv(setting, "1")
-    files = V2Files(
-        store=_FailingStore(error),  # ty: ignore[invalid-argument-type]
-        objects={Tier.working: copies.source, Tier.pinned: copies.target},
-    )
-
-    def missed():
-        raise SnapshotNotFound(id=_DATASET, content_version=_VERSION)
-
-    with pytest.raises(raised):
-        v1_or_v2(
-            missed,
-            lambda stored: stored,
-            files=files,
-            id=_DATASET,
-            content_version=_VERSION,
-            now=lambda: datetime.now(UTC),
-        )
 
 
 def _two_paid_keeps_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:

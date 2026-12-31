@@ -5,7 +5,7 @@ extra:
     path: api
 nav:
   - Quickstart: quickstart.md
-  - How the APIs fit together: concepts.md
+  - How the API fits together: concepts.md
   - Resolve a question: resolve-a-question.md
   - Get a dataset: get-a-dataset.md
   - Look things up: look-things-up.md

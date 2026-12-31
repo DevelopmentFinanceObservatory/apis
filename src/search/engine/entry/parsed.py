@@ -120,6 +120,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.dropped_phrases import (
     narrowing_words,
@@ -362,8 +363,7 @@ def interpret_parts(
     table_words: Sequence[str] | None = None,
     door: EntryPath = "parsed",
 ) -> InterpretedRequest:
-    """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
-    entries, so identical parts include the same inputs and warnings on either door, one
+    """Interpret posted parts for the parsed door and for a reader's parts, one
     `InterpretedPart` each, in posted order.
 
     Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
@@ -389,7 +389,7 @@ def interpret_parts(
     measure's words. A request with no query reads each part's words in its place
     (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
     `reader` is the reader on the parser contract that read the parts from its query
-    (`ReaderContext`), `None` for a client's post, a dataset resubmit or a replay. A
+    (`ReaderContext`), `None` for a client's post or a replay. A
     reader's parts are read in their normal form (`corrections.normalise_read`), which is
     each part's restatement, so a client posting the restatements back reads what the
     reader's request read, apart from what only its query states: its parts state a role only
@@ -1202,6 +1202,8 @@ async def read_request(
         parts = await with_sectors_read_as_places(
             parts, query=exclusions.text, resolver=resolver, deadline=deadline
         )
+        if parts != posted:
+            note_corrected("sectors_as_places")
         reading = read_parser_query(parts, query=exclusions.text)
         reader = dataclasses.replace(reader, reading=reading)
         parts = list(reading.parts)

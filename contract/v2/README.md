@@ -1,20 +1,25 @@
 # Preview contract
 
-[openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
-tool descriptions. Run these commands from this directory after an edit.
+[openapi.yaml](openapi.yaml) defines the preview routes, schemas and limits. Run these
+commands from this directory after an edit.
 
 ```sh
 python gen_identity_schemas.py
 python strict.py
-python gen_tool_schemas.py
 python policy.py
 python ../../scripts/sync_v2_openapi.py
 ```
 
 `gen_identity_schemas.py` rewrites part of `openapi.yaml`, so it comes first. `strict.py` writes
 `openapi.strict.json`, the closed form the service's tests validate against. `sync_v2_openapi.py`
-writes the packaged copy the service serves, `src/dfo_apis/v2/openapi.json`. The first four
+writes the packaged copy the service serves, `src/dfo_apis/v2/openapi.json`. The first three
 commands accept `--check` to detect stale generated files.
+
+The service serves the packaged copy without the operations under `/internal/` and the schemas
+only they use, so `GET /v2/openapi.json` lists public operations alone. `openapi.yaml`, the
+packaged copy and the strict form keep those operations for tests, each with its
+callers in `x-called-by`: the public repositories `website` and `ai`, `evaluation` for this
+repository's answer evaluation, and `analytics jobs`.
 
 `python scripts/contract_examples.py --write`, from the repository root, rewrites the answer
 examples from the app's own answers over the offline fixtures. `--check` compares them.

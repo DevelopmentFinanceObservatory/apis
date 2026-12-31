@@ -15,7 +15,7 @@ An old id the id map (`datasets.id_map`) has is moved. A dataset id the map has,
 version 1 `spec_` or an `ops_`, answers `308` to the same path on its identity version 2
 dataset, with the query kept, for as long as the map has the row. Only publishable mappings
 are written to the map, so a row means moved. The lookup raises `DatasetMoved` for one even
-when the registry records it, since a version 1 id stays registered for the v1 routes. An
+when the registry records it, since a version 1 id stays registered. An
 identity version 2 id is never an old id, so `registered_dataset` reads no map row for one.
 
 A version is addressed by its row, since a cited version URL must keep answering

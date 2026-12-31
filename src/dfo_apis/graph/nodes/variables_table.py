@@ -1,29 +1,27 @@
-"""The Parquet body of `GET /api/graph/variables/table`: every `StatVar` Search serves,
-one row per `StatVar` in dcid order, the rows `GET /api/graph/variables` pages.
+"""The Parquet file `GET /v2/graph/node?kind=indicator&format=parquet` redirects to: every
+`StatVar` Search serves, one row per `StatVar` in dcid order, the rows
+`GET /v2/graph/node?kind=indicator` pages.
 
 Columns, in order (`TABLE_SCHEMA`):
 
 - `stat_var`: the `StatVar`'s dcid.
-- `name`: its label, null where `GET /api/graph/variables` answers a null `label`.
-- `origins`, `datasets`, `sources`: the item's lists of the same names, in the same order.
+- `name`: its label, null where no in-memory table names it.
+- `origins`, `datasets`, `sources`: the row's lists of the same names
+  (`dfo_data_tools.indexes.series_coverage.served_variables.VariableRow`), in the same order.
 
 The schema's key-value metadata includes:
 
 - `built_from`: a JSON object naming the build of each table the rows read, by
-  `VariablesBuiltFrom`: `dfo_data_tools.indexes.origin_catalogue`, `coverage_index` and `dfo_data_tools.indexes.code_index` as
-  `/capabilities` names their builds, and `dfo_data_tools.release`, the id of the graph release whose
-  arcs gave the labels.
-- `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
-  answers with no filter.
+  `VariablesBuiltFrom`: the origin catalogue, coverage index and code index builds, and the id
+  of the graph release whose arcs gave the labels.
+- `gaps`: a JSON array of the whole list's gap codes.
 - `origins_served`: a JSON array of the origin groups the deployment serves, in the order
-  `dfo`, `data_commons`, `un`. With the UN origin off it has no `un`, and a client filtering
-  the table to `un` answers as `origin=un` does, with no rows, incomplete, and the gap
-  `origin_not_served`.
+  `dfo`, `data_commons`, `un`. With the UN origin off it has no `un`, so a client filtering
+  the table to `un` knows the empty result is incomplete.
 - `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and Dataset ref
-  the JSON route's `source=` and `dataset=` filters accept. A source-index entry with some
-  members of a declared code index dataset and not all is no Dataset ref and is absent. The
-  route refuses any other ref, so a client refuses it too. A known ref absent from all rows is
-  a filter with no rows.
+  a client can filter the table by. A source-index entry with some members of a declared code
+  index dataset and not all is no Dataset ref and is absent. A listed ref absent from all rows
+  has no variables Search serves.
 - `complete`: `true`, since the table has the whole unfiltered list.
 
 Every writer option is pinned, so one pyarrow version writes identical bytes for identical rows
@@ -48,8 +46,8 @@ from dfo_data_tools.indexes.series_coverage.served_variables import OriginGroup,
 TABLE_MEDIA_TYPE: Final = "application/vnd.apache.parquet"
 
 VariablesBuiltFrom = Literal["origin_catalogue", "coverage_index", "code_index", "graph_release"]
-"""The builds the StatVar list reads: the origin catalogue, coverage index and code index, as
-`/capabilities` names them, and the graph release whose arcs label the rows."""
+"""The builds the StatVar list reads: the origin catalogue, coverage index and code index, and
+the graph release whose arcs label the rows."""
 
 _STRINGS: Final = pa.list_(pa.field("element", pa.string(), nullable=False))
 
