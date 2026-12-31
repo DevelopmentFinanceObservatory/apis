@@ -852,7 +852,7 @@ def _assemble_role_bulk_series(
     observations = assemble_role_bulk(
         reads,
         label_source=graph,
-        on_names_unread=partial(note_lost_read, "preview names"),
+        on_names_unread=partial(note_lost_read, "preview names", beside=True),
         index=get_index(),
         member_constraints=member_constraints or {},
         stated_units=stated_units,

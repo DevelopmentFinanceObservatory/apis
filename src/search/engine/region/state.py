@@ -1733,6 +1733,8 @@ class ResolveState:
     # (`_read_alternates_presence`). The pass tries no other optional presence read after
     # it, whichever alternates it would have served.
     alternates_presence_failure: AlternateUnevaluatedReason | None = None
+    # Whether that read may complete when the question is asked again.
+    alternates_may_answer_later: bool = False
     # The alternates that passed the admission guards and were left unevaluated by that
     # failure, by capped-shape index, each with its reason. The result of the pass states
     # them (`pipeline._stating_unevaluated`).

@@ -81,7 +81,11 @@ from dfo_apis.search.retrieval.units.unit_refs import (
 )
 from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    fail_open_reads,
+    recording_degraded_reads,
+)
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
@@ -724,7 +728,9 @@ def _with_plan_facets(
     budget_s = settings().fail_open_read_budget_s
     read: Mapping[str, str] = {}
     if missing:
-        with fail_open_reads("merged facet labels", budget_s=budget_s, about={"dcids": missing}):
+        with fail_open_reads(
+            "merged facet labels", budget_s=budget_s, about={"dcids": missing}, beside=True
+        ):
             read = reads.graph.node_labels_batch(missing)
     stated = {ref: label for ref, label in held.labels.items() if label is not None}
     labels = {**stated, **read, **source_labels}
@@ -1617,7 +1623,7 @@ def _finalize_merged_region(
     served_members: tuple[MemberFacts, ...],
     served_plans: tuple[ReadPlan, ...],
     composite: CompositeMint | None = None,
-    degraded: bool = False,
+    lost: DegradedReads | None = None,
     planned: bool = False,
 ) -> RegionResult:
     """Assemble the merged region and preserve group-wide trace data.
@@ -1635,8 +1641,8 @@ def _finalize_merged_region(
     The merged region is one answer, so a warning several members raise appears once. Its
     preview is a read of the merged identity, of `preview_read` where the merge rebuilt its
     read plan (`_with_merged_preview`). `composite` is the composite `merged_spec` was
-    minted as (`_merged_composite`), None where the merge minted none. `degraded` says whether
-    the merge lost a read of its own, which marks the region as a member's lost read does.
+    minted as (`_merged_composite`), None where the merge minted none. `lost` records
+    the reads the merge itself lost, which mark the region as a member's do.
     """
     base_resolved = group[0].spec.resolved
     merged_spec = merged_spec.model_copy(
@@ -1716,7 +1722,9 @@ def _finalize_merged_region(
         served_filter=served_filter,
         served_members=served_members,
         served_plans=served_plans,
-        degraded=degraded or any(region.degraded for region in group),
+        degraded=(lost is not None and lost.degraded) or any(region.degraded for region in group),
+        search_unfinished=(lost is not None and bool(lost.unfinished))
+        or any(region.search_unfinished for region in group),
     )
     return _with_merged_preview(
         merged, group, reads=preview_reads, preview_read=preview_read, composite=composite
@@ -2272,6 +2280,6 @@ def _merge_group(
         served_filter=served_filter,
         served_members=served_members,
         served_plans=served_plans,
-        degraded=lost.degraded,
+        lost=lost,
         planned=plan is not None,
     )

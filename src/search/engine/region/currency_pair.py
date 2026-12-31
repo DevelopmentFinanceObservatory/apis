@@ -45,7 +45,7 @@ from dfo_apis.search.reading.matches.qualifier_lookup import plural_forms
 from dfo_apis.search.retrieval.clients.graph import DetectedSV
 from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.search.runtime.errors import LLMInfraError, may_answer_later
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import mirrored_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
@@ -102,7 +102,8 @@ class CurrencyReading:
     `places`, the entities asked about that only name a currency; `phrases`, the dropped
     phrases asked about that only name the pair; `words`, the question's words, casefolded,
     that `named`, the fixed currency or `unheld` answers; and `unread`, whether no model
-    answered, so that the reading states nothing."""
+    answered, so that the reading states nothing, and `may_answer_later`, whether one then
+    may when asked again (`errors.may_answer_later`)."""
 
     families: CurrencyFamilies
     named: tuple[NamedCurrency, ...] = ()
@@ -114,6 +115,7 @@ class CurrencyReading:
     phrases: frozenset[str] = frozenset()
     words: frozenset[str] = frozenset()
     unread: bool = False
+    may_answer_later: bool = False
 
     @property
     def names_any(self) -> bool:
@@ -684,7 +686,8 @@ async def read_currencies(
             nouls |= await _answers(held, rest, binder, usage, deadline=deadline)
     except LLMInfraError as exc:
         logger.warning("the currencies the question names went unread (%s)", exc)
-        return CurrencyReading(families=families, unread=True), usage
+        later = may_answer_later(exc)
+        return CurrencyReading(families=families, unread=True, may_answer_later=later), usage
     return currency_reading(query, families, nouls, places=places, phrases=phrases), usage
 
 

@@ -183,7 +183,7 @@ def test_a_candidates_part_keeps_the_read_health_of_a_discarded_promote(survivor
     survivor and collapsing to no_data."""
     promoted = [
         *(_promote("definite", f"spec-{i}") for i in range(survivors)),
-        dataclasses.replace(_promote("no_data"), degraded=True),
+        dataclasses.replace(_promote("no_data"), degraded=True, search_unfinished=True),
     ]
     entry = SimpleNamespace(
         variable_text="GDP",
@@ -196,3 +196,4 @@ def test_a_candidates_part_keeps_the_read_health_of_a_discarded_promote(survivor
     region = _build_candidates_region(entry, promoted, index=0)
 
     assert region.degraded is True
+    assert region.search_unfinished is True

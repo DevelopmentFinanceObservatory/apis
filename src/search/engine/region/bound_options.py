@@ -59,6 +59,7 @@ def read_bound_options(
         "bound slot options",
         budget_s=settings().fail_open_read_budget_s,
         about={"shape_id": state.regenerated_shape_id, "axes": list(axes)},
+        beside=True,
     ):
         for axis in axes:
             values = _offered_values(state, query, axis)

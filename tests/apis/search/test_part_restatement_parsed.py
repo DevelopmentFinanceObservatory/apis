@@ -196,9 +196,7 @@ class TestTheRestatementPostsBackTheSameReading:
             [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of("aid")
         )
         (part,) = request.parts
-        region = finished_region(
-            _unanswered_leg(part, 0, reason="timed_out"), part, request=request
-        )
+        region = finished_region(_unanswered_leg(part, 0), part, request=request)
         assert region.restatement == part.restatement == posted
         reposted = _interpreted(posted)
         assert {

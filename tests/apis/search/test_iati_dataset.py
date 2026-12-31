@@ -67,7 +67,11 @@ from dfo_apis.search.retrieval.units.departures import (
     measure_not_applied,
     spec_departure_facts,
 )
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
+from dfo_apis.search.runtime.degraded_reads import (
+    note_degraded_read,
+    note_lost_read,
+    recording_degraded_reads,
+)
 from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import (
@@ -1473,6 +1477,47 @@ def test_a_second_pass_that_fails_leaves_no_answer_of_its_own(
     (projected,) = project(response, context=context)["parts"]
     assert "No other dataset serves this." not in projected["refusal"]["detail"]
     assert projected.get("partial", False) is (reason == "timed_out" or nearby)
+
+
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+    "_coverage",
+    "_extender_release",
+    "listing",
+)
+@pytest.mark.parametrize("status", [503, 403])
+def test_a_second_pass_that_finds_nothing_on_a_lost_read_did_not_finish(
+    monkeypatch: pytest.MonkeyPatch, status: int
+):
+    run_phases = pipeline_module._run_phases
+
+    async def losing(state: ResolveState, **kwargs):
+        if state.scope is None or not state.scope.named:
+            return await run_phases(state, **kwargs)
+        note_lost_read("availability", GraphInfraError("lost", upstream_status=status))
+        return RegionResult(
+            variable_text="disbursements",
+            status="no_data",
+            specs=(),
+            no_data_reason="no_observations",
+            warnings=(),
+            timing_by_step={},
+        )
+
+    monkeypatch.setattr(pipeline_module, "_run_phases", losing)
+    response = resolve(
+        "disbursements to Kenya in 2026",
+        DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,)),
+        iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
+    )
+
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    assert part.no_data.reason == ("timed_out" if status == 503 else "no_observations")
 
 
 def _kenya_2026(**kwargs):

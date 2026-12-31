@@ -401,8 +401,7 @@ def _log_resolve(
     `dataset_resubmit` parsed entry crossed. `timed_out` is true for a `timeout`, else the
     `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
     before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
-    whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
-    `degraded_leg` tells it from a real miss.
+    whose error was swallowed is backfilled the same way, so only `degraded_leg` tells it from a cut one.
 
     `stages` lists `{stage, ms}` for every stage the route marked after the pipeline
     (`ResolveRecord.mark`), in order, empty when it marks none.

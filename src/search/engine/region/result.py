@@ -286,8 +286,9 @@ class RegionResult:
     # doubted, or the pass over the later datasets (`pipeline._default_after_others`), on a
     # part with no data. It ran out of time, or lost its pool or a read to a failure that may
     # pass (`errors.may_answer_later`). `pipeline.resolve_variable` answers a part with no data
-    # through `unfinished_search_result`. Also set on a refusal read at the places of an
-    # unsettled default scope (`stating_lost_reads`), whose reason stands.
+    # through `unfinished_search_result`. Also set where the answer rests on a lost read, and on
+    # a refusal read at the places of an unsettled default scope (`stating_lost_reads`), whose
+    # reason stands. It makes the part `partial` in a version 2 answer.
     search_unfinished: bool = False
     # Whether our binder and the UN binder both rated "none of the shapes" above their pick
     # (`BindResult.none_first`), so an answer is only the closest measure found. Assembly states
@@ -298,7 +299,8 @@ class RegionResult:
     # whatever the failure, so no answer may say that no other dataset serves the part.
     source_unsearched: bool = False
     # Whether a `timed_out` refusal rests on a data source that did not answer
-    # (`source_unanswered_result`), which its sentence says. False on a part the request's
+    # (`source_unanswered_result`) or on an error (`fanout._unanswered_leg`), so its sentence
+    # says that the search did not finish. False on a part the request's
     # own time limit cut short.
     source_unanswered: bool = False
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
@@ -643,7 +645,7 @@ class RegionResult:
     # re-read, a decision that consulted an unsettled default scope
     # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
     # finish on a part without data (`unfinished_search_result`). Also set on the `no_data` placeholder of a leg whose error the
-    # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
+    # fan-out swallowed. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
     degraded: bool = False
@@ -783,19 +785,22 @@ _READ_AT_PLACES: frozenset[NoDataReason] = frozenset(
 
 
 def stating_lost_reads(region: RegionResult, lost: DegradedReads) -> RegionResult:
-    """`region` marked `degraded` when its record `lost` is. A refusal read at the places of a
-    default scope (`_READ_AT_PLACES`) that fell back to countries for this request alone
-    (`DegradedReads.unsettled`) is marked `search_unfinished` too, since a later request may
-    answer from the places the fallback left out."""
+    """`region` marked `degraded` when its record `lost` is, and `search_unfinished` when a
+    later request may answer otherwise: the answer rests on a lost read
+    (`DegradedReads.unfinished`), or it is a refusal read at the places of a default scope
+    (`_READ_AT_PLACES`) that fell back to countries for this request alone
+    (`DegradedReads.unsettled`)."""
     if not lost.degraded:
         return region
-    unfinished = (
+    fell_back = (
         bool(lost.unsettled)
         and region.status == "no_data"
         and region.no_data_reason in _READ_AT_PLACES
     )
     return dataclasses.replace(
-        region, degraded=True, search_unfinished=region.search_unfinished or unfinished
+        region,
+        degraded=True,
+        search_unfinished=region.search_unfinished or bool(lost.unfinished) or fell_back,
     )
 
 

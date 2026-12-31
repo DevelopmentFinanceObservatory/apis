@@ -1310,7 +1310,7 @@ async def handle(
             region = replayed.regions.get(i) or choices.get(i) or _placeholder_region(entry, i)
             if i in replayed.lost:
                 # A stub that stands on a failed read is not what a later read may give.
-                region = dataclasses.replace(region, degraded=True)
+                region = dataclasses.replace(region, degraded=True, search_unfinished=True)
         elif isinstance(entry, ResubmitParsedEntry):
             region = parsed_regions_by_index[i]
         else:

@@ -23,7 +23,7 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError, may_answer_later
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
@@ -62,7 +62,7 @@ def _graph_currency_read(
         raise
     except GraphInfraError as exc:
         logger.warning("currency units read failed; unit %s names no currency: %s", unit_dcid, exc)
-        note_degraded_read("currency units")
+        note_degraded_read("currency units", unfinished=may_answer_later(exc))
         return None, False
 
 
