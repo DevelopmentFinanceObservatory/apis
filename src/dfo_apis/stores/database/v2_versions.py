@@ -1087,16 +1087,19 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
-def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+def mark_stale_where_latest(
+    tx: Transaction, version_ids: Sequence[str], *, datasets: Collection[str] = ()
+) -> list[str]:
     """Mark stale now (`_MARKED`) every dataset whose `latest_version` is one of `version_ids`, and
-    return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
+    those of `datasets` that have a latest version, and return their ids, sorted. Their rows are locked first, in the `dataset_id` order in which route
     5's input locks and the daily delete take dataset rows."""
-    if not version_ids:
+    if not version_ids and not datasets:
         return []
     rows = tx.fetch_all(
         "SELECT dataset_id FROM datasets.v2_dataset WHERE latest_version = ANY(%s) "
+        "OR (dataset_id = ANY(%s) AND latest_version IS NOT NULL) "
         "ORDER BY dataset_id FOR NO KEY UPDATE",
-        (sorted(set(version_ids)),),
+        (sorted(set(version_ids)), sorted(set(datasets))),
     )
     dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
     if dataset_ids:
@@ -1174,8 +1177,9 @@ def read_withdrawn_datasets(tx: Transaction) -> tuple[WithdrawnDataset, ...]:
     `latest_version` for one of `/v2`, and `api_heads.api_latest` for one a takedown blocked behind
     `/api`, whose versions are in no v2 table. It is the one statement of which datasets' figures
     Search does not show. A dataset leaves the set when its block is lifted and a clean version
-    becomes its latest, or on `/v2` by that version alone. Behind `/api` the clean version can be
-    that of the id the dataset is served under since, when an export of the code index moved it.
+    becomes its latest, or on `/v2` by that version alone. For one behind `/api` that can be the
+    clean version of the `/v2` dataset an id row leads to, built after the takedown, or of the id
+    the dataset is served under since, when an export of the code index moved it.
     Search withholds a figure while any dataset of the set has its content
     (`search.families.dataset_content`), so the figure returns when a clean version is the latest of
     every one taken down.
@@ -1318,15 +1322,7 @@ def _withheld_walk(*, with_blocks: bool) -> str:
             UNION
             SELECT other.id, withdrawn.root
               FROM withdrawn CROSS JOIN LATERAL (
-                  SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = withdrawn.id
-                  UNION ALL
-                  SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = withdrawn.id
-                  UNION ALL
-                  SELECT a.posted_spec_id FROM datasets.spec_alias a
-                   WHERE a.served_spec_id = withdrawn.id
-                  UNION ALL
-                  SELECT a.served_spec_id FROM datasets.spec_alias a
-                   WHERE a.posted_spec_id = withdrawn.id
+                  {api_heads.OTHER_IDS.format(of="withdrawn.id")}
               ) AS other(id)
              WHERE other.id IS NOT NULL
                AND NOT {_clean_latest("other.id")}
