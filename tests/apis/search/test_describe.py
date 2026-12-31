@@ -31,7 +31,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
 from tests.apis.search.test_dataset_resubmit import _ACTIVITY_SOURCE_SLOT
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.fixtures import FakeGraph, fixture_provenance_names, make_resolver
+from tests.fixtures import FakeGraph, declare_regions, fixture_provenance_names, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -113,6 +113,15 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     assert part.model_dump(mode="json", exclude=untimed) == described.model_dump(
         mode="json", exclude=untimed
     )
+
+
+def test_describe_names_the_group_its_places_are(monkeypatch: pytest.MonkeyPatch):
+    beside = ("country/BRA", "country/ETH", "country/KEN")
+    declare_regions(monkeypatch, {"SouthernAsia": ["country/IND", *beside]})
+    (part,) = offline_resolve(_described(_gdp_of_india(*beside)), llm=_NoModelLLM()).parts
+    assert part.status == "definite"
+    assert "in the 4 countries in Southern Asia" in part.spec.resolved.rendered_sentence
+    assert [(d.code, d.asked) for d in part.departures] == [("group_read_as_members", None)]
 
 
 def test_describe_says_of_no_place_that_somebody_asked_for_it():
