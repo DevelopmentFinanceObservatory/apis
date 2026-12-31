@@ -20,9 +20,9 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 
 # Increase when answer semantics change or to invalidate every stored answer.
-ANSWER_VERSION = 28
+ANSWER_VERSION = 29
 # Checked against generated prompts and schemas by test_answer_version.py.
-ANSWER_CONTRACT_SHA256 = "7e26cbc3267f4394dbde4fac80f87665cd9efcf136cfbf392a70b73e4f7c4232"
+ANSWER_CONTRACT_SHA256 = "ec306283cb1dcd6510e459918023aa78c15786326ca45d789e5e2e065ae9f922"
 
 # scope_document already includes the resolved binder and model names, thresholds,
 # effective response options and the conversion catalogue's content digest.

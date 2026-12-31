@@ -334,15 +334,16 @@ def grouping_of(code_system: str, codes: Iterable[str]) -> SectorGrouping | None
 class OptionLabels:
     """The wording of the scope options whose label is built from the part: each a
     standalone noun phrase naming its subject, since a reader sees the label alone ("Counted
-    as: health, CRS 120 alone · Africa's countries only").
+    as: health, CRS 120 alone · Africa's countries and territories only").
 
     `sector_code` names one CRS purpose code from its `label` and `code` number, and
     `sector_code_alone` one code of a grouping offered without the others.
     `region_with_residuals` and `region_members_only` name a region's two readings from its
     `region` name and its possessive `region_of`. `region_as_oecd_counts` and
     `region_place_members` name the two readings of a region the graph and the OECD count
-    differently (`REGION_READINGS`): the OECD's region with its `count` of member countries
-    and its residuals, and the graph region's `count` countries. `measure_basis` names a measure basis from
+    differently (`REGION_READINGS`): the OECD's region with its `count` of members
+    and its residuals, and the graph region's `count` members. `places` is the noun for the
+    members of a reading (`Membership.places_noun`). `measure_basis` names a measure basis from
     its `words` (`BasisMeasure.words`), the `prices` of the identity's price basis
     ("current", "constant 2024") and its `currency` ("USD", `donor currency`), and
     `measure_basis_unpriced` from its words alone, for an identity that states no price
@@ -378,16 +379,16 @@ OPTION_LABELS = OptionLabels(
     sector_code="{label} (CRS {code})",
     sector_code_alone="{label}, CRS {code} alone",
     region_with_residuals="{region} incl. regional and unspecified amounts",
-    region_members_only="{region_of} countries only",
+    region_members_only="{region_of} {places} only",
     measure_basis="{words}, {prices} {currency}",
     measure_basis_unpriced="{words}",
     oecd_headline="OECD headline (net flows to 2017, grant equivalents from 2018)",
     provider_bilateral="bilateral flows only",
     provider_inclusive="bilateral plus imputed multilateral",
     provider_years="{label}, {years}",
-    region_as_oecd_counts="{region} as the OECD counts it, {count} countries incl. regional and "
+    region_as_oecd_counts="{region} as the OECD counts it, {count} {places} incl. regional and "
     "unspecified amounts",
-    region_place_members="{region_of} {count} countries (UN regions)",
+    region_place_members="{region_of} {count} {places} (UN regions)",
     provider_contributions="bilateral plus core contributions to multilaterals",
     provider_multilateral="core contributions to multilaterals",
     provider_inclusive_net="net bilateral plus imputed multilateral as published, by convention",

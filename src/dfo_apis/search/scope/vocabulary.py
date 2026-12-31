@@ -15,9 +15,9 @@ from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis, ProviderScope
 
 REGION_MEMBERS_AND_RESIDUALS = "region:members_and_residuals"
-"""A summed region: its member countries and its regional residual buckets."""
+"""A summed region: its member places and its regional residual buckets."""
 REGION_MEMBERS_ONLY = "region:members_only"
-"""A region read as its member countries alone."""
+"""A region read as its member places alone."""
 
 _CODE_NUMBER = re.compile(r"(\d+)$")
 

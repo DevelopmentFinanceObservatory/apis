@@ -1823,8 +1823,7 @@ def test_a_scope_switch_onto_or_off_a_composite_restates_the_region_group(
     row = next(row for row in REGION_READINGS if row.region == "SubSaharanAfrica")
     total = get_index().parties[row.total]
     assert total.totals is not None
-    held = shared_membership_policy().members(row.region).members
-    assert isinstance(held, tuple)
+    held = shared_membership_policy().places(row.region)
     members = sorted(held)
     compiled = education_aid_identity(
         source="provenance/ONEBilateralAndImputedMultilateral" if onto_composite else None

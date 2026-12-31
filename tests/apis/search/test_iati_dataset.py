@@ -2381,7 +2381,7 @@ def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
     )
 
 
-_AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+_AFRICA_MEMBERS = shared_membership_policy().places("africa")
 _AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
 _TO_AFRICA = entity("Africa", "destination")
 

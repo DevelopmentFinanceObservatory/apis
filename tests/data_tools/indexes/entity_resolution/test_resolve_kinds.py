@@ -388,7 +388,7 @@ def test_a_group_resolves_from_the_registry_with_its_id_label_and_count(shared_r
     assert isinstance(result, Group), result
     assert result.dcid == "groups/G20"
     assert result.label == membership.label
-    assert result.member_count == membership.member_count(DEFAULT_PROJECTION) == 19
+    assert len(result.countries) == membership.member_count(DEFAULT_PROJECTION) == 19
     assert [member.dcid for member in result.members] == list(membership.members())
     assert graph.node_arcs_many_calls == [(("groups/G20",), ("typeOf", "name"))]
 
@@ -582,4 +582,4 @@ def test_a_group_no_longer_returns_not_held_when_the_graph_holds_none_of_it(shar
 
     assert not isinstance(result, NotHeld)
     assert isinstance(result, Group)
-    assert result.member_count == 7
+    assert len(result.countries) == 7

@@ -166,7 +166,8 @@ def _named_group(members: frozenset[str]) -> _Group | None:
         region = membership.kind == "region" or membership.ref.startswith(_DAC_REGION)
         label = f"the {membership.label}" if membership.label in _WITH_ARTICLE else membership.label
         if len(others) <= MAX_NAMED:
-            phrase = members_phrase(len(countries), label, region=region)
+            places = "countries" if region else None
+            phrase = members_phrase(len(countries), label, places=places)
             return _Group(membership.ref, phrase, tuple(sorted(others)))
         if region and members == every:
             return _Group(membership.ref, f"the {len(every)} countries and territories in {label}")

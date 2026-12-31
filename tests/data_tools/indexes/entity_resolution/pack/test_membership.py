@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from datetime import date
 
@@ -30,9 +29,9 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     Sovereignty,
     UnknownMembership,
     authority,
-    build_policy,
     policy_data,
 )
+from dfo_data_tools.indexes.entity_resolution.pack.policy_build import build_policy
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
 _AUTHORITY = Authority(name="test authority", version="1")
@@ -288,16 +287,16 @@ def test_an_incomplete_projection_answers_with_a_gap() -> None:
 @pytest.mark.parametrize(
     ("ref", "projection", "gap"),
     [
-        ("Caribbean", Projection.TERRITORIES, True),
+        ("Caribbean", Projection.TERRITORIES, False),
         ("europe", Projection.FORMER_STATES, True),
         ("africa", Projection.COUNTRIES, False),
-        ("asia", Projection.OTHER_STATES, True),
-        ("europe", Projection.OTHER_STATES, True),
+        ("asia", Projection.OTHER_STATES, False),
+        ("europe", Projection.OTHER_STATES, False),
         ("groups/AU", Projection.TERRITORIES, False),
         ("groups/UN", Projection.OTHER_STATES, False),
     ],
 )
-def test_region_territories_former_and_other_states_carry_the_incomplete_gap(
+def test_only_a_regions_former_states_carry_the_incomplete_gap(
     policy: MembershipPolicy, ref: str, projection: Projection, gap: bool
 ) -> None:
     answer = policy.members(ref, projection=projection)
@@ -324,6 +323,45 @@ def test_states_outside_the_un_have_their_own_projection(policy: MembershipPolic
     assert {"country/PSE", "country/TWN"} <= set(_listed(asia.members(Projection.OTHER_STATES)))
     assert "country/PSE" not in _listed(asia.members(Projection.TERRITORIES))
     assert "country/HKG" in _listed(asia.members(Projection.TERRITORIES))
+
+
+@pytest.mark.parametrize(
+    ("ref", "included", "excluded"),
+    [
+        pytest.param(
+            "groups/OECD.DAC.Region.MiddleEast", {"PSE", "JOR"}, {"EGY", "TUR"}, id="palestine"
+        ),
+        pytest.param("groups/OECD.DAC.Region.Oceania", {"WLF", "PYF", "FJI"}, set(), id="dac"),
+        pytest.param("europe", {"XKS", "GIB", "FRA"}, {"NCL", "PYF", "MYT", "SHN"}, id="europe"),
+        pytest.param("SouthernEurope", {"XKS", "GIB"}, set(), id="kosovo-in-southern-europe"),
+        pytest.param("Caribbean", {"MSR", "TCA", "JAM"}, {"BMU"}, id="caribbean"),
+        pytest.param("africa", {"MYT", "SHN", "ESH", "KEN"}, set(), id="africa"),
+        pytest.param("GroupOfSeven", {"USA"}, {"PRI"}, id="a-group-of-states"),
+    ],
+)
+def test_the_places_of_a_group_are_its_countries_other_states_and_territories(
+    policy: MembershipPolicy, ref: str, included: set[str], excluded: set[str]
+) -> None:
+    places = policy.places(ref)
+    assert {f"country/{code}" for code in included} <= set(places)
+    assert not {f"country/{code}" for code in excluded} & set(places)
+    assert not set(places) & set(
+        _listed(policy.members(ref, projection=Projection.FORMER_STATES).members)
+    )
+    assert len(places) == len(set(places))
+
+
+def test_a_ref_the_policy_does_not_hold_has_no_places(policy: MembershipPolicy) -> None:
+    assert policy.places("country/KEN") == ()
+
+
+@pytest.mark.parametrize(
+    ("ref", "noun"), [("southamerica", "countries and territories"), ("GroupOfSeven", "countries")]
+)
+def test_the_noun_says_whether_a_territory_is_among_the_places(
+    policy: MembershipPolicy, ref: str, noun: str
+) -> None:
+    assert policy.get(ref).places_noun == noun
 
 
 @pytest.mark.parametrize(
@@ -379,9 +417,8 @@ def test_the_authority_version_moves_with_the_policy_file(
 ) -> None:
     resolver = _shared_resolvekit_pack.resolver
     before = authority(resolver, "x").version
-    raw = json.loads(membership_module.policy_bytes())
-    raw["other_states"]["members"].append("country/ZZZ")
-    monkeypatch.setattr(membership_module, "policy_bytes", lambda: json.dumps(raw).encode("utf-8"))
+    changed = membership_module.policy_bytes() + b" "
+    monkeypatch.setattr(membership_module, "policy_bytes", lambda: changed)
     assert authority(resolver, "x").version != before
 
 

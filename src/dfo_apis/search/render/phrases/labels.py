@@ -274,11 +274,20 @@ def _is_region(dcid: str | None) -> bool:
     return dcid is not None and shared_membership_policy().holds_region(dcid)
 
 
+def _region_noun(dcid: str) -> str:
+    """The noun for the places of the region `dcid` (`Membership.places_noun`)."""
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    policy = shared_membership_policy()
+    return policy.get(dcid).places_noun if dcid in policy else "countries"
+
+
 def group_members_text(dcid: str | None) -> str:
     """Refer back to the members of a group named immediately before, whose node is `dcid`: "its members",
-    and for a region (`_is_region`) "the countries in it"."""
-    if _is_region(dcid):
-        return "the countries in it"
+    and for a region (`_is_region`) "the countries in it" or "the countries and territories in
+    it"."""
+    if dcid is not None and _is_region(dcid):
+        return f"the {_region_noun(dcid)} in it"
     return "its members"
 
 
@@ -286,8 +295,9 @@ def group_text(count: int | None, group: EntityGroup) -> str:
     """Name a group of ``count`` entities: "the {n} {label} members" ("the 27 European
     Union members"). A ``count`` of None leaves the number out ("the European Union members").
 
-    A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the countries
-    the membership policy applies for it: "the 54 countries in Africa".
+    A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the places
+    the membership policy has in it: "the 12 countries in South America", or "the 60 countries and
+    territories in Africa".
 
     A label whose last word already names the members keeps its noun (`"the 32 DAC donors"`, "the 27 EU member states"). That word is one of `roles.MEMBER_NOUNS`, compared as
     text. The heading and the `entity_unavailable` and `group_read_as_members` departures
@@ -298,6 +308,5 @@ def group_text(count: int | None, group: EntityGroup) -> str:
     """
     if group.whole_of:
         return group.label
-    if _is_region(group.ref):
-        return members_phrase(count, group.label, region=True)
-    return members_phrase(count, group.label, region=False)
+    places = _region_noun(group.ref) if group.ref is not None and _is_region(group.ref) else None
+    return members_phrase(count, group.label, places=places)
