@@ -34,7 +34,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
 from dfo_apis.stores.specs.node_names import later_names, node_names
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
-from dfo_apis.stores.specs.v2 import IdentityRules
+from dfo_apis.stores.specs.v2 import IdentityRules, is_bare_dcid
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.problems import ProblemError
@@ -547,10 +547,9 @@ def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]
 
 
 def check_slot_codes(checks: EditChecks, slots: object) -> None:
-    """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
-    is a code system the bound release's code index has. The refusal is where the index has no code of
-    that system by that id. A slot of a property the index has no system for is left to
-    the canonicaliser, which checks every slot against the definition's family.
+    """Refuse the first code an edit's `set.slots` binds to a constraint slot that cannot have it
+    (`unknown_codes`). A slot of a property the index has no system for is left to the
+    canonicaliser, which checks every slot against the definition's family.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
@@ -561,17 +560,30 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
     for prop, binding in slots.items():
         if prop not in code_index.declarations:
             continue
-        for code in _slot_codes(binding):
-            row = code_index.code_by_dcid(code)
-            if row is None or row.code_system != prop:
-                raise ProblemError(
-                    "requested_option_unavailable",
-                    detail=(
-                        f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
-                        f"{prop} lists the codes the dataset offers."
-                    ),
-                    pointer=f"/set/slots/{prop}",
-                )
+        for code in unknown_codes(_slot_codes(binding), prop, index=code_index):
+            raise ProblemError(
+                "requested_option_unavailable",
+                detail=(
+                    f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
+                    f"{prop} lists the codes the dataset offers."
+                ),
+                pointer=f"/set/slots/{prop}",
+            )
+
+
+def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
+    """Those of `codes` that no constraint slot of the property `prop` can have. Where `index` has a
+    code system for it, a slot has a code of that system or a value that states none. Where it has
+    no system, a source can write a literal or a node with no type there, so a slot has any id that
+    a definition can bind."""
+    if (declaration := index.declarations.get(prop)) is None:
+        return [code for code in codes if not is_bare_dcid(code)]
+    return [
+        code
+        for code in codes
+        if code not in declaration.not_stated
+        and ((row := index.code_by_dcid(code)) is None or row.code_system != prop)
+    ]
 
 
 def graph_unavailable() -> ProblemError:

@@ -242,9 +242,10 @@ def _shown_as(
 
 def _changes(component: ComponentRevision, item: Mapping[str, Any]) -> dict[str, Any]:
     """The title, text and view of `item` that differ from those of `component`, each within what
-    a revision takes and compared as it would be stored. A mapped component can have longer words, which stay as they are. Where `item`
-    has a `note`, the text is that of the component with the note after it. Only the words that `item`
-    states are checked (`written_text`), and the text the component has stands as it is stored."""
+    a revision takes and compared as it would be stored. A mapped component can have longer words,
+    which stay as they are. Where `item` has a `note`, the text is that of the component with the
+    note after it. Only the words that `item` states are checked (`written_text`), and the text the
+    component has stands as it is stored."""
     own = {"title": "", "text": "", "view": component.kind, **component.editing_state}
     stated = {
         name: item[name]

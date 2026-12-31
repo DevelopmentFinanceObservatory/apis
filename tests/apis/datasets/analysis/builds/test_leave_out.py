@@ -314,15 +314,16 @@ def test_a_refused_sum_is_a_problem_of_the_step(members, code, named, at):
 
 
 @pytest.mark.parametrize(
-    ("leaves_out", "pointer"),
+    ("reads", "leaves_out", "pointer"),
     [
-        ([True, False, False], "/derive/steps/0/leave_out/1/values/2"),
-        ([True, True, False], "/derive/steps/1/leave_out/1/values/2"),
-        ([False, False, True], None),
+        ("abc", [True, False, False], "/derive/steps/0/leave_out/1/values/2"),
+        ("abc", [True, True, False], "/derive/steps/1/leave_out/1/values/2"),
+        ("abc", [False, False, True], None),
+        ("aac", [True, False, False], None),
     ],
-    ids=["an-earlier-step", "the-last-before-it", "an-input"],
+    ids=["an-earlier-step", "the-last-before-it", "an-input", "a-step-it-does-not-read"],
 )
-def test_a_member_that_an_earlier_step_left_out_has_its_place_there(leaves_out, pointer):
+def test_a_member_that_an_earlier_step_left_out_has_its_place_there(reads, leaves_out, pointer):
     """The same party is a recipient that the steps leave out too."""
     values = ["country/AAA", "country/BBB", "said by a caller"]
     entries = [
@@ -331,7 +332,7 @@ def test_a_member_that_an_earlier_step_left_out_has_its_place_there(leaves_out, 
     ]
     steps = [
         {"as": name, "op": "aggregate", "input": read, **({"leave_out": entries} if out else {})}
-        for name, read, out in zip("bcd", "abc", leaves_out, strict=True)
+        for name, read, out in zip("bcd", reads, leaves_out, strict=True)
     ]
     refusal = Refusal.left_out_member_held(
         column="financingProvider",

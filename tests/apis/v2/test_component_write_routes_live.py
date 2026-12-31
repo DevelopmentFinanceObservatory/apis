@@ -692,7 +692,7 @@ def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_sh
     original = {
         "kind": "note",
         "title": f"«Afrique\u00a0» \u200f\u05e9\u05dc\u05d5\u05dd\u200e \u061c {_SCOTLAND}",
-        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}",
+        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u2764\ufe0f\u200d\U0001f525 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}",
     }
     created = client.post(_PATH, json=original, headers=owner)
     assert created.status_code == 201, created.text
@@ -709,22 +709,22 @@ def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_sh
         ("\u2060", "U+2060"),
         ("\u2062", "U+2062"),
         ("\u3164", "U+3164"),
+        ("\u034f", "U+034F"),
+        ("\uffa0", "U+FFA0"),
+        ("\U000e0fff", "U+E0FFF"),
+        ("\u200c\u200d\u200c", "U+200C"),
         ("\u2028", "U+2028"),
         ("\u2029", "U+2029"),
     ):
-        for member in ("title", "text"):
-            body = {member: f"Invalid{unseen}"}
-            for denied in (
-                client.post(_PATH, json={"kind": "note", **body}, headers=owner),
-                _patch(client, path, body, owner, etag=etag),
-            ):
-                problem = denied.json()
-                assert (denied.status_code, problem["code"], problem["pointer"]) == (
-                    400,
-                    "request_invalid",
-                    f"/{member}",
-                )
-                assert named in problem["detail"]
+        title, text = ({member: f"Invalid{unseen}"} for member in ("title", "text"))
+        for denied, pointer in (
+            (client.post(_PATH, json={"kind": "note", **title}, headers=owner), "/title"),
+            (_patch(client, path, text, owner, etag=etag), "/text"),
+        ):
+            problem = denied.json()
+            assert (denied.status_code, problem["code"]) == (400, "request_invalid"), problem
+            assert problem["pointer"] == pointer
+            assert named in problem["detail"]
 
 
 def test_a_component_is_stored_without_characters_that_reorder_or_pad_its_text(
@@ -732,7 +732,7 @@ def test_a_component_is_stored_without_characters_that_reorder_or_pad_its_text(
 ):
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
-    dropped = "\u200b\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u206a\u206f"
+    dropped = "\u00ad\u200b\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u206a\u206f"
     marked = {"title": "A" + "\u202e".join("id"), "text": "Net" + dropped + " aid"}
 
     created = client.post(_PATH, json={"kind": "note", **marked}, headers=owner)
@@ -742,8 +742,10 @@ def test_a_component_is_stored_without_characters_that_reorder_or_pad_its_text(
     path, etag = created.headers["location"], created.headers["etag"]
     edited = _patch(client, path, {"text": f"{dropped}Gross aid"}, owner, etag=etag)
     assert (edited.status_code, edited.json()["text"]) == (200, "Gross aid"), edited.text
-    blank = client.post(_PATH, json={"kind": "note", "title": dropped}, headers=owner)
-    assert (blank.status_code, blank.json()["pointer"]) == (400, "/title")
+    for member in ("title", "text"):
+        for unseen in (dropped, " \u200f", "\ufe0f"):
+            blank = client.post(_PATH, json={"kind": "note", member: unseen}, headers=owner)
+            assert (blank.status_code, blank.json()["pointer"]) == (400, f"/{member}")
     page = {"kind": "page", "items": [{"kind": "note", "text": f"{dropped}New"}]}
     made = client.post(_PATH, json=page, headers=owner)
     assert made.status_code == 201, made.text
@@ -784,7 +786,11 @@ def test_a_page_notes_a_component_whose_stored_text_a_request_could_not_state(
     assert item["text"] == f"{stored}\n\nMine."
     # The text sent back as it is stored states no change.
     assert page(text=stored, title="Named").status_code == 201
-    for changes, pointer in (({"note": "A\u2060"}, "/note"), ({"text": "A\u2060"}, "/text")):
+    for changes, pointer in (
+        ({"note": "A\u2060"}, "/note"),
+        ({"note": "\u200e"}, "/note"),
+        ({"text": "A\u2060"}, "/text"),
+    ):
         refused = page(**changes)
         assert (refused.status_code, refused.json()["pointer"]) == (400, f"/items/0{pointer}")
 

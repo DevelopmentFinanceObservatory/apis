@@ -58,22 +58,35 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
     return written_text(payload)
 
 
-_DROPPED = re.compile("[\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
-"""The zero-width space and byte order mark, the embeddings, overrides and isolates of text
-direction, and the format characters that Unicode deprecates (U+206A to U+206F). A text reads the
-same without them, and an override shows it in another order than it has. The marks U+200E, U+200F and U+061C stay, since text in right-to-left scripts is typed with
-them, and so do the joiners U+200C and U+200D, which emoji and several scripts are written with."""
+_IGNORABLE = (
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff"
+)
+"""The characters that a page shows nothing for: Unicode's Default_Ignorable_Code_Point. They can
+hold text that a person does not see."""
+
+_SELECTORS = "\u180b-\u180d\u180f\ufe00-\ufe0f"
+_WRITTEN_WITH = f"\u061c\u200c-\u200f{_SELECTORS}"
+"""Those of `_IGNORABLE` that scripts and emoji are written with: the joiners, the plain marks of
+direction, and the variation selectors."""
+
+_DROPPED = re.compile("[\u00ad\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
+"""The soft hyphen, the zero-width space and the byte order mark, the embeddings, overrides and
+isolates of text direction, and the format characters that Unicode deprecates (U+206A to U+206F). A
+text reads the same without them, and an override shows it in another order than it has."""
 
 _FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
 """The emoji flag of a part of a country, such as Scotland: a black flag, then the letters and digits
 of its code as tags, which end in a cancel tag."""
 
 _UNSEEN = re.compile(
-    "[\U000e0000-\U000e007f\U000e0100-\U000e01ef\u2060-\u2064\u3164]|[\u180b-\u180d\u180f\ufe00-\ufe0f]{2,}"
+    f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_WRITTEN_WITH}]{{3}}"
 )
-"""Tags outside a `_FLAG`, variation selectors that no emoji takes, two or more selectors in a row,
-the word joiner, the operators of mathematics that have no sign (U+2061 to U+2064) and the Hangul
-filler. A page shows none of them, and they can hold text that a person does not see."""
+"""A character of `_IGNORABLE` that no text is written with, two selectors in a row, or three of
+`_WRITTEN_WITH` in a row. An emoji can have two, a selector and a joiner."""
+
+_VISIBLE = re.compile(rf"[^\s{_IGNORABLE}]")
 
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
 """Control characters, lone surrogates, and the line and paragraph separators, which a browser and
@@ -85,7 +98,9 @@ def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
     `_DROPPED`.
 
     Raises:
-        ProblemError: `request_invalid` for a character of `_REFUSED_CATEGORIES` or `_UNSEEN`, and for a title or note that has no character left.
+        ProblemError: `request_invalid` for a character of `_REFUSED_CATEGORIES`, for one that
+            `_UNSEEN` finds outside a `_FLAG`, and for a title, text or note with no `_VISIBLE`
+            character. An empty text states that there is none.
     """
     written = dict(body)
     for key in ("title", "text", "note"):
@@ -109,7 +124,7 @@ def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
                 detail=f"The character U+{ord(refused):04X} cannot stand here. Take it out.",
                 pointer=f"/{key}",
             )
-        if value and not text and key != "text":
+        if value and not _VISIBLE.search(text):
             raise ProblemError(
                 "request_invalid",
                 detail=f"The {key} has no character that a page shows.",

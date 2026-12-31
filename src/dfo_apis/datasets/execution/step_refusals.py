@@ -435,14 +435,19 @@ def _place_of(
     member: str, column: str, name: str | None, definition: Mapping[str, Any]
 ) -> _Place | None:
     """Where `definition` leaves out `member` of the frame's `column`: in the step `name`, else in
-    the last step before it that does, since a step can be refused for what one before it left out.
-    `None` where an input left it out."""
-    word, steps = column_word(column), definition["steps"]
-    last = next((at for at, step in enumerate(steps) if step["as"] == name), len(steps) - 1)
-    for number in range(last, -1, -1):
-        for at, entry in enumerate(steps[number].get("leave_out", ())):
+    the nearest of the steps it reads, since a step can be refused for what one it reads left out.
+    `None` where none of them does, as where an input left it out."""
+    word = column_word(column)
+    steps = {step["as"]: (number, step) for number, step in enumerate(definition["steps"])}
+    reads = [name]
+    for read in reads:
+        if read not in steps:
+            continue
+        number, step = steps[read]
+        for at, entry in enumerate(step.get("leave_out", ())):
             if entry["column"] == word and member in entry["values"]:
                 return _Place(number, at, word, entry["values"].index(member))
+        reads += (step[side] for side in ("input", "of") if step.get(side) not in (None, *reads))
     return None
 
 

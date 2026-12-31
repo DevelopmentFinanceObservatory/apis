@@ -386,7 +386,7 @@ def resolve_ref_labels(
         deadline=deadline,
         described=described_refs(described, read=set(refs.values()), named=named | coded.keys()),
     )
-    known = known_labels(labels, worded, index=deps.code_index)
+    known = known_labels(labels, worded, index=deps.code_index) if worded else {}
     return {**labels, **known, **coded}, resolved, unread
 
 

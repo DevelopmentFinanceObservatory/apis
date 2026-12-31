@@ -57,8 +57,8 @@ class _Mixer:
     ("mixer", "absent", "requests"),
     [
         (_Mixer(), set(), 1),
-        (_Mixer(hidden={_KEPT, _LOST}), set(), 3),
-        (_Mixer(absent={_LOST}, hidden={_KEPT}), {_LOST}, 3),
+        (_Mixer(hidden={_KEPT, _LOST}), set(), 4),
+        (_Mixer(absent={_LOST}, hidden={_KEPT}), {_LOST}, 4),
         (_Mixer(omitted={_LOST}, hidden={_KEPT}), {_LOST}, None),
     ],
     ids=["every-node", "two-empty-together", "one-absent", "one-left-out"],
@@ -67,6 +67,18 @@ def test_an_id_is_unknown_only_where_the_graph_says_so_of_it_alone(mixer, absent
     assert mixer.absent_of(_KEPT, _LOST, "country/NODE") == absent
     assert len(mixer.asked[0]) == 3
     assert requests is None or len(mixer.asked) == requests
+
+
+def test_ids_that_are_all_unknown_cost_few_reads_and_ids_after_them_are_still_found():
+    ids = [f"country/N{number:03}" for number in range(250)]
+
+    mixer = _Mixer(absent=set(ids))
+    assert mixer.absent_of(*ids) == set(ids[:16])
+    assert [len(asked) for asked in mixer.asked[:2]] == [250, 16]
+    assert len(mixer.asked) == 2 + 16
+
+    last = _Mixer(hidden=set(ids[:-1]), absent={ids[-1]})
+    assert last.absent_of(*ids) == {ids[-1]}
 
 
 def test_a_name_that_the_graph_leaves_out_condemns_no_id_with_another_name(monkeypatch):

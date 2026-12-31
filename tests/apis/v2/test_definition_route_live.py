@@ -46,6 +46,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
 from dfo_apis.v2.derive import _check_members as check_members
+from dfo_apis.v2.edit_checks import EditChecks, check_slot_codes
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
@@ -1303,26 +1304,32 @@ def test_known_members_are_accepted_with_one_graph_read_for_those_no_list_has(me
     assert members.graph.asked == [["aGroup", "country/XKX_NEW"]]
 
 
-def test_a_member_of_a_column_with_no_code_system_is_a_node_of_the_graph(
+def test_a_member_of_a_column_with_no_code_system_is_any_id_that_a_slot_can_have(
     members: _Members, store: LiveDatasetStore
 ):
     # No input here has such a column, so the check reads the steps by themselves.
+    deps = dataclasses.replace(build_deps(store), graph=members.graph)
     runtime: Any = SimpleNamespace(
         request_scope=nullcontext,
-        definition_deps=lambda: dataclasses.replace(build_deps(store), graph=members.graph),
+        definition_deps=lambda: deps,
         settings=SimpleNamespace(definition_timeout_seconds=30.0),
     )
-    steps = [_keeps("extra", "aGroup"), _leaves_out("extra", "aGroup")]
-    check_members(runtime, steps, pointer="/derive")
-    assert members.graph.asked == [["aGroup"]]
+    # A literal, and a node that no graph read here knows.
+    for code in ("2.5", "Untyped"):
+        check_slot_codes(
+            EditChecks(code_index=deps.code_index, types=lambda _: {}), {"extra": code}
+        )
+        for step in (_keeps("extra", code), _leaves_out("extra", code)):
+            check_members(runtime, [step], pointer="/derive")
 
     for step, code in (
-        (_keeps("extra", _FREE), "invalid_role_ref"),
+        (_keeps("extra", _FREE), "requested_option_unavailable"),
         (_leaves_out("extra", _FREE), "derive_step_invalid"),
     ):
         with pytest.raises(ProblemError) as refused:
             check_members(runtime, [step], pointer="/derive")
         assert refused.value.code == code
+    assert members.graph.asked == []
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["in-the-index", "in-the-graph"])
@@ -1348,7 +1355,7 @@ def test_a_calculation_names_a_bounded_number_of_members_no_list_has(members: _M
     assert problem["pointer"] == "/derive/steps/0/where/in"
     assert members.graph.asked == []
     _problem(members.post(_keeps("recipient", *names[1:])), 422, "invalid_role_ref")
-    assert [len(asked) for asked in members.graph.asked] == [most]
+    assert [len(asked) for asked in members.graph.asked] == [most, 16]
 
 
 def test_a_trusted_restore_keeps_the_names_and_members_it_was_stored_with(

@@ -689,6 +689,15 @@ def _role_dcid(value: str) -> str:
     return name
 
 
+def is_bare_dcid(value: str) -> bool:
+    """Whether a definition can bind a slot or a role to `value`, by its grammar alone."""
+    try:
+        _role_dcid(value)
+    except identity.IdentityError:
+        return False
+    return True
+
+
 def _role_names(document: dict, rules: IdentityRules) -> dict:
     """Resolve aliases before separating graph properties from party axes."""
 

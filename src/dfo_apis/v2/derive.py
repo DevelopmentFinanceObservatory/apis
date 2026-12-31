@@ -104,18 +104,19 @@ in this order:
    dataset and year. The build fails with that refusal
    (`datasets.execution.v2_jobs.step_refused_problem`).
 8. Members (`_check_members`). The ids that a `leave_out` names and that a `filter` keeps with
-   `in`. A code is one of its column's code system in the code index. A provider, recipient or
-   place is one that the index or the membership policy lists, or a node of the bound release's
-   graph, and so is a member of any other column. One that is not known answers `422
+   `in`. A code is one that a slot of a definition can have (`edit_checks.unknown_codes`): one of
+   its column's code system in the code index, and any id where the index has no system for the
+   column. A provider, recipient or place is one that the index or the membership policy lists, or
+   a node of the bound release's graph. One that is not known answers `422
    derive_step_invalid` with cause `left_out_member_absent` at a `leave_out`, the answer of a build
    where no name of the step has a row, and at a `filter` what route 5 answers a definition that
    binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
    other. One graph read asks for all, at most `derive_graph_members` of them, else `400
    request_invalid`, and an id that it answers empty is read again alone before it counts as
-   unknown (`_not_in_graph`). A graph that refuses to read the ids says nothing of any one of them:
-   `400 request_invalid`. One that does not answer: `503 service_unavailable`. A period that a
-   `filter` keeps with `in` is a period, and a `filter` on `value` has no `in`, else `400
-   request_invalid`.
+   unknown, until one does (`_not_in_graph`). A graph that refuses to read the ids says nothing of
+   any one of them: `400 request_invalid`. One that does not answer: `503 service_unavailable`. A
+   period that a `filter` keeps with `in` is a period, and a `filter` on `value` has no `in`, else
+   `400 request_invalid`.
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -183,6 +184,7 @@ from dfo_apis.v2.edit_checks import (
     graph_unavailable,
     is_listed_party,
     omitted_of,
+    unknown_codes,
 )
 from dfo_apis.v2.known import (
     DatasetMoved,
@@ -208,6 +210,8 @@ _DERIVE = frozenset({"inputs", "steps"})
 _DCID = "dcid:"
 _NODE_ID = re.compile(r"[!-~]+")
 """What an id of a graph node can be: ASCII with no space."""
+_READ_ALONE = 16
+"""The most ids read alone at once, as many as the graph client sends together."""
 _NAMED_CODES = 3
 """The most codes a refusal names."""
 
@@ -1069,12 +1073,10 @@ def _check_members(
         unlisted: list[_Stated] = []
         for at, verb, word, values in stated:
             ids = [value.removeprefix(_DCID) for value in values]
-            if word in index.declarations and word not in PARTY_WORDS:
-                if unknown := [ref for ref in ids if not _is_code(ref, word, index=index)]:
-                    raise _code_unknown(unknown, word, verb=verb, index=index, pointer=at)
-                continue
-            asked = _not_listed(ids, index=index) if word in PARTY_WORDS else ids
-            unlisted.append((at, verb, word, asked))
+            if word in PARTY_WORDS:
+                unlisted.append((at, verb, word, _not_listed(ids, index=index)))
+            elif unknown := unknown_codes(ids, word, index=index):
+                raise _code_unknown(unknown, word, verb=verb, index=index, pointer=at)
         absent = _not_in_graph(
             deps.graph,
             unlisted,
@@ -1084,8 +1086,8 @@ def _check_members(
     for at, verb, word, ids in unlisted:
         if unknown := [ref for ref in ids if ref in absent]:
             detail = (
-                f"No {word} has the id {', '.join(unknown[:_NAMED_CODES])}. Name a {word} by its id"
-                + (", such as country/KEN." if word in PARTY_WORDS else ".")
+                f"No {word} has the id {', '.join(unknown[:_NAMED_CODES])}. Name a {word} by its "
+                "id, such as country/KEN."
             )
             raise _member_unknown(verb, "invalid_role_ref", detail=detail, pointer=at)
 
@@ -1096,14 +1098,6 @@ def _is_period(value: str) -> bool:
     except FrameError:
         return False
     return True
-
-
-def _is_code(ref: str, word: str, *, index: CodeIndex) -> bool:
-    """Whether `ref` is a code of the system `word`, or a value that states none."""
-    row = index.code_by_dcid(ref)
-    return ref in index.declarations[word].not_stated or (
-        row is not None and row.code_system == word
-    )
 
 
 def _code_unknown(
@@ -1150,11 +1144,10 @@ def _not_in_graph(
 ) -> set[str]:
     """Ids of `stated` that are no node of `graph` under any name, empty where each is a node.
 
-    One read asks for them all, and the client reads each that it answers empty again alone, since
-    the graph can leave a node empty in a read of several. A name counts as no node only where that
-    read answers it empty or leaves it out. The first name left out ends the read, so the others are
-    asked for again, until an id has no other name. An id that no node can have is refused with no
-    read.
+    One read asks for them all. The graph can leave a node empty in a read of several, so a name
+    counts as no node only where a read of it alone answers it empty or leaves it out. Those reads
+    go out in groups of `_READ_ALONE`, and the first id with no other name ends them, so ids beyond
+    it are not looked for. An id that no node can have is refused with no read.
 
     Raises:
         ProblemError: `400 request_invalid` at the step whose members pass `derive_graph_members`,
@@ -1174,11 +1167,20 @@ def _not_in_graph(
             )
     if impossible := {ref for ref, known in names.items() if not known}:
         return impossible
-    asked = sorted({name for known in names.values() for name in known})
-    absent: set[str] = set()
-    while left := [name for name in asked if name not in absent]:
+    if not names:
+        return set()
+
+    def read(asked: list[str], *, alone: bool) -> tuple[set[str], set[str]]:
+        """Those of `asked` that are nodes and those answered empty, which each has a read of its
+        own for where `alone`. A name left out of that read ends it, with nothing known of the
+        others."""
         try:
-            read = graph.node_arcs_many(left, properties=("typeOf",), deadline=deadline)
+            types = graph.node_arcs_many(
+                asked,
+                properties=("typeOf",),
+                individual_probe_budget=None if alone else 0,
+                deadline=deadline,
+            )
         except (*GRAPH_ERRORS, GraphCapExceededError) as exc:
             if request_refused(exc):
                 raise _invalid(
@@ -1186,15 +1188,23 @@ def _not_in_graph(
                     "and does not say which it refuses. Name fewer of them to find it.",
                     pointer=pointer,
                 ) from None
-            if not (omitted := omitted_of(exc).intersection(left)):
+            if not (omitted := omitted_of(exc).intersection(asked)):
                 raise graph_unavailable() from None
-            absent |= omitted
-            if unknown := {ref for ref, known in names.items() if absent.issuperset(known)}:
-                return unknown
-        else:
-            absent |= {name for name in left if read[name] is None}
-            break
-    return {ref for ref, known in names.items() if absent.issuperset(known)}
+            return set(), set(omitted)
+        empty = {name for name in asked if types.get(name) is None}
+        return {*asked} - empty, empty
+
+    nodes, _ = read(sorted({name for known in names.values() for name in known}), alone=False)
+    doubted = {ref: known for ref, known in names.items() if nodes.isdisjoint(known)}
+    left = list(dict.fromkeys(name for known in doubted.values() for name in known))
+    absent: set[str] = set()
+    while left:
+        found, empty = read(left[:_READ_ALONE], alone=True)
+        absent |= empty
+        if unknown := {ref for ref, known in doubted.items() if absent.issuperset(known)}:
+            return unknown
+        left = [name for name in left if name not in found and name not in empty]
+    return set()
 
 
 def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:
