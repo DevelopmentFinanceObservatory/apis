@@ -38,7 +38,7 @@ from dfo_apis.datasets.admission.principals import (
     Principals,
     granted_route_class,
 )
-from dfo_apis.search.models.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_CODE_PARTS
 from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
@@ -98,7 +98,7 @@ def service_document(*, release_id: str | None, question_characters: int) -> dic
     body["formats"] = _data_formats()
     body["caps"] = {**input_bounds(), "question_characters": question_characters}
     body["limits"] = tier_limits() | {
-        "answer_parts": PARSED_MAX_PARTS,
+        "answer_parts": PARSED_MAX_CODE_PARTS,
         "series_page": SERIES_PAGE_SIZE,
         "scope_option_id": SCOPE_OPTION_ID_PATTERN,
     }

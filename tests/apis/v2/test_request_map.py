@@ -484,9 +484,16 @@ def test_a_question_holds_at_most_2000_characters(length: int, refused: bool) ->
     assert raised.value.pointer == "/question"
 
 
-@pytest.mark.parametrize(("count", "refused"), [(6, False), (7, True)])
-def test_a_parts_body_holds_at_most_6_parts(count: int, refused: bool) -> None:
-    body = {"parts": [{"text": f"aid {i}"} for i in range(count)]}
+@pytest.mark.parametrize(
+    ("count", "coded", "refused"),
+    [(6, 0, False), (7, 0, True), (7, 6, True), (32, 32, False), (33, 33, True)],
+)
+def test_a_parts_body_holds_6_parts_or_32_that_each_have_a_code(
+    count: int, coded: int, refused: bool
+) -> None:
+    parts = [{"text": f"aid {i}"} | ({"code": f"C{i}"} if i < coded else {}) for i in range(count)]
+    body = {"parts": parts}
+    assert _ANSWER_REQUEST.is_valid(body) is not refused
     if not refused:
         to_resolve_request(body)
         return

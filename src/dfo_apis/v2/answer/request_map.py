@@ -27,6 +27,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from dfo_apis.search.models.request import (
+    PARSED_MAX_CODE_PARTS,
     PARSED_MAX_PARTS,
     PARSED_MAX_RAW_QUERY_CHARS,
     Operation,
@@ -166,8 +167,8 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
         )
         return ResolveRequest(input=raw, response_options=options)
     parts = body["parts"]
-    if len(parts) > PARSED_MAX_PARTS:
-        raise RequestInvalid(f"a request holds at most {PARSED_MAX_PARTS} parts", pointer="/parts")
+    if over := over_part_cap(body):
+        raise RequestInvalid(over, pointer="/parts")
     context = dict(body.get("context", {}))
     if "carried_entries" in context:
         context["carried_entries"] = [
@@ -184,6 +185,20 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     data = {"parts": parsed_parts, "raw_query": query, **context}
     parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
+
+
+def over_part_cap(body: Mapping[str, Any]) -> str | None:
+    """The refusal of a `body` with more parts than a request holds, or None."""
+    parts = body.get("parts")
+    if not isinstance(parts, list) or len(parts) <= PARSED_MAX_PARTS:
+        return None
+    coded = all(isinstance(part, Mapping) and part.get("code") for part in parts)
+    if coded and len(parts) <= PARSED_MAX_CODE_PARTS:
+        return None
+    return (
+        f"a request holds at most {PARSED_MAX_PARTS} parts, or {PARSED_MAX_CODE_PARTS} when "
+        f"every part has a code; this one holds {len(parts)}"
+    )
 
 
 def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
