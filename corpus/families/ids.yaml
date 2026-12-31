@@ -94,6 +94,15 @@ ids.interest_arrears:
     stat_type: measuredValue
     measurement_qualifier: Nominal
   fixed: {financialPositionType: InterestArrears}
+ids.arrears:
+  origin: dfo
+  dataset: provenance/WorldBankInternationalDebtStatistics
+  shape:
+    population_type: FinancialPosition
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+  fixed: {financialPositionType: [InterestArrears, PrincipalArrears]}
 ids.undisbursed:
   origin: dfo
   dataset: provenance/WorldBankInternationalDebtStatistics

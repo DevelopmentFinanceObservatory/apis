@@ -138,7 +138,6 @@
       phrasing: technical,
       probe: [stability],
     }
-  known_failure: { issue: 103, checks: [disposition] }
   repeat: 5
   expect:
     definite:

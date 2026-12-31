@@ -58,3 +58,23 @@ crs.budget_support:
     measurement_qualifier: Nominal
     measurement_denominator: null
   fixed: {financialFlowType: Disbursement, crsCooperationModality: CRSCooperationModalityA}
+crs.basic_health_care:
+  origin: dfo
+  dataset: provenance/OECDCreditorReportingSystem
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {financialFlowType: Disbursement, nettingBasis: Gross, crsPurpose: CRSPurposeCode12220}
+crs.basic_health_infrastructure:
+  origin: dfo
+  dataset: provenance/OECDCreditorReportingSystem
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {financialFlowType: Disbursement, nettingBasis: Gross, crsPurpose: CRSPurposeCode12230}
