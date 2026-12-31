@@ -2015,7 +2015,7 @@
           "select": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.",
+            "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection. A key number shows one series. One whose selection has several answers 422 binding_invalid, on a create, a revise, a fix and a read, and a live one keeps the last version that had one series.",
             "properties": {
               "series": {
                 "type": "string"

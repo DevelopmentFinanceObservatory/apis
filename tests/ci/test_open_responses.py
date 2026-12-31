@@ -233,6 +233,7 @@ _DATA = frozenset({"examples", "example", "enum", "const", "default", "discrimin
 _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     "an extension closes it with the members it adds or types": (
         "ComponentExtensible/payload",
+        "ComponentExtensible/payload/change",
         "VersionFactsBaseExtensible/files",
     ),
     "each further column is one of the dataset's own dimensions": (

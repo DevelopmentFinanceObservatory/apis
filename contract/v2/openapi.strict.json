@@ -3642,7 +3642,7 @@
      {
       "name": "format",
       "in": "query",
-      "description": "json by default. png is the image of a published component. csv returns exactly the rows drawn for that revision in display order. expand=items requires json.",
+      "description": "json by default. png is the image of a published component. A page has none, and answers 404 not_found. csv returns exactly the rows drawn for that revision in display order. expand=items requires json.",
       "schema": {
        "type": "string",
        "enum": [
@@ -19271,7 +19271,7 @@
    "ComponentSelect": {
     "type": "object",
     "additionalProperties": false,
-    "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.",
+    "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection. A key number shows one series. One whose selection has several answers 422 binding_invalid, on a create, a revise, a fix and a read, and a live one keeps the last version that had one series.",
     "properties": {
      "series": {
       "type": "string"
@@ -20647,7 +20647,7 @@
       "properties": {
        "rows": {
         "type": "array",
-        "description": "The rows the component draws, in display order.",
+        "description": "The rows the component draws, in display order. With an intent, they are series by series in the order drawn, which is the order the intent states where it has one, and by period in a series.",
         "items": {
          "$ref": "#/components/schemas/FrameRow"
         }
@@ -20655,6 +20655,38 @@
        "ordinal": {
         "const": true,
         "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
+       },
+       "change": {
+        "type": "object",
+        "required": [
+         "value",
+         "derivation",
+         "basis"
+        ],
+        "description": "On a key number whose intent has a change, the change it shows beside its figure. rows then has the row of the figure and those of the two periods compared. Absent where the change has no value, as from a period without data.",
+        "properties": {
+         "value": {
+          "type": "number",
+          "description": "The change, in per cent for percent_change and in the unit of the figure for difference."
+         },
+         "derivation": {
+          "type": "string",
+          "enum": [
+           "difference",
+           "percent_change"
+          ]
+         },
+         "basis": {
+          "type": "array",
+          "description": "The two periods compared, from and to.",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "additionalProperties": false
        }
       },
       "additionalProperties": false
@@ -20663,10 +20695,17 @@
       "$ref": "#/components/schemas/Description",
       "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing, and on a note, a page, a source card or a citation, where none can be made. A component whose version stores no description can also be without one, where making it takes too long."
      },
+     "citation": {
+      "type": "array",
+      "description": "On a source card or a citation, the sources of the version it stands on, as the version states them in its own citation. Absent where the version states none, and on every other kind.",
+      "items": {
+       "$ref": "#/components/schemas/Citation"
+      }
+     },
      "cite_as": {
       "type": "string",
       "format": "uri",
-      "description": "On a citation, its version's cite_as link."
+      "description": "On a source card or a citation, the cite_as link of the version it stands on."
      },
      "links": {
       "type": "object",
@@ -20684,7 +20723,8 @@
         "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
        },
        "image": {
-        "type": "string"
+        "type": "string",
+        "description": "The image of the published component, from format=png. Absent on a page, which has none."
        }
       },
       "additionalProperties": false
@@ -23281,7 +23321,7 @@
       "properties": {
        "rows": {
         "type": "array",
-        "description": "The rows the component draws, in display order.",
+        "description": "The rows the component draws, in display order. With an intent, they are series by series in the order drawn, which is the order the intent states where it has one, and by period in a series.",
         "items": {
          "$ref": "#/components/schemas/FrameRow"
         }
@@ -23289,6 +23329,44 @@
        "ordinal": {
         "const": true,
         "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
+       },
+       "change": {
+        "type": "object",
+        "required": [
+         "value",
+         "derivation",
+         "basis"
+        ],
+        "description": "On a key number whose intent has a change, the change it shows beside its figure. rows then has the row of the figure and those of the two periods compared. Absent where the change has no value, as from a period without data.",
+        "properties": {
+         "value": {
+          "type": "number",
+          "description": "The change, in per cent for percent_change and in the unit of the figure for difference."
+         },
+         "derivation": {
+          "anyOf": [
+           {
+            "type": "string",
+            "enum": [
+             "difference",
+             "percent_change"
+            ]
+           },
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "basis": {
+          "type": "array",
+          "description": "The two periods compared, from and to.",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "string"
+          }
+         }
+        }
        }
       }
      },
@@ -23296,10 +23374,17 @@
       "$ref": "#/components/schemas/Description",
       "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing, and on a note, a page, a source card or a citation, where none can be made. A component whose version stores no description can also be without one, where making it takes too long."
      },
+     "citation": {
+      "type": "array",
+      "description": "On a source card or a citation, the sources of the version it stands on, as the version states them in its own citation. Absent where the version states none, and on every other kind.",
+      "items": {
+       "$ref": "#/components/schemas/Citation"
+      }
+     },
      "cite_as": {
       "type": "string",
       "format": "uri",
-      "description": "On a citation, its version's cite_as link."
+      "description": "On a source card or a citation, the cite_as link of the version it stands on."
      },
      "links": {
       "type": "object",
@@ -23317,7 +23402,8 @@
         "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
        },
        "image": {
-        "type": "string"
+        "type": "string",
+        "description": "The image of the published component, from format=png. Absent on a page, which has none."
        }
       },
       "additionalProperties": false

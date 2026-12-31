@@ -32,10 +32,12 @@ from dfo_apis.v2.component_render import (
     component_draw_scope,
     marked_history,
 )
+from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_amount
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.v2.support import facts_of
 
 _DATASET = "spec_" + "1" * 32
@@ -179,6 +181,11 @@ def test_key_number_comparison_selects_both_basis_rows_and_reports_percent_chang
     assert public["period_mode"] == "fixed"
     assert public["resolved_payload"]["component"]["change"]["basis"] == ["2020", "2022"]
     assert public["fact_summary"]["change"]["value"] == pytest.approx(200)
+    assert reply.change == {
+        "value": pytest.approx(200),
+        "derivation": "percent_change",
+        "basis": ["2020", "2022"],
+    }
 
 
 def test_frame_view_reads_matching_dimensions_and_refuses_unknown_dimensions() -> None:
@@ -302,11 +309,33 @@ def test_rejects_a_large_frame_from_its_footer(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_plain_key_number_draws_the_latest_period() -> None:
-    stream, _ = source((_ETH, "2024", 24), (_KEN, "2010", 10), (_ETH, "2023", 23))
+    stream, _ = source((_ETH, "2024", 24), (_ETH, "2023", 23))
 
     (row,) = read_rows(stream, kind="key_number", select={})
 
     assert (row["time_period"], row["value"]) == ("2024", 24)
+
+
+@pytest.mark.parametrize("select", [{}, {"limit": 3}, {"series": "recipient"}])
+def test_a_plain_key_number_refuses_several_series(select) -> None:
+    stream, _ = source((_ETH, "2024", 24), (_KEN, "2024", 10))
+
+    with pytest.raises(SelectionRejected) as refused:
+        read_rows(stream, kind="key_number", select=select)
+    assert refused.value.reason == "value_unmatched"
+
+
+def test_a_plain_key_number_reads_a_series_with_the_estimates_that_continue_it() -> None:
+    stream, _ = source(
+        (_ETH, "2020", 10), (_ETH, "2021", 20), methods={"2020": "Reported", "2021": "Estimated"}
+    )
+    continued = Continuation((ContinuedSeries("Estimated", "Reported", None),))
+
+    (row,) = read_rows(stream, kind="key_number", select={}, continuation=lambda: continued)
+
+    assert row["value"] == 20
+    with pytest.raises(SelectionRejected):
+        read_rows(stream, kind="key_number", select={})
 
 
 def test_png_headline_uses_the_resolved_change_period(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -434,10 +463,26 @@ def test_a_bar_chart_of_ranks_has_rank_1_first_unless_it_states_an_order(intent,
     public = drawing.at_revision(component_id=_COMPONENT, revision=1).public()
     series = public["resolved_payload"]["component"]["series"]
     assert [each["points"][0]["value"] for each in series] == drawn
+    assert [row["value"] for row in drawing.rows] == drawn
     if not intent:
         [default] = public["fact_summary"]["defaults"]
         assert ("rank 1 first" in default["detail"]) == ordinal
         assert ("largest first" in default["detail"]) != ordinal
+
+
+def test_the_rows_of_a_ranked_table_follow_its_order() -> None:
+    stream, version = source(
+        *((_ETH, "2022", 9), (_ETH, "2023", 2)),
+        *((_GHA, "2022", 1), (_GHA, "2023", 3)),
+        *((_KEN, "2022", 4), (_KEN, "2023", 7)),
+    )
+    intent = {"order": {"by": "value", "direction": "descending", "period": "2023"}}
+
+    drawing = draw_chart(stream, version=version, kind="table", intent=intent)
+
+    public = drawing.at_revision(component_id=_COMPONENT, revision=1).public()
+    drawn = [row["value"] for row in public["resolved_payload"]["component"]["rows"]]
+    assert [row["value"] for row in drawing.rows] == drawn == [4, 7, 1, 3, 9, 2]
 
 
 def test_a_line_can_list_recipients_in_a_frame_with_two_variables() -> None:
