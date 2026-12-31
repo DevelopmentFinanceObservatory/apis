@@ -523,8 +523,8 @@ class _ReadingLLM(_ElectingLLM):
             "aid for basic health care upper secondary education lower secondary education",
             {"113", "11260", "12220"},
         ),
-        # The question still says what a reader's wider word leaves out.
-        ("basic health care", "aid for health", "aid for health", {"12220"}),
+        # The question's sector stands in place of a reader's wider word.
+        ("basic health care", "aid for health", "aid for basic health care", {"12220"}),
         (
             "basic health care, primery education and basic drinking water supply",
             "aid for basic health care",
