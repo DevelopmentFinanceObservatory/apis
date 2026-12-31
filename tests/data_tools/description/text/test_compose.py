@@ -175,6 +175,19 @@ def test_a_fixed_value_with_no_name_is_not_quoted() -> None:
     assert text not in served["title"]
 
 
+def test_a_fixed_value_named_as_its_id_keeps_its_name() -> None:
+    from dfo_data_tools.description.text.compose import describe_version
+
+    variables = variable_facts([], fixed=[*FIXED, FixedValue(property="gender", value="Female")])
+    served = describe_version(
+        dataset_record(variables=variables), _with_parties([], {"Female": "Female"})
+    )
+
+    assert {"ref": "Female", "label": "Female"} in [
+        each["value"] for each in served["about"]["fixed"]
+    ]
+
+
 def _with_parties(parties: list[PartyRow], labels: dict[str, str]) -> Vocabulary:
     """Today's words, with the index listing `parties` and the vocabulary labelling `labels`."""
     words = todays_words()

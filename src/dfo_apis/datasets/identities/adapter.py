@@ -843,7 +843,7 @@ def _resolve_index_members(
     among those that place the role keys, or `MemberNotResolvable` for `observationAbout`.
     The in-memory path has no page truncation or member-count ceiling.
     """
-    five_tuple, slots = query.five_tuple, query.slots
+    five_tuple = query.five_tuple
     try:
         elected = index_family(code_index, query)
     except SourceNotInFamily as exc:
@@ -863,8 +863,8 @@ def _resolve_index_members(
         raise SpecNotExportable(
             spec_id=spec_id,
             detail=(
-                f"The code index has no variable with the measure and the {len(slots)} slots that "
-                f"{spec_id} states."
+                f"The code index has no variable with the measure and the constraints that {spec_id} "
+                "states."
             ),
         )
     roles_by_dcid = {
@@ -1117,8 +1117,8 @@ def resolve_definition_members(
         raise SpecNotExportable(
             spec_id=spec_id,
             detail=(
-                f"The graph has no variable with the measure and the {len(slots)} slots that "
-                f"{spec_id} states."
+                f"The graph has no variable with the measure and the constraints that {spec_id} "
+                "states."
             ),
         )
 

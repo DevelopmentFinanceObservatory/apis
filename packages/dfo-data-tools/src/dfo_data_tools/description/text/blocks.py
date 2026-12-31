@@ -203,7 +203,7 @@ class Words:
         has one, its definition (`Vocabulary.definition`). One with no name reads as `UNNAMED`,
         with a gap, since a definition can state any text as an id."""
         wire = self.ref(dcid, path)
-        if wire["label"] == dcid:
+        if self.name(dcid) is None:
             wire["label"] = UNNAMED
         if (text := self.vocabulary.definition(dcid)) is not None:
             wire["definition"] = text
