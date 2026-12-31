@@ -690,6 +690,7 @@ def refuse_withdrawn(
                 version_id=version_id,
                 inputs=input_ids,
                 read_at=observation.read_at,
+                rows_sha256=None if read is None else read.rows_sha256,
             ) or _ended_refusal(tx, own_ids, input_ids)
         return _refuse(
             tx,

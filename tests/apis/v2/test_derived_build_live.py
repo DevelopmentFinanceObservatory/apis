@@ -4935,6 +4935,15 @@ def test_a_calculation_taken_down_by_name_stays_closed_after_the_lift_of_its_bas
         assert _build(rig, top).status_code == 410
 
 
+def _refused_once(rig, dataset_id: str) -> None:
+    """Two requests for the dataset are refused, and the first alone runs a build."""
+    for _ in range(2):
+        refused = _build(rig, dataset_id)
+        assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    [(jobs,)] = _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", dataset_id)
+    assert jobs == 1
+
+
 def test_the_rows_taken_down_are_refused_to_a_definition_that_leaves_a_facet_unstated(rig):
     from dfo_apis.datasets.serving.builds.takedown import lift_block
 
@@ -4945,10 +4954,8 @@ def test_the_rows_taken_down_are_refused_to_a_definition_that_leaves_a_facet_uns
     other, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
     _store_definition(rig.store, other, definition)
     _take_down(rig, first["id"])
+    _refused_once(rig, other)
 
-    refused = _build(rig, other)
-
-    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
     lift_block(rig.store, base, lifted_by="ops", reason="fixed", serving=None, apply=True)
     built = _build(rig, other)
     assert (built.status_code, built.json()["rows_sha256"]) == (201, first["rows_sha256"])

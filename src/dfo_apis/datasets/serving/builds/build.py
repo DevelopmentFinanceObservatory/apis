@@ -153,6 +153,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
+from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -410,6 +411,7 @@ def build_and_publish(
                 rows=built.rows,
                 activation=release.activation,
                 read_at=read_at,
+                rows_sha256=built.rows_sha256,
             ),
             sound=sound,
         )
@@ -452,7 +454,8 @@ def build_charge(
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
     `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s. `rows` are source rows it read
-    that an operator named, where those refuse it. `knows_source` is `takedown_causes.Build`'s."""
+    that an operator named, where those refuse it, and `rows_sha256` the digest of its rows, where a
+    version with the same rows does. `knows_source` is `takedown_causes.Build`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
@@ -460,6 +463,7 @@ class _Withdrawn:
     uncut_versions: tuple[str, ...] = ()
     knows_source: bool = False
     rows: WithheldRows | None = None
+    rows_sha256: str | None = None
 
 
 def _build_version(
@@ -513,6 +517,7 @@ def _build_version(
     sources = version_sources(result.dependencies, release=release)
     with services.store.transaction(deadline=bounded_deadline(None)) as tx:
         named = withheld_rows.refusing(tx, read_at=read_at)
+        same_rows = block_of_rows(tx, result.frame_sha256, read_at=read_at)
     read = refused_rows(
         (chunk.table for chunk in result.frame_chunks()),
         named,
@@ -526,6 +531,13 @@ def _build_version(
             sources=sources,
             scope_unsettled=materialised.unsettled,
             rows=read,
+        )
+    if same_rows is not None:
+        return _Withdrawn(
+            version_id=version_id,
+            sources=sources,
+            scope_unsettled=materialised.unsettled,
+            rows_sha256=result.frame_sha256,
         )
     # A cut that leaves nothing out makes the version of its uncut rows.
     uncut_versions = tuple(
