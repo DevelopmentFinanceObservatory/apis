@@ -2,8 +2,9 @@
 version stores in its facts: its `sentence`, its `citation`, its `dimensions` and its
 `one_year_members`.
 
-- `sentence` is what the last step does and to what, in the words that the description of a card
-  gives that step (`variable_names.CalculationWords.sentence`).
+- `sentence` says every step, starting with the last, and everything of the data they read
+  (`calculation_details`). It starts with the `title`, which is what the last step does and to what
+  in the words that the description of a card gives that step.
 - `citation` is what the base versions under it cite, each entry once, in the order they are read.
 - `dimensions` are the columns of its rows, each with the axis and the noun that the base versions
   give it. No version of a calculation records how many members a column has, so none has a `count`.
@@ -16,19 +17,40 @@ version stores in its facts: its `sentence`, its `citation`, its `dimensions` an
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from dfo_analysis_engine.definition.lines import PARTY_WORDS, party_word
+from dfo_analysis_engine.definition.lines import (
+    PARTY_WORDS,
+    Lines,
+    engine_column,
+    party_word,
+    tree_lines,
+)
 from dfo_analysis_engine.spec.recipe import derived_nodes
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines, variables_between_parties
+from dfo_apis.datasets.analysis.builds.calculation_details import (
+    ReadData,
+    StepNames,
+    named_columns,
+    step_details,
+    whole_sentence,
+)
 from dfo_apis.datasets.analysis.builds.tree import step_names
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
+from dfo_apis.stores.database.v2_versions import covered_years, unit_words
 from dfo_data_tools.description.text.steps_text import code_noun
 from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.platform.vocabulary.roles import RoleNoun
+from dfo_data_tools.platform.vocabulary.roles import (
+    GENERIC_ROLE_WORDING,
+    PLACE_NOUN,
+    RoleNoun,
+    role_key_axis,
+)
 
 if TYPE_CHECKING:
     from dfo_analysis_engine.run.evaluate import Evaluation
+    from dfo_analysis_engine.run.one_year import OneYearMembers
     from dfo_apis.datasets.analysis.builds.tree import InputVersion
     from dfo_apis.datasets.analysis.builds.variable_names import CalculationWords
     from dfo_apis.stores.database.stored_facts import FindingFacts
@@ -40,29 +62,93 @@ type _Stated = Sequence[Mapping[str, Any]]
 _NOT_COLUMNS = frozenset({"period", "variable", "value", *AMOUNT_COLUMNS})
 _YEARS = "years"
 _PLACE = "place"
-_PLACE_NOUN = RoleNoun("place", "places", preposition="in")
 
 
 def calculation_sentence(
     words: CalculationWords,
     *,
     bases: Sequence[Version],
+    definition: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
-    last: str,
+    inputs: Mapping[str, Version],
+    lines: Mapping[str, Lines],
     findings: Iterable[FindingFacts],
-) -> str | None:
-    """The `sentence` of the calculation of `words`, over the base versions `bases`, whose
-    definitions are in `definitions` by dataset id. `last` is its last step, and `findings` are
-    those of its build. `None` where its result has no name."""
-    return words.sentence(
+    coverage: Mapping[str, Any],
+    unit: Mapping[str, Any] | None,
+) -> CalculationSentence:
+    """The sentence of the calculation of `words` with the `definition`, over the versions `inputs`
+    by their names there. `bases` are the base versions under it, whose definitions are in
+    `definitions` by dataset id. `lines` are those of the inputs, `findings` those of its build, and
+    `coverage` and `unit` the members of its facts."""
+    parties = {base.version_id: _parties(base, definitions[base.dataset_id]) for base in bases}
+    texts = words.texts(
         {
-            base.version_id: _parties(base, definitions[base.dataset_id])
+            base.version_id: parties[base.version_id]
             for base in bases
             if base.facts.get("dimensions") is not None
         },
         counts={base.version_id: _counts(base) for base in bases},
-        zero_year=_counts_zero(findings, last),
+        zero_years={each.as_zero.step for each in findings if each.as_zero is not None},
     )
+    steps = definition["steps"]
+    lines_of = tree_lines(steps, lines)
+    index = current_release().views.code_index
+    columns = {word for step in steps for word in named_columns(step)}
+
+    def noun(word: str) -> RoleNoun | None:
+        given = [each for held in parties.values() if (each := held.get(word))]
+        if given and all(each == given[0] for each in given):
+            return given[0]
+        if word == _PLACE:
+            return PLACE_NOUN
+        axis = role_key_axis(engine_column(word))
+        return code_noun(index, word) if axis is None else GENERIC_ROLE_WORDING.noun(axis)
+
+    vocabulary = words.vocabulary
+    names = StepNames(label=vocabulary.label, nouns={word: noun(word) for word in columns})
+    first = texts[steps[-1]["as"]]
+    return CalculationSentence(
+        title=first,
+        sentence=whole_sentence(
+            steps,
+            texts=texts,
+            details={
+                step["as"]: step_details(
+                    step,
+                    names,
+                    values=lines_of[step["as"]].values,
+                    spans=lines_of[step["input"]].kind == "span",
+                )
+                for step in steps
+            },
+            data={
+                name: ReadData(
+                    sentence=_ended(version_sentence(version.facts) or version.dataset_id),
+                    fixed=isinstance(definition["inputs"][name], Mapping),
+                )
+                for name, version in inputs.items()
+            },
+            years=covered_years(coverage),
+            unit=unit_words(unit),
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CalculationSentence:
+    """The `sentence` of a calculation, and its short name, the `title`."""
+
+    title: str
+    sentence: str
+
+
+def version_sentence(facts: Mapping[str, object]) -> str | None:
+    return sentence if isinstance(sentence := facts.get("sentence"), str) and sentence else None
+
+
+def _ended(text: str) -> str:
+    """`text` with a full stop, which the title of an earlier version lacks."""
+    return text if text.endswith(".") else f"{text}."
 
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
@@ -75,15 +161,15 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
     return cited if bases else None
 
 
-def one_year_facts(
+def one_year_entries(
     evaluation: Evaluation[Any],
     definition: Mapping[str, Any],
     *,
     versions: Mapping[str, InputVersion],
-) -> list[dict[str, object]] | None:
+) -> list[tuple[str, OneYearMembers]] | None:
     """The `one_year_members` of `evaluation`, `None` where it computes no change that has them.
-    Each entry names the `step` of `definition` whose totals the change reads, or the input, where
-    that is a sum itself, and the `inputs` that its rows come from, read at `versions`."""
+    Each has the step of `definition` whose totals the change reads, or the input, where that is a
+    sum itself."""
     if (stated := evaluation.one_year_members) is None:
         return None
     tree = evaluation.tree
@@ -91,9 +177,17 @@ def one_year_facts(
         node["frame"]["content_version"]: name
         for node, name in zip(derived_nodes(tree), step_names(definition, tree), strict=True)
     }
+    return [(named[entry.frame.content_version], entry) for entry in stated]
+
+
+def one_year_facts(
+    entries: Iterable[tuple[str, OneYearMembers]], *, versions: Mapping[str, InputVersion]
+) -> list[dict[str, object]]:
+    """The `one_year_members` that a version states of `entries` (`one_year_entries`). Each names
+    its `step`, and the `inputs` that its rows come from, read at `versions`."""
     return [
         {
-            "step": named[entry.frame.content_version],
+            "step": step,
             "inputs": [
                 name
                 for name, version in versions.items()
@@ -101,7 +195,7 @@ def one_year_facts(
             ],
             **entry.model_dump(mode="json", exclude={"frame", "roots", "end_is_latest"}),
         }
-        for entry in stated
+        for step, entry in entries
     ]
 
 
@@ -152,7 +246,7 @@ def _parties(base: Version, definition: Mapping[str, Any]) -> dict[str, RoleNoun
         if key not in PARTY_WORDS:
             nouns[key] = code_noun(index, key)
         elif dimension.get("count") != 1:
-            place = _PLACE_NOUN if key == _PLACE else None
+            place = PLACE_NOUN if key == _PLACE else None
             nouns[key] = _noun(dimension.get("noun")) or place
     return nouns
 
@@ -167,11 +261,6 @@ def _counts(base: Version) -> dict[str, tuple[int, RoleNoun]]:
     }
 
 
-def _counts_zero(findings: Iterable[FindingFacts], step: str) -> bool:
-    """Whether `step` counts a year without a figure as zero, by the `findings` of its build."""
-    return any(each.as_zero is not None and each.as_zero.step == step for each in findings)
-
-
 def _noun(stated: object) -> RoleNoun | None:
     """The noun that a stored dimension has, which states no preposition and no step reads one."""
     if not isinstance(stated, Mapping):
@@ -179,4 +268,9 @@ def _noun(stated: object) -> RoleNoun | None:
     return RoleNoun(str(stated["singular"]), str(stated["plural"]), preposition="")
 
 
-__all__ = ["calculation_sentence", "citation_under", "row_dimensions"]
+__all__ = [
+    "CalculationSentence",
+    "calculation_sentence",
+    "citation_under",
+    "row_dimensions",
+]

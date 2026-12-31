@@ -542,15 +542,15 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
         in_flight += 1
         peak = max(peak, in_flight)
         try:
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.6)
         finally:
             in_flight -= 1
         return _answers(request)
 
-    # Four or more chunks two at a time take at least 0.3 s, past the 0.25 s ceiling. The
+    # Four or more chunks two at a time take at least 1.2 s, past the 1 s ceiling. The
     # ceiling cuts the chunks that queued behind the first two, which sent after waiting
     # for their slots, so the call fails as a queued timeout.
-    jev.serve(slow, jev_max_concurrency=2, jev_ceiling_s=0.25)
+    jev.serve(slow, jev_max_concurrency=2, jev_ceiling_s=1.0)
     with pytest.raises(JevError) as raised:
         jev.ask(_large_questions())
     assert raised.value.kind == "queued_timeout"

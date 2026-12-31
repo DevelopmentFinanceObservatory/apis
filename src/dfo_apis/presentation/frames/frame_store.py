@@ -1048,3 +1048,7 @@ class LiveFrameStore:
             caller=caller,
             holder=holder,
         )
+
+    def keep_shown(self, *, frame_ref: FrameRef) -> None:
+        """Pin the v1 frame a live share slot shows (`pins.keep_shown`)."""
+        pins.keep_shown(self._deps, frame_ref)

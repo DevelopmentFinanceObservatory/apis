@@ -14,7 +14,7 @@ from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Checked
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.analysis.builds.build import DerivedBuild
-from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_facts
+from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_entries, one_year_facts
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot
 from dfo_apis.datasets.analysis.builds.ops_proof import Inputs, rows_digests
@@ -389,7 +389,9 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     change = {"as": "g", "op": "growth", "input": "t", "period": {"from": 2023, "to": 2024}}
     evaluation, _, definition = _run(flows, _without("country/GBR"), change)
 
-    [entry] = one_year_facts(evaluation, definition, versions={"a": _A, "b": _B}) or []
+    versions = {"a": _A, "b": _B}
+    entries = one_year_entries(evaluation, definition, versions=versions) or []
+    [entry] = one_year_facts(entries, versions=versions)
 
     # A route states `end_is_latest` by the release it serves (`dfo_apis.v2.latest_ends`).
     assert not {"frame", "roots", "end_is_latest"} & entry.keys()
@@ -401,7 +403,7 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
     assert [each["member"] for each in group["end_only"]["largest"]] == ["country/JPN"]
 
     plain, _, definition = _run(flows, _without("country/GBR"))
-    assert one_year_facts(plain, definition, versions={"a": _A}) is None
+    assert one_year_entries(plain, definition, versions={"a": _A}) is None
 
 
 def _over_version(

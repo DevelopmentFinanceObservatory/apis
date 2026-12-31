@@ -1,8 +1,8 @@
-"""Expand the continents and subregions in the membership policy into member countries.
+"""Expand the continents and subregions in the membership policy into their member places.
 
-A region's members are the present-day countries the membership policy applies for it
-(`dfo_data_tools.indexes.entity_resolution.pack.membership`, `countries` projection), the answer the Graph API's resolve
-and members doors give. Graph containment answers a different question (places with data) and
+A region's members are its countries, other states and territories of today
+(`dfo_data_tools.indexes.entity_resolution.pack.membership`, `MembershipPolicy.places`), so a sum over them leaves none
+of the region's amounts out. Graph containment answers a different question (places with data) and
 misplaces sovereign states in several regions, so it stays with `dfo_data_tools.materialise.reads.place_scope`. A
 query that names no place takes the default place scope the datasets mint takes
 (`dfo_data_tools.materialise.reads.place_scope`). Graph reads are synchronous. Async callers use
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.runtime.degraded_reads import note_unsettled_scope
 from dfo_apis.search.runtime.errors import GraphReadFailure
-from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, NotRecorded
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
@@ -35,13 +35,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The graph type every member of a region's `countries` projection has.
+# The graph type every place of a region has.
 REGION_MEMBER_TYPE = "Country"
 
 
 @dataclass
 class PlaceExpansion:
-    """A region's member country dcids, sorted, and the graph type they share."""
+    """A region's member dcids, sorted, and the graph type they share."""
 
     children: list[str]
     child_type: str
@@ -50,7 +50,8 @@ class PlaceExpansion:
 def expand_places(
     dcids: Iterable[str], *, membership: MembershipPolicy
 ) -> dict[str, PlaceExpansion | None]:
-    """The members of each region in `dcids` under the policy's default `countries` projection.
+    """The places of each region in `dcids` (`MembershipPolicy.places`), territories and states
+    outside the UN among them.
 
     Every dcid is a region by the policy (`MembershipPolicy.holds_region`). One the policy omits
     (`omitted_regions`, such as Antarctica, which has no country) maps to `None`, so its set
@@ -64,10 +65,8 @@ def expand_places(
         if dcid in membership.omitted_regions:
             results[dcid] = None
             continue
-        members = membership.members(dcid).members
-        # A region's rows are countries, so the policy always records its `countries`.
-        assert not isinstance(members, NotRecorded), dcid
-        results[dcid] = PlaceExpansion(children=list(members), child_type=REGION_MEMBER_TYPE)
+        places = membership.get(dcid).places()
+        results[dcid] = PlaceExpansion(children=list(places), child_type=REGION_MEMBER_TYPE)
     return results
 
 

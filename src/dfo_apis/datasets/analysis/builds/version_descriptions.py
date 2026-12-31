@@ -131,9 +131,8 @@ class DescriptionReads:
             return None
         read = read_labels(self.enrichment, named_refs(record), deadline=self.deadline)
         record = with_labels(record, read, read=version.built_at.date())
-        sentence = version.facts.get("sentence")
-        if isinstance(sentence, str):
-            titled = record.evidence.model_copy(update={"title": bounded_text(sentence)})
+        if (title := v2_versions.version_title(version.facts)) is not None:
+            titled = record.evidence.model_copy(update={"title": bounded_text(title)})
             record = record.model_copy(update={"evidence": titled})
         return StoredDescription(record)
 
@@ -163,7 +162,7 @@ class DescriptionReads:
             steps=None if words is None else words.steps,
             inputs={version_id: base.dataset_id for version_id, base in bases.items()},
             read=self.read(bases),
-            titles={base.dataset_id: base.sentence for base in bases.values() if base.sentence}
+            titles={base.dataset_id: base.title for base in bases.values() if base.title}
             if words is None
             else words.titles,
             labels={} if words is None else words.labels,

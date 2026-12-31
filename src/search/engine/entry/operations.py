@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Collection, Sequence
+from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.request import Operation, ParsedPart
 from dfo_apis.search.models.terms.vocab import OperationAxis
@@ -24,6 +25,7 @@ from dfo_apis.search.reading.matches.qualifier_match import declared_measures_na
 from dfo_apis.search.reading.matches.quantity import SHARE_FORMS
 from dfo_apis.search.reading.words.dates import (
     date_target_year,
+    dates_to_request,
     forecast_target_of,
     is_forecast_target,
     without_forecast_targets,
@@ -35,9 +37,18 @@ from dfo_apis.search.reading.words.role_text import (
     party_nouns_axis,
 )
 from dfo_apis.search.reading.words.word_runs import folded_words
+from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.entry.parsed_fields import qualifier_phrases, scope_text
+from search.engine.entry.parsed_fields import (
+    extracted_dates,
+    part_dates,
+    qualifier_phrases,
+    scope_text,
+)
+
+if TYPE_CHECKING:
+    from search.engine.entry.interpreted import InterpretedPart
 
 
 def _folded_set(*words: str) -> frozenset[str]:
@@ -241,15 +252,15 @@ def _ranks(part: ParsedPart, *, query: str) -> tuple[tuple[Operation, ...], froz
 def forecast_reading(
     dates: Sequence[ExtractedDate], *, stated: str | None, today_year: int
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
-    """A part's dates and the forecast it asks for.
+    """A part's dates and the forecast it asks for where no source projects its years.
 
     A part whose dates lie wholly after `today_year` (`dates.is_forecast_target`) asks for
     one: "aid to Ethiopia in 2030", the year as its phrase, or the qualifier `stated` that
     states it ("forecast"). A part with no dates asks for one under `stated`, and a part
-    dated up to today's year asks for none, whatever its words. The forecast targets the latest year its dates give (`dates.date_target_year`),
-    and its target years leave the dates (`dates.without_forecast_targets`), so the part
-    resolves over the years with data. A part with neither returns `dates` and no
-    operation."""
+    dated up to today's year asks for none, whatever its words. The forecast targets the latest
+    year its dates give (`dates.date_target_year`), and its target years leave the dates
+    (`dates.without_forecast_targets`), so the part resolves over the years with data. A part
+    with neither returns `dates` and no operation."""
     future = any(is_forecast_target(d, today_year=today_year) for d in dates)
     if not future:
         if stated is None or dates:
@@ -265,15 +276,17 @@ def forecast_reading(
 @dataclasses.dataclass(frozen=True, slots=True)
 class PartOperations:
     """What `read_operations` reads for one part: the `operations` it derives, in the
-    order forecast, ranks, share; the part's `dates` once a forecast it derived has taken
-    its target years; and the qualifiers an operation states (`consumed`), which leave the
-    bind's dropped phrases: each derived rank's and forecast's, but a threshold's, which
-    the bind still reads, and a qualifier stating a rank or forecast the part posts, as a
-    restatement posts a forecast back."""
+    order forecast, ranks, share; the part's `dates`; the forecast it asks for where no source
+    projects its dates (`unprojected`); and the qualifiers an operation or the dates state
+    (`consumed`), which leave the bind's dropped phrases: each derived rank's and forecast's, but
+    a threshold's, which the bind still reads, a qualifier stating a rank or forecast the
+    part posts, as a restatement posts a forecast back, and one stating a forecast beside a date
+    past today's year, which the years say again."""
 
     operations: tuple[Operation, ...]
     dates: list[ExtractedDate]
     consumed: frozenset[str] = frozenset()
+    unprojected: Operation | None = None
 
 
 def _forecast_targets(operations: Sequence[Operation]) -> frozenset[int]:
@@ -296,13 +309,13 @@ def read_operations(
     (`sibling_share_operations`). Under `read`, a part a reader read on the parser
     contract, a part also reads its forecast (`forecast_reading`): a part whose qualifier
     states one owns it, and when any part states one or posts one, a future year does not add
-    a forecast to the others, which keep their `dates`. "forecast standard grants and
-    population in Kenya in 2050" forecasts grants to 2050 and leaves population its 2050
-    window. When no part states one, each part whose dates lie wholly in the future asks
-    for one. A client's posted time is the window it fetches, so a request no reader read
+    a forecast to the others. When no part states one, each part whose dates lie wholly in the
+    future asks for one. A source may publish those years, so such a part keeps its dates and
+    asks for the forecast only where none does (`PartOperations.unprojected`). A client's posted
+    time is the window it fetches, so a request no reader read
     reads no forecast. A posted forecast is taken as given, and a date it targets
     (`dates.forecast_target_of`) leaves the part's `dates`, as a reader's forecast takes its
-    target years (`corrections.with_operations`), so the part fetches the years with data
+    target years (`with_operations`), so the part fetches the years with data
     and the forecast projects to the target."""
     stated = [
         next((phrase for phrase in part.qualifiers if _states_forecast(phrase)), None)
@@ -311,25 +324,36 @@ def read_operations(
     owned = any(stated) or any(op.verb == "forecast" for part in parts for op in part.operations)
     shares = sibling_share_operations(parts)
     out: list[PartOperations] = []
-    for part, part_dates, phrase, share in zip(parts, dates, stated, shares, strict=True):
+    for part, own_dates, phrase, share in zip(parts, dates, stated, shares, strict=True):
         posted_forecast = any(op.verb == "forecast" for op in part.operations)
         posted_targets = _forecast_targets(part.operations)
         kept = [
             date
-            for date in part_dates
+            for date in own_dates
             if forecast_target_of(date, today_year=today_year) not in posted_targets
         ]
         forecast: tuple[Operation, ...] = ()
+        unprojected: Operation | None = None
         if read and not posted_forecast and (phrase is not None or not owned):
-            kept, forecast = forecast_reading(part_dates, stated=phrase, today_year=today_year)
+            _, forecast = forecast_reading(own_dates, stated=phrase, today_year=today_year)
+            if forecast and forecast[0].target_year is not None:
+                (dated,), forecast = forecast, ()
+                # A part that also names a year with data answers over both, and says where the
+                # data ends.
+                if all(is_forecast_target(d, today_year=today_year) for d in own_dates):
+                    unprojected = dated
         ranks, restated = _ranks(part, query=query)
         consumed = {op.phrase for op in (*forecast, *ranks) if not _is_threshold(op.phrase)}
         consumed |= {phrase for phrase in restated if not _is_threshold(phrase)}
-        if posted_forecast and phrase is not None:
+        future = any(date_target_year(d, today_year=today_year) is not None for d in own_dates)
+        if phrase is not None and (posted_forecast or future):
             consumed.add(phrase)
         out.append(
             PartOperations(
-                operations=(*forecast, *ranks, *share), dates=kept, consumed=frozenset(consumed)
+                operations=(*forecast, *ranks, *share),
+                dates=kept,
+                consumed=frozenset(consumed),
+                unprojected=unprojected,
             )
         )
     return out
@@ -337,9 +361,11 @@ def read_operations(
 
 def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
     """For each of `parts`, the `share_of` its posted share or rate asks for when no
-    published indicator has that form and the base is another part over the same scope:
+    published indicator has that form. The base is another part over the same scope:
     "health aid" posted as a share of "total aid" beside a part "aid" with the qualifier
-    "total", both about Kenya. Search computes no such share, so the operation spans the
+    "total", both about Kenya. Or it is the part's own measure, told apart from the part by
+    places alone (`_shares_its_measure`): "aid" from Germany to Ukraine posted as a share of
+    "aid". Search computes no such share, so the operation spans the
     part's variable (`quantity.share_spans_variable`): the part binds as its plain amount,
     the posted form and base are set aside, and the answer says the share was not computed
     (`operation_not_applied`).
@@ -349,14 +375,31 @@ def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operatio
     "GDP" asks for none. The base names a sibling by its measure, alone or with its
     qualifiers (`scope_text`), casefolded. The sibling must have the share's places,
     dates and sources (`_part_scope`), since a share of an amount about another place or
-    year divides by nothing the share is about. A share whose base names no other part,
+    year divides by nothing the share is about. A share whose base names neither,
     as "% of GNI", asks for none and reads the published share."""
     return [
         (Operation(verb="share_of", phrase=part.variable_text),)
-        if _shares_a_sibling(part, [other for j, other in enumerate(parts) if j != i])
+        if _shares_its_measure(part)
+        or _shares_a_sibling(part, [other for j, other in enumerate(parts) if j != i])
         else ()
         for i, part in enumerate(parts)
     ]
+
+
+def _shares_its_measure(part: ParsedPart) -> bool:
+    """Whether `part` is posted as a share of its own measure with nothing beside its places
+    telling the two apart, so the whole is the measure over more places: "what share of
+    Kenya's debt is owed to China". A published ratio divides by such a whole only for a kind
+    of the measure, which a qualifier, a sector or a breakdown states."""
+    quantity = part.quantity
+    return (
+        quantity is not None
+        and quantity.base is not None
+        and quantity.form in SHARE_FORMS
+        and _folded(quantity.base) == _folded(part.variable_text)
+        and not (part.qualifiers or part.purpose_codes or part.breakdowns)
+        and not declared_measures_named(quantity.base)
+    )
 
 
 def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
@@ -389,3 +432,49 @@ def _part_scope(part: ParsedPart) -> tuple[object, ...]:
 
 def _folded(text: str) -> str:
     return " ".join(text.casefold().split())
+
+
+def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> ParsedPart:
+    """`part` posting `operations` after those it has. A forecast among them takes the dates it
+    targets out of the part's dates and time text, so the part posted back reads the
+    forecast as given over the years with data. `part` itself when `operations` is
+    empty."""
+    if not operations:
+        return part
+    update: dict[str, object] = {"operations": [*part.operations, *operations]}
+    if any(op.verb == "forecast" for op in operations):
+        year = current_year()
+
+        def targeted(dates: Sequence[ExtractedDate]) -> bool:
+            return bool(dates) and all(is_forecast_target(d, today_year=year) for d in dates)
+
+        if part.dates:
+            kept = [
+                date
+                for date in part.dates
+                if not targeted(extracted_dates([date], current_year=year))
+            ]
+            update["dates"] = kept or None
+        elif targeted(part_dates(part, current_year=year)):
+            update["time_text"] = None
+    return part.model_copy(update=update)
+
+
+def with_forecast(part: InterpretedPart) -> InterpretedPart:
+    """`part` asking for the forecast of a year that no source projects (`unprojected`) over the
+    years with data: "aid to Ethiopia in 2030". Its restatement posts the forecast."""
+    if (forecast := part.unprojected) is None:
+        return part
+    dates = without_forecast_targets(part.dates, today_year=current_year())
+    restatement = part.restatement
+    if restatement is not None:
+        bare = restatement.model_copy(update={"operations": []})
+        restatement = with_operations(bare, [forecast, *restatement.operations])
+    return dataclasses.replace(
+        part,
+        dates=tuple(dates),
+        date_request=dates_to_request(dates),
+        operations=(forecast, *part.operations),
+        restatement=restatement,
+        unprojected=None,
+    )

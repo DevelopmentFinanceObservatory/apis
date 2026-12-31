@@ -42,7 +42,7 @@ from dfo_apis.stores.database.v2_versions import (
     insert_withdrawal,
 )
 from dfo_apis.stores.specs.registry import store_v2_definition
-from dfo_apis.v2 import component_render, components
+from dfo_apis.v2 import component_render, component_writes, components
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.component_access import STATE_HEX
 from dfo_apis.v2.components import DRAWING_PATH, LEGACY_PATH
@@ -638,7 +638,7 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     counted = (
         "SELECT caller_key, class, count FROM datasets.daily_count WHERE class <> 'read-heavy'"
     )
-    assert _sql(counted) == [(ADDRESS, "component-tokenless", 1)]
+    assert _sql(counted) == [(ADDRESS, "component", 1)]
 
 
 def test_owner_delete_validates_then_commits_a_durable_withdrawal(
@@ -2721,6 +2721,42 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
         (outside.json()["id"], 1),
         (owned.json()["id"], 2),
     ]
+
+
+def test_a_page_fix_is_made_again_when_an_item_is_edited_during_it(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    rig.post()
+    source = {"kind": "table", "source": {"dataset": rig.dataset}, "select": {"limit": 1}}
+    item = client.post(_PATH, json=source, headers=owner)
+    page = client.post(_PATH, json={"kind": "page", "items": [item.json()["id"]]}, headers=owner)
+    path, etag = page.headers["location"], page.headers["etag"]
+    write = component_writes.write_components
+    overtaken = []
+
+    def overtake(**kwargs):
+        if len(kwargs["edits"]) == 2 and not overtaken:
+            overtaken.append(True)
+            edited = _patch(
+                client,
+                item.headers["location"],
+                {"title": "Meanwhile"},
+                owner,
+                etag=item.headers["etag"],
+            )
+            assert edited.status_code == 200, edited.text
+        return write(**kwargs)
+
+    monkeypatch.setattr(component_writes, "write_components", overtake)
+
+    fixed = _fix(client, path, owner, etag=etag)
+
+    assert overtaken and fixed.status_code == 200, fixed.text
+    [shown] = client.get(path + "?expand=items").json()["items"]
+    assert (shown["title"], shown["revision"]) == ("Meanwhile", 3)
 
 
 def test_strict_page_fix_rejects_live_items_and_stale_replays(

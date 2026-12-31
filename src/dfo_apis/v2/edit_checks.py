@@ -309,8 +309,9 @@ def checked_edit(
     """The id and canonical bytes of `edit` applied to the public definition `base` of
     `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
     (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
-    build (`check_buildable`), then the role members and facet values its `set` binds
-    (`check_graph_refs`). A facet value `base` binds already is accepted.
+    build (`check_buildable`), the codes its `set.shape` binds, then the role members and facet
+    values its `set` binds (`check_graph_refs`). A code or facet value `base` binds already is
+    accepted.
 
     Raises:
         ProblemError: as `check_slot_codes`, `edited_definition`, `check_buildable` and
@@ -318,7 +319,11 @@ def checked_edit(
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
-    check_slot_codes(checks, changes.get("slots"), base=base, aliases=rules.aliases)
+    slots = changes.get("slots")
+    if isinstance(slots, dict):
+        # A binding of another form than one code answers 400 (`edits.apply_edit`).
+        single = {prop: code for prop, code in slots.items() if isinstance(code, str)}
+        check_slot_codes(checks, single, pointer="/set/slots", rules=rules, kept=shape_slots(base))
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
 
     def pointer(member: str) -> str:
@@ -327,6 +332,14 @@ def checked_edit(
         return f"/set/{member}" if stated else "/base"
 
     check_buildable(edited[1], pointer=pointer)
+    check_slot_codes(
+        checks,
+        shape_slots(changes),
+        pointer="/set/shape/slots",
+        rules=rules,
+        kept=shape_slots(base),
+        systems_only=True,
+    )
     check_graph_refs(
         checks,
         roles=changes.get("roles"),
@@ -541,6 +554,12 @@ def check_graph_refs(
             )
 
 
+def shape_slots(definition: Mapping[str, Any]) -> object:
+    """The constraint slots of the shape `definition` states, or None where it states none."""
+    shape = definition.get("shape")
+    return shape.get("slots") if isinstance(shape, dict) else None
+
+
 def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> bool:
     """Whether the name set `names` counts as a node without a read: it is one name, and
     `held_without_read` holds it. A set of several names is resolved by the graph alone."""
@@ -554,37 +573,52 @@ what a stored definition has is not checked against it."""
 
 
 def check_slot_codes(
-    checks: EditChecks, slots: object, *, base: Mapping[str, Any], aliases: Mapping[str, str]
+    checks: EditChecks,
+    slots: object,
+    *,
+    pointer: str,
+    rules: IdentityRules,
+    kept: object = None,
+    systems_only: bool = False,
 ) -> None:
-    """Refuse the first code an edit's `set.slots` binds to a constraint slot that cannot have it
-    (`unknown_codes`). One that the edited definition `base` binds the slot to is accepted. The
-    canonicaliser checks every slot against the definition's family.
+    """Refuse the first code that `slots`, the constraint slots a request states under `pointer`,
+    binds to a slot that cannot have it (`unknown_codes`) under any name of the code (`node_names`).
+    A build reads no row for such a code, so a set holding one would answer a smaller figure. A
+    code that the slots `kept` of the edit base bind there, or that the taxonomy records, is
+    accepted, and so is any value of a property with no code system under `systems_only`, for the
+    slots of a whole shape, which can be a stored one. The canonicaliser checks every slot against the definition's family.
 
     Raises:
-        ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
+        ProblemError: `422 requested_option_unavailable` at `{pointer}/<property>`.
     """
     if not isinstance(slots, dict) or not slots:
         return
     code_index = checks.code_index
-    held = base.get("shape", {}).get("slots", {})
-    for prop, code in slots.items():
-        # `edits.apply_edit` refuses a binding of another form.
-        if not isinstance(code, str) or canonical_id(code, aliases) in bound_ids(
-            held.get(prop), aliases
-        ):
+    aliases = rules.aliases
+    later = later_names(aliases)
+    held = kept if isinstance(kept, dict) else {}
+    for prop, binding in slots.items():
+        if systems_only and prop not in code_index.declarations:
             continue
-        if unknown_codes([code], prop, index=code_index):
-            raise ProblemError(
-                "requested_option_unavailable",
-                detail=(
-                    f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
-                    f"{prop} lists the codes the dataset offers."
-                    if prop in code_index.declarations
-                    else f"{prop} takes an id of at most 128 characters of ASCII, with no space "
-                    "and no colon."
-                ),
-                pointer=f"/set/slots/{escaped(prop)}",
-            )
+        bound = bound_ids(held.get(prop), aliases)
+        for code in _slot_codes(binding):
+            names = node_names(canonical_id(code, aliases), aliases, later)
+            if names[0] in bound or not rules.recorded_codes.get(prop, frozenset()).isdisjoint(
+                names
+            ):
+                continue
+            if len(unknown_codes(names, prop, index=code_index)) == len(names):
+                raise ProblemError(
+                    "requested_option_unavailable",
+                    detail=(
+                        f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
+                        f"{prop} lists the codes a dataset offers."
+                        if prop in code_index.declarations
+                        else f"{prop} takes an id of at most 128 characters of ASCII, with no "
+                        "space and no colon."
+                    ),
+                    pointer=f"{pointer}/{escaped(prop)}",
+                )
 
 
 def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
@@ -608,6 +642,14 @@ def graph_unavailable() -> ProblemError:
         detail="The graph did not answer.",
         retry_after=CAPACITY_RETRY_AFTER_SECONDS,
     )
+
+
+def _slot_codes(binding: object) -> list[str]:
+    """The codes the public slot binding `binding` names: its value, the one an `exact` binding
+    takes without its descendants, or every one of its `set`."""
+    if isinstance(binding, dict) and isinstance(exact := binding.get("exact"), str):
+        return [exact]
+    return _facet_refs(binding)
 
 
 def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
@@ -636,8 +678,8 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
 
 
 def _facet_refs(binding: object) -> list[str]:
-    """The node refs of the public facet binding `binding`: its value, or every one of its `set`.
-    `null` and a national currency name no node."""
+    """The node refs of the public facet binding `binding`: its value, or every one of its
+    `set`. A binding of another form, such as `null` or a national currency, names no node."""
     if isinstance(binding, str):
         return [binding]
     if isinstance(binding, dict) and isinstance(refs := binding.get("set"), list):

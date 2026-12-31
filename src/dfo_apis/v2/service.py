@@ -89,9 +89,15 @@ def _data_formats() -> list[str]:
     raise LookupError(f"the contract's GET {_DATA_PATH} has no format parameter")
 
 
-def service_document(*, release_id: str | None, question_characters: int) -> dict[str, Any]:
+def service_document(
+    *,
+    release_id: str | None,
+    question_characters: int,
+    catalogue: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """The body of `GET /v2`. `release` is the served graph release's digest, left out only
-    outside the lifespan, when no release is bound."""
+    outside the lifespan, when no release is bound. `catalogue` is left out while none is
+    loaded."""
     body: dict[str, Any] = {"stability": STABILITY}
     if release_id is not None:
         body["release"] = release_id
@@ -102,6 +108,8 @@ def service_document(*, release_id: str | None, question_characters: int) -> dic
         "series_page": SERIES_PAGE_SIZE,
         "scope_option_id": SCOPE_OPTION_ID_PATTERN,
     }
+    if catalogue is not None:
+        body["catalogue"] = catalogue
     body["deprecations"] = []
     return body
 
@@ -159,8 +167,13 @@ def _presentation_release() -> dict[str, object]:
     }
 
 
-def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
-    """Routes 1 and 2. `release_id` returns the id of the release the process serves. Route 2
+def service_router(
+    *,
+    release_id: Callable[[], str | None],
+    catalogue: Callable[[], Mapping[str, Any] | None] = lambda: None,
+) -> APIRouter:
+    """Routes 1 and 2. `release_id` returns the id of the release the process serves, and
+    `catalogue` what its search holds (`search.service_catalogue`). Route 2
     serves the app's `state.openapi_bytes`, the document `mount.build_v2_app` cuts to the
     operations it mounts."""
     router = APIRouter()
@@ -173,7 +186,9 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
         from dfo_apis.search.runtime.config import settings as search_settings
 
         body = service_document(
-            release_id=release_id(), question_characters=search_settings().max_query_chars
+            release_id=release_id(),
+            question_characters=search_settings().max_query_chars,
+            catalogue=catalogue(),
         )
         content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
         return cached_response(request, content, CacheClass.SHORT)

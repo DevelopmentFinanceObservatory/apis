@@ -210,6 +210,18 @@ def _v1_servable(
         ) from None
 
 
+def v1_location(
+    deps, frame_ref: FrameRef, *, revoked_under: Sequence[str]
+) -> tuple[ServableVersion, StoredArtifactLocation]:
+    """`canonical_location` on the v1 records alone, for the v1 frame a live share slot shows."""
+    now = deps.now()
+    try:
+        stored = _v1_servable(deps, frame_ref, revoked_under=revoked_under, now=now)
+    except SnapshotNotFound:
+        raise _not_found(frame_ref) from None
+    return stored, drawable_frame(stored, now=now)
+
+
 def _not_found(frame_ref: FrameRef) -> FrameUnavailable:
     """The refusal of a ref neither store records: `ops_unsupported` for an `ops_` id, else
     `unknown`."""

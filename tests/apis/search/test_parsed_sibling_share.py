@@ -1,5 +1,5 @@
 """Pins the parsed door's reading of a share or rate whose base names another part's
-measure (`operations.sibling_share_operations`)."""
+measure or its own (`operations.sibling_share_operations`)."""
 
 from __future__ import annotations
 
@@ -66,14 +66,33 @@ def _part(variable: str, quantity: dict | None = None, *qualifiers: str) -> dict
             [_part("debt service", {"form": "rate", "base": "exports"})],
             [False],
         ),
+        # The base is the part's own measure, so the whole is that measure over more places.
+        (
+            "share of aid going to Kenya",
+            [_part("aid", {"form": "share", "base": "aid"})],
+            [True],
+        ),
+        # A kind of the measure over its whole is a ratio a source can publish.
+        (
+            "share of concessional debt of Kenya in its debt",
+            [_part("debt", {"form": "share", "base": "debt"}, "concessional")],
+            [False],
+        ),
     ],
-    ids=["sibling-share", "sibling-rate", "casefolded-base", "published-ratio"],
+    ids=[
+        "sibling-share",
+        "sibling-rate",
+        "casefolded-base",
+        "published-ratio",
+        "own-measure",
+        "kind-of-own-measure",
+    ],
 )
 def test_a_share_of_a_sibling_part_answers_both_amounts(
     monkeypatch, query, parts, departed
 ) -> None:
-    """A share or rate whose base names another part's measure answers every part as its
-    plain amount, the share's leg reading as its numerator measure
+    """A share or rate whose base names another part's measure, or its own, answers every part
+    as its plain amount, the share's leg reading as its numerator measure
     (`ResolveState.share_spans_variable`), and the share's part says Search did not compute
     the share (`operation_not_applied` on `share_of`); a published ratio asks for none."""
     spans: dict[str, bool] = {}

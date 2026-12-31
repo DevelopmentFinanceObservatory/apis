@@ -3,13 +3,6 @@
     "region": "m49/001",
     "source": "The World is the root every region sits under, not a region, so the policy neither holds nor omits it"
   },
-  "region_compositions": [
-    {
-      "region": "wikidataId/Q49",
-      "members_from": ["wikidataId/Q49", "m49/013", "m49/029"],
-      "source": "North America as the continent: M49 Northern America (resolvekit holds it as wikidataId/Q49), Central America and the Caribbean"
-    }
-  ],
   "other_states": {
     "members": ["country/PSE", "country/TWN", "country/VAT", "country/XKS"],
     "source": "States outside UN membership: the UN General Assembly's non-member observer states (Holy See, State of Palestine) and states with limited recognition (Kosovo, Taiwan)"
@@ -27,8 +20,8 @@
     "source": "States sovereign before they joined the UN, for countries whose resolvekit entity records no start. West Germany's Basic Law took effect on 23 May 1949, Kuwait became independent on 19 June 1961, Brunei on 1 January 1984, and the United Arab Emirates formed on 2 December 1971. Switzerland, Italy, and Portugal were sovereign long before the UN, and 1 January 1945 stands for that: no group row begins earlier. A start resolvekit records (Montenegro, South Sudan, Timor-Leste) takes precedence, and a country in neither place is a country from its UN entry."
   },
   "region_gaps": {
-    "projections": ["territories", "former_states", "other_states"],
+    "projections": ["former_states"],
     "code": "membership_incomplete",
-    "reason": "resolvekit 0.1.12 holds 18 territories as no country, places almost no former state in a region, and places Kosovo (XKS) and the French Southern Territories (ATF) in no region"
+    "reason": "UN M49 lists no former state, and place_members.json adds only the Netherlands Antilles to the regions, from resolvekit"
   }
 }

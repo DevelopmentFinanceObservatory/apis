@@ -42,7 +42,7 @@ EARLIER_JOB_CODES: Mapping[str, str] = {
     "members_not_held": "member_not_resolvable",
     "over_ceiling": "too_many_rows",
     "parquet_size_bound": "too_many_rows",
-    "spec_not_exportable": "scope_too_broad",
+    "spec_not_exportable": "population_empty",
     "spec_not_found": "dataset_unknown",
     "timeout": "deadline_exceeded",
 }

@@ -396,6 +396,49 @@ def test_one_part_reads_the_message_and_takes_every_carried_entry():
     assert [e.option_id for e in intake.entries] == [_NET, _INCLUSIVE]
 
 
+@pytest.mark.parametrize(
+    ("message", "part_text", "carried", "entries"),
+    [
+        ("APD nette au Kenya", "net ODA", [], [_NET]),
+        ("Germany's ODA commitment to Kenya", "ODA commitments", [], ["measure_basis:commitments"]),
+        ("AOD bilateral neta a Kenia", "net bilateral ODA", [], [_BILATERAL, _NET]),
+        # An axis the message speaks of is the message's, also where it states none.
+        ("net or gross ODA to Kenya", "net ODA", [], []),
+        ("ODA to Kenya, not net", "net ODA", [], []),
+        ("ODA net of debt relief", "net ODA", [], []),
+        ("aid from multilateral donors", "multilateral ODA", [], []),
+        # The choice the conversation made stands over the reader's words.
+        ("et au Ghana ?", "ODA plus imputed multilateral", [_CARRIED], [_INCLUSIVE]),
+        # "Total" is often the reader's own word, and changes what a donor's aid counts.
+        ("ODA from Germany to Kenya", "total ODA", [], []),
+    ],
+)
+def test_an_axis_the_message_does_not_mention_is_read_from_the_part(
+    message, part_text, carried, entries
+):
+    (intake,) = part_scope_intakes(message=message, part_texts=[part_text], carried=carried)
+
+    assert sorted(e.option_id for e in intake.entries) == sorted(entries)
+    assert not intake.total
+
+
+@pytest.mark.parametrize(
+    ("message", "blanked", "part_text"),
+    [
+        (
+            "aid to Kenya excluding multilateral donors",
+            "aid to Kenya ;",
+            "excluding multilateral donors aid",
+        ),
+        ("not net ODA to Kenya", "; ODA to Kenya", "net ODA"),
+    ],
+)
+def test_words_the_message_leaves_out_are_mentions(message, blanked, part_text):
+    (intake,) = part_scope_intakes(message=blanked, unblanked=message, part_texts=[part_text])
+
+    assert not intake.entries
+
+
 def test_one_part_without_a_message_reads_its_own_text():
     (intake,) = part_scope_intakes(message=None, part_texts=["total gross health ODA"])
 

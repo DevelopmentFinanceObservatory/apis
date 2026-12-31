@@ -47,6 +47,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
@@ -1229,12 +1230,15 @@ def check_reproducible(
         role for role in roles if declared_role_for(role, shape.declared_roles) is None
     )
     if undeclared:
+        # An identity version 2 caller names the public roles.
+        public = ROLES if str(identity.get("identity_version")) == "2" else {}
+        named = ", ".join(sorted(public.get(role, role) for role in undeclared))
         raise DefinitionNotReproducible(
             spec_ids=(spec_id,),
             undeclared_roles=tuple(undeclared),
             detail=(
-                f"spec {spec_id!r} binds or opens role(s) {', '.join(undeclared)} that "
-                f"{shape.stat_var!r} no longer declares"
+                f"spec {spec_id!r} binds or opens role(s) {named} that "
+                f"{shape.stat_var!r} does not declare"
             ),
         )
 

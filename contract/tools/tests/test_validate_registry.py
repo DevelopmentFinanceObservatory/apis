@@ -35,7 +35,7 @@ def _entry(*mappings: dict[str, Any], **overrides: Any) -> dict[str, Any]:
 
 def _document(codes: dict[str, Any], *warnings: str) -> dict[str, Any]:
     return {
-        "x-problem-registry": {"description": "Statuses.", **codes},
+        "x-problem-registry": codes,
         "x-warning-codes": {
             "description": "Warnings.",
             **{code: {"severity": "warn"} for code in warnings},

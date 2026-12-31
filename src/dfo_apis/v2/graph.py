@@ -762,6 +762,20 @@ async def _indicator_coverage(
     if place is None:
         availability = node.stat_var.availability
         return _public_availability(availability) if availability is not None else None, False
+    coverage, cut = await _place_coverage(runtime, node, place)
+    if not coverage["years"]:
+        try:
+            await _refuse_unknown_place(runtime, place)
+        except GraphReadError:
+            # The years were read without this node, so the answer stands, and is not cached.
+            logger.warning("Could not read whether the graph has %s", place, exc_info=True)
+            return coverage | {"complete": False}, True
+    return coverage, cut
+
+
+async def _place_coverage(
+    runtime: GraphRuntime, node: StatVarNode, place: str
+) -> tuple[dict[str, Any], bool]:
     index = runtime.deps.coverage.snapshot().index
     if node.ref in index.role_names:
         years = await asyncio.to_thread(_role_years, index, node.ref, place)
@@ -796,6 +810,23 @@ async def _indicator_coverage(
         and all(facet.dates_complete for facet in facets)
     )
     return {"place": place, "years": years, "complete": complete}, not complete
+
+
+async def _refuse_unknown_place(runtime: GraphRuntime, place: str) -> None:
+    """Refuse a place the graph does not have, whose empty coverage would read as a real place
+    without data.
+
+    Raises:
+        ProblemError: `404 not_found` naming `place`.
+    """
+    try:
+        await build_node_response(runtime, place, None, with_availability=False)
+    except NodeNotHeld:
+        if current_catalogue().un_system_enabled and await _node_model(runtime, place) is not None:
+            return
+        raise ProblemError(
+            "not_found", parameter="place", detail=f"The graph has no place {place}."
+        ) from None
 
 
 def _classify_schema(exc: BaseException) -> ProblemError | None:

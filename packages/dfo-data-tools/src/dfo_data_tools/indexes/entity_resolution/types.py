@@ -136,9 +136,10 @@ class Group:
     The registry confirms the group and its members, so no graph read does. `dcid` is the
     group's id (`regions.identity_to_dcid`), such as `GroupOfSeven` or `groups/UN.LDC`, whether
     or not the graph has a node for it, and `label` the registry's label. `members` is the
-    authority's member list under the `countries` projection (`membership.DEFAULT_PROJECTION`)
-    today, ordered by dcid, typed `Country` and named by resolvekit. It is the resolver's
-    answer: Search binds it, and the resolve door serves it on request. `entity` is the group's
+    authority's countries, states outside the UN and territories (`membership.Membership.places`)
+    today, ordered by dcid, typed `Country` and named by resolvekit. Search binds it. `countries`
+    are the dcids of those the `countries` projection lists (`membership.DEFAULT_PROJECTION`),
+    which the resolve door serves. `entity` is the group's
     graph node, a confirmed `org.organisation` survivor, or `None`; Search chooses between
     `entity` and `members` by role admission. `matched` and `reading` follow `Resolved`."""
 
@@ -146,13 +147,9 @@ class Group:
     entity: Entity | None
     dcid: str | None = None
     label: str | None = None
+    countries: tuple[str, ...] = ()
     matched: Matched | None = None
     reading: Reading = "entity"
-
-    @property
-    def member_count(self) -> int:
-        """The registry's count of members under the default projection."""
-        return len(self.members)
 
 
 @dataclass(frozen=True, slots=True)

@@ -917,7 +917,7 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
     Kenya: its answer stands and states `dataset_defaulted`. A window touching 2025 or a
     request for the latest year answers from the CRS. 2027, which IATI holds at no place,
     answers the CRS's every year and departs `year_unavailable`, as the parsed door does
-    for a year no series holds. Neither starts the second pass."""
+    for a year no series holds. Neither starts the second pass within IATI."""
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=date, entities=entities)
 
@@ -927,7 +927,8 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
 
     assert _offered(llm.bind_prompts[0]) == [CRS]
     if source != IATI:
-        assert recalls == [None]
+        # A year after today's that no source projects is read again as a forecast.
+        assert recalls == [None] * (2 if source is None else 1)
     (part,) = response.parts
     if source is None:
         assert isinstance(part, DefinitePart), part
@@ -2356,7 +2357,7 @@ def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
     )
 
 
-_AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+_AFRICA_MEMBERS = shared_membership_policy().places("africa")
 _AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
 _TO_AFRICA = entity("Africa", "destination")
 

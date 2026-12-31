@@ -147,8 +147,6 @@
   tier: core
   reuse: panel/weo-029
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search reads 2029 as a forecast and serves 1980 to 2025.
-  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     entities: [{dcid: country/JPN, role: observationAbout}]
     window: {kind: range, start: 2029, end: 2029}

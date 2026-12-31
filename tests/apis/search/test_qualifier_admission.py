@@ -2437,6 +2437,29 @@ _P130_13030 = ("union", ["CRSPurposeCode13030", "CRSPurposeCode130"])
             {"hygiene education": ("bound", "model", None)},
             {},
         ),
+        (
+            "aid for primary education, basic drinking water supply and sanitation",
+            ["CRSPurposeCode11220", "CRSPurposeCode14031"],
+            ["CRSPurposeCode11220", "CRSPurposeCode14031"],
+            {
+                phrase: ("bound", None, ("union", ["CRSPurposeCode11220", "CRSPurposeCode14031"]))
+                for phrase in ("primary education", "basic drinking water supply")
+            },
+            {"sanitation": ("unbound", "uncovered", None)},
+        ),
+        (
+            "aid for basic health care and primery education and basic drinking water supply",
+            ["CRSPurposeCode12220", "CRSPurposeCode110", "CRSPurposeCode14031"],
+            ["CRSPurposeCode12220", "CRSPurposeCode110", "CRSPurposeCode14031"],
+            {
+                "basic health care": ("bound", None, None),
+                **{
+                    phrase: ("bound", None, ("union", ["CRSPurposeCode110", "CRSPurposeCode14031"]))
+                    for phrase in ("education", "basic drinking water supply")
+                },
+            },
+            {"primery": ("unbound", "uncovered", None)},
+        ),
     ],
     ids=[
         "chosen-in-a-union",
@@ -2453,6 +2476,8 @@ _P130_13030 = ("union", ["CRSPurposeCode13030", "CRSPurposeCode130"])
         "chosen-outside-the-terms-code-naming-the-term-environment",
         "chosen-outside-the-terms-code-naming-the-term-water",
         "chosen-outside-the-terms-code-naming-the-term-hygiene",
+        "chosen-for-another-phrase",
+        "chosen-beside-a-misspelt-word",
     ],
 )
 def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
@@ -2479,7 +2504,7 @@ def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
     chosen for "girls education" leaves "education" its 110 and "girls" unread, while
     41081 "environmental education and training", 14081 "education and training in water
     supply and sanitation" and 12261 "health education" read their phrases in place of
-    110."""
+    110. 14031, which "basic drinking water supply" names, does not read "sanitation" too."""
     search_settings(qualifier_coverage=mode)
     state = _model_choice_state(variable, chosen)
 
@@ -2496,6 +2521,23 @@ def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
 
     expected = {**records, **(gated if mode == "refuse" else {})}
     assert {q.text: summary(q) for q in qualifiers if q.text != "ODA"} == expected
+
+
+def test_a_chosen_code_reads_its_phrase_beside_the_question_s_own_copy_of_a_term(
+    search_settings,
+) -> None:
+    """The question's terms have no place in the variable, so "elections" of the question is
+    not outside the phrase "government elections" that 15151 is chosen for."""
+    search_settings(qualifier_coverage="refuse")
+    state = _model_choice_state("government elections ODA", ["CRSPurposeCode15151"])
+    state.query_qualifier_matches = {
+        vocabulary: (*own, *(dataclasses.replace(match, start=None, end=None) for match in own))
+        for vocabulary, own in state.query_qualifier_matches.items()
+    }
+    _run_vet(state)
+    state.bindings = list(state.bind_result.bindings)
+    read = {q.text: q.disposition for q in _resolve_query_qualifiers(state) if q.text != "ODA"}
+    assert read == {"government elections": "bound"}
 
 
 _IMPUTED_SECTORS_SV = (

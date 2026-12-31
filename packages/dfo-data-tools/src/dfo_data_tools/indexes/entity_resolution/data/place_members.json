@@ -55,6 +55,11 @@
       "url": null,
       "read": "2026-12-22"
     },
+    "un_wpp": {
+      "name": "United Nations World Population Prospects 2024, locations, which places Kosovo in Southern Europe",
+      "url": "https://population.un.org/wpp/assets/Excel%20Files/4_Metadata/WPP2024_F01_LOCATIONS.xlsx",
+      "read": "2026-12-31"
+    },
     "who": {
       "name": "WHO Global Health Observatory, country dimension",
       "url": "https://ghoapi.azureedge.net/api/DIMENSION/COUNTRY/DimensionValues",
@@ -298,8 +303,8 @@
     },
     "SouthernEurope": {
       "name": "Southern Europe",
-      "sources": ["m49"],
-      "members": ["country/ALB", "country/AND", "country/BIH", "country/ESP", "country/GIB", "country/GRC", "country/HRV", "country/ITA", "country/MKD", "country/MLT", "country/MNE", "country/PRT", "country/SMR", "country/SRB", "country/SVN", "country/VAT"]
+      "sources": ["m49", "un_wpp"],
+      "members": ["country/ALB", "country/AND", "country/BIH", "country/ESP", "country/GIB", "country/GRC", "country/HRV", "country/ITA", "country/MKD", "country/MLT", "country/MNE", "country/PRT", "country/SMR", "country/SRB", "country/SVN", "country/VAT", "country/XKS"]
     },
     "SubSaharanAfrica": {
       "name": "Sub-Saharan Africa",

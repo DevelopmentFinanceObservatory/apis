@@ -205,6 +205,10 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
         ("each of the 54 countries in Africa", "africa", "continent"),
         ("54 countries in Africa", "africa", "continent"),
         ("all 54 African countries", "africa", "continent"),
+        # An answer's own words for the region.
+        ("the 60 countries and territories in Africa", "africa", "continent"),
+        ("African countries and territories", "africa", "continent"),
+        ("every country and territory in Africa", "africa", "continent"),
         ("any country in Sub-Saharan Africa", "SubSaharanAfrica", "subregion"),
     ],
 )
@@ -834,8 +838,8 @@ def test_a_dac_region_resolves_to_the_group_its_total_is_paired_with(
     """Each DAC region resolves to its resolvekit group, whose id is the key the code index
     pairs the region's total with, and not to the DAC donor committee. It has no node of its
     own, and its members are the graph-held countries resolvekit lists."""
-    member_ids = shared_resolver.groups.get(dcid).members()
-    assert isinstance(member_ids, tuple) and member_ids
+    member_ids = shared_resolver.groups.get(dcid).places()
+    assert member_ids
     graph = FakeGraphLookup(
         nodes={d: {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME} for d in member_ids}
     )
@@ -846,6 +850,31 @@ def test_a_dac_region_resolves_to_the_group_its_total_is_paired_with(
     assert isinstance(result, Group), (text, result)
     assert (result.dcid, result.entity) == (dcid, None)
     assert [e.dcid for e in result.members] == sorted(member_ids)
+
+
+@pytest.mark.parametrize(
+    ("text", "region"),
+    [
+        ("Africa (DAC)", "africa"),
+        ("Caribbean (DAC)", "Caribbean"),
+        ("Micronesia (DAC)", "Micronesia"),
+        ("Polynesia (DAC)", "Polynesia"),
+    ],
+)
+def test_a_dac_region_answered_by_a_place_has_the_places_of_it(shared_resolver, text, region):
+    """The DAC lists fewer territories than the region whose id its group takes, and every
+    reader of the id counts the region's."""
+    resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
+
+    (result,) = _run(resolver.resolve([text]))
+
+    assert isinstance(result, Group), (text, result)
+    assert result.dcid == region
+    places = shared_resolver.policy.places(region)
+    assert tuple(e.dcid for e in result.members) == places
+    # A resubmit confirms the posted group against the registry.
+    assert shared_resolver.groups.get(region).places() == places
+    assert result.label == text
 
 
 @pytest.mark.parametrize(
@@ -994,7 +1023,9 @@ class _GroupGRegistry:
     def by_entity_id(self, entity_id: str) -> SimpleNamespace:
         if entity_id != _GROUP_G:
             raise UnknownMembership(entity_id)
-        return SimpleNamespace(ref="GroupG", label="Group G", members=lambda: (), member_labels={})
+        return SimpleNamespace(
+            ref="GroupG", label="Group G", members=lambda: (), places=lambda: (), member_labels={}
+        )
 
 
 @pytest.mark.parametrize(

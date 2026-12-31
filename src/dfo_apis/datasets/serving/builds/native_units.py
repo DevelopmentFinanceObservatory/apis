@@ -42,6 +42,9 @@ prices: "Constant 2021 PPP international dollars", "Constant prices"."""
 RATIO: Final = "Ratio"
 """The words for the unit of an amount of money divided by one in the same unit."""
 
+PERSON: Final = "person"
+"""The word for what an amount per head is divided by (`NativeBasis.per`)."""
+
 PER: Final = " per "
 """What stands between the two sides in the label of a quotient (`unit_composer.quotient_words`)."""
 
@@ -65,12 +68,14 @@ class NativeBasis:
     """What is known of the money of a row beyond its `unit` cell: the `prices` of a currency that
     states none, the `base_year` of constant prices, the `currency` that its series is declared in,
     `None` where that is not known, and whether a cell with no unit is an amount in
-    it (`unnamed`)."""
+    it (`unnamed`). `per` is what the values are divided by, which no cell states: `PERSON`, or the
+    noun of the total that they are per cent of."""
 
     prices: PriceBasis | None
     base_year: int | None = None
     currency: SeriesCurrency | None = None
     unnamed: bool = False
+    per: str | None = None
 
 
 def native_parts(cell: object, basis: NativeBasis | None) -> UnitParts | None:
@@ -245,6 +250,7 @@ def _side(part: UnitPart, basis: NativeBasis | None) -> tuple[object, ...] | Non
 
 __all__ = [
     "PER",
+    "PERSON",
     "RATIO",
     "NativeBasis",
     "declared_label",

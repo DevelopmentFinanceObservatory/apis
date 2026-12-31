@@ -11,7 +11,7 @@ prose. This module needs only the standard library and `dfo_spec_kit`, which kee
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, get_args
@@ -166,6 +166,22 @@ def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
     return f"{count:,} {noun.singular if count == 1 else noun.plural} with no name"
 
 
+def named(
+    label: Callable[[str], str | None], refs: Iterable[str], *, noun: RoleNoun | None
+) -> list[str]:
+    """What a sentence calls the members `refs`: the `label` of each, and after them how many
+    have none (`unnamed_text`), each a `noun`."""
+    labels = [label(ref) for ref in refs]
+    names = [each for each in labels if each]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
+    return names
+
+
+PLACE_NOUN = RoleNoun("place", "places", preposition="in")
+"""The noun of the places a series is about."""
+
+
 @dataclass(frozen=True, slots=True)
 class RoleWording:
     """The nouns and prepositions for both flow axes of one flow family.
@@ -226,6 +242,23 @@ def residual_members_text(axis: RoleAxis, count: int, noun: RoleNoun) -> str:
     if axis == "destination":
         return f"{count} unallocated amount{'' if count == 1 else 's'}"
     return f"{count} unspecified {noun.singular if count == 1 else noun.plural}"
+
+
+MEMBER_NOUNS = frozenset(
+    {"countries", "states", "donors", "providers", "recipients", "creditors", "debtors"}
+)
+"""The plural nouns that end a group's label where it names the members already."""
+
+
+def members_phrase(count: int | None, label: str, *, places: str | None = None) -> str:
+    """Name `count` members of the group with that `label`, or for a region its `places`, by their
+    plural noun: "the 54 countries in Africa", "the 27 European Union members", "the 32 DAC donors". Without a `count` the number is
+    left out."""
+    size = "" if count is None else f"{count} "
+    if places is not None:
+        return f"the {size}{places} in {label}"
+    noun = "" if label.rsplit(" ", 1)[-1].lower() in MEMBER_NOUNS else " members"
+    return f"the {size}{label}{noun}"
 
 
 def role_wording(family: FlowFamily | None) -> RoleWording:

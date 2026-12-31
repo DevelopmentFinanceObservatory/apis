@@ -135,6 +135,7 @@ def _request(
         dropped_qualifier_phrases=dropped,
         frame=frame,
         query_text="aid",
+        availability=availability,
         apply_policies=apply_policies or step,
         policy_chooses_on=step.chooses_on,
     )
@@ -889,15 +890,19 @@ _KENYA = "public and publicly guaranteed external debt stocks"
 
 
 @pytest.mark.parametrize(
-    ("debtor", "creditor", "kept"),
+    ("debtor", "creditor", "asked", "kept"),
     [
-        pytest.param((0.7, 1.0), (0.8, 1.0), "idsCreditorType", id="likelier-claim-unheld"),
-        pytest.param((0.7, 1.0), (0.9, 0.5), "idsDebtorType", id="weaker-words-lose"),
+        pytest.param((0.7, 1.0), (0.8, 1.0), 0.9, "idsCreditorType", id="likelier-claim-unheld"),
+        pytest.param((0.7, 1.0), (0.9, 0.5), 0.9, "idsDebtorType", id="weaker-words-lose"),
+        pytest.param((0.7, 1.0), (0.8, 1.0), 0.27, "idsDebtorType", id="part-less-asked-for-loses"),
     ],
 )
-def test_two_values_on_one_stretch_keep_the_likelier_claim_held_or_not(debtor, creditor, kept):
+def test_two_values_on_one_stretch_keep_the_likelier_claim_held_or_not(
+    debtor, creditor, asked, kept
+):
     """ "private sector" names the private debtor and the private creditors. The claim with
-    the larger log-odds of naming its value in those words, logit(p_n x p_span), stays,
+    the larger log-odds of the phrase asking for its part and naming its value in those
+    words, logit(p_part x p_n x p_span), stays,
     whether or not a member holds it beside the guarantee status, so a typed value stays
     against a weaker one that happens to fit the data."""
     request = _request(
@@ -916,7 +921,7 @@ def test_two_values_on_one_stretch_keep_the_likelier_claim_held_or_not(debtor, c
             "IDSCreditorTypePRVT": ("private sector", creditor[1]),
             "measure": "external debt",
         },
-        **{"part|how:idsCreditorType": 0.27},
+        **{"part|how:idsCreditorType": asked, "part|how:idsDebtorType": 0.9},
     )
 
     output, _conf = assemble(

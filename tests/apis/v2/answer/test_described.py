@@ -13,6 +13,7 @@ import pytest
 
 from dfo_apis.search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import admitting
@@ -299,7 +300,7 @@ def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     members = [sv.ref.ref for sv in part.part.spec.resolved.members]
     assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
     assert (not parts._entries) is fell_back
-    with admitting(2):
+    with admitting(2), answering(V2):
         asked = offline_resolve(
             ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
             identity_version=2,

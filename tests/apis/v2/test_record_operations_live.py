@@ -98,6 +98,10 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"inputs": [{"id": _OTHER, "content_version": _cv(1)}]}
+        read = client.get(
+            f"/internal/datasets/records/{_OTHER}/versions/{_cv(1)}/inputs", headers=_RECORDS
+        )
+        assert (read.status_code, read.json()["code"]) == (404, "not_found")
         mismatch = client.get(f"{_BASE}/versions/{_cv(1)}/inputs", headers=_RECORDS)
         assert mismatch.status_code == 404
         assert mismatch.json()["code"] == "version_unknown"
@@ -242,4 +246,4 @@ def test_the_protected_verifier_does_not_substitute_a_different_pair(store):  # 
         refused = client.post(f"{_DRAWN}/verify", headers=_VERIFY)
         assert calls == [(_DATASET, _cv(2))]
         assert refused.status_code == 404, refused.text
-        assert refused.json()["code"] == "version_unknown"
+        assert refused.json()["code"] == "not_found"

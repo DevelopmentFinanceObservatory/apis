@@ -50,6 +50,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     INCLUSIVE_SOURCES,
     OPTION_LABELS,
     PROVIDER_CONVENTIONS,
+    PROVIDER_SCOPE_LABELS,
     PROVIDER_SCOPE_RULES,
     PROVIDER_WHOLES,
     PUBLISHED_PROVIDER_SCOPES,
@@ -82,19 +83,15 @@ MULTILATERAL = provider_option_id("multilateral")
 multilateral ODA."""
 
 
-_SCOPE_LABELS: Mapping[ProviderScope, str] = {
-    "bilateral": OPTION_LABELS.provider_bilateral,
-    "inclusive": OPTION_LABELS.provider_inclusive,
-    "contributions": OPTION_LABELS.provider_contributions,
-    "multilateral": OPTION_LABELS.provider_multilateral,
-}
-
-
 def provider_scope_label(option_id: str) -> str | None:
     """The label of the provider option `option_id` names (`OPTION_LABELS`), None for an id
     that names no provider scope."""
     return next(
-        (label for scope, label in _SCOPE_LABELS.items() if provider_option_id(scope) == option_id),
+        (
+            label
+            for scope, label in PROVIDER_SCOPE_LABELS.items()
+            if provider_option_id(scope) == option_id
+        ),
         None,
     )
 
@@ -719,7 +716,7 @@ def scope_option(
     its scope's label. A `window` also states its years in the label
     (`OPTION_LABELS.provider_years`): the years both lines of the inclusive scope cover, or
     the run a partial sibling total serves."""
-    named = label or _SCOPE_LABELS[scope]
+    named = label or PROVIDER_SCOPE_LABELS[scope]
     return Option(
         option_id=provider_option_id(scope),
         label=(

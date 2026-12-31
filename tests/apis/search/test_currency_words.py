@@ -242,6 +242,157 @@ def test_a_year_beside_a_currency_is_its_base_year_or_the_year_of_the_data(
     assert found.unit.currency == "THB"
 
 
+_2022_AS_BASE = {"currency": "USD", "prices": "constant", "base_year": 2022}
+_AT_2015 = {"prices": "constant", "base_year": 2015}
+
+
+@pytest.mark.parametrize(
+    ("words", "unit", "start", "read"),
+    [
+        # A year of the data that a reader wrote as the base year of the currency beside it.
+        ("in 2022 in US dollars", _2022_AS_BASE, None, (None, None, "2022")),
+        ("en 2022 en dollars américains", _2022_AS_BASE, None, (None, None, "2022")),
+        ("en 2022 en dólares", _2022_AS_BASE, None, (None, None, "2022")),
+        ("in 2022 in constant dollars", _2022_AS_BASE, None, ("constant", None, "2022")),
+        ("in 2022 dollars", _2022_AS_BASE, None, ("constant", 2022, None)),
+        ("in 2022 inflation adjusted", _2022_AS_BASE, None, ("constant", None, "2022")),
+        ("in 2022 constant dollars", _2022_AS_BASE, None, ("constant", 2022, None)),
+        ("in 2022 constant prices", _2022_AS_BASE, None, ("constant", 2022, None)),
+        ("2022 (2015 constant US$)", _AT_2015, None, ("constant", 2015, "2022")),
+        # Two years that a reader wrote for each other, or of which it lost one.
+        ("in 2022 at 2015 prices", _2022_AS_BASE, 2015, ("constant", 2015, "2022")),
+        ("in 2022 in 2015 prices", _2022_AS_BASE, None, ("constant", 2015, "2022")),
+        ("in 2022 in 2015 prices", _AT_2015, None, ("constant", 2015, "2022")),
+        (
+            "en 2022 en dollars constants de 2015",
+            _2022_AS_BASE,
+            2015,
+            ("constant", 2015, "2022"),
+        ),
+        # A base year is no year of the data, and a reading that is right stays.
+        ("in constant prices of 2015", _AT_2015, 2015, ("constant", 2015, None)),
+        ("2022 a precios constantes de 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
+        ("2022 in konstanten Preisen von 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
+    ],
+)
+def test_each_year_is_the_base_of_the_prices_or_a_year_of_the_data(
+    words, unit, start, read
+) -> None:
+    dates = [{"kind": "point", "start": str(start), "end": str(start)}] if start else None
+    [found] = _parts(f"GDP of Kenya {words}", _gdp("Kenya", unit) | {"dates": dates})
+    year = found.dates[0].start if found.dates else None
+    prices, base_year = found.unit.prices, found.unit.base_year
+    assert (prices, base_year, year and str(year)) == read
+
+
+_CONSTANT = {"prices": "constant"}
+_USD_2015 = {"currency": "USD", **_AT_2015}
+
+
+@pytest.mark.parametrize(
+    ("query", "unit", "starts"),
+    [
+        # A price word of the measure makes no base year of the year beside it.
+        ("Kenya inflation 2022", None, [2022]),
+        ("Kenya inflation 2020 and 2022", None, [2020, 2022]),
+        ("in 2022 real GDP of Kenya", None, [2022]),
+        ("PIB real 2022 de Kenia", None, [2022]),
+        ("2022 price index Kenya", None, [2022]),
+        ("Kenya 2022 terms of trade", None, [2022]),
+        ("In 2022 price of rice in Kenya", None, [2022]),
+        ("Price of rice of 2022 in Kenya", None, [2022]),
+        # Constant prices beside the year of the data.
+        ("aid to Kenya in 2022 inflation adjusted", _CONSTANT, [2022]),
+        ("aid to Kenya in 2022 adjusted for inflation", _CONSTANT, [2022]),
+        ("aid to Kenya in 2022 real terms", _CONSTANT, [2022]),
+        ("GDP of Kenya in 2022 inflation adjusted to 2015 dollars", _USD_2015, [2022]),
+        # A base year written apart from "constant" or "in".
+        ("Kenya GDP 2022 (2015 constant US$)", _USD_2015, [2022]),
+        ("Kenya GDP 2022 (2015 US$)", _USD_2015, [2022]),
+        ("GDP of Kenya, 2015 constant US dollars", _USD_2015, []),
+        ("GDP of Kenya with 2015 as the base year", _AT_2015, []),
+        ("GDP of Kenya (2015 = 100)", _AT_2015, []),
+        ("GDP of Kenya in 2015 money", _AT_2015, []),
+        ("GDP of Kenya in 2015 million US dollars", _USD_2015, []),
+    ],
+)
+def test_a_reading_with_its_years_apart_stays(query, unit, starts) -> None:
+    dates = [{"kind": "point", "start": str(year), "end": str(year)} for year in starts]
+    [found] = _parts(query, _gdp("Kenya", unit) | {"dates": dates})
+    read = found.unit.model_dump(exclude_none=True) if found.unit is not None else None
+    assert (read, [date.start for date in found.dates or ()]) == (unit, starts)
+
+
+@pytest.mark.parametrize(
+    ("query", "unit", "span"),
+    [
+        ("GDP of Kenya since 2010 in US dollars", _USD_2015 | {"base_year": 2010}, (2010, None)),
+        ("GDP of Kenya since 2010 in 2015 dollars", _USD_2015, (2010, None)),
+        (
+            "GDP of Kenya in 2021 and 2022 in US dollars",
+            _USD_2015 | {"base_year": 2022},
+            (2022, 2022),
+        ),
+        ("PIB du Kenya entre 2010 en dollars constants de 2015", _USD_2015, None),
+    ],
+)
+def test_a_year_that_bounds_the_data_is_no_single_year(query, unit, span) -> None:
+    [found] = _parts(query, _gdp("Kenya", unit))
+    read = [
+        (date.start, date.end or (date.start if date.kind == "point" else None))
+        for date in found.dates or ()
+    ]
+    assert read == ([span] if span else [])
+
+
+def test_the_years_of_a_range_are_no_base_years() -> None:
+    for query in (
+        "aid to Kenya in 2010-2020 in constant prices",
+        "PIB de Kenia a precios constantes de 2010 a 2020",
+    ):
+        dates = [{"kind": "range", "start": "2010", "end": "2020"}]
+        [found] = _parts(query, _gdp("Kenya", _CONSTANT) | {"dates": dates})
+        assert found.unit == ParsedUnit(prices="constant"), query
+        assert [(date.start, date.end) for date in found.dates or ()] == [(2010, 2020)], query
+
+
+def test_the_current_of_a_measure_leaves_constant_prices() -> None:
+    query = "current health spending of Kenya in 2022 in constant US dollars"
+    [found] = _parts(query, _gdp("Kenya", _2022_AS_BASE) | {"measure": "current health spending"})
+    assert found.unit == ParsedUnit(currency="USD", prices="constant")
+
+
+def test_the_year_of_a_measure_of_prices_is_its_own() -> None:
+    for words in ("maize prices of 2022", "2022 prices of maize"):
+        part = _gdp("Kenya", {"currency": "USD", "prices": "constant"}) | {
+            "measure": "maize prices",
+            "dates": [{"kind": "point", "start": "2022", "end": "2022"}],
+        }
+        [found] = _parts(f"{words} in constant dollars in Kenya", part)
+        assert found.unit == ParsedUnit(currency="USD", prices="constant"), words
+        assert [date.start for date in found.dates or ()] == [2022], words
+
+
+def test_each_part_keeps_to_the_base_year_of_its_own_prices() -> None:
+    aid, gdp = _parts(
+        "Compare aid to Kenya in 2015 prices and GDP in constant prices",
+        _gdp("Kenya", _AT_2015) | {"measure": "aid"},
+        _gdp("Kenya", _CONSTANT),
+    )
+    assert (aid.unit, gdp.unit) == (
+        ParsedUnit(prices="constant", base_year=2015),
+        ParsedUnit(prices="constant"),
+    )
+
+
+def test_the_base_year_of_a_shared_currency_word_is_no_date() -> None:
+    dates = [{"kind": "point", "start": str(year), "end": str(year)} for year in (2020, 2015)]
+    [found] = _parts(
+        "GDP of Kenya in 2020 in constant 2015 dinars", _gdp("Kenya", _AT_2015) | {"dates": dates}
+    )
+    assert [date.start for date in found.dates or ()] == [2020]
+
+
 def test_constant_local_currency_keeps_both() -> None:
     [read] = _units(
         "GDP of Kenya in constant local currency", _gdp("Kenya", {"prices": "constant"})

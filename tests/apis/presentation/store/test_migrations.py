@@ -67,6 +67,7 @@ def test_presentation_store_migrations_apply_in_order_and_are_idempotent():
         "1008_operator_withdrawal.sql",
         "1009_component_intent_fill.sql",
         "1010_v2_share_code.sql",
+        "1011_erase_account_text.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert statements[0] == "CREATE SCHEMA IF NOT EXISTS presentation"

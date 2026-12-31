@@ -371,7 +371,8 @@ async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
             members=tuple(member.dcid for member in group.members),
             # The resolver states no type for a member the graph gives none.
             member_type=group.members[0].graph_type or None,
-            member_names={member.dcid: member.name for member in group.members},
+            # The registry gives a member it has no name for its dcid as one.
+            member_names={m.dcid: m.name for m in group.members if m.name != m.dcid},
             reading=reading(name),
             total=total(group.dcid or (None if node is None else node.dcid)),
             group_id=group.dcid,
@@ -415,8 +416,8 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
     total = get_index().parties.get(row.total)
     if total is None or total.totals is None or total.totals not in membership:
         return None
-    held = membership.members(total.totals).members
-    if not isinstance(held, tuple) or not held:
+    held = membership.places(total.totals)
+    if not held:
         return None
     return replace(
         place_set,

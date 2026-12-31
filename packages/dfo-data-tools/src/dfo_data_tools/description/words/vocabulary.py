@@ -79,11 +79,16 @@ class MeasureWords:
     """A definition's measure label, the constraint properties it states, which no other
     phrase repeats (the measure axes, and the codes an authored label's text names:
     "imputed multilateral ODA" names `dac2aAidType`), and the measure's authored definition,
-    or `None` where the code index authors none."""
+    or `None` where the code index authors none. Where the measure is divided by the total of one
+    party, `amount` is the label without the division and `over` what it is divided by, so that a
+    title says it after the parties: "Net disbursements from Germany to Ukraine, as a share of the
+    recipient's GNI"."""
 
     label: str
     stated: frozenset[str]
     definition: str | None
+    amount: str | None = None
+    over: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +149,11 @@ class Vocabulary:
         return None
 
     def measure(
-        self, *, shape: Mapping[str, str], constraints: Mapping[str, str]
+        self,
+        *,
+        shape: Mapping[str, str],
+        constraints: Mapping[str, str],
+        base_owner: str | None = None,
     ) -> MeasureWords | None:
         """The measure a definition names, or `None` when no authored label covers it.
 
@@ -152,6 +161,8 @@ class Vocabulary:
             shape: the shape's members by graph property (`populationType`,
                 `measuredProperty`, `statType`, `measurementQualifier`).
             constraints: the values the definition fixes, by property.
+            base_owner: the noun of the party whose total a ratio of the rows divides by
+                (`ratio_base.ratio_base_owner`), `None` where no one party's is known.
 
         The measure is the partition label over the measure axes and the codes in `constraints`
         (`dfo_data_tools.indexes.code_index.views.labels.held_codes`), each axis read from `shape` or `constraints`
@@ -164,9 +175,8 @@ class Vocabulary:
         matched label's or noun's.
 
         A `measurementDenominator` in `shape` that the matched label or noun does not key on
-        divides the measure: a per-head one (`dfo_data_tools.indexes.unit_words.unit_class.is_per_head_denominator`)
-        over anything but a count of persons, which is a share of the population, names it
-        "per capita" ("GDP per capita"). Any other leaves the measure unnamed.
+        divides the measure, which its label then says (`_divided`): "GDP per capita", "net
+        disbursements as a share of the recipient's GNI".
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))
@@ -194,6 +204,8 @@ class Vocabulary:
                 ),
                 shape=shape,
                 divides=True,
+                base=self._base(shape),
+                owner=base_owner,
             )
         noun = label_for_pairs([*shape.items(), *constraints.items()], self.measure_index.nouns)
         if noun is None:
@@ -210,7 +222,20 @@ class Vocabulary:
             ),
             shape=shape,
             divides=(MEASUREMENT_DENOMINATOR, shape.get(MEASUREMENT_DENOMINATOR)) in noun.uncovered,
+            base=self._base(shape),
+            owner=base_owner,
         )
+
+    def _base(self, shape: Mapping[str, str]) -> str | None:
+        """The noun of what the `shape` divides by, else its label in the middle of a sentence,
+        else its id, so that no ratio reads as the amount it divides."""
+        denominator = shape.get(MEASUREMENT_DENOMINATOR)
+        if denominator is None:
+            return None
+        if (noun := denominator_noun(denominator)) is not None:
+            return noun
+        label = self.label(denominator)
+        return denominator if label is None else f"{label[:1].lower()}{label[1:]}"
 
     def unit_noun(self, unit: str) -> str | None:
         """The plural currency noun of a unit dcid ("US dollars" for `CurrencyUSD`), or `None`
@@ -384,22 +409,30 @@ def _word(text: str | None) -> str | None:
 
 
 def _divided(
-    words: MeasureWords, *, shape: Mapping[str, str], divides: bool
+    words: MeasureWords,
+    *,
+    shape: Mapping[str, str],
+    divides: bool,
+    base: str | None,
+    owner: str | None,
 ) -> MeasureWords | None:
     """`words` for a measure whose `shape` may name a `measurementDenominator`, which
     `divides` it when the matched label leaves it unstated (`Vocabulary.measure`). A per-head
-    denominator names it "per capita", any other "as a share of" the denominator's noun, as
-    Search's family label does (`dfo_data_tools.indexes.code_index.views.labels`). A denominator with no noun, or a
-    count of persons per head, leaves the measure unnamed."""
+    denominator names it "per capita", or "per head of the recipient's population" where the
+    `owner` of the population is known. Any other with a noun names it "as a share of" the
+    `base`, the `owner`'s where that is known, as Search's family label and headings do, and one
+    without a noun "divided by" its label. A count of persons
+    per head, which is a share of the population, leaves the measure unnamed."""
     denominator = shape.get(MEASUREMENT_DENOMINATOR)
     if denominator is None or not divides:
         return words
     if not is_per_head_denominator(denominator):
-        noun = denominator_noun(denominator)
-        if noun is None:
-            return None
+        if owner is not None:
+            return _over(words, f"as a share of the {owner}'s {base}", words.definition)
+        # A total without a noun can be of another kind, as emissions are to GDP.
+        over = "divided by" if denominator_noun(denominator) is None else "as a share of"
         return MeasureWords(
-            label=f"{words.label} as a share of {noun}",
+            label=f"{words.label} {over} {base}",
             stated=words.stated,
             definition=words.definition,
         )
@@ -408,14 +441,24 @@ def _divided(
     )
     if counts_persons:
         return None
+    definition = _definition(
+        f"{words.definition} Per capita figures divide it by the population."
+        if words.definition is not None
+        else None
+    )
+    if owner is not None:
+        return _over(words, f"per head of the {owner}'s population", definition)
+    return MeasureWords(label=_per_capita(words.label), stated=words.stated, definition=definition)
+
+
+def _over(words: MeasureWords, over: str, definition: str | None) -> MeasureWords:
+    """`words` of an amount divided by the total of one party, which `over` says."""
     return MeasureWords(
-        label=_per_capita(words.label),
+        label=f"{words.label} {over}",
         stated=words.stated,
-        definition=_definition(
-            f"{words.definition} Per capita figures divide it by the population."
-            if words.definition is not None
-            else None
-        ),
+        definition=definition,
+        amount=words.label,
+        over=over,
     )
 
 

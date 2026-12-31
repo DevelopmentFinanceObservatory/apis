@@ -759,7 +759,7 @@ def _sub_saharan_africa() -> PlaceSet:
     """Sub-Saharan Africa as place resolution gives it: the graph region's members, with the
     OECD's reading of the region (`phase_intake.oecd_reading`)."""
     policy = shared_membership_policy()
-    members = policy.members("SubSaharanAfrica").members
+    members = policy.places("SubSaharanAfrica")
     assert isinstance(members, tuple)
     region = PlaceSet(
         name="Sub-Saharan Africa",
@@ -1298,7 +1298,7 @@ def test_place_resolution_gives_each_declared_region_the_oecds_reading(row) -> N
     """A graph region a reading declares carries the OECD's members, total and registry group
     under its own node; Africa, whose total the graph place keys, carries none."""
     policy = shared_membership_policy()
-    graph_members = policy.members(row.region).members
+    graph_members = policy.places(row.region)
     assert isinstance(graph_members, tuple)
     place = PlaceSet(
         name=row.name,
@@ -1319,7 +1319,7 @@ def test_place_resolution_gives_each_declared_region_the_oecds_reading(row) -> N
         total.totals,
         True,
     )
-    assert reading.members == policy.members(total.totals).members
+    assert reading.members == policy.places(total.totals)
     assert oecd_reading(dataclasses.replace(_AFRICA, total="DACAfrica"), membership=policy) is None
 
 

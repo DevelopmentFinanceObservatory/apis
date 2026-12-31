@@ -159,6 +159,11 @@ class QuestionWords:
         """Each run that is `words`."""
         return [(at, at + len(words)) for at in run_starts(self.folded, words)]
 
+    @cached_property
+    def as_well_as(self) -> frozenset[int]:
+        """The positions of "as well as", which joins two items as "and" does."""
+        return frozenset(at for run in self.runs(["as", "well", "as"]) for at in range(*run))
+
     def between(self, position: int) -> frozenset[str]:
         """The signs between the word before `position` and the word at it."""
         between = self.query[self.tokens[position - 1].end : self.tokens[position].start]
@@ -303,13 +308,18 @@ def widest(names: Iterable[SectorName], counts: Callable[[SectorName], bool]) ->
 @lru_cache(maxsize=4)
 def _longest_name(index: CodeIndex) -> int:
     """The words of the longest name of a purpose, past which no run of a question is one."""
-    names = (
-        text
+    return max((len(name) for name in purpose_names(index)), default=0)
+
+
+@lru_cache(maxsize=4)
+def purpose_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
+    """The words of each name of a purpose."""
+    return tuple(
+        tuple(token.text.casefold() for token in word_tokens(text))
         for row in index.codes
         if row.code_system == PURPOSE_SYSTEM
         for text in (row.label, *row.synonyms)
     )
-    return max((len(word_tokens(text)) for text in names), default=0)
 
 
 @cache

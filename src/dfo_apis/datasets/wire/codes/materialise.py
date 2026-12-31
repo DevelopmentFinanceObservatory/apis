@@ -235,7 +235,7 @@ class DefinitionNotReproducible(Refusal):
 class SpecNotExportable(Refusal):
     """A described-arm identity lacks the pinned `StatVar` needed for export."""
 
-    code = "scope_too_broad"
+    code = "population_empty"
 
     def __init__(self, *, spec_id: str, detail: str) -> None:
         super().__init__(detail)
