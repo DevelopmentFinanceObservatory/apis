@@ -100,6 +100,22 @@ def test_a_region_is_what_the_policy_holds_or_omits_whatever_its_graph_type():
     assert lost.reads == []
 
 
+def test_a_member_the_registry_does_not_name_is_left_to_the_graph():
+    """A member the registry names only by its dcid binds no name of its own."""
+    state = _state(FakeGraph(nodes={}), ["Group"])
+    members = tuple(
+        Entity(dcid, name, "country", "Country")
+        for dcid, name in (("country/FRA", "France"), ("country/ALA", "country/ALA"))
+    )
+    group = Group(members=members, entity=None, dcid="group/x", label="Group")
+    state.rcl = Recall(candidates=[], resolutions={"Group": group})
+
+    asyncio.run(_phase_resolve_places(state))
+
+    assert state.place_sets["Group"].members == ("country/FRA", "country/ALA")
+    assert state.place_sets["Group"].member_names == {"country/FRA": "France"}
+
+
 @pytest.mark.parametrize(
     ("resolution", "read"),
     [
