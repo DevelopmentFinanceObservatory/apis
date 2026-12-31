@@ -524,7 +524,7 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
             rows=read,
         )
     # A cut that leaves nothing out makes the version of its uncut rows.
@@ -552,7 +552,7 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
             uncut_versions=() if withdrawn is None else uncut_versions,
             knows_source=build.knows_source,
         )
@@ -603,7 +603,7 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
         )
     preview = preview_rows(result.frame_chunks)
     years = year_members(result, requests=requests, index=snapshot.index)
@@ -675,7 +675,7 @@ def _build_version(
             if record is None
             else StoredDescription(record.model_copy(update={"content_version": version_id}))
         ),
-        scope_unsettled=dependencies.scope_unsettled,
+        scope_unsettled=materialised.unsettled,
         uncut_versions=uncut_versions,
         cut=cut,
         rows_checked=checked_rows(named, [result.output_profile.stat_vars]),
