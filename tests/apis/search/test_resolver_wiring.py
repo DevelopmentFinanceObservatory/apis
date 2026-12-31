@@ -109,8 +109,7 @@ def test_africa_resolves_and_expands_to_its_member_countries():
     assert result.status == "definite"
     spec = result.specs[0]
     bound = [e.ref for e in spec.resolved.entities]
-    held = make_resolver(graph).membership.members("africa").members
-    assert isinstance(held, tuple)
+    held = make_resolver(graph).membership.places("africa")
     assert bound == list(held)
     assert len(bound) == 54
     assert {"country/KEN", "country/NGA", "country/UGA"} <= set(bound)

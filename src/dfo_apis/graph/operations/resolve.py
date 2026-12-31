@@ -98,6 +98,10 @@ def _assemble(
 ) -> ResolveResult:
     if isinstance(resolution, Group):
         assert resolution.dcid is not None and resolution.label is not None, "a registry group"
+        countries = set(resolution.countries)
+        listed = [
+            NodeRef(ref=m.dcid, label=m.name) for m in resolution.members if m.dcid in countries
+        ]
         return ResolveResult(
             input=text,
             status="resolved",
@@ -105,11 +109,9 @@ def _assemble(
             matched=_matched(resolution),
             reading=resolution.reading,
             projection=DEFAULT_PROJECTION,
-            member_count=resolution.member_count,
+            member_count=len(countries),
             members=(
-                [NodeRef(ref=m.dcid, label=m.name) for m in resolution.members[:MAX_INLINE_MEMBERS]]
-                if expand
-                else members_link(resolution.dcid, "members")
+                listed[:MAX_INLINE_MEMBERS] if expand else members_link(resolution.dcid, "members")
             ),
         )
     if isinstance(resolution, Resolved):

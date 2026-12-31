@@ -1,5 +1,5 @@
 """The region axis: whether a part that sums over a recipient region counts the region's
-residual buckets ("Africa, unallocated by country") beside its member countries.
+residual buckets ("Africa, unallocated by country") beside its member places.
 
 A region read as one sum binds its members and the residuals its total counts beside them
 (`PartyRow.residuals`), where the served dataset publishes them on the recipient axis, so
@@ -11,7 +11,7 @@ row names are kept out of every member count by their party kind (`is_residual`)
 A graph region the OECD counts with other members (`REGION_READINGS`: sub-Saharan Africa,
 which the graph includes without Sudan) has two readings: the OECD's region, its DAC members
 and residuals, which a summed part on a DAC dataset takes, and the graph region's
-member countries, which a ranking takes. The axis offers both, each label stating the
+member places, which a ranking takes. The axis offers both, each label stating the
 composition it counts.
 """
 
@@ -121,8 +121,8 @@ def oecd_region_reading(region: str) -> RegionReading | None:
 
 
 def policy_members(ref: str) -> frozenset[str]:
-    """The members the membership policy applies for group or region `ref`, empty when it
-    contains none."""
+    """The places the membership policy has in group or region `ref` (`MembershipPolicy.places`),
+    empty when it contains none."""
     return _members_held(shared_membership_policy(), ref)
 
 
@@ -130,10 +130,7 @@ def policy_members(ref: str) -> frozenset[str]:
 def _members_held(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     """The members `policy` lists for `ref`. Cached by policy and ref, so an answer read under
     one policy is not given under another."""
-    if ref not in policy:
-        return frozenset()
-    held = policy.members(ref).members
-    return frozenset(held) if isinstance(held, tuple) else frozenset()
+    return frozenset(policy.places(ref))
 
 
 def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[str]:
@@ -331,7 +328,9 @@ def region_rule(
     base: BaseIdentity, record: AxisRecord | None, facts: ScopeFacts
 ) -> AxisTable | None:
     """The region axis of a part whose identity is `base`, or None where the part reads no
-    region its dataset counts residuals for.
+    region its dataset counts residuals for. A role with some of a region's members and not the
+    rest reads no region, such as a stored definition listing the Middle East without Palestine: an
+    option naming the region would describe amounts the part leaves out.
 
     The axis is present when the recipient role reads the members of a region whose total
     sums them with residuals (`region_total`), and binds neither the total itself nor
@@ -365,9 +364,10 @@ def region_rule(
         total, datasets=part.datasets, index=index
     )
     members = without_residuals(held, index, axis=_AXIS)
-    if not members:
-        return None
     reading = _READINGS_BY_TOTAL.get(total.dcid)
+    regions = [ref for ref in (total.totals, None if reading is None else reading.region) if ref]
+    if not members or not any(policy_members(ref) == set(members) for ref in regions):
+        return None
     if reading is not None:
         if not counts_oecd_region(total, datasets=part.datasets, index=index):
             return None
@@ -381,7 +381,7 @@ def region_rule(
             members_only=[],
             with_residuals_label=OPTION_LABELS.region_with_residuals.format(region=region),
             members_only_label=OPTION_LABELS.region_members_only.format(
-                region_of=_possessive(region)
+                region_of=_possessive(region), places=_places_noun(total.totals)
             ),
             held=REGION_MEMBERS_AND_RESIDUALS if bound else REGION_MEMBERS_ONLY,
         )
@@ -447,8 +447,8 @@ def _oecd_readings(
     region, the members of the group `total` sums with `residuals`, and the graph region's
     members, with labels giving each count (`OPTION_LABELS.region_as_oecd_counts`,
     `region_place_members`). Each option adds what it has that the other does not, the
-    OECD's region its residuals and the countries only the OECD lists (Sudan for sub-Saharan
-    Africa), the graph's the countries only the graph lists (Japan for Asia), so a switch
+    OECD's region its residuals and the places only the OECD lists (Sudan for sub-Saharan
+    Africa), the graph's the places only the graph lists (Japan for Asia), so a switch
     removes the other option's additions and applies the selected option's additions (`scope.edits`). The identity has the OECD's
     region when it binds a residual (`binds_residuals`) or the OECD's members where they
     differ from the graph's (`held_members`). None when the membership policy contains either
@@ -466,15 +466,23 @@ def _oecd_readings(
         with_residuals=as_oecd,
         members_only=as_place,
         with_residuals_label=OPTION_LABELS.region_as_oecd_counts.format(
-            region=reading.name, count=len(oecd)
+            region=reading.name, count=len(oecd), places=_places_noun(total.totals)
         ),
         members_only_label=OPTION_LABELS.region_place_members.format(
-            region_of=_possessive(reading.name), count=len(place)
+            region_of=_possessive(reading.name),
+            count=len(place),
+            places=_places_noun(reading.region),
         ),
         held=(
             REGION_MEMBERS_AND_RESIDUALS if binds_residuals or holds_oecd else REGION_MEMBERS_ONLY
         ),
     )
+
+
+def _places_noun(ref: str | None) -> str:
+    """The noun for the places of group or region `ref` (`Membership.places_noun`)."""
+    policy = shared_membership_policy()
+    return policy.get(ref).places_noun if ref is not None and ref in policy else "countries"
 
 
 def _possessive(name: str) -> str:

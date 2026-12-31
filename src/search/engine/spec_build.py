@@ -502,7 +502,7 @@ def role_entity_groups(
 
 def total_members(total: str) -> list[str] | None:
     """The members of the group the code index declares `total` the total of
-    (`PartyRow.totals`), as the membership policy lists them under its default projection,
+    (`PartyRow.totals`), as the membership policy has its places (`Membership.places`),
     sorted (`EntityGroup.members`). `None` where the index declares no group for `total` or
     the policy does not list any members for it."""
     row = get_index().parties.get(total)

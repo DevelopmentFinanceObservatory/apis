@@ -24,7 +24,8 @@ country that has left. A group can be in both. A row there can state the groups 
 `within`: a country in none of them has never been in it. DAC Eastern Africa is within South of
 Sahara, and a donor outside the DAC today can only have left for the DAC.
 
-The lists are for this comparison alone. They make no region known to the resolver, the graph's
+The membership policy takes the members of its own regions from these lists (`policy_build.py`).
+The other lists are for the comparison alone: they make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
 
 from __future__ import annotations

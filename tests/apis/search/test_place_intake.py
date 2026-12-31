@@ -91,8 +91,7 @@ def test_a_region_is_what_the_policy_holds_or_omits_whatever_its_graph_type():
         asyncio.run(_phase_resolve_places(state))
 
     sets = state.place_sets
-    countries = resolver.membership.members(_AMERICAS).members
-    assert isinstance(countries, tuple)
+    countries = resolver.membership.places(_AMERICAS)
     assert isinstance(americas, Resolved) and americas.entity.dcid == _AMERICAS
     assert (sets["Americas"].kind, sets["Americas"].members) == ("region", countries)
     assert len(countries) == 35

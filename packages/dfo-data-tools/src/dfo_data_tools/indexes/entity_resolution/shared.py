@@ -44,8 +44,9 @@ from dfo_data_tools.indexes.entity_resolution.group_wordings import (
 from dfo_data_tools.indexes.entity_resolution.pack import pack
 from dfo_data_tools.indexes.entity_resolution.pack.entities import ReleaseEntities
 from dfo_data_tools.indexes.entity_resolution.pack.groups import GroupRegistry, build_group_registry
-from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, build_policy
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.pack.pack import PACKS_KEPT, AliasIndex
+from dfo_data_tools.indexes.entity_resolution.pack.policy_build import build_policy
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 

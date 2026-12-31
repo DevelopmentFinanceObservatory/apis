@@ -26,8 +26,8 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     Projection,
     Row,
     Sovereignty,
-    build_policy,
 )
+from dfo_data_tools.indexes.entity_resolution.pack.policy_build import build_policy
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from tests.apis.graph.conftest import FakeGraphNodeReader
 from tests.apis.graph.doors.support import make_client

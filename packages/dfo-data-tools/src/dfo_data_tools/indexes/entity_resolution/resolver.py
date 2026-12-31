@@ -187,12 +187,13 @@ QUERY_ALIASES: dict[str, QueryAlias] = load_query_aliases()
 
 @dataclass(frozen=True, slots=True)
 class _GroupHit:
-    """The registry group a text's top survivor names, with its members under the default
-    projection today, named by resolvekit."""
+    """The registry group a text's top survivor names, with its places today, named by
+    resolvekit, and those of them its default projection lists."""
 
     ref: str
     label: str
     members: tuple[Entity, ...]
+    countries: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,8 +310,7 @@ def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | 
         membership = shared.groups.by_entity_id(candidate.entity_id)
     except UnknownMembership:
         return None
-    members = membership.members()
-    member_dcids = () if isinstance(members, NotRecorded) else members
+    countries = membership.members()
     return _GroupHit(
         ref=membership.ref,
         label=membership.label,
@@ -321,8 +321,9 @@ def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | 
                 kind=_MEMBER_KIND,
                 graph_types=(_MEMBER_GRAPH_TYPE,),
             )
-            for dcid in member_dcids
+            for dcid in membership.places()
         ),
+        countries=() if isinstance(countries, NotRecorded) else countries,
     )
 
 
@@ -337,20 +338,23 @@ def _counted_members(shared: ResolverPack, text: str, context: ResolutionContext
     survivors, _, reading = resolve_text_survivors(shared, wording, context)
     if reading != "members":
         return ()
-    if count is not None and count != _member_count(shared, survivors[0][0]):
+    if count is not None and count not in _member_counts(shared, survivors[0][0]):
         return ()
     return survivors
 
 
-def _member_count(shared: ResolverPack, candidate: CandidateSummary) -> int | None:
-    """How many members the group or region `candidate` names has, None where it records none."""
-    if (group := group_hit(shared, candidate)) is not None:
-        return len(group.members)
+def _member_counts(shared: ResolverPack, candidate: CandidateSummary) -> frozenset[int]:
+    """The numbers of members a text can give the group or region `candidate` names: its countries
+    ("the 54 countries in Africa"), and all its places, the count an answer states. Empty where
+    it has none."""
     dcid = identity_to_dcid(candidate.entity_id)
     if dcid is None or dcid not in shared.policy:
-        return None
-    members = shared.policy.get(dcid).members()
-    return None if isinstance(members, NotRecorded) else len(members)
+        return frozenset()
+    membership = shared.policy.get(dcid)
+    countries = membership.member_count()
+    return frozenset(
+        {len(membership.places()), *([countries] if isinstance(countries, int) else ())}
+    )
 
 
 def resolve_batch_job(
@@ -565,7 +569,7 @@ class EntityResolver:
     async def is_exact_registered_name(self, text: str) -> bool:
         """Whether ``text`` is an exact name stored by the membership policy, the group registry
         or the graph pack. The registry still names a group the policy answers by a region
-        ("Africa (DAC)" by `africa`, `membership.build_policy`).
+        ("Africa (DAC)" by `africa`, `policy_build.build_policy`).
 
         This is deliberately a narrow read-only registry check for callers that recover a
         source span. It does not parse or resolve a partial surface.
@@ -997,6 +1001,7 @@ class EntityResolver:
             entity=entity,
             dcid=group.ref,
             label=group.label,
+            countries=group.countries,
             matched=matched,
             reading=outcome.reading,
         )

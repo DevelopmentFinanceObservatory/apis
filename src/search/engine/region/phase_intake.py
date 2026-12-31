@@ -422,8 +422,8 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
     total = get_index().parties.get(row.total)
     if total is None or total.totals is None or total.totals not in membership:
         return None
-    held = membership.members(total.totals).members
-    if not isinstance(held, tuple) or not held:
+    held = membership.places(total.totals)
+    if not held:
         return None
     return replace(
         place_set,

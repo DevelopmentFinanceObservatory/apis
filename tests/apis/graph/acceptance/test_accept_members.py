@@ -287,7 +287,7 @@ def test_g77_splits_palestine_into_other_states(projection, count, pse):
 
 # Graph containment as dev recorded it (live-probes.md section A; measure-regions.md): it files
 # territories and dissolved states as countries, Congo under Western Africa and Turkey, Cyprus
-# and Armenia under Europe. Membership comes from resolvekit's M49 containment, so every test
+# and Armenia under Europe. Membership comes from the declared M49 lists, so every test
 # below serves this graph to show the containment is ignored.
 _CONTAINED = {
     "africa": ("country/AGO", "country/KEN", "country/NGA", "country/ATF", "country/ESH"),
@@ -371,16 +371,15 @@ def test_a_region_lists_its_members_under_a_projection(region, projection, insid
 @pytest.mark.parametrize(
     ("region", "projection", "incomplete"),
     [
-        ("africa", "territories", True),
+        ("africa", "territories", False),
         ("europe", "former_states", True),
         ("africa", "countries", False),
-        ("europe", "other_states", True),
+        ("europe", "other_states", False),
     ],
 )
-def test_a_regions_territories_and_former_states_name_their_gap(region, projection, incomplete):
-    """Resolvekit holds 18 territories as no country, places almost no former state, and
-    places Kosovo in no region, so those three region projections say their list is
-    incomplete; `countries` does not."""
+def test_only_a_regions_former_states_name_a_gap(region, projection, incomplete):
+    """The declared region lists name every state and territory of today and almost no former
+    state, so that projection alone says its list is incomplete."""
     with make_client(graph=_region_graph()) as client:
         page = _page(client, region, relation="countries", projection=projection)
 
