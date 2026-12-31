@@ -935,13 +935,86 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid for energy"), _part("aid for tourism")],
             [
                 ("aid for energy", [], [], ("education",)),
-                ("aid for tourism", [], [], ("education",)),
+                ("aid for tourism", [], [], ("separately", "education")),
             ],
         ),
         (
             "Net ODA disbursements to Kenya for energy, education and tourism",
             [_part("ODA for energy"), _part("ODA for tourism")],
             [("ODA for energy", [], [], ()), ("ODA for tourism and education", [], [], ())],
+        ),
+        # A list goes on after an exclusion, a giver under another name, and an office. A name in
+        # none of the lists is said.
+        *(
+            (query, [_part(measure, places=("Norway", "Kenya"))], [(read, [], [], unread)])
+            for query, measure, read, unread in (
+                (
+                    "Aid From Norad To Kenya For Health And Education",
+                    "aid for health",
+                    "aid for health and Education",
+                    (),
+                ),
+                (
+                    "Aid from Norad for Health and Education",
+                    "aid for health",
+                    "aid for health and Education",
+                    (),
+                ),
+                (
+                    "Instead of GDP, health and education aid to Kenya",
+                    "aid for health",
+                    "aid for health and education",
+                    (),
+                ),
+                (
+                    "Aid to the Ministry of Health and for education and energy in Kenya",
+                    "aid for education",
+                    "aid for education and energy",
+                    ("Health",),
+                ),
+                (
+                    "Aid to the Ministry of Agriculture, health and education in Kenya",
+                    "aid for health",
+                    "aid for health",
+                    ("Agriculture", "education"),
+                ),
+                (
+                    "What is the most recent aid to Kenya for health or education?",
+                    "aid for health",
+                    "aid for health and education",
+                    (),
+                ),
+                (
+                    "Aid to Kenya for health and education, each year individually",
+                    "aid for health",
+                    "aid for health and education",
+                    (),
+                ),
+                (
+                    "Aid to Kenya for energy subsidies",
+                    "aid for energy",
+                    "aid for energy",
+                    ("subsidies",),
+                ),
+                (
+                    "Aid to Kenya for health policy, basic health care and energy",
+                    "aid for health policy and health",
+                    "aid for health policy and basic health care and energy",
+                    (),
+                ),
+                (
+                    "Aid to Kenya for primary, secondary and higher education",
+                    "aid for education",
+                    "aid for primary education and secondary education and higher education",
+                    (),
+                ),
+                (
+                    "Aid to Kenya for transport and basic education",
+                    "aid",
+                    "aid for transport sector and basic education",
+                    (),
+                ),
+            )
         ),
         # A sector wider than the one the question names is the reader's word for it.
         *(
