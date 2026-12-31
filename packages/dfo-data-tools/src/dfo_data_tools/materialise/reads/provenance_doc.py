@@ -24,8 +24,8 @@ lookup, and this reader's `gaps` list. It makes at most five bounded reads:
 3. the Dataset's children, via the reverse `isPartOf` arc filtered to
    `{typeOf:Provenance}`, keeping those the caller's catalogue admits;
 4. one batched `node_arcs_many` covering the publisher's `name`, every
-   child's roll-up properties, and a sole child's `description`, `url` and
-   four documents.
+   child's roll-up properties and four documents, and a sole child's
+   `description` and `url`.
 5. the `name` of the agreed `licenseType` node, only when every child names
    the same one.
 
@@ -44,10 +44,10 @@ they are the children it admits, and a Dataset with none raises
 computes the source index's card facts with, so a card and its page agree.
 The Dataset supplies `name_of_source` and `source_url`, and the publisher
 comes from the Source's `name`. A sole child's `url` fills a missing Dataset
-URL, and the node's name fills a missing Dataset name. `description` and
-the four documents come from the sole child only. A Dataset with several
-children leaves them empty, gapped, and error-free, because the batch requests
-them only when there is exactly one child. It requests `name` only when there is a Source.
+URL, and the node's name fills a missing Dataset name. `description` comes
+from the sole child only, and each of the four documents from children that all
+state the same one. A Dataset whose children differ leaves it empty, gapped, and
+error-free. The batch requests `name` only when there is a Source.
 
 `last_update` is the maximum child `lastDataRefreshDate`. `next_expected_update`
 is the minimum `nextDataRefreshDate`, the pipeline's next refresh. ISO 8601
@@ -195,10 +195,11 @@ ROLLUP_PROPERTIES: tuple[str, ...] = (
     "license",
     "sourceDataUrl",
     "partialObservationDate",
+    *DOCUMENT_PROPERTIES,
 )
 
 # The MCF-escaped Markdown documents, keyed by graph property to the wire member
-# they fill. The batch requests them only when there is exactly one child.
+# they fill.
 _TRANSFORMATIONS, _CHANGELOG, _METHODOLOGY, _NOTES = DOCUMENT_PROPERTIES
 # The wire paths of the four documents.
 DocumentMember = Literal[
@@ -211,9 +212,9 @@ DOCUMENT_MEMBERS: dict[str, DocumentMember] = {
     _NOTES: "data_notes",
 }
 
-# The fields read from a sole child only: its description, its URL (which
-# fills a missing Dataset URL) and the four documents.
-SOLE_CHILD_PROPERTIES: tuple[str, ...] = ("description", "url", *DOCUMENT_PROPERTIES)
+# The fields read from a sole child only: its description and its URL, which
+# fills a missing Dataset URL.
+SOLE_CHILD_PROPERTIES: tuple[str, ...] = ("description", "url")
 
 # The longest stored value a `MAX_DOCUMENT_BYTES` document can have. JSON
 # escaping spells one decoded byte in at most six characters (`\u00XX`), so a
@@ -461,7 +462,7 @@ def read_document[T](
     dcid: str,
     issues: list[DocumentIssue],
 ) -> T | None:
-    """Decode and parse one document property of the sole child.
+    """Decode and parse one document property that the children share.
 
     Return `None` when the property is absent. Two distinct values, a stored
     value longer than `_MAX_STORED_DOCUMENT_CHARS` (refused before decoding),

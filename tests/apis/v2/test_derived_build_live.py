@@ -6808,6 +6808,8 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, stated):
     assert sources and {source["retrieved"] for source in sources} == {at.date().isoformat()}
     read = rig.client.get(f"/v2/datasets/{second['dataset']['id']}/versions/{second['id']}")
     assert read.json()["cite_text"] == drawn["citation"]
+    cited = _described(rig, second["id"])["cite"]
+    assert (cited["text"], cited["retrieved"]) == (drawn["citation"], at.date().isoformat())
     assert f"from data of {wire_time(at)}" in landing_page(
         CitedVersion(version=stored, data_built_at=at, expired=False), site="https://s"
     )

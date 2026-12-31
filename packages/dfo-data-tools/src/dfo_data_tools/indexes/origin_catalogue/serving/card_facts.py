@@ -81,8 +81,8 @@ DOCUMENT_PROPERTIES: tuple[str, ...] = (
     "sourceMethodologyDescription",
     "dataNotes",
 )
-"""The MCF-escaped Markdown documents `source_documentation_of` reads from a
-sole child."""
+"""The MCF-escaped Markdown documents `source_documentation_of` reads from
+every child."""
 
 
 def without_unresolved(
@@ -153,6 +153,12 @@ def _agree(child_values: Mapping[str, tuple[str, ...]]) -> str | None:
 def agreed_child_value(children: ChildArcs, prop: str) -> str | None:
     """The one value of `prop` every child asserts, following `_agree`."""
     return _agree({child: arcs.get(prop, ()) for child, arcs in children.items()})
+
+
+def _shared_values(children: ChildArcs, prop: str) -> tuple[str, ...]:
+    """The distinct values of `prop` when every child states the same ones, else none."""
+    stated = {tuple(dict.fromkeys(arcs.get(prop, ()))) for arcs in children.values()}
+    return stated.pop() if len(stated) == 1 else ()
 
 
 def licence_labels_of(licence_arcs: Mapping[str, Arcs | None]) -> dict[str, str]:
@@ -232,11 +238,10 @@ def publisher_node_of(dataset_arcs: Arcs | None, node_arcs: Arcs) -> str | None:
 
 def source_documentation_of(children: ChildArcs, publisher: str | None) -> SourceDocumentation:
     """The documentation facts of the entry whose children have `children`,
-    which must include `DOCUMENTATION_CHILD_PROPERTIES` and, for a sole child,
+    which must include `DOCUMENTATION_CHILD_PROPERTIES` and
     `DOCUMENT_PROPERTIES`. `provenances` is every child. `publisher` is the
     publisher Source's label (`publisher_node_of`, `node_label`). ISO 8601
     dates sort chronologically as strings."""
-    sole_child = next(iter(children.values())) if len(children) == 1 else None
     last_dates = [v for arcs in children.values() for v in arcs.get("lastDataRefreshDate", ())]
     next_dates = [v for arcs in children.values() for v in arcs.get("nextDataRefreshDate", ())]
     citation = agreed_child_value(children, "licenseAttribution")
@@ -261,15 +266,11 @@ def source_documentation_of(children: ChildArcs, publisher: str | None) -> Sourc
             for child, arcs in children.items()
             if (marks := arcs.get("partialObservationDate", ()))
         },
-        documents=(
-            {
-                prop: tuple(dict.fromkeys(values))
-                for prop in DOCUMENT_PROPERTIES
-                if (values := sole_child.get(prop, ()))
-            }
-            if sole_child is not None
-            else {}
-        ),
+        documents={
+            prop: values
+            for prop in DOCUMENT_PROPERTIES
+            if (values := _shared_values(children, prop))
+        },
     )
 
 

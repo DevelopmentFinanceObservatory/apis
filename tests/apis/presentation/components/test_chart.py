@@ -14,6 +14,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
+from dfo_apis.datasets.analysis.builds.held_versions import HeldVersions
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
     priced_unit,
@@ -25,7 +26,7 @@ from dfo_apis.presentation.components.row_projection import served_rows, stored_
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
 from dfo_apis.stores.database.stored_facts import BuildFacts
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
+from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile, Version, Withdrawal
 from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.component_render import (
     attach_saved_history,
@@ -573,6 +574,29 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     # The lineage read alone: the facts state the date.
     assert len(borrowed) == 1
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
+
+
+def test_a_chart_lists_the_sources_of_its_inputs_as_its_version_cites_them() -> None:
+    first, second = "cv_" + "4" * 32, "cv_" + "5" * 32
+    _, version = source((_ETH, "2020", 10))
+    cited = [{"source": "Aid, second table", "ref": "p/b"}, {"source": "Loans", "ref": "p/a"}]
+    version = replace(version, inputs={"x": first, "y": second}, facts=facts_of(citation=cited))
+    recorded = {
+        first: {"citation": {"sources": [{"ref": "p/a", "label": "Loans", "url": "https://a"}]}},
+        second: {
+            "citation": {"sources": [{"ref": "p/b", "label": "Aid"}, {"ref": "p/c", "label": "C"}]}
+        },
+    }
+    lineages = {each: Lineage(each, True, None, {}) for each in recorded}
+    held = HeldVersions({}, lineages, recorded)
+
+    manifest = chart.chart_manifest(version, datasets=None, held=held)
+
+    assert manifest["citation"]["sources"] == [
+        {"ref": "p/b", "label": "Aid, second table"},
+        {"ref": "p/a", "label": "Loans", "url": "https://a"},
+        {"ref": "p/c", "label": "C"},
+    ]
 
 
 @pytest.mark.parametrize("kind", ["line", "table"])

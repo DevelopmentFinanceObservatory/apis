@@ -604,7 +604,8 @@ def chart_manifest(
 
 
 def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> dict[str, object]:
-    """The continuations and the citations of the versions under `version`."""
+    """The continuations and the citations of the versions under `version`, in the order and with
+    the names that the citation of `version` states, so that a drawing cites them as it does."""
     from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 
     citations: dict[str, Mapping[str, object]] = {}
@@ -619,9 +620,19 @@ def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> 
     continuations = input_continuations(
         (version.inputs[name] for name in sorted(version.inputs)), read=read
     )
+    stated = {
+        ref: {**citations[ref], "label": entry["source"]}
+        for entry in cast("Sequence[Mapping[str, str]]", version.facts.get("citation") or ())
+        if (ref := entry.get("ref")) in citations
+    }
     return {
         "continuations": [entry.as_entry() for entry in continuations],
-        "citation": {"sources": list(citations.values())},
+        "citation": {
+            "sources": [
+                *stated.values(),
+                *(each for ref, each in citations.items() if ref not in stated),
+            ]
+        },
     }
 
 
