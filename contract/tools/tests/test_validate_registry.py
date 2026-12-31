@@ -121,6 +121,17 @@ def test_a_published_code_keeps_its_meaning(
     assert all(f"['{changed}']" in problem for problem in problems)
 
 
+def test_a_published_status_the_v2_document_does_not_give_is_fixed() -> None:
+    platform = {"endpoint": "platform.any", "channel": "problem_details", "http_status": 504}
+    changed = [_entry({**platform, "http_status": 408}, {**_PROBLEM, "http_status": 410})]
+
+    (problem,) = validate_registry.check_meanings(
+        changed, [_entry(platform, _PROBLEM)], baseline=_TAG
+    )
+
+    assert "('platform.any', 'problem_details') changed from 504 to 408" in problem
+
+
 def test_a_v2_rewrite_takes_the_documents_mappings_and_causes() -> None:
     document = _document(
         {

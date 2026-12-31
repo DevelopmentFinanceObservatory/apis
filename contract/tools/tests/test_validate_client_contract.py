@@ -265,6 +265,11 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         ),
         (
             "actions.json",
+            _set_action("variable_not_resolved", gap_kind=None),
+            "must carry gap_kind",
+        ),
+        (
+            "actions.json",
             _set_action("entity_ambiguous", action="ask_data_question"),
             "choose goes with choice only",
         ),
@@ -661,6 +666,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         "action-row-for-a-warning",
         "action-row-for-an-unknown-code",
         "actions-unsorted",
+        "gap-kind-missing",
         "choose-without-choice",
         "answer-action-on-a-problem-code",
         "ref-example-both-verdicts",

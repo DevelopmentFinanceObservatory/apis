@@ -15,7 +15,6 @@ def _clear_surface_flags(monkeypatch: pytest.MonkeyPatch) -> None:
         "DFO_DATASETS_SURFACE",
         "DFO_GRAPH_SURFACE",
         "DFO_PRESENTATION_SURFACE",
-        "DFO_SKILLS_SURFACE",
         "DFO_WORKER_SURFACE",
     ):
         monkeypatch.delenv(var, raising=False)

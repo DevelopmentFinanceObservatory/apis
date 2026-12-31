@@ -1,5 +1,4 @@
-"""The reads a variable's availability takes, shared by the node door's card and the members
-door's `facets` relation.
+"""The reads a variable's availability takes for the node door's card.
 
 A read starts from the variable's facet profile (`FacetProfileCache.aprofiles`), awaited on the
 event loop under the request's deadline, with the request's origin catalogue and one snapshot
@@ -32,9 +31,6 @@ for a caller that has gone. A driver also starts no chunk past its stop. Every w
 takes, for a slot, a driver, the national currencies or a profile, is awaited on the event
 loop, so no thread is stored by a caller waiting.
 
-The `facets` relation learns whether its node is a variable from one node's facts
-(`CardReadCaches.node_facts_of`), read on the DCP-read executor without a driver.
-
 A card waits for neither past its deadline. Without its national currencies, whether the read
 failed or the DCP-read executor refused it, it folds none; without its names it leaves those
 labels null. Without every place's kind it leaves `summary.places` and each `sources[].places`
@@ -54,15 +50,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from dfo_apis.graph.nodes.availability import (
-    COUNTRIES_ONLY_GAP,
     UNAVAILABLE,
     AvailabilityRead,
-    FacetFilter,
-    FacetItem,
     HeldFacets,
     ReadTargets,
     build_availability,
-    facet_items,
     held_facets,
 )
 from dfo_apis.graph.reader import GraphNodeReader
@@ -185,21 +177,6 @@ class CardReadCaches:
             lambda flight_deadline: read_national_currencies(self._graph, deadline=flight_deadline),
             deadline=deadline,
         )
-
-    async def node_facts_of(self, dcid: str, *, deadline: float) -> NodeFacts | None:
-        """`dcid`'s facts, cached or read in one flight on the DCP-read executor, without a
-        driver; `None` when the read fails, the executor refuses it, or `deadline` passes while
-        it runs on."""
-        try:
-            key = (dcid, served_content_key())
-            return await self._facts.aget_or_fetch(
-                key,
-                lambda flight_deadline: self._read_facts([key], flight_deadline)[key],
-                deadline=deadline,
-            )
-        except _READ_FAILURES:
-            logger.warning("the facts of %s could not be read", dcid, exc_info=True)
-            return None
 
     async def node_facts(self, dcids: Sequence[str], *, deadline: float) -> FactsRead:
         """The facts of `dcids` read by `deadline`. The cache's hits return at once; the misses,
@@ -400,31 +377,3 @@ def _degraded(read: AvailabilityRead, found: ReadTargets, inputs: _Inputs) -> Av
     if len(gaps) == len(read.gaps):
         return read
     return AvailabilityRead(availability=read.availability, gaps=tuple(gaps), transient=True)
-
-
-@dataclass(frozen=True, slots=True)
-class FacetsRead:
-    """A variable's facets that a filter keeps, `None` when its profile could not be read,
-    whether their labels failed to read, and the profile's permanent gaps."""
-
-    items: list[FacetItem] | None
-    labels_failed: bool
-    gaps: tuple[str, ...] = ()
-
-
-async def read_facets(
-    read: ProfileRead, stat_var: str, *, where: FacetFilter, deadline: float
-) -> FacetsRead:
-    """`stat_var`'s facets that `where` keeps, ordered by facet id, labelled from the node
-    facts read by `deadline`."""
-    held = read.held.get(stat_var)
-    if held is None:
-        return FacetsRead(items=None, labels_failed=False)
-    facts = await read.caches.node_facts(sorted(held.targets.named), deadline=deadline)
-    labels = {dcid: fact.name for dcid, fact in facts.facts.items() if fact.name is not None}
-    items = facet_items(held=held, catalogue=read.catalogue, labels=labels, where=where)
-    return FacetsRead(
-        items=items,
-        labels_failed=not facts.complete,
-        gaps=(COUNTRIES_ONLY_GAP,) if held.profile.countries_fallback else (),
-    )

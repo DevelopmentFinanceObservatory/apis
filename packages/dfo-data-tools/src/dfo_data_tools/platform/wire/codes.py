@@ -93,13 +93,13 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Upstream Version Changed",
         "The upstream source refreshed mid-materialisation and the retry did not converge.",
     ),
-    # Served by the Datasets frame refresh and the Presentation render routes.
+    # The refusal of a caller without the `refresh` grant.
     "refresh_not_permitted": (
         "Refresh Not Permitted",
         "The authenticated caller is not the live-refresh principal, or live refresh is "
         "not configured on this deployment.",
     ),
-    # Served by the Datasets analysis route's `verify` mode and the Presentation share sample.
+    # The refusal of a caller without the `verify` grant.
     "verify_not_permitted": (
         "Verify Not Permitted",
         "The caller did not send the verify principal, or no verify principal is set on this "

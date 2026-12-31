@@ -50,11 +50,9 @@ STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
         "allowance_exhausted": "retry_after_delay",
         "write_token_invalid": "do_not_retry",
         "share_not_convertible": "do_not_retry",
-        "share_not_replaceable": "do_not_retry",
         # The create succeeds with every part's version, which a version request gives.
         "version_required": "correct_and_retry",
         "share_id_taken": "do_not_retry",
-        "verify_not_permitted": "do_not_retry",
         # The slot's history lists the frames a read may name, and an expired one never returns.
         "frame_not_served": "do_not_retry",
         "frame_expired": "do_not_retry",
@@ -122,7 +120,6 @@ SHARE_STATUSES: Mapping[str, int] = MappingProxyType(
         "service_unavailable": 503,
         "share_id_taken": 409,
         "share_not_convertible": 409,
-        "share_not_replaceable": 409,
         "version_required": 409,
         "write_token_invalid": 403,
         "write_token_required": 403,

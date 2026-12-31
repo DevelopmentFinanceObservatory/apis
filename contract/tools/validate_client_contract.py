@@ -18,7 +18,8 @@ document validates against its schema, then what the schemas cannot express:
 
 - `actions.json` lists codes in order, each once. Every refusal code in
   `registries/codes.json` with a `problem_details` or `answer_refusal` mapping
-  has a row, and no row names another code. The `choose` action goes with
+  has a row, and no row names another code. An `answer_refusal` row carries
+  `gap_kind`, unless `_REFUSALS_WITHOUT_GAP` names its code. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
   mapping takes an action a problem document can carry.
 - `client-codes.json` lists codes in order, each once. A code it shares with
@@ -104,6 +105,16 @@ PACKAGE_DIR = (
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
 V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
 _ACTION_CHANNELS = {"problem_details", "answer_refusal"}
+# The answer refusals that tell a caller of no gap it could fill.
+_REFUSALS_WITHOUT_GAP = {
+    "catalogue_question",
+    "description_unavailable",
+    "no_member_asserts_bound_properties",
+    "no_member_has_data_at_place",
+    "only_alternate_has_data",
+    "out_of_scope",
+    "requires_analysis",
+}
 _ANSWER_ONLY_ACTIONS = {"choose", "ask_data_question"}
 
 
@@ -258,6 +269,12 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
                 "the refusals on problem_details and answer_refusal"
             )
             continue
+        if "answer_refusal" in channels[code] and (
+            ("gap_kind" in row) == (code in _REFUSALS_WITHOUT_GAP)
+        ):
+            problems.append(
+                f"actions.json: {code!r} must carry gap_kind unless _REFUSALS_WITHOUT_GAP names it"
+            )
         if (row["action"] == "choose") != (row.get("gap_kind") == "choice"):
             problems.append(
                 f"actions.json: {code!r} pairs action {row['action']!r} with "

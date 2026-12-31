@@ -24,16 +24,6 @@ process. `/v2` names the relations `includes` (`members`, or `countries` for a r
 - `members`: a group's members under a projection and an `as_of` date, from the membership
   policy, ordered by dcid.
 - `countries`: a region's countries under its policy and a projection, ordered by dcid.
-- `facets`: a variable's facets, from its facet profile as its card's availability reads them
-  (`dfo_apis.graph.reads.card_reads`), ordered by facet id, which hashes the facet's metadata.
-  `FacetFilter` filters them by source, unit and measurement method; an empty
-  method selects the facets that state none. A profile that could not be
-  read lists nothing with the gap `facets_not_read`, and names not read by the deadline leave
-  the unit and method labels null with `labels_not_read`. Both gaps are transient. A surface
-  that has no profile cache lists nothing with the permanent gap `facets_not_served`. A profile
-  whose default scope fell back to the countries with data includes the card's permanent gap
-  `stat_var.availability.countries_only`, since each facet's `places` then counts countries
-  only.
 
 A membership answer includes the authority's gap (`membership_incomplete`) where it has the
 projection only in part, and `projection_not_recorded` with no items where it records none. Both
@@ -44,7 +34,7 @@ under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the
 refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
 
 The cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
-to the build the caller names (`listing_build`), and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
+and to the build the caller names (`listing_build`), and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
 when the page reaches the end of a whole list, and `total` is the list's length, `null` where
 the list is partial. `built_from` names the build of each table the list read.
 
@@ -54,8 +44,7 @@ another walk, `/relation` for a relation a stored node lacks, and `/as_of` for a
 an undated membership. An absent dcid raises `NodeNotHeld` in place of the `/relation` refusal. One node read
 (`holds_node`) tells the two apart, and only a refusal makes it. The membership policy suffices
 to recognise a group or region with or without a graph node. A membership policy the surface has
-not published raises `MembershipUnavailable`, and a `facets` read whose node's types were not
-read by the deadline raises `NodeTypesUnread`. A failed node read raises its `GraphReadError`.
+not published raises `MembershipUnavailable`. A failed node read raises its `GraphReadError`.
 
 `code_roots` lists each code system with its code count, and `membership_roots` each group or
 region with its member count under the default projection.
@@ -80,7 +69,6 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
-from dfo_apis.graph.nodes.availability import NO_METHOD, FacetFilter, FacetItem
 from dfo_apis.graph.nodes.node_models import BuiltFromTable
 from dfo_apis.graph.operations.node import (
     DcidTooLong,
@@ -89,7 +77,6 @@ from dfo_apis.graph.operations.node import (
 )
 from dfo_apis.graph.operations.sources import build_source_catalogue
 from dfo_apis.graph.reader import GraphNodeReader
-from dfo_apis.graph.reads.card_reads import read_facets, read_profiles
 from dfo_apis.graph.reads.deps import (
     DcpExecutorSaturated,
     DcpExecutorShutDown,
@@ -122,9 +109,7 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel
 logger = logging.getLogger(__name__)
 
 
-MembersRelation = Literal[
-    "codes", "children", "datasets", "variables", "members", "countries", "facets"
-]
+MembersRelation = Literal["codes", "children", "datasets", "variables", "members", "countries"]
 """The relations `read_members_page` lists."""
 
 _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
@@ -134,12 +119,6 @@ _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
 _VARIABLES_NOT_INDEXED = "variables_not_indexed"
 _PROJECTION_NOT_RECORDED = "projection_not_recorded"
 _LABELS_NOT_READ = "labels_not_read"
-_FACETS_NOT_READ = "facets_not_read"
-_FACETS_NOT_SERVED = "facets_not_served"
-_STAT_VAR_TYPE = "StatisticalVariable"
-
-_NO_FACET_FILTER = FacetFilter()
-
 type SortKey = tuple[str, str]
 
 
@@ -165,7 +144,7 @@ class CodeItem(MemberItem):
 
 
 class MembersPage(ResponseModel):
-    """One page of a node's members under one relation."""
+    """One page of a node's list under one relation."""
 
     model_config = ConfigDict(title="GraphMembersPage")
 
@@ -175,7 +154,7 @@ class MembersPage(ResponseModel):
         description="the membership projection listed; null for a relation that takes none"
     )
     as_of: date | None = Field(description="the date membership was read at; null for today")
-    items: list[CodeItem | FacetItem | MemberItem]
+    items: list[CodeItem | MemberItem]
     next_cursor: str | None = Field(
         description="the cursor for the next page; null when this page ends the list"
     )
@@ -198,8 +177,7 @@ class RootEntry(ResponseModel):
     label: str | None
     count: int = Field(
         description=(
-            "codes for a code system, members under the default projection for a group or "
-            "region, Datasets for a source"
+            "codes for a code system, members under the default projection for a group or region"
         )
     )
 
@@ -240,14 +218,6 @@ class RelationLacked(ListRequestInvalid):
         super().__init__("/relation", detail)
 
 
-class NodeTypesUnread(Exception):
-    """The node's types were not read by the deadline, so the door cannot tell whether it is a
-    variable. The routes answer 503."""
-
-    def __init__(self, dcid: str) -> None:
-        super().__init__(f"the types of {dcid!r} could not be read; retry")
-
-
 class MembershipUnavailable(Exception):
     """The surface has not published a membership policy. The routes answer 503."""
 
@@ -261,15 +231,13 @@ class _Listing[R]:
 
     rows: Sequence[R]
     sort_key: Callable[[R], SortKey]
-    item: Callable[[R], MemberItem | FacetItem]
-    order: Literal["code", "dcid", "facet_id"]
+    item: Callable[[R], MemberItem]
+    order: Literal["code", "dcid"]
     built_from: dict[BuiltFromTable, str]
     gaps: tuple[str, ...] = ()
     whole: bool = True
     # The page's labels come from one graph name read, as no in-process table identifies its items.
     graph_labels: bool = False
-    # A gap comes from a failed read, so the page is not cached.
-    transient: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,12 +320,8 @@ def _labelled_by(labels: Mapping[str, str]) -> Callable[[str], MemberItem]:
     return item
 
 
-def _same[I: MemberItem | FacetItem](item: I) -> I:
+def _same[I: MemberItem](item: I) -> I:
     return item
-
-
-def _by_facet_id(item: FacetItem) -> SortKey:
-    return (item.ref, item.ref)
 
 
 def _codes(dcid: str, index: CodeIndex) -> _Listing[CodeRow]:
@@ -486,80 +450,13 @@ def _membership(
     )
 
 
-async def _facets(deps: GraphDeps, dcid: str, where: FacetFilter) -> _Listing[FacetItem]:
-    """A variable's facets that `where` keeps, from its profile, under the node deadline. A
-    profile that could not be read lists nothing, with the transient gap `facets_not_read`. A
-    surface that reads no profiles lists nothing, with the permanent gap `facets_not_served`."""
-    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS
-    profiles = None
-    if deps.card_reads is not None:
-        facts = await deps.card_reads.node_facts_of(dcid, deadline=deadline)
-        if facts is None:
-            raise NodeTypesUnread(dcid)
-        if _STAT_VAR_TYPE not in facts.types:
-            raise RelationLacked(dcid, "facets")
-        profiles = await read_profiles(deps, [dcid], deadline=deadline)
-    built_from: dict[BuiltFromTable, str] = {"origin_catalogue": current_catalogue().build_id}
-    facets = None
-    if profiles is not None:
-        built_from["coverage_index"] = profiles.coverage_build
-        facets = await read_facets(profiles, dcid, where=where, deadline=deadline)
-    if facets is None or facets.items is None:
-        transient = profiles is not None
-        return _Listing(
-            rows=(),
-            sort_key=_by_facet_id,
-            item=_same,
-            order="facet_id",
-            built_from=built_from,
-            gaps=(_FACETS_NOT_READ if transient else _FACETS_NOT_SERVED,),
-            whole=False,
-            transient=transient,
-        )
-    return _Listing(
-        rows=facets.items,
-        sort_key=_by_facet_id,
-        item=_same,
-        order="facet_id",
-        built_from=built_from,
-        gaps=(*facets.gaps, *((_LABELS_NOT_READ,) if facets.labels_failed else ())),
-        transient=facets.labels_failed,
-    )
-
-
-def _bound_filters(where: FacetFilter) -> tuple[tuple[str, str | None], ...]:
-    """The filter values a `facets` cursor binds: each named axis and its value, with `None`
-    for "no stated method", so an absent filter and an empty one bind apart."""
-    bound: list[tuple[str, str | None]] = []
-    if where.source is not None:
-        bound.append(("source", where.source))
-    if where.unit is not None:
-        bound.append(("unit", where.unit))
-    if (method := where.measurement_method) is not None:
-        bound.append(("measurement_method", None if method is NO_METHOD else method))
-    return tuple(bound)
-
-
-def _facet_filter(
-    source: str | None, unit: str | None, measurement_method: str | None
-) -> FacetFilter:
-    """The filter the query names. An empty `measurement_method` selects facets that state no
-    method."""
-    return FacetFilter(
-        source=source,
-        unit=unit,
-        measurement_method=NO_METHOD if measurement_method == "" else measurement_method,
-    )
-
-
-async def _listing(
+def _listing(
     runtime: GraphRuntime,
     dcid: str,
     relation: MembersRelation,
     *,
     projection: Projection | None,
     as_of: date | None,
-    where: FacetFilter,
 ) -> _Listing:
     match relation:
         case "codes":
@@ -574,13 +471,11 @@ async def _listing(
             assert projection is not None, "a membership relation always names its projection"
             policy = membership_policy(runtime.membership)
             return _membership(dcid, relation, policy, projection=projection, as_of=as_of)
-        case "facets":
-            return await _facets(runtime.deps, dcid, where)
 
 
 def _page[R](
     listing: _Listing[R], binding: cursor.Binding, after: str | None, limit: int
-) -> tuple[list[MemberItem | FacetItem], str | None]:
+) -> tuple[list[MemberItem], str | None]:
     """The page of `listing` that follows the cursor `after`, and the cursor past it."""
     start = 0
     if after is not None:
@@ -611,9 +506,7 @@ def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) ->
     }
 
 
-async def _graph_labels(
-    deps: GraphDeps, items: list[MemberItem | FacetItem]
-) -> tuple[list[MemberItem | FacetItem], bool]:
+async def _graph_labels(deps: GraphDeps, items: list[MemberItem]) -> tuple[list[MemberItem], bool]:
     """`items` labelled from one batched name read on the DCP executor, under the node
     deadline, and whether the read failed. A failed or refused read leaves every label null."""
     if not items:
@@ -633,7 +526,7 @@ async def _graph_labels(
     except (GraphReadError, TimeoutError, DcpExecutorSaturated, DcpExecutorShutDown):
         logger.warning("Graph members door's label read failed", exc_info=True)
         return items, True
-    labelled: list[MemberItem | FacetItem] = [
+    labelled: list[MemberItem] = [
         MemberItem(ref=item.ref, label=labels.get(item.ref)) for item in items
     ]
     return labelled, False
@@ -648,18 +541,16 @@ async def read_members_page(
     as_of: date | None,
     page_token: str | None,
     page_size: int,
-    where: FacetFilter = _NO_FACET_FILTER,
     listing_build: str | None = None,
 ) -> tuple[MembersPage, bool]:
     """Read one ordered page and report when any of its gaps are transient."""
     try:
-        listing = await _listing(
+        listing = _listing(
             runtime,
             dcid,
             relation,
             projection=projection,
             as_of=as_of,
-            where=where,
         )
     except RelationLacked:
         if not await holds_node(runtime, dcid):
@@ -671,7 +562,6 @@ async def read_members_page(
         projection=projection.value if projection is not None else None,
         as_of=as_of,
         order=listing.order,
-        filters=_bound_filters(where) if relation == "facets" else None,
         listing=listing_build,
     )
     items, next_cursor = _page(listing, binding, page_token, page_size)
@@ -690,7 +580,7 @@ async def read_members_page(
         gaps=[*listing.gaps, *((_LABELS_NOT_READ,) if unread else ())],
         built_from=listing.built_from,
     )
-    return page, unread or listing.transient
+    return page, unread
 
 
 def membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[RootEntry]:
@@ -722,23 +612,10 @@ def code_roots(index: CodeIndex) -> list[RootEntry]:
 
 def members_failure(
     exc: BaseException,
-) -> (
-    ListRequestInvalid
-    | MembershipUnavailable
-    | NodeTypesUnread
-    | DcidTooLong
-    | NodeNotHeld
-    | GraphReadError
-    | None
-):
+) -> ListRequestInvalid | MembershipUnavailable | DcidTooLong | NodeNotHeld | GraphReadError | None:
     if isinstance(
         exc,
-        ListRequestInvalid
-        | MembershipUnavailable
-        | NodeTypesUnread
-        | DcidTooLong
-        | NodeNotHeld
-        | GraphReadError,
+        ListRequestInvalid | MembershipUnavailable | DcidTooLong | NodeNotHeld | GraphReadError,
     ):
         return exc
     return None

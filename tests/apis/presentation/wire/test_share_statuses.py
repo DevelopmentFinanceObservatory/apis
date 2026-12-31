@@ -19,7 +19,7 @@ from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.shares import slots
 from dfo_apis.presentation.shares.access import WriteTokenInvalid, WriteTokenRequired
 from dfo_apis.presentation.shares.search_parts import VersionRequired
-from dfo_apis.presentation.store.shares import ShareIdTaken, ShareNotFound, ShareNotReplaceable
+from dfo_apis.presentation.store.shares import ShareIdTaken, ShareNotFound
 from dfo_apis.presentation.store.store_errors import (
     GeneratedIdCollision,
     PresentationStoreUnavailable,
@@ -65,7 +65,6 @@ def _frame(reason: str) -> FrameUnavailable:
 _REFUSALS: list[tuple[Exception, int, str]] = [
     (WriteTokenRequired("s"), 403, "write_token_required"),
     (WriteTokenInvalid("s"), 403, "write_token_invalid"),
-    (ShareNotReplaceable("s"), 409, "share_not_replaceable"),
     (shares.ShareNotConvertible("s"), 409, "share_not_convertible"),
     (VersionRequired(index=0, dataset_id="d"), 409, "version_required"),
     (ShareIdTaken("s"), 409, "share_id_taken"),

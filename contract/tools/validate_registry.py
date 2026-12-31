@@ -254,7 +254,9 @@ def check_meanings(
     entries: list[dict[str, Any]], old_entries: list[dict[str, Any]], *, baseline: str
 ) -> list[str]:
     """Same code, same meaning: an entry `baseline` has too keeps every field other than its
-    `mappings` and `causes`. A changed meaning needs a new code. An entry may be deleted."""
+    `mappings` and `causes`, and the status of each mapping outside `V2_ENDPOINT`, whose statuses
+    the `/v2` document gives (`check_v2_codes`). A changed meaning needs a new code. An entry may
+    be deleted."""
     old_by_code = {entry["code"]: entry for entry in old_entries}
     problems: list[str] = []
     for entry in entries:
@@ -269,7 +271,24 @@ def check_meanings(
                 f"{entry['code']}: field(s) {changed} changed since baseline {baseline!r}; "
                 "a changed meaning needs a new code"
             )
+        old_statuses = _own_statuses(old)
+        for place, status in _own_statuses(entry).items():
+            if status != old_statuses.get(place, status):
+                problems.append(
+                    f"{entry['code']}: http_status on {place} changed from {old_statuses[place]} "
+                    f"to {status} since baseline {baseline!r}; a changed meaning needs a new code"
+                )
     return problems
+
+
+def _own_statuses(entry: dict[str, Any]) -> dict[tuple[str, str], int | None]:
+    """The status of each mapping of `entry` that the `/v2` document does not give, by its
+    endpoint and channel."""
+    return {
+        (mapping["endpoint"], mapping["channel"]): mapping.get("http_status")
+        for mapping in entry["mappings"]
+        if mapping["endpoint"] != V2_ENDPOINT
+    }
 
 
 def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:

@@ -4,9 +4,8 @@
 version's inputs. Route 10 renders the trace at read (`trace_facts`) from the version row's
 manifest, window end and recorded sources, and the inputs from the row's `inputs`.
 
-The build hands over its materialisation, and `version_facts` describes it with the functions
-v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
-read once:
+The build hands over its materialisation, and `version_facts` describes it with labels
+read once (`describe_build`):
 
 - `sentence` is the title v1's description record composes (`version_descriptions.mint_describers`).
 - `coverage.held_back` and `gaps_known` come from v1's judged record (`coverage.judged_record`,
@@ -339,8 +338,7 @@ def describe_build(
     year_members: Mapping[str, object],
     party_totals_left_out: Sequence[PartyTotalsLeftOutModel] = (),
 ) -> Described:
-    """Describe a v2 build's materialisation as `serve.describe_version` describes a version
-    not on record: label the output profile, read the citation and the origin findings,
+    """Describe a v2 build's materialisation: label the output profile, read the citation and the origin findings,
     judge the rows, count the year coverage, assemble the manifest and compose the title.
     The source documentation is not read: the facts cite no documentation member.
     `party_totals_left_out` are the trace entries of a party-totals cut of the frame, which the

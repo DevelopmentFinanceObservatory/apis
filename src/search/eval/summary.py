@@ -684,11 +684,7 @@ def _render(view: _View, *, fold: bool) -> str:
             ("✅ Fixed known failures", len(fixed), _MEANING["fixed"]),
             ("Unstable", len(by_movement["unstable"]), _MEANING["unstable"]),
             ("Not judged", len(not_judged), _MEANING["not_judged"]),
-            *(
-                [("Unverifiable on both sides", len(unverifiable), _MEANING["unverifiable_both"])]
-                if report.get("api_version") == 2
-                else []
-            ),
+            ("Unverifiable on both sides", len(unverifiable), _MEANING["unverifiable_both"]),
         )
     )
     lines += _regressions(cases, by_movement["regressed"])

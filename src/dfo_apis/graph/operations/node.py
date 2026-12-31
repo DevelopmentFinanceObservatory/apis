@@ -362,7 +362,6 @@ class _NodeBuilder:
         block: BaseModel | None
         match kind:
             case "stat_var":
-                built.links["facets"] = members_link(dcid, "facets")
                 block = self._stat_var(dcid, built)
             case "code_system":
                 built.links["codes"] = members_link(dcid, "codes")

@@ -509,7 +509,7 @@
   },
   {
     "id": "I-64",
-    "statement": "A problem uses a stable registered code and an action. Retired codes remain reserved.",
+    "statement": "A problem uses a stable registered code and an action. A registered code keeps its meaning and its status.",
     "tests": [
       "tests/apis/v2/answer/test_projection.py::test_a_declined_answer_carries_the_registry_action_of_its_reason",
       "tests/apis/contract/test_shared_contract.py::test_every_action_names_a_registry_code"

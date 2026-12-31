@@ -32,7 +32,6 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     component_shown_rows,
     export_component_data,
 )
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import FIXTURE_RETRIEVED_ON, build_resolved_frame
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -43,6 +42,7 @@ from tests.apis.presentation.frames.test_frame_store import (
     build_store,
     thin_spec_fixture,
 )
+from tests.stored_components import create_component
 
 _FRAME_REF = FrameRef(
     spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
@@ -190,7 +190,7 @@ def _create(
 ):
     frame_store.put(resolved_frame=_frame(frame_ref))
     intent = {**_INTENTS[member], "frame_ref": _frame_ref_body(frame_ref)}
-    return write_component(
+    return create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -321,7 +321,7 @@ def test_a_span_frame_exports_the_span_as_each_row_s_period(
         ],
     )
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             "type": member,
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -542,7 +542,7 @@ def test_a_cut_bar_chart_bundles_every_member_of_its_frame_beside_the_shown_rows
             frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -620,7 +620,7 @@ def test_a_card_leaving_stat_var_unbound_keeps_the_all_members_file_to_its_measu
             frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -768,7 +768,7 @@ def test_a_cut_card_counts_every_member_with_a_value_at_its_periods(
             frame_ref=_FRAME_REF, role_keys=(role, cell_column), rows=rows
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -851,7 +851,7 @@ def test_a_card_over_a_thin_root_frame_exports_the_licence_the_live_fill_reads(
         },
         "frame_ref": _frame_ref_body(frame_ref),
     }
-    created = write_component(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -1026,7 +1026,7 @@ def test_coordinates_stored_without_a_deflation_basis_match_a_re_minted_frame(
             retrieved_on=FIXTURE_RETRIEVED_ON,
         )
     )
-    created = write_component(
+    created = create_component(
         intent={**_INTENTS["line_chart"], "frame_ref": _frame_ref_body(_FRAME_REF)},
         frame_store=frame_store,
         revision_store=revision_store,
@@ -1048,7 +1048,7 @@ def test_coordinates_stored_without_a_deflation_basis_match_a_re_minted_frame(
 
 
 def test_a_note_holds_no_data(frame_store, revision_store, release_registry):
-    created = write_component(
+    created = create_component(
         intent={"type": "note_narration", "text": "Disbursements rose."},
         frame_store=frame_store,
         revision_store=revision_store,
@@ -1208,7 +1208,7 @@ def test_generated_columns_take_a_free_name_beside_frame_columns_holding_theirs(
             frame_ref=_FRAME_REF, role_keys=("series", "stat_var_label"), rows=rows
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -1296,7 +1296,7 @@ def test_a_role_a_spreadsheet_escapes_keeps_its_label_column_title(
             frame_ref=_FRAME_REF, role_keys=("-donor", "-donor_label"), rows=rows
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -1451,7 +1451,7 @@ def test_export_on_a_target_frame_of_sector_dcids_traces_a_card_selecting_a_sect
             codes_by_label={_SECTOR: _SECTOR_CODES},
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             **_INTENTS["line_chart"],
             "select": {**_INTENTS["line_chart"]["select"], _SECTOR: "Malaria control"},
@@ -1580,7 +1580,7 @@ def test_a_table_export_words_a_composed_unit_in_series_and_keeps_its_json_in_un
     _put_composed_unit_frame(
         frame_store, labels={"USDollar": "US Dollar", "dcid:Count_Person": "Total population"}
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": _frame_ref_body(_OPS_FRAME_REF),
@@ -1602,7 +1602,7 @@ def test_a_composed_unit_exports_as_its_canonical_json(
     format, frame_store, revision_store, release_registry
 ):
     _put_composed_unit_frame(frame_store, labels={})
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": _frame_ref_body(_OPS_FRAME_REF),
@@ -1683,7 +1683,7 @@ def test_a_continued_series_exports_each_row_the_card_shows(
     card draws them with the series or alone. Issue: the Zambia chart that drew only
     2025-2026."""
     _put_continued_frame(frame_store)
-    created = write_component(
+    created = create_component(
         intent={
             "type": member,
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -1707,7 +1707,7 @@ def test_a_table_row_of_a_continued_series_names_its_own_method(
 ):
     """A table whose series differ on method labels each continuing row by its own method."""
     _put_continued_frame(frame_store)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "table",
             "frame_ref": _frame_ref_body(_FRAME_REF),
@@ -1767,7 +1767,7 @@ def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
         },
         "frame_ref": _frame_ref_body(_FRAME_REF),
     }
-    created = write_component(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -1830,7 +1830,7 @@ def test_a_bundle_cites_the_component_table_its_card_draws(
         },
     )
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             **_INTENTS["line_chart"],
             "select": {"stat_var": _STAT_VAR, "recipient": ["country/ETH", "country/KEN"]},
@@ -1855,7 +1855,7 @@ def _no_registry(created, revision_store, frame_store):
 
 
 def _note(frame_store, revision_store, release_registry):
-    return write_component(
+    return create_component(
         intent={"type": "note_narration", "text": "Disbursements rose."},
         frame_store=frame_store,
         revision_store=revision_store,

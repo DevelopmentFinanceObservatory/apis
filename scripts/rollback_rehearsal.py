@@ -195,7 +195,6 @@ OFFLINE_SETTINGS = {
     "DFO_DATASETS_SURFACE": "1",
     "DFO_PRESENTATION_SURFACE": "1",
     "DFO_GRAPH_SURFACE": "0",
-    "DFO_SKILLS_SURFACE": "0",
     "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
     "DATASETS_GRAPH_BASE_URL": "https://graph.offline.invalid",
     "DATASETS_SDMX_BASE_URL": "https://sdmx.offline.invalid",

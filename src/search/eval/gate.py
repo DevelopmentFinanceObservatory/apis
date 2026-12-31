@@ -109,7 +109,7 @@ class Outcome(StrEnum):
     PRE_EXISTING = "pre_existing"
     UNVERIFIABLE_AT_BASE = "unverifiable_at_base"
     UNVERIFIABLE_BOTH = "unverifiable_both"
-    """v2 only: no sample that reached the check could be verified, on either side or, in the
+    """No sample that reached the check could be verified, on either side or, in the
     nightly, on the one side it runs."""
     WRONG_ANSWER_AT_BASE = "wrong_answer_at_base"
     INFRA = "infra"
@@ -204,7 +204,6 @@ def judge(
     known_task_failure: bool = False,
     new_case: bool = False,
     has_base: bool = True,
-    api_version: Literal[1, 2] = 1,
 ) -> Judgement:
     """The gate verdict for one check of one case.
 
@@ -214,9 +213,9 @@ def judge(
     ``task_outcome``, and ``new_case`` that the case is new or changed against base, or that
     the check is one the case dropped from its known failures. ``has_base`` False says the
     run has no base side at all, as in the nightly, which judges every case as new.
-    ``api_version`` 2 tells a check no side of the run can verify (``UNVERIFIABLE_BOTH``)
-    from a head failure. One head sample that cannot be verified is enough for it, since the
-    head has then not failed on every sample.
+    A check no side of the run can verify is ``UNVERIFIABLE_BOTH``, not a head failure. One
+    head sample that cannot be verified is enough for it, since the head has then not failed on
+    every sample.
     """
     read: list[Observation] = list(head)
 
@@ -237,7 +236,7 @@ def judge(
     reached = [v for v in head_v if v != Verdict.UNREACHED]
     if not reached or Verdict.PASS in reached:
         return verdict(Outcome.PASS, unstable=Verdict.FAIL in reached, reached=bool(reached))
-    unverified = api_version == 2 and Verdict.UNVERIFIABLE in reached
+    unverified = Verdict.UNVERIFIABLE in reached
     if unverified and not has_base and check != "structural":
         return verdict(Outcome.UNVERIFIABLE_BOTH)
     if new_case:

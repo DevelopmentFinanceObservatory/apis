@@ -9,7 +9,7 @@ uses platform code `unsupported_schema_version` (422) with `retryable=False`, ou
 `schema_invalid` and `frame_unavailable` vary by cause. Each response's `retryable` value is
 authoritative. `request_invalid` has a retryable headline mode but always returns false.
 
-Each code has one status, which `dfo_apis.presentation.wire.refusals.SHARE_STATUSES` lists, and
+`dfo_apis.presentation.wire.refusals.SHARE_STATUSES` lists the status of each code a share answers, and
 `frame_unavailable_spec` there names the code of each `FrameUnavailable` reason.
 
 `schema_invalid`, `binding_invalid`, and `constraint_violation` use `correct_and_retry`, which
@@ -24,11 +24,9 @@ occurrence as `retry_mode` (`dfo_apis.presentation.wire.refusals.retry_mode`).
 
 The share operations (`dfo_apis.presentation.shares.operations`) answer `SHARE_CODE_CATALOGUE` beside these:
 `write_token_required` and `write_token_invalid` at 403,
-`share_not_replaceable`, `share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
+`share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
 naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
-the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, and
-the share sample refuses a caller without the verify principal the platform's `verify_not_permitted`
-(403) (`WRITE_SERVED_PLATFORM_CODES`). The component catalogue's release manifest lists none of
+the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, (`WRITE_SERVED_PLATFORM_CODES`). The component catalogue's release manifest lists none of
 these, so they stay out of `CODE_RETRY_MODE`. `PRESENTATION_SERVED_CODES` is every code the surface
 serves.
 
@@ -116,11 +114,6 @@ SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "A snapshot conversion names a live share of a v2 answer, whose parts keep no version. "
         "A snapshot of the answer is a new create naming each part's version.",
     ),
-    "share_not_replaceable": (
-        "Share Not Replaceable",
-        "The share is a snapshot, whose cards are fixed for good. Only a live share takes new "
-        "cards.",
-    ),
     "version_required": (
         "Version Required",
         "A snapshot share of a v2 answer names a part without the version it was drawn from.",
@@ -181,17 +174,13 @@ PRESENTATION_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
         "timeout",
         "internal_error",
         "unsupported_schema_version",
-        # Shared with the Datasets frame refresh.
         "refresh_not_permitted",
     }
 )
 
 # Platform codes the card and share routes render that the component catalogue's manifest
-# does not list: the daily limit's refusal, and the share sample's caller refusal, shared
-# with the Datasets analysis route's `verify` mode.
-WRITE_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
-    {"allowance_exhausted", "verify_not_permitted"}
-)
+# does not list: the daily limit's refusal.
+WRITE_SERVED_PLATFORM_CODES: frozenset[str] = frozenset({"allowance_exhausted"})
 
 PRESENTATION_SERVED_CODES: frozenset[str] = (
     frozenset(PRESENTATION_CODE_CATALOGUE)

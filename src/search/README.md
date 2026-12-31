@@ -49,7 +49,7 @@ Pydantic models defining the search contract and wire representations:
 - Grammar slot axes (`what`, `how`, `where`, `when`, `source`) and facet axes (`provenance`, `measurementMethod`, `unit`).
 - Graph references (`GraphRef`), served and posted as `{ref, label}` with the node's dcid in `ref`, the shape the Graph API serves. `ProvenanceRef`, an `ambiguous_entities` candidate and an entity group (`EntityGroup`) include the same `ref` and `label`.
 - Provenance refs (`ProvenanceRef`, with `SourceRef` and `DataCommonsRef`) and the shape's `ShapeUpstream`.
-- Request envelopes (`ResolveRequest`, `OptionsRequest`) and response envelopes (`ResolveResponse`, `OptionsResponse`).
+- Request envelopes (`ResolveRequest`, `OptionsRequest`) and response envelopes (`ResolveResponse`).
 
 ### `eval`
 

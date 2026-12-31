@@ -31,7 +31,6 @@ from dfo_data_tools.assembler.core.errors import (
     ResourceExhausted,
     RevisionNotFound,
     SchemaInvalid,
-    WriteRefused,
 )
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
@@ -90,12 +89,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             "edit_conflict",
             detail=str(exc) or "the component or composition moved before this write committed",
             retryable=retryable_for("edit_conflict"),
-        )
-    if isinstance(exc, WriteRefused):
-        return refused(
-            "write_refused",
-            detail=f"{exc.detail} fix: {exc.fix}",
-            retryable=retryable_for("write_refused"),
         )
     if isinstance(exc, DraftNotFound):
         return refused(

@@ -48,7 +48,7 @@ def context():
             },
         },
     }
-    return ScoreContext(schema=WireSchema(response=schema), api_version=2)
+    return ScoreContext(schema=WireSchema(response=schema))
 
 
 def test_native_definite_disposition_and_parts():
@@ -105,7 +105,6 @@ def test_native_groundedness_checks_public_refs_and_complete_members():
     graph = SimpleNamespace(exists_batch=lambda ids: calls.append(set(ids)) or set(ids))
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=graph,
         datasets=lambda _: {"kind": "base", "definition": definition},
         members=lambda _id, _definition: ["statvar/test"],
@@ -114,7 +113,6 @@ def test_native_groundedness_checks_public_refs_and_complete_members():
     assert calls == [{"amount", "health", "country/KEN", "statvar/test"}]
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids) - {"health"}),
         datasets=ctx.datasets,
         members=ctx.members,
@@ -136,7 +134,6 @@ def test_native_groundedness_accepts_only_declared_provenance_without_graph_node
     }
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(
             exists_batch=lambda ids: (
                 set(ids) - {"provenance/ONEDAC2aBilateral", "provenance/Fabricated"}
@@ -184,7 +181,6 @@ def test_native_groundedness_checks_alternative_existence_without_reading_hidden
 
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=datasets,
         members=lambda dataset_id, _definition: member_calls.append(dataset_id) or ["statvar/test"],
@@ -215,7 +211,6 @@ def test_native_no_data_without_member_claim_does_not_expand_hidden_members():
     calls = []
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: calls.append("members") or ["statvar/test"],
@@ -289,7 +284,6 @@ def test_native_groundedness_leaves_incomplete_candidates_unverifiable():
     }
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: ["statvar/test"],
@@ -311,7 +305,6 @@ def test_native_groundedness_does_not_call_an_unresolved_registry_group_false():
     }
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids) - {"groups/example"}),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: ["statvar/test"],
@@ -333,7 +326,6 @@ def test_native_groundedness_accepts_group_declared_by_membership_policy():
     }
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids) - {"groups/OECD.DAC"}),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: ["statvar/test"],
@@ -349,7 +341,6 @@ def test_native_groundedness_requires_complete_membership():
     }
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
     )
@@ -370,7 +361,6 @@ def test_native_groundedness_marks_a_broken_graph_read_as_infrastructure():
 
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=broken),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: ["statvar/test"],
@@ -396,7 +386,6 @@ def test_native_groundedness_marks_a_failed_membership_read_as_infrastructure():
 
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=broken,
@@ -426,7 +415,6 @@ def test_native_groundedness_distinguishes_an_unsupported_membership(code, verdi
 
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=unsupported,
@@ -450,7 +438,6 @@ def test_native_groundedness_bounds_reads_before_requesting_them():
     calls = []
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: calls.append("graph") or set(ids)),
         datasets=lambda _: (
             calls.append("dataset")
@@ -470,7 +457,6 @@ def test_native_groundedness_bounds_reads_before_requesting_them():
     answer["parts"][0] = {"status": "definite", "dataset": {"id": "spec_test"}}
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=lambda ids: calls.append("graph") or set(ids)),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/test"}}},
         members=lambda _id, _definition: [f"statvar/{i}" for i in range(4097)],
@@ -493,7 +479,6 @@ def test_native_groundedness_checks_large_sets_in_bounded_batches():
 
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         graph=SimpleNamespace(exists_batch=graph),
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"variable": "statvar/0"}}},
         members=lambda _id, _def: [f"statvar/{i}" for i in range(300)],
@@ -539,14 +524,12 @@ def test_native_open_roles_read_each_public_definition():
     response = {"status": "definite", "parts": [part.body]}
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": {"open_roles": ["provider"]}},
     )
     check = PART_CHECKS["operations"]
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": {"open_roles": ["recipient"]}},
     )
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.FAIL
@@ -575,7 +558,6 @@ def test_native_growth_offer_requires_a_multi_year_definition():
     response = {"status": "definite", "parts": [part.body], "route": {"mode": "offer"}}
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         datasets=lambda _: {
             "kind": "base",
             "definition": {"window": {"kind": "range", "from": 2000, "to": 2020}},
@@ -586,7 +568,6 @@ def test_native_growth_offer_requires_a_multi_year_definition():
     )
     ctx = ScoreContext(
         schema=context().schema,
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": {"window": {"kind": "latest"}}},
     )
     assert (
@@ -653,7 +634,7 @@ def test_native_guide_checks_require_complete_index_and_match_public_guides():
     unproven = replace(context(), guide_index_complete=False)
     assert check(case.expect.definite, part, response, unproven).verdict == Verdict.UNVERIFIABLE
     assert check(case.expect.definite, part, response, context()).verdict == Verdict.NA
-    ctx = ScoreContext(schema=context().schema, api_version=2, guide_index_complete=True)
+    ctx = ScoreContext(schema=context().schema, guide_index_complete=True)
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
     found = PartView(index=0, body={"status": "definite", "guides": ["oda"]}, status="definite")
     answer = {**response, "guides": ["oda"]}
@@ -668,7 +649,7 @@ def test_native_guide_positive_requires_expected_id_and_answer_membership():
     case = make_case({"definite": {"skills": {"present": True, "ids": ["oda"]}}})
     part = PartView(index=0, body={"status": "definite", "guides": ["oda"]}, status="definite")
     response = {"status": "definite", "parts": [part.body], "guides": ["oda"]}
-    ctx = ScoreContext(schema=context().schema, api_version=2, guide_index_complete=True)
+    ctx = ScoreContext(schema=context().schema, guide_index_complete=True)
     check = PART_CHECKS["skills"]
     assert check(case.expect.definite, part, response, ctx).verdict == Verdict.PASS
     assert check(case.expect.definite, part, response, context()).verdict == Verdict.PASS
@@ -683,7 +664,7 @@ def test_native_guide_positive_requires_expected_id_and_answer_membership():
 
 def test_native_assumptions_and_root_warnings_use_public_fields():
     contract = json.loads(Path("src/dfo_apis/v2/openapi.json").read_text())
-    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract))
     case = make_case(
         {
             "definite": {
@@ -741,14 +722,12 @@ def test_native_measure_reads_the_published_dataset_and_exact_members():
     }
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: dataset,
         members=lambda _id, _def: ["Count_Person"],
     )
     assert PART_CHECKS["measure"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
     ctx = ScoreContext(
         schema=ctx.schema,
-        api_version=2,
         datasets=lambda _: dataset,
         members=lambda _id, _def: ["Count_Other"],
     )
@@ -776,7 +755,6 @@ def test_native_measure_keeps_refused_membership_unverifiable_but_preserves_shap
 
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: dataset,
         members=refused,
     )
@@ -803,9 +781,7 @@ def test_native_measure_does_not_infer_pinned_shape_or_truncated_candidates():
         "kind": "base",
         "definition": {"identity_version": 2, "shape": {"variable": "Count_Person"}},
     }
-    ctx = ScoreContext(
-        schema=WireSchema.from_openapi(contract), api_version=2, datasets=lambda _: pinned
-    )
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), datasets=lambda _: pinned)
     assert (
         PART_CHECKS["measure"](case.expect.candidates, part, {}, ctx).verdict
         == Verdict.UNVERIFIABLE
@@ -831,7 +807,6 @@ def test_native_entities_score_exact_roles_from_the_public_definition():
     }
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"id": "spec_1", "kind": "base", "definition": definition},
     )
     assert PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
@@ -869,7 +844,6 @@ def test_native_group_expansion_needs_named_bound_member():
     }
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"id": "spec_1", "kind": "base", "definition": definition},
     )
     assert PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
@@ -915,7 +889,6 @@ def test_native_group_label_needs_registry_and_an_explicit_bound_member():
     definition = {"shape": {"measure": "amount"}, "roles": {"provider": ["country/AUS"]}}
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": definition},
     )
     assert PART_CHECKS["entities"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
@@ -942,7 +915,6 @@ def test_native_pinned_variable_can_prove_exact_members_without_inventing_a_shap
     }
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: pinned,
         members=lambda _id, _def: ["Count_Person"],
     )
@@ -976,7 +948,6 @@ def test_native_provenance_uses_served_name_and_catalogue_origin():
     )
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"id": "spec_1", "kind": "base", "definition": definition},
         catalogue=catalogue,
     )
@@ -996,7 +967,6 @@ def test_native_no_data_provenance_uses_only_the_named_served_source():
     part = PartView(index=0, body=body, status="no_data")
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"measure": "amount"}}},
         catalogue=SimpleNamespace(
             provenance=lambda node: SimpleNamespace(data_commons=SimpleNamespace(id="dfo"))
@@ -1037,7 +1007,6 @@ def test_native_provenance_requires_complete_unanimous_dataset_members():
 
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"kind": "base", "definition": {"shape": {"measure": "amount"}}},
         catalogue=SimpleNamespace(provenance=provenance),
     )
@@ -1090,7 +1059,6 @@ def test_native_request_reads_window_and_conversion_from_dataset():
     }
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=lambda _: {"id": "spec_1", "kind": "base", "definition": definition},
     )
     assert PART_CHECKS["request"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
@@ -1143,7 +1111,6 @@ def test_native_candidate_families_pair_distinct_public_definitions():
     )
     ctx = ScoreContext(
         schema=WireSchema.from_openapi(contract),
-        api_version=2,
         datasets=datasets.get,
         catalogue=catalogue,
     )
@@ -1181,7 +1148,7 @@ def test_native_candidate_from_a_composite_has_the_origin_its_components_declare
 
 def test_native_no_data_category_uses_only_recognised_public_reasons():
     contract = json.loads(Path("src/dfo_apis/v2/openapi.json").read_text())
-    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract))
     body = {"status": "no_data", "refusal": {"code": "entity_ambiguous", "action": "fix"}}
     part = PartView(index=0, body=body, status="no_data")
     unresolved = make_case({"no_data": {"category": "unresolved"}})
@@ -1208,7 +1175,7 @@ def test_native_no_data_refusal_scores_the_refined_gate():
         "refusal": {"code": "no_member_has_data_at_place", "action": "choose"},
     }
     part = PartView(index=0, body=body, status="no_data")
-    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract))
     assert PART_CHECKS["refusal"](case.expect.no_data, part, {}, ctx).verdict == Verdict.PASS
     body["refusal"]["code"] = "no_member_asserts_bound_properties"
     assert PART_CHECKS["refusal"](case.expect.no_data, part, {}, ctx).verdict == Verdict.FAIL
@@ -1224,7 +1191,7 @@ def test_native_exclusions_are_read_from_excluded_source_names():
         ],
     }
     part = PartView(index=0, body=body, status="definite")
-    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract))
     assert PART_CHECKS["exclusions"](case.expect.definite, part, {}, ctx).verdict == Verdict.PASS
     body["names"][0]["origin"] = "asked"
     assert PART_CHECKS["exclusions"](case.expect.definite, part, {}, ctx).verdict == Verdict.FAIL
@@ -1388,5 +1355,5 @@ def test_native_total_counts_the_served_members(members, codes, verdict):
         "warnings": [{"code": code, "severity": "info"} for code in codes],
     }
     part = PartView(index=0, body=body, status="definite")
-    ctx = ScoreContext(schema=WireSchema.from_openapi(contract), api_version=2)
+    ctx = ScoreContext(schema=WireSchema.from_openapi(contract))
     assert PART_CHECKS["total"](case.expect.definite, part, {}, ctx).verdict == verdict

@@ -178,7 +178,7 @@ def build_candidate(
         )
         merged = dict(patch)
     else:
-        assert current is not None  # guaranteed by write_component before this is called
+        assert current is not None  # guaranteed by write_revision before this is called
         member = cast(str, current.stored_intent["type"])
         _validate_intent(
             schema=release.write_schemas_tolerant[member],
