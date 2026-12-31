@@ -30,8 +30,9 @@ name: Eval nightly
 # warning and the job passes. With it on, either fails the job, and an unmarked
 # failure opens one issue, or updates its body when it is already open. A run
 # that ends as 1 or 3 without a run record judged no case, as when the
-# service, its v2 routes or RECORDS_PRINCIPAL is missing before the first
-# question, and it fails the job whether or not alerting is on.
+# service, its v2 routes, RECORDS_PRINCIPAL or DATASETS_FIRST_PARTY_PRINCIPAL is
+# missing before the first question, or when the service does not answer as to a
+# first-party caller, and it fails the job whether or not alerting is on.
 #
 # Every request to the service carries a Cloud Run ID token the eval reader
 # account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
@@ -278,6 +279,8 @@ jobs:
         env:
           # Only a v2 run reads dataset members as this principal.
           RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
+          # A v2 run asks as a first-party caller, which has no cap on model spend.
+          DATASETS_FIRST_PARTY_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.DATASETS_FIRST_PARTY_PRINCIPAL || '' }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}

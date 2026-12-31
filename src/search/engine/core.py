@@ -164,7 +164,8 @@ class ResolveRecord:
     `memo_hits` and `memo_misses` count a `dataset_resubmit` request's part memo lookups, and
     stay None on every other request and when the memo is off. `response` and `done` are what
     the pipeline produced, None when it ended before them. `error_code` is how a request that
-    did not run to its end ended (`resolve_line`), None for one that did. `delivered` says
+    did not run to its end ended (`resolve_line`), None for one that did. `spend_refused_by` is
+    the limit on model spend that refused it: `caller`, its own, or `share`, everyone's. `delivered` says
     the SSE route's last frame has left, so nothing after it can end the request.
     `pre_ms` is the time from the platform middleware receiving the
     request to the route body having passed its input checks, and `refresh_ms` is the part of
@@ -190,6 +191,7 @@ class ResolveRecord:
     response: ResolveResponse | None = None
     done: DoneEvent | None = None
     error_code: str | None = None
+    spend_refused_by: str | None = None
     delivered: bool = False
     pre_ms: int | None = None
     refresh_ms: int | None = None
@@ -522,6 +524,7 @@ def _log_resolve(
                     record.reader.fallback_reason if record.reader is not None else None
                 ),
                 "error_code": record.error_code,
+                "spend_refused_by": record.spend_refused_by,
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
                 "query_hmac": _query_hmac(inp),

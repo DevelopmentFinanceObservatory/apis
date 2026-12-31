@@ -14,7 +14,10 @@ call's usage afterwards. A client states whether it sends an output-token cap wi
 (`capped`). A price row billed per output token admits only a client that does
 (`dfo_apis.v2.limits.prices`). `LLM._fetch_text` sends its call within the output-token limit
 the reservation priced. A call whose outcome or usage is unknown, because it failed after it
-was sent or its reply reported no usage, is charged its full reservation. A call proven never sent
+was sent or its reply reported no usage, is charged its full reservation. The client says so when
+the provider failed it (`SpendScope.provider_failed`), and one caller's cap then leaves it out. Every
+other failure counts against the caller, since a question can bring it about: it can make the model
+write until its output limit or the time limit cuts the answer. A call proven never sent
 settles to nothing. A retry reserves when it is sent. Under `UNMETERED` the clients reserve nothing and send every call as
 configured.
 
@@ -33,6 +36,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Protocol
+
+import httpx
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,6 +92,12 @@ class SpendScope(Protocol):
         """Correct `hold` to what the calls cost, once: `calls` calls with the tokens they
         report, and `unmeasured` more whose usage no reply reports, which keep their reserved
         share. Zero tokens and zero calls release it."""
+        ...
+
+    def provider_failed(self, hold: SpendHold, *, calls: int = 1) -> None:
+        """Note that the provider failed `calls` calls of `hold` once they were sent, for a cause no
+        question brings about (`is_provider_fault`). They keep their reserved share, since the
+        provider may bill them, but it does not count toward the caller's cap."""
         ...
 
     def for_service(self) -> SpendScope:
@@ -148,6 +159,27 @@ def unmetered() -> Generator[None]:
         yield
     finally:
         SPEND_SCOPE.reset(token)
+
+
+def is_provider_status(status: int, *, writes_output: bool) -> bool:
+    """Whether `status`, a provider's answer to a sent call, is a failure no question brings about:
+    our key, credit or rate refused, or a server error. A 408 or 504, the provider's own timeout,
+    is one only of a model that writes no output, since a question can make a model write until
+    time runs out."""
+    if status in (408, 504):
+        return not writes_output
+    return status in (401, 402, 403, 429) or status >= 500
+
+
+def is_provider_fault(
+    failure: BaseException, *, status: int | None = None, writes_output: bool
+) -> bool:
+    """Whether the provider failed a sent call for a cause no question brings about: it answered
+    `status` (`is_provider_status`), or broke the connection. A call that timed out here is the
+    client's to judge."""
+    if status is not None:
+        return is_provider_status(status, writes_output=writes_output)
+    return isinstance(failure, httpx.NetworkError | httpx.RemoteProtocolError)
 
 
 async def release(scope: SpendScope, hold: SpendHold) -> None:

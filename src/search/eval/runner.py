@@ -25,6 +25,9 @@ from uuid import uuid4
 import httpx
 
 from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.v2.answer.request_map import metered_class
+from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.limits.ledger import tier_limits
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case
 from search.eval.checks.base import MembersReader, MembersRefused
@@ -82,7 +85,8 @@ class Sample:
     otherwise, including a 500 that survived its retries. ``degraded`` marks an answer that
     stayed degraded after every retry. ``request_rejected`` marks a problem document refusing the request's shape.
     ``attempts`` counts posts for this sample, retries included; ``elapsed_s`` times the
-    last one.
+    last one. ``rate_limit`` is the caller's limit by the minute, its ``X-RateLimit-Limit``, which
+    tells the tier the app counted the question in.
     """
 
     body: dict
@@ -92,11 +96,20 @@ class Sample:
     attempts: int
     elapsed_s: float
     parser_calls: int | None = None
+    rate_limit: int | None = None
 
 
 def native_release_mismatch(sample: Sample, expected: str) -> bool:
     """Successful native answers must identify the release the scorer is using."""
     return 200 <= sample.status < 300 and (not expected or sample.body.get("release") != expected)
+
+
+def refused_as_first_party(request: Mapping[str, object], sample: Sample) -> bool:
+    """Whether the app counted `request` at another rate than a first party's for its metered
+    class, whatever proof it was sent with. An answer states its rate, and an error that states none says nothing."""
+    if sample.rate_limit is None and not 200 <= sample.status < 300:
+        return False
+    return sample.rate_limit != tier_limits()[Tier.FIRST_PARTY][metered_class(request)]["minute"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,6 +629,7 @@ async def _post(
         raise _InfraFailure(f"HTTP {response.status_code} with a non-object body")
     diagnostics = body.get("diagnostics")
     timed_out = isinstance(diagnostics, dict) and diagnostics.get("timed_out") is True
+    limit = response.headers.get("X-RateLimit-Limit", "")
     return Sample(
         body=body,
         status=response.status_code,
@@ -625,6 +639,7 @@ async def _post(
         request_rejected=(response.is_client_error and body.get("code") in _REQUEST_REJECTED_CODES),
         attempts=attempts,
         elapsed_s=elapsed_s,
+        rate_limit=int(limit) if limit.isdecimal() else None,
     )
 
 

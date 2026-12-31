@@ -30,11 +30,11 @@ _DATASET = f"spec_{'0' * 32}"
 
 def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
     """The contract lists the classes with a daily limit, and every class the ledger counts by the
-    day is one of them, so a client finds the limit it met."""
+    day is one of them, so a client finds the limit it met. Model spend is listed beside them."""
     limits = [tier for tier in contract()["x-limits"].values() if isinstance(tier, dict)]
     daily = {name for tier in limits for name, limit in tier.items() if "day" in limit}
     allowances = contract()["components"]["schemas"]["ProblemParams"]["properties"]["allowance"]
-    assert set(allowances["enum"]) == daily
+    assert set(allowances["enum"]) == daily | {"model_spend"}
 
     window = ledger.Window(limit=1, used=1, reset_seconds=60)
     counted = {
@@ -47,6 +47,25 @@ def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
         for each in counted
     }
     assert named == daily
+    refusals = [
+        ledger.CallerSpendExhausted(
+            share=ledger.Share.ANONYMOUS, reset_seconds=60, in_flight=in_flight
+        )
+        for in_flight in (False, True)
+    ] + [
+        ledger.SpendExhausted(
+            share=ledger.Share.ANONYMOUS, hourly=True, window=window, in_flight=in_flight
+        )
+        for in_flight in (False, True)
+    ]
+    causes: dict[str, set[str]] = {}
+    for refusal in refusals:
+        causes.setdefault(refusal.code, set()).add(refusal.cause or "")
+        if refusal.code == "allowance_exhausted":
+            assert refusal.params == {"allowance": "model_spend"}
+    registry = contract()["x-problem-registry"]
+    for code, served in causes.items():
+        assert served <= set(registry[code]["causes"])
 
 
 @pytest.mark.parametrize(

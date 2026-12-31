@@ -76,7 +76,7 @@ from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.head import HeadAsGet
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
-from dfo_apis.v2.limits.prices import check_priced
+from dfo_apis.v2.limits.prices import SpendSettings, check_priced
 from dfo_apis.v2.limits.spend import close_live_ledger
 from dfo_apis.v2.problems import (
     PROBLEM_JSON,
@@ -410,6 +410,9 @@ def build_v2_app(
                     settings.move_decision_model,
                 ]
             )
+            # The ledger reads its settings at the first question. A value outside its bounds
+            # raises here, so the service does not start with it.
+            SpendSettings()
         async with AsyncExitStack() as stack:
             if verifier is not None:
                 stack.callback(verifier.close)

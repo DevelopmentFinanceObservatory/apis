@@ -1520,6 +1520,33 @@ The image builds the six spec-kit distributions from the API workspace.
 
 The runtime container uses `debian:bookworm-slim` with installed CA certificates and runs as an unprivileged `app` user (`UID 1000`) on port `8080`.
 
+## Model spend
+
+`DFO_SPEND_CEILING_USD` (US$10) is the most `/v2` spends on models in a UTC day. Anonymous callers share 40% of it, at most a sixth of that in a clock hour. Signed-in callers and our own services share the rest.
+
+Three parts of it bound one caller, so that none uses up what the others share. Each is a fraction set on `SERVICE_APIS`, which a new revision reads when it starts, and `1` removes it.
+
+| Setting | Default | Who | At the US$10 ceiling |
+| --- | --- | --- | --- |
+| `DFO_SPEND_CALLER_FRACTION` | 0.1 of the share | An address, a guest, or an account, in a UTC day | US$0.40 for an address or a guest, US$0.60 for an account |
+| `DFO_SPEND_MCP_ADDRESS_FRACTION` | 0.5 of the anonymous share | An address that calls through the public MCP server, in a UTC day | US$2.00 |
+| `DFO_SPEND_CALLER_HOURLY_FRACTION` | 0.5 of the anonymous hour | Any of these without an account, in a clock hour | US$0.33 of US$0.67 |
+
+A question costs about US$0.0004 with Jev and the parser service, so US$0.33 is about 800 questions, US$0.40 about 1,000 and US$2.00 about 5,000. Without the parser service Gemini reads each question, at about US$0.002, and the same amounts cover about 150, 180 and 900. Spend refuses an address before its 5,000 answers a day do, and an address that asks at its 240 a minute reaches US$0.33 in four minutes. Two addresses together can use the anonymous hour.
+
+A caller over a part gets `429 allowance_exhausted` with cause `spend_caller_spent` and `Retry-After` to the next hour or 00:00 UTC. When the shared part is used, every caller of it gets the same with cause `spend_share_spent`. What needs no model is served all the same.
+
+A question is answered whatever it costs while the caller's spend, its other answers in progress included, is below the cap. So a caller can pass the cap by its last answer alone. An answer in progress counts at the most it can cost: for six parts, US$0.05 to US$0.09 with `SEARCH_BINDER=jev` and US$0.40 to US$0.44 with `gemini` or `shadow`, the higher figure without a parser service. A first question asked alone is therefore never refused by the cap, and one asked beside others can get `503 model_unavailable` for the seconds they run. With `gemini` or `shadow` that last answer is large enough to take the rest of the anonymous hour.
+
+One `spend_share_nearly_spent` log line says that a shared day or hour has passed 80%.
+
+- A caller is the visitor's address, or the account. An IPv6 address counts by its /56 block, usually one household or office, so someone who holds a larger block has a cap for each /56 in it. People behind one address share one cap, and so do the users of an assistant such as Claude that calls the public MCP server from its provider's addresses, whose part is counted apart from visitors there. Callers whose address cannot be read share one cap too.
+- A caller that another service names in `x-dfo-caller` or `x-dfo-end-caller` counts by the digest that service sends. The block size of an IPv6 address there is that service's.
+- A call that the provider fails counts at the most it can cost in the shares and nothing in the caller's cap: a 401, 402, 403, 429 or 5xx, or a broken connection. A 408, a 504, or a timeout of a call that had its whole time or waited for a slot of this process is such a failure only for Jev and the decision model, which write no output. Every other call that ends without a cost counts at the most it can cost in both. That includes an answer cut at its output limit and a Gemini read or bind that times out, since a question can cause either.
+- An account has one cap for its website token, its API keys and the questions the website or Studio relays for it. That needs `DFO_CALLER_HMAC_KEY` to equal the website's `CALLER_HMAC_KEY`. Without it, relayed questions have a cap of their own.
+- Our own services have no cap when they act for nobody they name. A request the website, the assistant or Studio relays counts under the visitor or account it names. All Studio conversations that name neither share one cap.
+- The nightly evaluation of `/v2` asks as a first-party caller, with the repository secret `DATASETS_FIRST_PARTY_PRINCIPAL`. It does not start without the secret, and stops at the first answer the service did not count at the first-party rate.
+
 ## Infrastructure & Persistence Boundary
 
 `apis` and `infra` divide deployment responsibilities:
