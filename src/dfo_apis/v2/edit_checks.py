@@ -268,6 +268,10 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
             opened = [role for role in document["open_roles"] if role not in PARTIES]
             adding_up, _ = left_out_codes(document)
             detail = " ".join(_named_instead(role, adding_up=adding_up) for role in opened)
+        elif member.startswith("roles/"):
+            role = member.removeprefix("roles/")
+            detail = f"No data has a role {role!r}. roles takes provider, recipient and place."
+            member = f"roles/{role.replace('~', '~0').replace('/', '~1')}"
         else:
             detail = (
                 "A version cannot be limited to figures with no provenance. Leave provenance "

@@ -41,7 +41,8 @@ graph has no node for answers `422 requested_option_unavailable` at its axis, su
 
 A definition no version of which can build is refused in every form but a trusted restore
 (`edit_checks.check_buildable`): `422 requested_option_unavailable` at `open_roles` for an open
-role other than provider and recipient, and at `facets/provenance` for a null provenance. The
+role other than provider and recipient, at `roles/<role>` for a role no data has, such as
+`recipent`, and at `facets/provenance` for a null provenance. The
 detail says what to state instead, which for `place` is nothing, since a definition that names
 no place holds every place.
 
