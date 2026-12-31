@@ -40,6 +40,8 @@ def test_a_difference_of_amounts_per_person_is_per_person_and_a_quotient_is_not(
     made = after(_step(verb), sides, name="ops_a")
 
     assert made.prices.divisor_of("dcid:ops_a") == word
+    # A share states the amounts of its two sides beside it, in their own units.
+    assert made.prices.divisor_of("PerHead") == ("person" if _PER_PERSON in sides else word)
     beside = after(_step(Verb.JOIN), [made, _TOTAL, _PER_PERSON], name="ops_b").prices
     assert beside.divisor_of("dcid:ops_a") == word
     assert (beside.divisor_of("PerHead"), beside.divisor_of("Amount")) == ("person", None)

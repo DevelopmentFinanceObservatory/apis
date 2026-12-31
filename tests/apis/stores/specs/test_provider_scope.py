@@ -47,7 +47,12 @@ def test_a_definition_says_what_it_counts_of_a_providers_aid(
 
 @pytest.mark.parametrize(
     ("provider", "words"),
-    [("country/CAN", BILATERAL), ("DACMultilaterals", None), ("GatesFoundation", None)],
+    [
+        ("country/CAN", BILATERAL),
+        ("EuropeanUnionInstitutions", BILATERAL),
+        ("DACMultilaterals", None),
+        ("GatesFoundation", None),
+    ],
 )
 def test_aid_of_no_government_is_not_said_to_leave_out_core_contributions(
     provider: str, words: str | None

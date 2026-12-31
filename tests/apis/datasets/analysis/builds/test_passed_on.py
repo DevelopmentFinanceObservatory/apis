@@ -478,10 +478,18 @@ def test_a_caution_of_projected_prices_that_states_no_years_is_passed_on():
         ([_total()], True),
         ([_KENYA], False),
         ([{**_KENYA, "where": {"column": "place", "place_level": "Country"}}], True),
+        (
+            [{**_KENYA, "where": {"column": "place", "in": [f"country/{n}" for n in range(30)]}}],
+            True,
+        ),
     ],
-    ids=["whole-group", "one-country", "a-level"],
+    ids=["whole-group", "one-country", "a-level", "a-group-in-the-group"],
 )
 def test_what_a_group_lacks_is_said_of_a_calculation_over_the_group_alone(steps, holds):
     lacks = members_left_out_cautions({"place": ["AfricaUnallocated"]}, label=lambda ref: ref)
+    # A caution that names a country does not make a filter on a level one that names it.
+    kenya = _step_caution("members_left_out", "country/KEN", kind="unmatched")
 
-    assert bool(_passed({"a": lacks}, *steps)) == holds
+    passed = _passed({"a": [*lacks, kenya]}, *steps)
+
+    assert any("role" in each["params"] for each in passed) == holds

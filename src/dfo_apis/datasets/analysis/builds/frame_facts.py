@@ -114,7 +114,9 @@ def after(op_spec: Any, inputs: Collection[FrameFacts], *, name: str) -> FrameFa
         words = {each.prices.divisor_of(ref) for each in inputs for ref in each.kinds}
         word = words.pop() if gives is None and len(words) == 1 else None
         made = {None, name} if verb in _WRITING else {None, *beside}
-        divided = replace(found.prices, per=frozenset((ref, word) for ref in made))
+        # The amounts that a share states beside it are still those of its sides.
+        sides = {(ref, of) for ref, of in found.prices.per if ref not in made}
+        divided = replace(found.prices, per=frozenset({*sides, *((ref, word) for ref in made)}))
         found = replace(found, prices=divided)
     if verb in _WRITING:
         every = set(kinds.values())

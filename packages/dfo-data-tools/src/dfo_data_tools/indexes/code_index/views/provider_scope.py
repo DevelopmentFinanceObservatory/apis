@@ -12,6 +12,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     DAC_ALL_RECIPIENTS,
     INCLUSIVE_SOURCES,
     PUBLISHED_PROVIDER_SCOPES,
+    REDISTRIBUTED_PROVIDERS,
     ProviderScope,
 )
 from dfo_data_tools.indexes.code_index.views.core_contributions import holds_a_multilateral
@@ -36,6 +37,9 @@ _MULTILATERAL_TOTALS = frozenset(
 )
 """The parties that a table publishes as the total of the multilaterals."""
 
+_CONTRIBUTING_MULTILATERALS = frozenset(each.provider for each in REDISTRIBUTED_PROVIDERS)
+"""The multilaterals that pay core contributions to others, as a government does."""
+
 
 def counted_provider_scope(
     dataset: str,
@@ -49,7 +53,8 @@ def counted_provider_scope(
 ) -> ProviderScope | None:
     """What the rows of the table `dataset` count, read from `provenance` where the definition pins
     one, `codes` its one code in each code system. `None` for a table that declares nothing of it, and
-    where one of `providers` is a multilateral or private, which pays no core contributions of aid.
+    where one of `providers` is private or a multilateral other than the EU institutions, since those pay no
+    core contributions of aid.
 
     A published total that counts core contributions counts none for a country or region among
     `recipients`, so a definition that names one has no scope of its own to state."""
@@ -72,7 +77,10 @@ def counted_provider_scope(
 
 
 def _is_no_government(index: CodeIndex, provider: str, dataset: str) -> bool:
-    """Whether `provider` is private, a multilateral, or the published total of them."""
+    """Whether `provider` is private, a multilateral that pays no core contributions, or the
+    published total of the multilaterals."""
+    if provider in _CONTRIBUTING_MULTILATERALS:
+        return False
     row = index.parties.get(provider)
     if row is not None and row.party_class == "private":
         return True
