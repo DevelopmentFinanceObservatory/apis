@@ -825,7 +825,8 @@ def _role_entities_text(
 ) -> str:
     """Name the entities a flow role binds (`_entities_text`), its residual members after
     the others and worded by side (`residual_members_text`), since "Africa, unallocated by
-    country" is no country in Africa: "the 54 countries in Africa and 7 unallocated amounts".
+    country" is no place in Africa: "the 60 countries and territories in Africa and 7 unallocated
+    amounts".
     `party_split` in ``datasets`` says which are residual, as it does for an open role
     (`open_role_reading`). Up to three entities with no group read by name, residual or not.
     With ``counted`` False the residual members read without their number."""

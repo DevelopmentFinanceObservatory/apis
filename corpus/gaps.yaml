@@ -390,8 +390,6 @@
   intent: debt-projections
   intent_delta: The expert names PPG debt and a fixed window; the others leave both open.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named, profile: expert, probe: ids_projection}
-  # Known failure: search reads "projections" as a forecast operation and serves 1970 to 2025 without the projected years.
-  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}
@@ -416,8 +414,6 @@
   why: IDS holds projected debt service as data, so the coming years serve with no forecast operation. The window cannot yet assert that projected years are included.
   intent: debt-projections
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, probe: ids_projection}
-  # Known failure: search reads "in coming years" as a forecast it cannot compute and serves 1970 to 2025.
-  known_failure: {issue: 739, checks: [operations]}
   expect:
     definite:
       measure: {family: ids.debt_service}

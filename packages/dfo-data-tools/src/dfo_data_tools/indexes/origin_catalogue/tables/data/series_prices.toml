@@ -696,8 +696,15 @@ series = [
   "Stock|amount|measuredValue||",
 ]
 
-# Series whose name in the graph states another base year than their amounts are at, with
-# the name in their publisher's own list.
+# Series whose name in the graph states another base year than their amounts are at, or does not
+# state what they are measured against, with the name in their publisher's own list or, for a series
+# whose publisher leaves it out too, with what its metadata states.
+[[misnamed]]
+series = "undata/sdg/SI_POV_DAY1"
+name_in_graph = "Proportion of population below international poverty line"
+name = "Proportion of population below the international poverty line of $3.00 a day (2021 PPP)"
+source = "https://unstats.un.org/sdgs/metadata/files/Metadata-01-01-01a.pdf"
+
 [[misnamed]]
 series = "worldBank/DC_ODA_TOTL_KD"
 name_in_graph = "Net ODA provided, total (constant 2015 US$)"

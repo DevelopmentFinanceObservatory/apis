@@ -51,7 +51,7 @@ from search.engine.purpose_words import purpose_only_words
 from search.engine.sector_choices import CHOICE_WORDS, name_words
 
 # The prepositions a sector follows: "aid to Kenya for energy", "ODA in health".
-_SECTOR_PREPOSITIONS = frozenset({"for", "in", "on"})
+SECTOR_PREPOSITIONS = frozenset({"for", "in", "on"})
 
 # The digits of a purpose code, a sector's and one within it.
 _CODE_DIGITS = frozenset({SECTOR_DIGITS, 5})
@@ -242,7 +242,7 @@ def _with_numbers(parts: Sequence[ParsedPart], words: _PartWords) -> list[Parsed
         without = {
             i: stripped
             for i, part in enumerate(read)
-            if _asks_for_aid(part) and (stripped := _without_name(part, codes)) is not None
+            if asks_for_aid(part) and (stripped := _without_name(part, codes)) is not None
         }
         places = words.words.runs(words.folded[start:end])
         if len(without) > 1 and len(places) == len(without):
@@ -274,7 +274,7 @@ def _without_name(part: ParsedPart, codes: Sequence[str]) -> ParsedPart | None:
     left = part.model_copy(
         update={"variable_text": measure, "qualifiers": [text for text in qualifiers if text]}
     )
-    return left if measure and _asks_for_aid(left) else None
+    return left if measure and asks_for_aid(left) else None
 
 
 def _cut_name(text: str, codes: Sequence[str]) -> str:
@@ -287,7 +287,7 @@ def _cut_name(text: str, codes: Sequence[str]) -> str:
         return text
     start, end = name.start, name.end
     beside = [
-        words.folded[at] in {*_CODE_WORDS, *codes} or _is_kind(words, at)
+        words.folded[at] in {*_CODE_WORDS, *codes} or is_kind(words, at)
         for at in range(len(words.tokens))
     ]
     while start and beside[start - 1]:
@@ -497,7 +497,7 @@ def compared_sectors(words: QuestionWords, parts: Sequence[ParsedPart]) -> Secto
 
     def joined(start: int, end: int) -> bool:
         return all(
-            words.folded[i] in PLAIN_WORDS | measures or _is_kind(words, i)
+            words.folded[i] in PLAIN_WORDS | measures or is_kind(words, i)
             for i in between(start, end)
         )
 
@@ -676,7 +676,7 @@ def _with_sector_noun(part: ParsedPart, words: _PartWords) -> ParsedPart:
     qualifiers that names one only with that noun (`QuestionWords.short_name`): "agricultural
     aid" is "agricultural sector aid", whose first two words are a name of 311. The word stands
     alone in the question too: "rural" of "rural water supply" is no sector."""
-    if not _asks_for_aid(part):
+    if not asks_for_aid(part):
         return part
 
     def whole(text: str, most: int) -> str:
@@ -685,12 +685,28 @@ def _with_sector_noun(part: ParsedPart, words: _PartWords) -> ParsedPart:
             alone = name.end == name.start + 1 and own.short_name(name.start)
             if alone and words.shortens(own.folded[name.start : name.end]):
                 end = own.tokens[name.end - 1].end
-                named = f"{named[:end]} sector{named[end:]}"
+                named = f"{named[:end]} {_shared_noun(own, name) or 'sector'}{named[end:]}"
         return named if len(named) <= most else text
 
     measure = whole(part.variable_text, PARSED_MAX_VARIABLE_TEXT_CHARS)
     qualifiers = [whole(text, PARSED_MAX_OPERATION_PHRASE_CHARS) for text in part.qualifiers]
     return part.model_copy(update={"variable_text": measure, "qualifiers": qualifiers})
+
+
+def _shared_noun(words: QuestionWords, name: SectorName) -> str | None:
+    """The noun that `name`, of one word, shares with the next in its list, where the two are a
+    purpose's label: "development" for "rural" of "rural and urban development"."""
+    after = next((other for other in words.sector_names() if other.start == name.end + 1), None)
+    if after is None or words.folded[name.end] not in {"and", "or"}:
+        return None
+    noun = words.folded[after.end - 1]
+    whole = f"{words.folded[name.start]} {noun}"
+    rows = (
+        words.index.code_by_code(PURPOSE_SYSTEM, code)
+        for own in question_words(whole).sector_names()
+        for code in own.codes
+    )
+    return noun if any(row is not None and row.label.casefold() == whole for row in rows) else None
 
 
 def _with_qualifiers(part: ParsedPart, phrases: Sequence[str]) -> ParsedPart:
@@ -701,13 +717,13 @@ def _with_qualifiers(part: ParsedPart, phrases: Sequence[str]) -> ParsedPart:
     return part.model_copy(update={"qualifiers": qualifiers}) if added else part
 
 
-def _is_kind(words: QuestionWords, at: int) -> bool:
+def is_kind(words: QuestionWords, at: int) -> bool:
     """Whether the word at `at` says only what kind of thing a name is of: "sector"."""
     noun = words.index.declarations[PURPOSE_SYSTEM].plain_name
     return words.folded[at] in _KIND_WORDS or names_plain_name(words.folded[at], noun)
 
 
-def _asks_for_aid(part: ParsedPart) -> bool:
+def asks_for_aid(part: ParsedPart) -> bool:
     """Whether the part's measure asks for an official flow, by "aid" or a name of its code."""
     measure = part.variable_text
     return any(writes_words(measure, flow) for flow in question_words(measure).flows)
@@ -859,7 +875,7 @@ class _PartWords:
                 _NUMBER_SIGNS.issuperset(signs)
                 and (not counts or "(" in signs)
                 and all(
-                    self.folded[i] in own or _is_kind(self.words, i) for i in range(name.end, at)
+                    self.folded[i] in own or is_kind(self.words, i) for i in range(name.end, at)
                 )
             )
 
@@ -872,7 +888,7 @@ class _PartWords:
     def stated_code(self, text: str) -> str | None:
         """The purpose code `text` is, as a number the query states (`stated_codes`) or a whole
         name of it that the query writes before the measure, or after one of
-        `_SECTOR_PREPOSITIONS`, alone or in a list ("for energy and tourism"). Of a sector and a
+        `SECTOR_PREPOSITIONS`, alone or in a list ("for energy and tourism"). Of a sector and a
         purpose within it, the sector's."""
         if text in self.stated_codes:
             return text
@@ -899,12 +915,12 @@ class _PartWords:
         )
 
     def _listed(self, start: int) -> bool:
-        """Whether one of `_SECTOR_PREPOSITIONS` stands before the word at `start`, across
+        """Whether one of `SECTOR_PREPOSITIONS` stands before the word at `start`, across
         purposes' names and what joins them."""
         named = {at for name in self.written for at in range(name.start, name.end)}
         before = (at for at in range(start - 1, -1, -1) if at not in named)
         at = next((at for at in before if self.folded[at] not in {"and", "the"}), None)
-        return at is not None and self.folded[at] in _SECTOR_PREPOSITIONS
+        return at is not None and self.folded[at] in SECTOR_PREPOSITIONS
 
     def unread_codes(self, parts: Sequence[ParsedPart]) -> dict[str, _Place]:
         """The `written_codes` in no field of `parts`, nor the code of a sector's name in one's
@@ -1112,7 +1128,12 @@ class _PartWords:
         """Whether each word is in no field of `parts` but an entity, and could name a sector."""
         claimed = self.words.claimed(parts, entities=False)
         held = {fold_word(word) for text in claimed for word in folded_words(text)}
-        return [word not in PLAIN_WORDS and fold_word(word) not in held for word in self.folded]
+        return [
+            at not in self.words.as_well_as
+            and word not in PLAIN_WORDS
+            and fold_word(word) not in held
+            for at, word in enumerate(self.folded)
+        ]
 
     def with_names(
         self, part: ParsedPart, names: Sequence[SectorName], *, lost: Sequence[CodeRow | None]
@@ -1197,7 +1218,7 @@ class _PartWords:
         and the part names no sector, `coded` where its codes do not count."""
         return (
             (coded or not part.purpose_codes)
-            and _asks_for_aid(part)
+            and asks_for_aid(part)
             and not question_words(part.variable_text).codes
         )
 
@@ -1243,9 +1264,9 @@ class _PartWords:
             return []
         first, last = self._around(name)
         start, end = name.start, name.end
-        while first < start and _is_kind(self.words, start - 1):
+        while first < start and is_kind(self.words, start - 1):
             start -= 1
-        while end < last and _is_kind(self.words, end):
+        while end < last and is_kind(self.words, end):
             end += 1
         self.unread[start:end] = [False] * (end - start)
         return [self.text(*run) for run in ((first, start), (end, last)) if run[0] < run[1]]
@@ -1266,7 +1287,7 @@ class _PartWords:
 
     def stretches(self) -> list[tuple[int, int]]:
         """The start and end of each stretch of unclaimed words, across "and" and "of". Those
-        after one of `_SECTOR_PREPOSITIONS` alone where another may be a place. A number is one
+        after one of `SECTOR_PREPOSITIONS` alone where another may be a place. A number is one
         where it is a purpose's code."""
         found: list[tuple[int, int]] = []
         ats = range(len(self.tokens))
@@ -1288,10 +1309,10 @@ class _PartWords:
         return bool(runs) and all(self.words.short_name(at, placed) for at, _ in runs)
 
     def _introduced(self, start: int) -> bool:
-        """Whether one of `_SECTOR_PREPOSITIONS` stands before the word at `start`, across the
+        """Whether one of `SECTOR_PREPOSITIONS` stands before the word at `start`, across the
         unclaimed words directly before it ("for rural tourism") and "the"."""
         for at in range(start - 1, -1, -1):
-            if self.words.between(at + 1) or self.folded[at] in _SECTOR_PREPOSITIONS:
+            if self.words.between(at + 1) or self.folded[at] in SECTOR_PREPOSITIONS:
                 return not self.words.between(at + 1)
             if not (self.unread[at] or self.folded[at] == "the"):
                 return False

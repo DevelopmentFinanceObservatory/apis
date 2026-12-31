@@ -1097,5 +1097,5 @@ class ArtifactReferenceWriter(Protocol):
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
         """Whether any reference row identifies the version, live or removed, of any principal,
-        digest or kind."""
+        digest or kind but `live_share`, whose writer reads no recipe."""
         ...

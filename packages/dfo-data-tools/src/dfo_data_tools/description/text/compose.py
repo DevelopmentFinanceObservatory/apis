@@ -44,6 +44,7 @@ from dfo_data_tools.description.text.blocks import Wire, Words
 from dfo_data_tools.description.text.citation import cite, join_names, join_sources
 from dfo_data_tools.description.text.lead_text import ComputedLead, lead_sentence
 from dfo_data_tools.description.text.steps_text import describe_steps, name_computed, stored_chain
+from dfo_data_tools.description.words.party_lists import party_list
 from dfo_data_tools.description.words.vocabulary import Vocabulary
 from dfo_data_tools.indexes.code_index.views.labels import (
     HOW_CONNECTIVES,
@@ -51,7 +52,7 @@ from dfo_data_tools.indexes.code_index.views.labels import (
     how_value_text,
     role_class_text,
 )
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import PLACE_NOUN, axis_for_role
 
 logger = logging.getLogger(__name__)
 
@@ -422,7 +423,11 @@ def _dataset_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, list
     assert variables is not None, "a dataset version's record holds its variables"
     about = {
         "measure": blocks.measure(
-            variables, words, named=blocks.defined_measure(variables, words.vocabulary)
+            variables,
+            words,
+            named=blocks.defined_measure(
+                variables, words.vocabulary, sources=blocks.held_sources(record)
+            ),
         ),
         "fixed": blocks.fixed_values(variables, words),
         "varies": blocks.open_dimensions(record, variables, words),
@@ -447,7 +452,7 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
     variables = record.variables
     if variables is None:
         return {}
-    named = blocks.defined_measure(variables, words.vocabulary)
+    named = blocks.defined_measure(variables, words.vocabulary, sources=blocks.held_sources(record))
     return {
         "measure": blocks.measure(variables, words, named=named),
         "fixed": blocks.fixed_values(variables, words, named=blocks.named_by_measure(named)),
@@ -480,7 +485,9 @@ def _computed_lead(
     if held is None or held.variables is None:
         return ComputedLead(subject=None, cut=chain.cut, filtered_on=chain.filtered_on)
     held_words = Words.for_record(held, words.vocabulary)
-    named = blocks.defined_measure(held.variables, words.vocabulary)
+    named = blocks.defined_measure(
+        held.variables, words.vocabulary, sources=blocks.held_sources(held)
+    )
     measure = blocks.measure(held.variables, held_words, named=named)
     ok = measure is not None and "about.measure.label" not in held_words.gaps
     return ComputedLead(
@@ -577,13 +584,15 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
     variable is about follows "in"; a code follows its property's connective, by its short
     name where the code index gives one ("for health", "as standard grants"); a code whose
     property modifies the noun directly goes before the measure. The codes of a set join as a
-    list ("for health and education")."""
+    list ("for health and education"), and those of a role as `party_list` names them ("to the 54
+    countries in Africa")."""
     variables = record.variables
     if variables is None:
         return None
     vocabulary = words.vocabulary
-    if (measure := blocks.defined_measure(variables, vocabulary)) is not None:
-        lead, stated = measure.label, measure.stated
+    measure = blocks.defined_measure(variables, vocabulary, sources=blocks.held_sources(record))
+    if measure is not None:
+        lead, stated = measure.amount or measure.label, measure.stated
     elif variables.variable is not None and (named := words.name(variables.variable)):
         lead, stated = named, frozenset[str]()
     else:
@@ -599,15 +608,26 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
     modifiers: list[str] = []
     phrases = [lead]
     for prop, refs in codes:
+        axis = axis_for_role(prop)
+        if axis is not None or prop == blocks.PLACE_PROPERTY:
+            noun = PLACE_NOUN if axis is None else wording.noun(axis)
+            listed = party_list(
+                refs,
+                name=words.name,
+                noun=noun,
+                axis=axis,
+                index=vocabulary.index,
+                datasets=blocks.held_sources(record),
+            )
+            if listed is None:
+                return None
+            phrases.append(f"{noun.preposition} {listed.text}")
+            continue
         labels = [label for code in refs if (label := words.name(code)) is not None]
         if len(labels) < len(refs):
             return None
         named = join_names(labels)
-        if (axis := axis_for_role(prop)) is not None:
-            phrases.append(f"{wording.noun(axis).preposition} {named}")
-        elif prop == blocks.PLACE_PROPERTY:
-            phrases.append(f"in {named}")
-        elif HOW_CONNECTIVES.get(prop) == "":
+        if HOW_CONNECTIVES.get(prop) == "":
             modifiers.append(named)
         else:
             text = role_class_text(
@@ -627,7 +647,8 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
                 wording,
             )
             phrases.append(f"{connective_for_phrase(prop, text, wording)}{text}".strip())
-    return _capitalised(" ".join([*modifiers, *phrases]))
+    over = "" if measure is None or measure.over is None else f", {measure.over}"
+    return _capitalised(" ".join([*modifiers, *phrases]) + over)
 
 
 def _selection_step(record: DescriptionRecord, selection: SelectionFacts, *, label: str) -> Step:

@@ -54,13 +54,19 @@ from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.admission.oidc import OidcUnavailable
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job, recovery_due
-from dfo_apis.datasets.serving.operations.jobs import Job, problem_for, ready_in
+from dfo_apis.datasets.serving.operations.jobs import (
+    Job,
+    problem_for,
+    ready_in,
+    started_for_guest,
+)
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.access import single_authorization
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.deliveries import version_requested
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -83,26 +89,19 @@ REBUILD_PREFIX = "rebuild:"
 RECOVERY_MARGIN_SECONDS = 2.0
 
 _JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
-_WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*(\d+)", re.IGNORECASE)
-# The most digits a wait is read with, so `int` never meets a number past its digit limit.
-_WAIT_DIGITS_MAX = 4
+_WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*0*(\d+)", re.IGNORECASE)
 
 
 def prefer_wait(request: Request, *, default: int) -> int:
     """The seconds `Prefer: wait=N` asks for, at most `MAX_WAIT_SECONDS`, or `default` when the
-    request states none.
-
-    Raises:
-        ProblemError: `400 request_invalid` for a wait of more than four digits.
-    """
+    request states none."""
     header = request.headers.get("prefer")
     found = _WAIT.search(header) if header else None
     if found is None:
         return default
     digits = found.group(1)
-    if len(digits) > _WAIT_DIGITS_MAX:
-        raise ProblemError("request_invalid", detail="Prefer: wait= takes at most 4 digits.")
-    return min(int(digits), MAX_WAIT_SECONDS)
+    # `int` refuses a number past its digit limit, so a longer one is capped unread.
+    return min(int(digits), MAX_WAIT_SECONDS) if len(digits) <= 4 else MAX_WAIT_SECONDS
 
 
 def job_href(job_id: str) -> str:
@@ -120,10 +119,13 @@ def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str
     return error_body(stored_problem(stored, job_id=job_id))
 
 
-def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
+def job_result(runtime: DatasetsRuntime, job: Job, *, tells: bool = False) -> dict[str, Any]:
     """A succeeded job's `result`: `kind` `version`, the version it published with its
-    `files` as routes 8 and 10 state them (`versions.version_files`), empty when the row is
-    gone, and for a rebuild that returned another `cv_`, what changed."""
+    `files` as routes 8 and 10 state them (`versions.version_files`), and for a rebuild that
+    returned another `cv_`, what changed. A version whose row is gone or that was withdrawn has
+    no files and no changes, and its `href` answers why. With `tells`, the caller that the
+    version was built for reads of it here, so the version's delivery line is logged
+    (`deliveries.version_requested`)."""
     assert job.result_version is not None
     result: dict[str, Any] = {
         "kind": "version",
@@ -133,19 +135,24 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
     }
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         built = v2_versions.get_version(tx, job.result_version)
-        if built is None:
+        if built is None or v2_versions.get_withdrawal(tx, built.version_id) is not None:
             return result
         result["files"] = version_files(built, later=later_files(tx, built))
         if job.mode.startswith(REBUILD_PREFIX):
             requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
             result.update(rebuild_changes(tx, requested, built=built))
+    # A guest's build runs on the background queue whatever its request asked for.
+    if tells and (job.priority != "background" or started_for_guest(job.options)):
+        version_requested(built)
     return result
 
 
-def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[str, Any]:
+def job_body(
+    runtime: DatasetsRuntime, job: Job, *, caller: str | None, tells: bool = False
+) -> dict[str, Any]:
     """The contract's `Job` for `job`, read by the caller of key `caller`, whose failed job's
     problem is the one that caller reads (`jobs.problem_for`). `rows_estimated` is null until the
-    build is estimated, which is stored as 0."""
+    build is estimated, which is stored as 0. `tells` is `job_result`'s."""
     body: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
@@ -156,7 +163,7 @@ def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[
         "created_at": wire_time(job.created_at),
     }
     if job.status == "succeeded" and job.result_version is not None:
-        body["result"] = job_result(runtime, job)
+        body["result"] = job_result(runtime, job, tells=tells)
     elif job.status == "failed":
         body["problem"] = job_problem(problem_for(job, caller), job_id=job.id)
     return body
@@ -318,7 +325,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         if job.status == "failed" and caller is None:
             caller = _reader(runtime, request)
         key = None if caller is None else caller.key
-        body = await blocking(job_body, runtime, job, caller=key)
+        body = await blocking(job_body, runtime, job, caller=key, tells=True)
         return json_response(body, headers=headers)
 
     return router

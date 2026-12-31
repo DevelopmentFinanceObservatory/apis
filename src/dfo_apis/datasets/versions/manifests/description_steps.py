@@ -55,7 +55,7 @@ from dfo_data_tools.description.records.steps import (
 )
 from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH
 from dfo_data_tools.description.text.steps_text import bound_entities
-from dfo_data_tools.description.words.vocabulary import Vocabulary
+from dfo_data_tools.description.words.vocabulary import MEASUREMENT_DENOMINATOR, Vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.stated_unit import stated_unit_label
@@ -425,8 +425,8 @@ def source_evidence(citation: Mapping[str, object]) -> list[SourceEvidence]:
 
 
 def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> list[str]:
-    """The dcids a record's facts name, sorted: its one variable, fixed values, dimension
-    values and the codes they narrow to, the refs inside its steps and the entities their
+    """The dcids a record's facts name, sorted: its one variable, fixed values, what it is
+    divided by, dimension values and the codes they narrow to, the refs inside its steps and the entities their
     sides contain or are narrowed to (`bound_entities`), the variables a unit counts, such as
     the population of a per-capita denominator, and the observation groups and entities its caveats
     name. Without `dimension_values` a dimension names only the codes it narrows to."""
@@ -435,6 +435,9 @@ def named_refs(record: DescriptionRecord, *, dimension_values: bool = True) -> l
         if variables.variable is not None:
             refs.add(variables.variable)
         refs.update(item.value for item in variables.fixed)
+        refs.update(
+            item.value for item in variables.shape if item.property == MEASUREMENT_DENOMINATOR
+        )
         for dimension in variables.dimensions or []:
             if dimension_values:
                 refs.update(value.value for value in dimension.values or ())
@@ -506,11 +509,12 @@ def graph_named_refs(
 
 def title_refs(record: DescriptionRecord) -> list[str]:
     """The dcids a record's title names (`dfo_data_tools.description.text.compose.version_title`), sorted: its
-    one variable, fixed values and the codes its dimensions narrow to. A computed version's
-    title names its inputs by their versions' titles, so it names no dcid."""
+    one variable, what it is divided by, fixed values and the codes its dimensions narrow to. A computed
+    version's title names its inputs by their versions' titles, so it names no dcid."""
     if (variables := record.variables) is None or record.computed is not None:
         return []
     refs = {item.value for item in variables.fixed}
+    refs.update(item.value for item in variables.shape if item.property == MEASUREMENT_DENOMINATOR)
     refs.update(code for dimension in variables.dimensions or [] for code in dimension.narrowed_to)
     if variables.variable is not None:
         refs.add(variables.variable)

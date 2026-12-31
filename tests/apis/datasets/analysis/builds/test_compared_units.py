@@ -1955,20 +1955,20 @@ _NAMES = {"USDollar": "US dollars", "Person": "People"}
 @pytest.mark.parametrize(
     ("money", "cell", "numerator", "label"),
     [
-        ("cv_ppp", ("USDollar", "Person"), _PPP_NOW, f"{_PPP_NOW} per Person"),
-        ("cv_ppp_real", ("USDollar", "Person"), _PPP_2021, f"{_PPP_2021} per Person"),
+        ("cv_ppp", ("USDollar", "Person"), _PPP_NOW, f"{_PPP_NOW} per person"),
+        ("cv_ppp_real", ("USDollar", "Person"), _PPP_2021, f"{_PPP_2021} per person"),
         (
             "cv_ppp",
             ("dcid:USDollar", StatVarPart("dcid:People")),
             _PPP_NOW,
-            f"{_PPP_NOW} per Person",
+            f"{_PPP_NOW} per person",
         ),
         # Nothing converts constant figures.
-        ("cv_real", (_CURRENT, "Person"), _REAL_DOLLARS, "Constant 2015 US dollars per Person"),
-        ("cv_real", ("USDollar", "Person"), None, None),
-        ("cv_usd", ("USDollar", "Person"), None, None),
-        ("cv_usd", (_CURRENT, "Person"), None, None),
-        ("cv_oecd", (_DONOR, "Person"), None, None),
+        ("cv_real", (_CURRENT, "Person"), _REAL_DOLLARS, "Constant 2015 US dollars per person"),
+        ("cv_real", ("USDollar", "Person"), None, "Constant 2015 US dollars per person"),
+        ("cv_usd", ("USDollar", "Person"), None, "Current US dollars per person"),
+        ("cv_usd", (_CURRENT, "Person"), None, "Current US dollars per person"),
+        ("cv_oecd", (_DONOR, "Person"), None, "Constant 2024 US dollars, donor prices per person"),
     ],
 )
 def test_a_figure_per_head_is_in_the_currency_of_its_series(money, cell, numerator, label):

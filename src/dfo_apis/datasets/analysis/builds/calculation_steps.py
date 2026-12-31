@@ -29,6 +29,7 @@ from dfo_analysis_engine.definition.lines import (
     pairs_of,
 )
 from dfo_analysis_engine.definition.periods import PERIOD, bound_offset, years_operation
+from dfo_apis.datasets.analysis.builds.calculation_details import bound_words
 from dfo_apis.stores.database.v2_versions import Naming
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.runtime import bound_codes
@@ -74,18 +75,26 @@ class CalculationStep:
     stated: Mapping[str, Any] = MappingProxyType({})
     years: tuple[int, int] | None = None
 
-    def described(self) -> Step | None:
+    def described(self, *, in_words: bool = False) -> Step | None:
         """The step with the parameters its sentence reads, by the names the engine records them
-        under. `None` for a `growth` whose periods only a build knows."""
+        under. A step can state a year that only a build knows: with `in_words` it has that as
+        a sentence says it, "the latest year". Without, a `growth` with such a year gives no step."""
         step, stated = self.step, self.stated
         if step.op == "filter":
+            where = stated["where"]
+            if in_words and bound_offset(where.get("value")) is not None:
+                where = {**where, "value": bound_words(where["value"])}
+                return step.model_copy(update={"params": {"predicates": [_predicate(where)]}})
             return step
         params: dict[str, Any] = {}
         if step.op == "growth":
             period = stated.get("period", {})
             start, end = period.get("from"), period.get("to")
             if any(each is None or bound_offset(each) is not None for each in (start, end)):
-                return None
+                if not in_words:
+                    return None
+                start = _MOST_HAVE if start is None else bound_words(start)
+                end = bound_words("latest" if end is None else end)
             change = "absolute" if stated.get("operation") == "difference" else "relative"
             params = {"change": change, "start": str(start), "end": str(end)}
         elif step.op == "rank":
@@ -127,6 +136,8 @@ class Calculation:
     steps: list[CalculationStep] = field(default_factory=list)
     written: list[Written] = field(default_factory=list)
     outputs: dict[str, Output] = field(default_factory=dict)
+    made: dict[str, dict[str, str]] = field(default_factory=dict)
+    """The step in `steps` that each step of a version's definition is, by version."""
 
     @property
     def named(self) -> list[Step]:
@@ -154,6 +165,7 @@ class Calculation:
         steps = self.definitions[version.dataset_id]["steps"]
         for step in steps:
             outputs[step["as"]] = self._step(step, outputs, ref=ids.get(step["as"]))
+        self.made[version.version_id] = {step["as"]: outputs[step["as"]].step for step in steps}
         last = outputs[steps[-1]["as"]]
         return replace(last, own=(*last.own, *own))
 
@@ -249,6 +261,9 @@ class Calculation:
         return step.id
 
 
+_MOST_HAVE = "the first year that at least half of its lines have"
+"""The start of a `growth` that states none (`growth_starts`)."""
+
 _NOT_STATED = ("as", "op", "input", "of")
 """The members of a step that say what it is and what it reads."""
 
@@ -341,10 +356,12 @@ def _split(step: Mapping[str, Any], read: Output) -> Mapping[str, int | None]:
     return {word: levels.get(word, read.split.get(word)) for word in by_words(step)}
 
 
-def steps_under(last: str, steps: Sequence[CalculationStep]) -> list[Step] | None:
+def steps_under(
+    last: str, steps: Sequence[CalculationStep], *, in_words: bool = False
+) -> list[Step] | None:
     """The step `last` of `steps` and those it reads, directly or through others, in their order,
     each as its sentence reads it (`CalculationStep.described`). `None` where the sentence of a
-    `growth` would lack its periods."""
+    `growth` would lack its periods, which are never lacking `in_words`."""
     by_id = {each.step.id: each.step for each in steps}
     under: set[str] = set()
     unread = [last]
@@ -358,7 +375,7 @@ def steps_under(last: str, steps: Sequence[CalculationStep]) -> list[Step] | Non
     for each in steps:
         if each.step.id not in under:
             continue
-        if (made := each.described()) is None:
+        if (made := each.described(in_words=in_words)) is None:
             return None
         described.append(made)
     return described

@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import weakref
 from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,10 +38,12 @@ from dfo_apis.search.models.response import (
     DefinitePart,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.scope.axes.region import policy_members, published_residuals
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -745,3 +748,30 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
     assert sorted(_offers(menu)) == [DAC2A]
     (record,) = [r for r in caplog.records if r.name == mint_module.__name__]
     assert record.args == (IATI, identity_spec_id(origin.identity))
+
+
+def test_a_regions_total_reads_in_the_crs_as_every_place_of_the_region():
+    """DAC2a's total for Africa reads in the CRS as the list a first answer binds there: every
+    place of the region, with those the CRS never publishes (Western Sahara), and the residuals.
+    A shorter list would name no region."""
+    index = get_index()
+    places = sorted(policy_members("africa"))
+    assert not index.parties["country/ESH"].publishes("destination", (CRS,))
+    group = EntityGroup(ref="africa", label="Africa", total="DACAfrica", members=places)
+    document = {**dac2a("DAC2aAidType240"), "entities": {"destination": ["DACAfrica"]}}
+    origin = PartOrigin(
+        identity=BaseIdentity.model_validate(document),
+        entity_groups={"destination": group},
+        assumptions=[],
+        asked=PartAsked(measure=[], window="named"),
+    )
+    context = SimpleNamespace(index=index, origin=origin)
+
+    read = mint_module._parties(context, CRS, frozenset({"destination"}))
+
+    assert isinstance(read, tuple), read
+    entities, groups, _open = read
+    residuals = published_residuals(index.parties["DACAfrica"], datasets=(CRS,), index=index)
+    assert residuals
+    assert entities == {"destination": sorted([*places, *residuals])}
+    assert groups["destination"].total is None

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from dfo_analysis_engine.definition.lines import Lines
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
     calculation_sentence,
     citation_under,
@@ -157,8 +158,18 @@ def _sentence(*steps, findings=()):
         return held, definitions
 
     words = calculation_words(version, lineage=lineage, enrichment=_NoGraph(), deadline=None)
+    aid, every = bases
+    inputs = {"aid": aid, "all": every}
     return calculation_sentence(
-        words, bases=bases, definitions=definitions, last=steps[-1]["as"], findings=findings
+        words,
+        bases=bases,
+        definition={"inputs": {"aid": _AID, "all": _GNI}, "steps": list(steps)},
+        definitions=definitions,
+        inputs=inputs,
+        lines={name: Lines(keys=frozenset({"provider", "place"}), base=True) for name in inputs},
+        findings=findings,
+        coverage={"from": 2016, "to": 2020},
+        unit={"label": "Current US dollars"},
     )
 
 
@@ -239,12 +250,12 @@ def _sentence(*steps, findings=()):
     ],
 )
 def test_a_sentence_says_what_the_last_step_did(steps, said):
-    assert _sentence(*steps) == said
+    assert _sentence(*steps).title == said
 
 
 def test_an_average_that_counts_an_absent_year_as_zero_skips_none():
     zero = FindingFacts(kind=FindingKind.YEARS_LACKING, as_zero=ZeroFacts(step="total"))
 
-    said = _sentence(_TOTAL | {"operation": "mean"}, findings=[zero])
+    said = _sentence(_TOTAL | {"operation": "mean"}, findings=[zero]).title
 
     assert said == "Took the average of gross ODA from 2015 to 2022."

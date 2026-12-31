@@ -307,8 +307,9 @@ def checked_edit(
     """The id and canonical bytes of `edit` applied to the public definition `base` of
     `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
     (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
-    build (`check_buildable`), then the role members and facet values its `set` binds
-    (`check_graph_refs`). A facet value `base` binds already is accepted.
+    build (`check_buildable`), the codes its `set.shape` binds, then the role members and facet
+    values its `set` binds (`check_graph_refs`). A code or facet value `base` binds already is
+    accepted.
 
     Raises:
         ProblemError: as `check_slot_codes`, `edited_definition`, `check_buildable` and
@@ -316,7 +317,11 @@ def checked_edit(
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
-    check_slot_codes(checks, changes.get("slots"))
+    slots = changes.get("slots")
+    if isinstance(slots, dict):
+        # A binding of another form than one code answers 400 (`edits.apply_edit`).
+        single = {prop: code for prop, code in slots.items() if isinstance(code, str)}
+        check_slot_codes(checks, single, pointer="/set/slots", rules=rules)
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
 
     def pointer(member: str) -> str:
@@ -325,6 +330,13 @@ def checked_edit(
         return f"/set/{member}" if stated else "/base"
 
     check_buildable(edited[1], pointer=pointer)
+    check_slot_codes(
+        checks,
+        shape_slots(changes),
+        pointer="/set/shape/slots",
+        rules=rules,
+        kept=shape_slots(base),
+    )
     check_graph_refs(
         checks,
         roles=changes.get("roles"),
@@ -534,6 +546,12 @@ def check_graph_refs(
             )
 
 
+def shape_slots(definition: Mapping[str, Any]) -> object:
+    """The constraint slots of the shape `definition` states, or None where it states none."""
+    shape = definition.get("shape")
+    return shape.get("slots") if isinstance(shape, dict) else None
+
+
 def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> bool:
     """Whether the name set `names` counts as a node without a read: it is one name, and
     `held_without_read` holds it. A set of several names is resolved by the graph alone."""
@@ -560,31 +578,49 @@ def _later_names(aliases: Mapping[str, str]) -> dict[str, list[str]]:
     return inverted
 
 
-def check_slot_codes(checks: EditChecks, slots: object) -> None:
-    """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
-    is a code system the bound release's code index has. The refusal is where the index has no code of
-    that system by that id. A slot of a property the index has no system for is left to
-    the canonicaliser, which checks every slot against the definition's family.
+def check_slot_codes(
+    checks: EditChecks,
+    slots: object,
+    *,
+    pointer: str,
+    rules: IdentityRules,
+    kept: object = None,
+) -> None:
+    """Refuse the first code `slots`, the constraint slots a request states under `pointer`,
+    binds to a slot whose property is a code system the bound release's code index has. The
+    refusal is where the index has no code of that system under any name of the code
+    (`node_names`). A build reads no row for such a code, so a set holding one would answer a
+    smaller figure. A code that the edit base already binds on that slot, among the slots `kept`,
+    is accepted. A slot of a property the index has no system for is left to the canonicaliser,
+    which checks every slot against the definition's family.
 
     Raises:
-        ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
+        ProblemError: `422 requested_option_unavailable` at `{pointer}/<property>`.
     """
     if not isinstance(slots, dict) or not slots:
         return
     code_index = checks.code_index
+    aliases = rules.aliases
+    later = _later_names(aliases)
+    held = kept if isinstance(kept, dict) else {}
     for prop, binding in slots.items():
         if prop not in code_index.declarations:
             continue
         for code in _slot_codes(binding):
-            row = code_index.code_by_dcid(code)
-            if row is None or row.code_system != prop:
+            if code in _slot_codes(held.get(prop)):
+                continue
+            names = node_names(code, aliases, later)
+            if not rules.recorded_codes.get(prop, frozenset()).isdisjoint(names):
+                continue
+            rows = map(code_index.code_by_dcid, names)
+            if not any(row is not None and row.code_system == prop for row in rows):
                 raise ProblemError(
                     "requested_option_unavailable",
                     detail=(
                         f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
-                        f"{prop} lists the codes the dataset offers."
+                        f"{prop} lists the codes a dataset offers."
                     ),
-                    pointer=f"/set/slots/{prop}",
+                    pointer=f"{pointer}/{prop}",
                 )
 
 
@@ -597,9 +633,11 @@ def _graph_unavailable() -> ProblemError:
 
 
 def _slot_codes(binding: object) -> list[str]:
-    """The code an edit's slot binding `binding` names. A binding of another form names none,
-    and `edits.apply_edit` refuses it."""
-    return [binding] if isinstance(binding, str) else []
+    """The codes the public slot binding `binding` names: its value, the one an `exact` binding
+    takes without its descendants, or every one of its `set`."""
+    if isinstance(binding, dict) and isinstance(exact := binding.get("exact"), str):
+        return [exact]
+    return _facet_refs(binding)
 
 
 def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
@@ -628,8 +666,8 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
 
 
 def _facet_refs(binding: object) -> list[str]:
-    """The node refs of the public facet binding `binding`: its value, or every one of its `set`.
-    `null` and a national currency name no node."""
+    """The node refs of the public facet binding `binding`: its value, or every one of its
+    `set`. A binding of another form, such as `null` or a national currency, names no node."""
     if isinstance(binding, str):
         return [binding]
     if isinstance(binding, dict) and isinstance(refs := binding.get("set"), list):

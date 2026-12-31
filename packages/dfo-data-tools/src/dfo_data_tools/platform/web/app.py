@@ -1097,7 +1097,7 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
         code: Annotated[str, Path(openapi_examples=_CODE_EXAMPLE)],
     ) -> CodeRegistryEntry | JSONResponse:
         catalogue_entry = ctx.registry.get(code)
-        registry_entry = codes.V1_REGISTRY[code] if code in codes.V1_REGISTRY else None  # noqa: SIM401 -- CodeRegistry has no .get()
+        registry_entry = codes.registered(code)
         if catalogue_entry is None and registry_entry is None:
             return refusal.render_code_not_found_refusal(ctx.envelope, code=code)
         return codes.registry_entry_body(

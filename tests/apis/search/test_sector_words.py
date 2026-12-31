@@ -152,13 +152,13 @@ _EDUCATION = "education, level unspecified"
             ["120"],
             ["health"],
         ),
-        # Another sector beside the one a code states is a qualifier.
+        # Another sector beside the one a code states is of its list.
         (
             "Aid to Kenya for energy and tourism",
             _part("aid", "230"),
-            "aid",
-            ["230"],
-            ["tourism"],
+            "aid for energy and tourism",
+            [],
+            [],
         ),
         # A name stands before the measure or after "for", "in" or "on".
         ("Health aid to Kenya", _part("aid", "998"), "Health aid", [], []),
@@ -187,7 +187,13 @@ _EDUCATION = "education, level unspecified"
             [],
             ["rural"],
         ),
-        ("Energy and tourism aid to Kenya", _part("aid", "998"), "tourism aid", [], ["Energy"]),
+        (
+            "Energy and tourism aid to Kenya",
+            _part("aid", "998"),
+            "aid for Energy and tourism",
+            [],
+            [],
+        ),
         (
             "Aid to Kenya for Communications last year",
             _part("aid", "998"),
@@ -406,11 +412,11 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", "230"), _part("aid", "230", places=("Uganda",))],
             [("aid", ["230"], ["rural"], ()), ("aid", ["230"], ["urban"], ())],
         ),
-        # Of one whose sector a part reads and one it does not, the second is said.
+        # Of one whose sector a part reads and one it does not, both are asked for.
         (
             "Aid to Kenya for energy and tourism, and GDP of Kenya",
             [_part("aid", "230"), _part("GDP")],
-            [("aid", ["230"], [], ("tourism",)), ("GDP", [], [], ())],
+            [("aid for energy and tourism", [], [], ()), ("GDP", [], [], ())],
         ),
         (
             "Disbursements to Kenya for health and GDP of Kenya",

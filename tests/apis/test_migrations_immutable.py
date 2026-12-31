@@ -265,6 +265,7 @@ _PRESENTATION_STORE = {
     "1008_operator_withdrawal.sql": "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6",
     "1009_component_intent_fill.sql": "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d",
     "1010_v2_share_code.sql": "ff8266aef2bd584be622b8c31eb6c33b9f2927818f0d27c2c76c576e733b3e3c",
+    "1011_erase_account_text.sql": "ee2fefb9aaa82290245c4a4f1135f78710a3074a93443f3b9471ae407aef2dd9",
 }
 
 

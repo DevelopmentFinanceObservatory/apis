@@ -144,7 +144,7 @@ def test_the_worlds_groups_hold_the_registrys_members(ref: str, held: tuple[str,
     invariant checks the groups Search serves."""
     shared = acquire_shared()
     try:
-        assert shared.groups.get(ref).members() == held
+        assert shared.groups.get(ref).places() == held
     finally:
         release_shared(shared)
 

@@ -11,6 +11,8 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_analysis_engine.run.evaluate import DropReason
+from dfo_analysis_engine.run.one_year import OneYearGroup, OneYearMembers, YearFigures
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.builds.findings import (
     _KINDS,
     CellsShort,
@@ -21,6 +23,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     TotalsCut,
     TotalsLeftOut,
     YearsLacking,
+    changes_altered,
 )
 from dfo_apis.datasets.analysis.builds.input_measures import measure_names, measured
 from dfo_apis.datasets.analysis.builds.reader_words import Sides, period_word
@@ -422,3 +425,120 @@ def test_a_growth_over_a_total_says_that_an_amount_of_a_group_alone_is_in_neithe
     )
 
     assert "less than a published one" in str(warning["detail"])
+
+
+def _of_one_year(amounts: Mapping[str, float]) -> YearFigures:
+    largest = sorted(amounts.items(), key=lambda one: -abs(one[1]))[:3]
+    return YearFigures.model_validate(
+        {
+            "count": len(amounts),
+            "amount": sum(amounts.values()),
+            "largest": [{"member": member, "amount": amount} for member, amount in largest],
+        }
+    )
+
+
+def _changed(
+    start: float,
+    end: float,
+    *,
+    lost: Mapping[str, float] | None = None,
+    gained: Mapping[str, float] | None = None,
+    of: str | None = None,
+) -> OneYearGroup:
+    return OneYearGroup(
+        key={} if of is None else {"financingRecipient": of},
+        value_start=start,
+        value_end=end,
+        start_only=_of_one_year(lost or {}),
+        end_only=_of_one_year(gained or {}),
+    )
+
+
+_DEU = "country/DEU"
+_KENYA, _GHANA, _TOGO, _MALI, *_ = _REFS
+
+
+@pytest.mark.parametrize(
+    ("groups", "omitted", "detail"),
+    [
+        pytest.param(
+            [_changed(104.0, 100.0, lost={_DEU: 14.0})],
+            0,
+            "The total does not cover the same donors in 2020 and 2021: Germany has no figure for "
+            "2021. It changes by -3.8%, and by +11.1% over the donors with a figure for both years.",
+            id="a-lost-donor",
+        ),
+        pytest.param(
+            [
+                _changed(
+                    100.0,
+                    90.0,
+                    lost={_KENYA: 9.0, _GHANA: 8.0, _TOGO: 7.0, _MALI: 6.0},
+                    gained={_DEU: 5.0},
+                    of="country/NIG",
+                )
+            ],
+            0,
+            "The total for Niger does not cover the same donors in 2020 and 2021: Kenya, Ghana, "
+            "and 2 more have no figure for 2021 and Germany has no figure for 2020. It changes by "
+            "-10.0%, and by +21.4% over the donors with a figure for both years.",
+            id="both-ways-for-one-recipient",
+        ),
+        pytest.param(
+            [_changed(3.0, 9.0, lost={_KENYA: 3.0}, gained={_GHANA: 9.0})],
+            0,
+            "The total does not cover the same donors in 2020 and 2021: Kenya has no figure for "
+            "2021 and Ghana has no figure for 2020. No donor has a figure for both years.",
+            id="none-in-both",
+        ),
+        pytest.param(
+            [_changed(5.0, -4.0, lost={_KENYA: 7.0})],
+            0,
+            "The total does not cover the same donors in 2020 and 2021: Kenya has no figure for "
+            "2021.",
+            id="no-rate",
+        ),
+        pytest.param(
+            [
+                _changed(10.0, 5.0, lost={_KENYA: 5.0}, of="country/NIG"),
+                _changed(10.0, 7.0, lost={_DEU: 3.0}, of="country/BEN"),
+                _changed(10.0, 50.0, lost={_GHANA: 1.0}, of="country/CHA"),
+            ],
+            2,
+            "2 of 9 changes from 2020 to 2021 rest in part on donors with a figure for only one of "
+            "the two years, such as Kenya and Germany.",
+            id="several",
+        ),
+        pytest.param(
+            [_changed(10.0, 7.0, lost={_KENYA: 2.0}, of="country/NIG")],
+            4,
+            "At least 1 of 9 changes from 2020 to 2021 rest in part on donors with a figure for "
+            "only one of the two years, such as Kenya.",
+            id="more-than-listed",
+        ),
+        pytest.param([_changed(100.0, 150.0, lost={_KENYA: 4.0})], 0, None, id="small-share"),
+        pytest.param([_changed(100.0, 100.1, lost={_KENYA: 0.5})], 0, None, id="near-no-change"),
+    ],
+)
+def test_a_change_says_who_it_counts_in_one_year_alone(
+    groups: list[OneYearGroup], omitted: int, detail: str | None
+):
+    entry = OneYearMembers(
+        frame=FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32),
+        roots=[],
+        window_start="2020",
+        window_end="2021",
+        role="financingProvider",
+        groups_compared=9 if len(groups) + omitted > 1 else 1,
+        unit="USDollar",
+        groups=groups,
+        groups_omitted=omitted,
+    )
+    sides = Sides(_STEPS, _NO_NAMES)
+
+    warnings = warnings_of(changes_altered([("total", entry)]), sides=sides, fields=_FIELDS)
+
+    assert [each["detail"] for each in warnings] == ([] if detail is None else [detail])
+    for warning in warnings:
+        assert not schema_errors("Warning", warning)

@@ -69,7 +69,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import BinaryIO, Protocol, cast
+from typing import Any, BinaryIO, Protocol, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -98,7 +98,13 @@ from dfo_apis.datasets.versions.manifests.description_facts import reader_warnin
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, ObjectNameTaken
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    RecordedFile,
+    Version,
+    unit_words,
+    version_title,
+)
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
@@ -445,8 +451,10 @@ def write_bundle(
     scan, codes = codebook.scan, served_codes(codebook.codes)
     sources = _sources(version.facts, inputs.recorded_sources)
     slug = sources_slug([source.name for source in sources])
+    title = version_title(version.facts) or version.dataset_id
     sentence = version.facts.get("sentence")
-    title = sentence if isinstance(sentence, str) and sentence else version.dataset_id
+    unit = unit_words(cast("Mapping[str, Any] | None", version.facts.get("unit")))
+    counts = summary_line((scan,), codes=codes, unit=unit)
     csv_file = version.files["csv"]
     site = inputs.site_url.rstrip("/")
     request = reproducing_request(version)
@@ -478,7 +486,7 @@ def write_bundle(
             ),
             context=BundleContext(
                 heading=title,
-                summary=summary_line((scan,), codes=codes),
+                summary=f"{sentence} {counts}" if sentence and sentence != title else counts,
                 slug=slug,
                 version=version.version_id,
                 prepared_at=version.built_at,

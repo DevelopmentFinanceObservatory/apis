@@ -139,8 +139,9 @@ class InterpretedPart:
     is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
     `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
-    `dates` are its posted or parsed dates, less the years a forecast it reads targets,
-    and `date_request` the window they ask for. `unit_text` is its unit text, or its
+    `dates` are its posted or parsed dates, less the years a forecast it posts targets,
+    and `date_request` the window they ask for. `unprojected` is the forecast it asks for where
+    no source projects those years (`operations.with_forecast`). `unit_text` is its unit text, or its
     posted unit written in the unit grammar (`posted_unit.unit_text`), and
     `unit_best_effort` whether the unit is read as the raw-text door reads its typed unit
     phrase. `source_scope` is its compiled source mentions: None when it names none, a
@@ -196,6 +197,7 @@ class InterpretedPart:
     warnings: tuple[Warning, ...]
     restatement: ParsedPart | None
     table_words: str | None
+    unprojected: Operation | None = None
     giver_phrases: tuple[str, ...] = ()
     every_place: bool = False
     each_giver: bool = False

@@ -303,9 +303,15 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
         {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An old catalogue."},
     ]
     _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb) "
-        "WHERE id = %s",
-        json.dumps(warnings),
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps(
+            {
+                "warnings": warnings,
+                "title": "ODA to Kenya",
+                "sentence": "ODA to Kenya, all years.",
+                "unit": {"code": '{"base_year": 2015}', "label": "Constant 2015 US dollars"},
+            }
+        ),
         version_id,
     )
     _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
@@ -330,6 +336,8 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
         package = json.loads(bundle.read("datapackage.json"))
     link = f"{_SITE}/v/{version_id}"
     assert link in readme
+    assert readme.startswith("# ODA to Kenya\n\n") and "\nODA to Kenya, all years. " in readme
+    assert "Unit: Constant 2015 US dollars" in readme and package["title"] == "ODA to Kenya"
     assert "- Kenya counts twice.\n" in readme and "An old catalogue." not in readme
     assert package["id"] == link
     labels = {entry["code"]: entry["label"] for entry in codes}

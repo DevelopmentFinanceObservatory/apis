@@ -89,8 +89,7 @@ def _country(dcid: str, name: str) -> Entity:
 def _registry_members(group: str) -> list[str]:
     """The members the membership registry lists for `group` under its default projection,
     sorted: what a group whose role binds the group's total serves (`EntityGroup.members`)."""
-    held = shared_membership_policy().members(group).members
-    assert isinstance(held, tuple) and held, group
+    held = shared_membership_policy().places(group)
     return sorted(held)
 
 

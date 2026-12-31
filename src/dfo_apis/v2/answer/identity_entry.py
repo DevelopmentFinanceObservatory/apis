@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_spec_kit import identity
+from pydantic import ValidationError
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -23,7 +24,15 @@ from search.engine.entry.describe import DescribeEntry
 class NotDescribable(ValueError):
     """A stored definition the describe entry cannot state: a derived definition, which
     names inputs and steps and no measure, and a version 2 base kept in its public form
-    because the engine projection cannot hold it (`runtime.registry_projection`)."""
+    because the engine projection cannot hold it (`runtime.registry_projection`), or a
+    definition this process's identity model does not read."""
+
+
+class PinnedVariable(NotDescribable):
+    """A stored base definition that names one variable. The engine describes a measure whose
+    variable it chooses, so such a definition has no description and no options. Its roles are
+    keyed as its caller spelled them, any name the variable declares, where every other
+    definition names the engine's axes."""
 
 
 def is_derived(document: Mapping[str, Any]) -> bool:
@@ -37,7 +46,7 @@ def base_definition(stored: StoredDefinition) -> dict[str, Any] | None:
     read through its describe entry's identity, as route 5 reads it.
 
     Raises:
-        NotDescribable: `stored` is a derived definition.
+        NotDescribable: as `describe_entry` raises for a spec1 definition, and for a derived one.
     """
     if stored.identity_version == identity.IDENTITY_VERSION:
         return public_of(describe_entry(stored).identity.model_dump(mode="json", exclude_none=True))
@@ -51,18 +60,21 @@ def describe_entry(stored: StoredDefinition) -> DescribeEntry:
     under its id.
 
     Raises:
-        NotDescribable: `stored` is a derived definition, or a version 2 base in its public
-            form.
-        pydantic.ValidationError: this process's identity model cannot read `stored`.
+        PinnedVariable: `stored` names one variable.
+        NotDescribable: `stored` is a derived definition, a version 2 base in its public form,
+            or one this process's identity model does not read.
     """
     _check_base(stored)
     shape = stored.identity.get("shape")
+    if isinstance(shape, Mapping) and (shape.get("kind") == "stat_var" or "variable" in shape):
+        raise PinnedVariable(f"{stored.spec_id} names one variable")
     if stored.identity_version == "2" and not (isinstance(shape, Mapping) and "kind" in shape):
         raise NotDescribable(f"{stored.spec_id} has no engine projection")
-    return DescribeEntry(
-        dataset_id=stored.spec_id,
-        identity=BaseIdentity.model_validate(dict(stored.identity)),
-    )
+    try:
+        engine_identity = BaseIdentity.model_validate(dict(stored.identity))
+    except ValidationError as exc:
+        raise NotDescribable(f"{stored.spec_id} is not read by the identity model") from exc
+    return DescribeEntry(dataset_id=stored.spec_id, identity=engine_identity)
 
 
 def _check_base(stored: StoredDefinition) -> None:

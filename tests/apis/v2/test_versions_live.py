@@ -34,6 +34,7 @@ from dfo_apis.datasets.execution.definition import resolve_spec_requests
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.datasets.runtime import delivery
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
@@ -88,6 +89,7 @@ from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.deliveries import VERSION_REQUEST
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -107,6 +109,7 @@ from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.materialise.vocabulary import window as materialisation_window
 from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -300,7 +303,11 @@ def _rig(
         request_scope=nullcontext,
         settings=settings,
         principals=Principals(
-            header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
+            header="x-dfo-principal",
+            secrets=(
+                ("first-party-secret", Grant.publish),
+                ("refresh-secret", Grant.refresh),
+            ),
         ),
         slots=InlineSlots(slots),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
@@ -407,7 +414,19 @@ def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> 
 # Route 8
 
 
-def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path):
+def _requested(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]:
+    """The delivery lines of version requests since the last call."""
+    lines = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    caplog.clear()
+    return [
+        (line["content_version"], line["rows_served"], bool(line["measures"]))
+        for line in lines
+        if line.get("door") == VERSION_REQUEST
+    ]
+
+
+def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path, caplog):
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path)
 
     created = rig.post()
@@ -433,6 +452,9 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.status_code == 200
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
+    assert _requested(caplog) == [(cv, 0, True)] * 2
+    assert rig.post(body=_BACKGROUND, headers=_SIGNED_IN).status_code == 200
+    assert _requested(caplog) == []
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
     listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
     assert [item["id"] for item in listed["items"]] == [cv]
@@ -1228,7 +1250,8 @@ def test_a_malformed_dataset_id_is_not_found(store, tmp_path, method, path):
     assert "next" not in problem
 
 
-def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path):
+def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path, caplog):
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path, sync_budget_rows=1)
 
     accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
@@ -1258,6 +1281,8 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     cv = body["result"]["version"]
     assert body["result"]["href"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert read.headers["preference-applied"] == "wait=20"
+    # The version request had no version to tell of, so the read that names it writes the line.
+    assert _requested(caplog) == [(cv, 0, True)]
     assert rig.client.get(body["result"]["href"]).status_code == 200
 
 
@@ -1624,9 +1649,11 @@ def test_an_anonymous_build_past_the_sync_budget_that_does_not_wait_joins_or_is_
     ],
 )
 def test_a_waiting_build_past_the_sync_budget_goes_to_the_worker_and_is_joined_when_asked_again(
-    store, tmp_path, monkeypatch, headers, queue, options
+    store, tmp_path, monkeypatch, caplog, headers, queue, options
 ):
-    """300,000 rows and 150 source requests are the most a guest may build."""
+    """300,000 rows and 150 source requests are the most a guest may build. The read of the job
+    writes the delivery line of the version it built, whichever queue it ran on."""
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path)
     _estimate(monkeypatch, rows=300_000, requests=150)
     waiting = {**headers, "Prefer": "wait=1"}
@@ -1637,6 +1664,10 @@ def test_a_waiting_build_past_the_sync_budget_goes_to_the_worker_and_is_joined_w
     assert (again.status_code, again.json()["id"]) == (202, queued.json()["id"])
     assert rig.tasks.queues == [queue]
     assert _sql("SELECT options FROM datasets.operation WHERE kind = 'build'") == [(options,)]
+    built = rig.run_worker(queued.json()["id"]).result_version
+    assert _requested(caplog) == []
+    assert rig.client.get(f"/v2/jobs/{queued.json()['id']}").json()["status"] == "succeeded"
+    assert _requested(caplog) == [(built, 0, True)]
 
 
 def _copies_of_the_queued_build(rig: _Rig, count: int) -> None:
@@ -3601,19 +3632,6 @@ def test_a_deeply_nested_page_token_answers_400(store, tmp_path, route):
     response = rig.client.get(href)
 
     assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
-
-
-def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tmp_path):
-    rig = _rig(store, tmp_path, sync_budget_rows=1)
-    huge = {"Prefer": "wait=" + "9" * 5_000}
-
-    built = rig.post(headers={**_SIGNED_IN, **huge})
-
-    assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
-    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
-    polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
-    assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
 
 
 def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:

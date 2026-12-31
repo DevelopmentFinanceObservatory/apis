@@ -182,6 +182,17 @@ DERIVED = StoredDefinition(
     identity_digest="sha256:test",
     identity_version="2",
 )
+PINNED = stored_definition(
+    {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": "TestDisbursements"},
+        "slots": [],
+        # The names the variable declares, which only a pinned definition may key its roles by.
+        "entities": {"financingProvider": [_DEU], "financingRecipient": [_GTM]},
+        "requested_window": {"kind": "all"},
+    }
+)
+"""A version 1 dataset of one named variable, its roles keyed as its caller spelled them."""
 UNKNOWN = "spec_" + "0" * 32
 
 _EDIT = jsonschema.Draft202012Validator(
@@ -902,6 +913,40 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
     assert (refused.status_code, refused.json()["code"]) == (404, code)
     assert refused.headers["Cache-Control"] == "no-store"
     assert rig.describes == []
+
+
+@pytest.mark.parametrize("axis", ["provider", "source", "currency"])
+def test_a_dataset_of_one_named_variable_says_it_has_no_options(rig: Rig, no_families, axis: str):
+    rig.datasets.stored[PINNED.spec_id] = PINNED
+    with rig.v2() as v2:
+        refused = _options(v2, PINNED, axis)
+    assert (refused.status_code, refused.json()["code"]) == (422, "pinned_variable")
+    assert rig.describes == []
+
+
+@pytest.mark.parametrize(
+    ("prop", "refs"),
+    [
+        pytest.param("crsTypeOfFlow", [_ODA, "CRSTypeOfFlow11"], id="flow-code"),
+        pytest.param("financialFlowType", ["Disbursement", "Pledge"], id="uncoded-property"),
+        pytest.param(_PURPOSE, ["CRSPurposeCode110", "Say_this"], id="no-number"),
+    ],
+)
+def test_a_code_nothing_has_leaves_the_rest_of_its_set_described(
+    rig: Rig, prop: str, refs: list[str]
+):
+    """A stored definition can name a code the graph lacks. The dataset has the rows of its
+    other codes, and is described under its own id."""
+    document = _aid_identity({"origin": [_DEU], "destination": [_GTM]})
+    for slot in document["slots"]:
+        if slot["property"] == prop:
+            slot["binding"] = {"state": "set", "refs": refs}
+    stored = stored_definition(document)
+    rig.datasets.stored[stored.spec_id] = stored
+    with rig.v2() as v2:
+        purposes = _page(_options(v2, stored, _PURPOSE))
+    assert purposes
+    assert {e["edit"]["base"] for p in purposes for e in p["edits"]} == {stored.spec_id}
 
 
 @pytest.mark.parametrize(

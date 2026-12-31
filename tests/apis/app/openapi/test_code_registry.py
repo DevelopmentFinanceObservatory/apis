@@ -104,16 +104,18 @@ def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
     assert body["mappings"]
 
 
-@pytest.mark.parametrize(
-    "code", ["this_code_exists_nowhere", "derive_step_invalid"], ids=["unknown", "v2-only"]
-)
-def test_an_unknown_code_is_404_code_not_found(client: TestClient, code: str):
-    """A code the registry maps only onto `v2` is unknown to the v1 lookup."""
-    if code in REGISTRY:
-        assert {m.endpoint for m in REGISTRY[code].mappings} == {V2_ENDPOINT}
-    resp = client.get(f"/codes/{code}")
+def test_an_unknown_code_is_404_code_not_found(client: TestClient):
+    resp = client.get("/codes/this_code_exists_nowhere")
     assert resp.status_code == 404
     assert resp.json()["code"] == "code_not_found"
+
+
+def test_a_code_of_v2_alone_has_a_page(client: TestClient):
+    """A `/v2` problem's `type` links to it."""
+    code = "derive_step_invalid"
+    assert {m.endpoint for m in REGISTRY[code].mappings} == {V2_ENDPOINT}
+    resp = client.get(f"/codes/{code}")
+    assert (resp.status_code, resp.json()["code"]) == (200, code)
 
 
 def test_no_merged_catalogue_code_is_absent_from_the_registry():

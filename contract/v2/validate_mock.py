@@ -387,6 +387,7 @@ def run_probes(base: str, world: str) -> None:
         saved = "/internal/presentation/datasets/ops_" + "1" * 32 + "/versions/ocv_" + "2" * 32
         for method, path in (
             ("POST", "/internal/presentation/shares"),
+            ("POST", "/internal/datasets/imports"),
             ("DELETE", share),
             ("POST", share + "/snapshot"),
             ("GET", share + "/history"),

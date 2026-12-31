@@ -41,7 +41,7 @@ from dfo_apis.search.runtime.budgets.deadline import (
     gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import (
@@ -65,12 +65,14 @@ from search.engine.entry.interpreted import (
     InterpretedRequest,
     finished_region,
 )
+from search.engine.entry.operations import with_forecast
 from search.engine.envelope import now_ms
-from search.engine.events import Event, HeldEvents
+from search.engine.events import Event, EventSink, HeldEvents
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
+    NO_DATA_REASONS,
     RegionResult,
     empty_scope_result,
     source_code_refusal_result,
@@ -273,6 +275,9 @@ async def _stream_one_variable(
     the measure, and its refusal yields `no_data` after the source refusals
     (`source_code_refusal_result`).
 
+    A part that asks for a year after today's reads that year first, and falls back to the years
+    with data where no source projects it (`_answer`).
+
     The part's operations ride on the final region and its restatement, and their phrases
     join its bind phrases for this leg's bind alone (`_bind_phrases`). Its open axes and
     the flow axes its operations run over are the axes resolution leaves open
@@ -293,7 +298,6 @@ async def _stream_one_variable(
     track_leg_phase(phase)
     v = part.variable_text
     scope_intake = part.scope_intake
-    operations = part.operations
     open_axes = part.open_axes
     separate = part.separate
     own = _leg_reading(part)
@@ -329,7 +333,7 @@ async def _stream_one_variable(
 
     emit = hold.emit if hold is not None else to_queue
 
-    async def _run(reading: LegReading) -> RegionResult:
+    async def _run(reading: LegReading, part: InterpretedPart, emit: EventSink) -> RegionResult:
         scope = reading.source_scope
         part_code = reading.source_code
         words = texts(reading)[0]
@@ -357,11 +361,11 @@ async def _stream_one_variable(
             unit_text_best_effort=part.unit_best_effort,
             source_scope=scope,
             source_code=part_code if isinstance(part_code, SeriesCodeMembers) else None,
-            dropped_qualifier_phrases=_bind_phrases(list(part.bind_phrases), operations),
+            dropped_qualifier_phrases=_bind_phrases(list(part.bind_phrases), part.operations),
             exclusions=part.exclusions,
-            operations=operations,
+            operations=part.operations,
             measure_words=lambda text: measure_text(text, reading),
-            open_axes=asked_open_axes(open_axes, operations),
+            open_axes=asked_open_axes(open_axes, part.operations),
             bind_query=without_scope_phrases(part.bind_query, scope_intake) or part.bind_query,
             query_text=query_text and (without_scope_phrases(query_text, scope_intake) or None),
             unclaimed=request.unclaimed,
@@ -400,13 +404,36 @@ async def _stream_one_variable(
             ),
         )
 
+    async def _answer() -> tuple[InterpretedPart, RegionResult]:
+        """The part as it was answered, and its region. A part dated after today's year asks for
+        those years first, which a source may project, and for a forecast over the years with
+        data only where none does. Only the attempt that answers sends its reading."""
+        if part.unprojected is None:
+            return part, await _run(own, part, emit)
+        attempt = HeldEvents(emit)
+        region = await _run(own, part, attempt.emit)
+        # Another refusal is none that other years would lift.
+        reasons = NO_DATA_REASONS | {"rate_coverage_gap"}
+        if region.status != "no_data" or region.no_data_reason not in reasons:
+            await attempt.release()
+            return part, region
+        await cancel_trailing_tasks([region])
+        forecast = with_forecast(part)
+        answer = await _run(own, forecast, emit)
+        # A read lost in the first attempt may have been of the projection.
+        return forecast, dataclasses.replace(
+            answer,
+            degraded=answer.degraded or region.degraded,
+            llm_usage=sum_usage(region.llm_usage, answer.llm_usage),
+        )
+
     try:
         if sem is not None:
             enter_phase("variable_slot")
             async with sem:
-                region = await _run(own)
+                part, region = await _answer()
         else:
-            region = await _run(own)
+            part, region = await _answer()
     except Exception as exc:
         # Shared graph readers can raise the data-tools deadline directly.
         # A required read has no truthful fallback, even in a multi-part answer.
@@ -423,7 +450,7 @@ async def _stream_one_variable(
     else:
         answered = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
         region = with_dropped_open_roles(
-            with_runnable_operations(answered, operations),
+            with_runnable_operations(answered, part.operations),
             open_axes | answered.listed_axes,
             giving_role=part.giving_role,
             every_place=part.every_place,

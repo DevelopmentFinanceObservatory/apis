@@ -50,6 +50,7 @@ from dfo_data_tools.indexes.code_index.model.composites import provenance_datase
 from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
+from dfo_data_tools.indexes.code_index.views.ratio_base import ratio_base_owner
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -302,12 +303,23 @@ def measure(variables: VariableFacts, words: Words, *, named: MeasureWords | Non
     return {**wire, "definition": definition}
 
 
-def defined_measure(variables: VariableFacts, vocabulary: Vocabulary) -> MeasureWords | None:
+def held_sources(record: DescriptionRecord) -> tuple[str, ...]:
+    """The sources of the rows of `record`'s version, none where its counts are unknown."""
+    counts = record.series.by_source_unit or ()
+    return tuple(dict.fromkeys(count.source for count in counts if count.source))
+
+
+def defined_measure(
+    variables: VariableFacts, vocabulary: Vocabulary, *, sources: Collection[str] = ()
+) -> MeasureWords | None:
     """The measure the definition's shape and fixed values name (`Vocabulary.measure`), else
-    `None`."""
+    `None`. `sources` are those of the rows, which tell whose total a ratio divides by."""
     return vocabulary.measure(
         shape={item.property: item.value for item in variables.shape},
         constraints={item.property: item.value for item in variables.fixed},
+        base_owner=ratio_base_owner(
+            sources, index=vocabulary.index, wording=vocabulary.roles(variables.family)
+        ),
     )
 
 
@@ -414,7 +426,7 @@ def _party_kinds(
     if axis is None or dimension.values is None or dimension.partial:
         return None
     parties = words.vocabulary.index.parties
-    sources = [count.source for count in record.series.by_source_unit or () if count.source]
+    sources = held_sources(record)
     held = {value.value: value.variables for value in dimension.values}
     split = party_split(held, axis=axis, parties=parties, datasets=sources)
     listed = {*split.parties, *split.residuals}
