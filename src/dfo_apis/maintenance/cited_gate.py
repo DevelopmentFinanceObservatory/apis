@@ -51,8 +51,8 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
   has no live `hold` row on it.
 
 It also repairs `live_unpinned`: a live share slot serves the pair, no v2 version can stand for it
-(a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is in
-the working bucket alone. The slot falls back to the figures its card was made with once
+(a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is not
+pinned for the slot's card. The slot falls back to the figures its card was made with once
 `WORKING_TIER_RETENTION` has passed and no `/api` check stores the frame again.
 
 A pair is excluded, by rule, as:
@@ -73,8 +73,7 @@ A pair is excluded, by rule, as:
   figures it saved. No frame exists when no canonical or frame1 rendering of its v1 record has a
   servable location (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame
   bucket has no frame of it (`ai_frame_object_name`). A pinned CSV of an export is no frame. A
-  promised pair with no version and no frame fails as `unresolved`, except one that only v1
-  could keep (`live_unpinned`): its slot shows its card's own frame already.
+  promised pair with no version and no frame fails as `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept version lacks an object its `files` record,
 or an unkept one an object a read needs, a tombstone reading as gone; the backfill does not
@@ -154,6 +153,7 @@ from dfo_apis.maintenance.pin_migration import (
     record_basis,
     spec_v1_mappings,
 )
+from dfo_apis.maintenance.references import revoking_ids
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -684,8 +684,8 @@ def _judge(
         _Classed: The class, found before the last step.
     """
     if not spec_id.startswith("spec_"):
-        if named.shown_by and (shown := _shown(spec_id, old_id, snapshots=snapshots)):
-            return *shown, False
+        if _shown_unpinned(store, spec_id, old_id, named, snapshots=snapshots):
+            return *_LIVE_UNPINNED, False
         return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", False
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked", False
@@ -799,8 +799,11 @@ def _judge_read(
     try:
         basis = record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     except PinSkipped as skip:
-        if named.shown_by and (shown := _shown(spec_id, old_id, snapshots=snapshots)):
-            return shown
+        # An empty id map says nothing of what v2 can keep (`baseline_refusals`).
+        if spec_v1_mappings(store) and _shown_unpinned(
+            store, spec_id, old_id, named, snapshots=snapshots
+        ):
+            return _LIVE_UNPINNED
         if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and not named.promised:
             locations = snapshots.read_artifact_locations(spec_id, old_id)
             if _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
@@ -825,24 +828,35 @@ def _judge_read(
     )
 
 
-def _shown(spec_id: str, old_id: str, *, snapshots: SnapshotReader) -> tuple[GateClass, str] | None:
-    """The class of a pair that a live share slot serves and no v2 version can stand for, or
-    `None` when its frame is pinned, or v1 cannot name the version or its inputs."""
+_LIVE_UNPINNED = (
+    GateClass.LIVE_UNPINNED,
+    "a live share shows its frame, which is not pinned for each card that does",
+)
+
+
+def _shown_unpinned(
+    store: DatasetStore, spec_id: str, old_id: str, named: Sources, *, snapshots: SnapshotReader
+) -> bool:
+    """Whether a live share slot can draw the pair's frame and the frame is not pinned for the
+    slot's card. A frame that is withdrawn or has expired is drawn by no slot."""
+    if not named.shown_by or (revoked_under := revoking_ids(store, spec_id)) is None:
+        return False
     now = datetime.now(UTC)
     try:
         found = read_servable_version(
-            snapshots, subject_id=spec_id, content_version=old_id, now=now
+            snapshots,
+            subject_id=spec_id,
+            content_version=old_id,
+            now=now,
+            revoked_under=revoked_under,
         )
-    except (SnapshotNotFound, SnapshotInputsUnknown):
-        return None
-    except SnapshotRevoked as exc:
-        return GateClass.REVOKED, str(exc)
+    except (SnapshotNotFound, SnapshotInputsUnknown, SnapshotRevoked):
+        return False
     frame = servable_frame_location(found.servable, now=now)
     if frame is None:
-        return GateClass.AGED_OUT, "its frame has expired, and the live share shows its card's own"
-    if frame.tier == Tier.pinned.value:
-        return None
-    return GateClass.LIVE_UNPINNED, "a live share shows it, and only the working bucket has it"
+        return False
+    pinned_for = {holder.id for holder in named.pin_holders if holder.kind == "component"}
+    return frame.tier != Tier.pinned.value or not named.shown_by <= pinned_for
 
 
 def _aged_out(

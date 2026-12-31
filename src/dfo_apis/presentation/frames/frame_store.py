@@ -1011,11 +1011,13 @@ class LiveFrameStore:
         component_id: str,
         caller: Caller | None = None,
         holder: Holder | None = None,
+        with_roots: bool = True,
     ) -> bool:
         """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
         recipe names, through every derived root down to the datasets. Returns whether any
         reference was created or reactivated. A v2 version is kept for `holder`, the component
-        when `None` (`dfo_apis.presentation.frames.pins`).
+        when `None` (`dfo_apis.presentation.frames.pins`). `with_roots=False` pins the frame
+        alone, which is all a card draws, and reads no recipe.
 
         Each frame or root not pinned yet is copied through
         `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
@@ -1051,6 +1053,7 @@ class LiveFrameStore:
             component_id=component_id,
             caller=caller,
             holder=holder,
+            with_roots=with_roots,
         )
 
     def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:

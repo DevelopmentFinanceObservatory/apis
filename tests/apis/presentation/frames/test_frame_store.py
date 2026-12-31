@@ -6396,6 +6396,10 @@ def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_not
     assert (Tier.pinned, digest) not in artifacts.objects
     assert reference_writer.records == {}
 
+    assert store.pin(frame_ref=frame_ref, component_id="cmp_test", with_roots=False) is True
+    assert (Tier.pinned, digest) in artifacts.objects
+    assert [key[2] for key in reference_writer.records] == [frame_ref.spec_id]
+
 
 def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refuses():
     """Another pair holding the same bytes pinned them, and no reference names this pair, so

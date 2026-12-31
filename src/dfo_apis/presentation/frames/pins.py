@@ -100,11 +100,13 @@ def pin(
     component_id: str,
     caller: Caller | None = None,
     holder: Holder | None = None,
+    with_roots: bool = True,
 ) -> bool:
     """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
     recipe names, through every derived root down to the datasets. Returns whether any
     reference was created or reactivated. A v2 version is kept for `holder`, the component
-    when `None`.
+    when `None`. `with_roots=False` pins the frame alone, which is all a card draws, and reads
+    no recipe.
 
     Each frame or root not pinned yet is copied through
     `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
@@ -134,7 +136,7 @@ def pin(
         CopyClaimUnsettled: The copy ran out of lease before it began.
         AllowanceExhausted: `caller`'s `pin` limit is spent.
     """
-    roots = root_closure(deps, frame_ref)
+    roots = root_closure(deps, frame_ref) if with_roots else ()
     changed = pin_frame(deps, frame_ref, component_id=component_id, caller=caller, holder=holder)
     for root in roots:
         try:

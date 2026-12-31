@@ -96,7 +96,7 @@ class FrameReferenceDisposition(StrEnum):
 _DERIVED_SPEC_PREFIX = "ops_"
 
 
-def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
+def revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
     """The ids whose revocation withdraws a pair naming `spec_id`, as
     `dfo_apis.presentation.frames.frame_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
     binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
@@ -146,7 +146,7 @@ def frame_disposition(
     """The first `FrameReferenceDisposition` that applies to the pair at `now`.
 
     The version is read as every read of a pair reads it (`read_servable_version`), under the ids
-    whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version cannot be
+    whose revocation withdraws it (`revoking_ids`), so a revoked version or base version cannot be
     drawn. A derived pair apis has no version of is judged by its recipe row alone, as a pair
     whose frame the load refuses, so it is `recipe_missing` when apis has no recipe for it
     either, since a publish from the bucket restores the version with its recipe. A stored frame
@@ -247,7 +247,7 @@ def stored_disposition(
     )
     from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 
-    revoked_under = _revoking_ids(datasets, spec_id)
+    revoked_under = revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     derived = spec_id.startswith(_DERIVED_SPEC_PREFIX)

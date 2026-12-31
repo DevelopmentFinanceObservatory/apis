@@ -113,8 +113,8 @@ source does not correct the frame. `--accept-blocked` takes one such pair by nam
 are compared with the withdrawn ones.
 
 A pair a live share slot serves that no v2 version can stand for (`live_unpinned`) is pinned on
-`/api` for the component of the slot's card, with the roots its recipe names, as the share's write
-pins the card's own frame (`presentation.frames.pins`). The action is `pinned`.
+`/api` for the component of the slot's card, without the versions it was computed from: the slot
+draws the frame alone. The action is `pinned`.
 
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
@@ -475,6 +475,7 @@ def backfill_cited_frames(
                     if not dry_run:
                         for component_id in components:
                             pin_shown(pair, component_id)
+                            named.pin_holders |= {Holder(kind="component", id=component_id)}
                     listed = ", ".join(key_digest("component", each) for each in components)
                     action, detail = Action.PINNED, f"pinned for component digest {listed}"
             elif judged.gate_class in RECOVERABLE:
@@ -678,7 +679,9 @@ def shown_pins() -> Generator[Callable[[FramePair, str], object]]:
         if live is None:
             live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
         return live.unmetered_frame_store.pin(
-            frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1]), component_id=component_id
+            frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1]),
+            component_id=component_id,
+            with_roots=False,
         )
 
     try:
