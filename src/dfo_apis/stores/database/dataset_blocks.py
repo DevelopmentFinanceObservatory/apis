@@ -417,8 +417,9 @@ def lift(
 ) -> tuple[list[DatasetBlock], list[DatasetBlock]]:
     """Lift every block of the dataset under each of its ids and the ids `also`, those of v1 versions that group or cut
     another included, since they have the dataset's id, and every block a derived dataset got from
-    the takedown of one of its versions (`Withdrawal.inherited_from`). Return the dataset's own lifted blocks
-    and the derived ones, each oldest first."""
+    the takedown of one of its versions (`Withdrawal.inherited_from`). The block of a derived version
+    that an operator named too stays, with the rows it was named for. Return the dataset's own lifted
+    blocks and the derived ones, each oldest first."""
     returning = (
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
         f"lift_reason = %s WHERE lifted_at IS NULL AND {{}} RETURNING {_COLUMNS}"
@@ -426,7 +427,12 @@ def lift(
     own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, sorted({dataset_id, *also})))
     derived = tx.fetch_all(
         returning.format(
-            "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s))"
+            "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s)) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.withheld_rows w "
+            "WHERE w.version_id = dataset_block.version_id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.takedown_cause c "
+            "WHERE c.closed = dataset_block.version_id AND c.root = c.closed "
+            "AND c.why = 'rows' AND c.freed_at IS NULL)"
         ),
         (
             lifted_by,

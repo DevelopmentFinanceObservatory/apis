@@ -163,6 +163,7 @@ from tests.apis.v2.support import contract, schema_errors, stored_facts_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
     _NO_WAIT,
+    _V2_DEFINITION,
     _enable_v2_identity,
     _imported,
     _rig,
@@ -4911,6 +4912,46 @@ def test_a_derived_build_after_a_lift_issues_its_version_again_with_its_input(ri
 
     assert (built.status_code, built.json()["id"]) == (201, derived_cv), built.text
     assert [rig.client.get(path).status_code for path in paths] == [200, 200]
+
+
+@pytest.mark.parametrize("base_first", [True, False])
+def test_a_calculation_taken_down_by_name_stays_closed_after_the_lift_of_its_base(
+    rig, monkeypatch, base_first
+):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    top = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    top_cv = _build(rig, top).json()["id"]
+    named = [_latest(rig, base), top_cv]
+    for version_id in named if base_first else reversed(named):
+        _take_down(rig, version_id)
+    _with_years(rig, (2015, 2016, 2017))
+    with bound_release(_later_release()):
+        lift_block(rig.store, base, lifted_by="ops", reason="fixed", serving=None, apply=True)
+
+        assert _build(rig, base).status_code == 201
+        assert _build(rig, top).status_code == 410
+
+
+def test_the_rows_taken_down_are_refused_to_a_definition_that_leaves_a_facet_unstated(rig):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    base = _base(rig)
+    first = _build(rig, base).json()
+    facets = {k: v for k, v in _V2_DEFINITION["facets"].items() if k != "measurement_method"}
+    definition = {**_V2_DEFINITION, "facets": facets}
+    other, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    _store_definition(rig.store, other, definition)
+    _take_down(rig, first["id"])
+
+    refused = _build(rig, other)
+
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    lift_block(rig.store, base, lifted_by="ops", reason="fixed", serving=None, apply=True)
+    built = _build(rig, other)
+    assert (built.status_code, built.json()["rows_sha256"]) == (201, first["rows_sha256"])
 
 
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):

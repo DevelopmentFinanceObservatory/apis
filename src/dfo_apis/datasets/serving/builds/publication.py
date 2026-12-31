@@ -957,6 +957,7 @@ def _refusal(
         read_at=built.read_at,
         build=built.build,
         sources=None if trace is None else source_refs_of(trace),
+        rows_sha256=cast("str | None", built.facts.get("rows_sha256")),
     )
     if refusal is not None:
         return refusal
