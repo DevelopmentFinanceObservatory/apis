@@ -92,12 +92,15 @@ def warnings_of(
 def passed_warnings(
     definition: Mapping[str, Any],
     *,
-    cautions: Mapping[str, Iterable[Mapping[str, Any]]],
+    cautions: Mapping[str, Iterable[Mapping[str, Any] | Caution]],
     own: Iterable[Mapping[str, Any]] = (),
     **asked: Any,
 ) -> list[dict[str, Any]]:
     """The warnings that `passed_on` gives for inputs that state the warnings `cautions`."""
-    held = {name: [Caution.of(each) for each in stated] for name, stated in cautions.items()}
+    held = {
+        name: [each if isinstance(each, Caution) else Caution.of(each) for each in stated]
+        for name, stated in cautions.items()
+    }
     passed = passed_on(definition, cautions=held, **asked)
     found = beside_own(passed, [*map(Caution.of, own)])
     return [dict(each.warning) for each in found]

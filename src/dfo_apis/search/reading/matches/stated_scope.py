@@ -42,15 +42,16 @@ so its words bind the scope alone. It stays where the part's words state no prov
 and a dropped phrase stays on a request of several parts.
 
 Which text a part is read from is the door's choice (`part_scope_intakes`): a request of one
-part reads the user's message, and a request of several reads each part's text, so
-each part's words stay with that part.
+part reads the user's message, then the part's text for an axis the message does not mention,
+and a request of several reads each part's text, so each part's words stay with that part.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, replace
 
 from dfo_apis.search.models.spec.scope import Entry, TextOrigin
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
@@ -110,6 +111,8 @@ _BASIS_WORDS: tuple[tuple[re.Pattern[str], MeasureBasis], ...] = (
     (re.compile(r"\bgross\b" + _heads(_GROSS_HEADS), re.IGNORECASE), "gross"),
     (re.compile(r"\bcommitments\b", re.IGNORECASE), "commitments"),
 )
+# A basis word, also where the text leaves it out ("not net") or it states none.
+_BASIS_MENTION = re.compile(r"\b(?:net|gross|grant[\s-]+equivalents?|commitments)\b", re.IGNORECASE)
 # Nouns that, after "multilateral", name a kind of provider ("including multilateral
 # development banks", "plus multilateral lenders"), so the phrase states no scope.
 _PROVIDER_HEADS = (
@@ -169,8 +172,9 @@ class StatedScope:
     """What one text states of its scope: an explicit entry per axis it states, in axis
     order, each with the words it was read from as a text origin, whether it asks for a
     total, and whether its provider entry sums the bilateral and multilateral lines naming
-    no imputed share (`ScopeIntake.sums_providers`). `mentions` lists every provider option
-    the text names, in order of first occurrence, read before the collapse that leaves an
+    no imputed share (`ScopeIntake.sums_providers`). `mentioned` holds each axis the text
+    speaks of, one it leaves unstated included ("net or gross", "not net"). `mentions` lists every
+    provider option the text names, in order of first occurrence, read before the collapse that leaves an
     axis stating two options without an entry ("bilateral aid as a share of aid including
     imputed multilateral" has no entry and mentions `provider:bilateral` and
     `provider:inclusive`). It is empty where a mention of a kind of provider leaves the axis
@@ -181,6 +185,7 @@ class StatedScope:
     entries: tuple[Entry, ...] = ()
     total: bool = False
     sums_providers: bool = False
+    mentioned: frozenset[ScopeAxis] = frozenset()
     mentions: tuple[str, ...] = ()
     named_years: tuple[int, ...] = ()
     projection: bool = False
@@ -224,6 +229,9 @@ def read_stated_scope(text: str, *, current_year: int | None = None) -> StatedSc
         entries=tuple(entries),
         total=total,
         sums_providers=sums_providers,
+        mentioned=frozenset(axis for axis, found in stated.items() if found or found is None).union(
+            ["measure_basis"] if _BASIS_MENTION.search(text) else []
+        ),
         mentions=mentions,
         named_years=tuple(scan_named_years(text, current_year=current_year)),
         projection=_PROJECTION.search(fold_accents(text)) is not None,
@@ -344,6 +352,7 @@ def part_scope_intakes(
     message: str | None,
     part_texts: Sequence[str],
     carried: Sequence[Entry] = (),
+    unblanked: str | None = None,
 ) -> list[ScopeIntake]:
     """The scope each part is posted with, in part order.
 
@@ -352,13 +361,20 @@ def part_scope_intakes(
     (`normalise.normalise_query`), and every text origin of the part indexes it
     (`ScopeIntake.text`), so requests the response cache serves alike (layer 1 by the
     normalised query, layer 2 by a single part's whitespace-collapsed query or by each
-    part's text) point at the same words. Every part also takes every `carried` entry,
-    which attaches to it by axis and concept once its binders have run
+    part's text) point at the same words. A message in another language can state an axis these
+    English patterns do not read ("APD nette"), so an axis the message does not
+    mention is read from the part's text, which its reader writes in English. `unblanked` is the
+    message with what it leaves out, whose words are mentions too. Every part also
+    takes every `carried` entry, which attaches to it by axis and concept once its binders have run
     (`ScopeState.attached`)."""
     raw = [message] if len(part_texts) == 1 and message is not None else part_texts
     intakes = []
-    for text in map(normalise_query, raw):
+    for text, part_text in zip(map(normalise_query, raw), part_texts, strict=True):
         stated = read_stated_scope(text)
+        if raw is not part_texts:
+            whole = read_stated_scope(normalise_query(unblanked or text))
+            unread = {*SCOPE_AXES} - whole.mentioned - {entry.axis for entry in carried}
+            stated = _with_axes_of(stated, read_stated_scope(normalise_query(part_text)), unread)
         intakes.append(
             ScopeIntake(
                 entries=(*stated.entries, *carried),
@@ -368,6 +384,26 @@ def part_scope_intakes(
             )
         )
     return intakes
+
+
+def _with_axes_of(
+    stated: StatedScope, part: StatedScope, axes: AbstractSet[ScopeAxis]
+) -> StatedScope:
+    """`stated` with the entries `part` states on `axes`, whose words the text of `stated` does
+    not hold (`TextOrigin`)."""
+    added = [
+        entry.model_copy(update={"origin": entry.origin.model_copy(update={"start": 0, "end": 0})})
+        for entry in part.entries
+        if entry.axis in axes
+    ]
+    return replace(
+        stated,
+        entries=tuple(
+            sorted((*stated.entries, *added), key=lambda entry: SCOPE_AXES.index(entry.axis))
+        ),
+        sums_providers=stated.sums_providers
+        or (part.sums_providers and any(entry.axis == "provider" for entry in added)),
+    )
 
 
 def intake_key_document(intake: ScopeIntake) -> dict[str, object] | None:

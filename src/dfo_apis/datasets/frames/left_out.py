@@ -68,17 +68,13 @@ def named_datasets(index: CodeIndex, datasets: Collection[str] | None) -> frozen
 
 
 def policy_members(group: str) -> frozenset[str]:
-    """The members the membership policy lists for `group`, empty when it lists none, as
+    """The places the membership policy has in `group`, empty when it has none, as
     `dfo_apis.search.scope.axes.region.policy_members` reads them. The policy is imported here, as
     `dfo_apis.search.models.terms.role_kinds` imports it, since building it loads resolvekit, which importing
     `dfo_apis.datasets` must not."""
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
-    policy = shared_membership_policy()
-    if group not in policy:
-        return frozenset()
-    held = policy.members(group).members
-    return frozenset(held) if isinstance(held, tuple) else frozenset()
+    return frozenset(shared_membership_policy().places(group))
 
 
 def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection[int]) -> Covered:

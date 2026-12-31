@@ -765,33 +765,38 @@ _CRS_PURPOSE = {
 }
 _WHEN = {"axis": "when", "label": "time window"}
 _YEARS = {"kind": "value", "value": {"ref": None, "value_kind": "literal", "literal": "2015/2020"}}
+_RANGE = {"kind": "range", "from": 2015, "to": 2020}
 
 
 @pytest.mark.parametrize(
-    ("provenance", "when", "warned", "origin"),
+    ("provenance", "window", "warned", "origin"),
     [
-        ("binder", {"kind": "unbound"}, True, "assumed"),
-        ("text_recognized", _YEARS, False, "asked"),
-        ("declared_grouping", _YEARS, False, "asked"),
+        ("binder", {"kind": "all"}, True, "assumed"),
+        ("text_recognized", _RANGE, False, "asked"),
+        ("declared_grouping", _RANGE, False, "asked"),
     ],
 )
 def test_a_flagged_no_data_part_marks_what_its_question_did_not_name_as_assumed(
-    provenance: str, when: dict[str, Any], warned: bool, origin: str
+    provenance: str, window: dict[str, Any], warned: bool, origin: str
 ) -> None:
     """ "Aid for schools to Kenya" reads social infrastructure from every provider in every
     year. A refused part lists no assumptions, so its tokens and names alone say which of
-    these the question named."""
+    these the question named. A composite's when slot has the years it serves, asked or not."""
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
     part_v1 = wire["parts"][0]
-    resolved = part_v1["no_data"]["flagged_match"]["resolved"]
+    flagged = part_v1["no_data"]["flagged_match"]
+    definition = flagged["definition"]["identity"] | {"window": window}
+    flagged["definition"]["identity"] = definition
+    flagged["spec_id"] = identity.mint_spec_id(identity.canonicalize(definition))
+    resolved = flagged["resolved"]
     sector = {"ref": "CRSPurposeCode100", "label": "social infrastructure and services"}
     resolved["trace"]["slot_filters"] = [
         {"key": _CRS_PURPOSE, "binding_kind": "value", "refs": [sector]}
         | {"provenance": provenance}
     ]
-    resolved["slots"] = [{"key": _WHEN, "binding": when}]
+    resolved["slots"] = [{"key": _WHEN, "binding": _YEARS}]
     resolved["sentence_plan"] = [
         {"kind": "slot", "text": "Kenya", "axis": "where", "binding_ref": "where:"}
         | {"role": "destination", "entity_refs": ["country/KEN"]},
@@ -3005,3 +3010,33 @@ def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:
         ("dc/p/crs", "served"),
         ("dc/p/iati", "served"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("base_code", "measure", "about"),
+    [
+        ("DAC1AidType1010", None, "bilateral flows only"),
+        ("DAC1AidType1010", "gross disbursements", "gross disbursements; bilateral flows only"),
+        ("DAC1AidType1015", None, None),
+    ],
+)
+def test_a_source_that_counts_less_of_a_providers_aid_says_so(
+    monkeypatch: pytest.MonkeyPatch, base_code: str, measure: str | None, about: str | None
+) -> None:
+    def flow(table: str, **slots: str) -> dict[str, Any]:
+        return {
+            "family": f"provenance/{table}@FinancialFlow|amount|measuredValue|Nominal|",
+            "shape": {"measure": "amount", "slots": slots},
+        }
+
+    monkeypatch.setattr(edits, "public_of", dict)
+    source = {"measure_label": measure, "measure_differs": measure is not None}
+
+    assert (
+        projection._source_about(
+            source,
+            flow("OECDDAC1", dac1AidType=base_code),
+            flow("OECDCreditorReportingSystem"),
+        )
+        == about
+    )

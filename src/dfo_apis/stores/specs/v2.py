@@ -315,6 +315,17 @@ class IdentityRules:
     and the role aliases (`runtime.import_digest`), so two imports with one digest place every
     definition alike. Empty for rules built from objects rather than packaged files."""
 
+    @cached_property
+    def recorded_codes(self) -> Mapping[str, frozenset[str]]:
+        """The codes of the variables that the working taxonomy records, by property."""
+        found: dict[str, set[str]] = {}
+        for variable in {
+            id(each): each for one in self.working.families for each in one.variables
+        }.values():
+            for prop, code in variable.items():
+                found.setdefault(prop, set()).add(code)
+        return MappingProxyType({prop: frozenset(codes) for prop, codes in found.items()})
+
     def mint_families(
         self,
         document: Mapping[str, Any],

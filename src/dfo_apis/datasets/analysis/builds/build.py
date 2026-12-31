@@ -56,6 +56,7 @@ from pydantic import ValidationError
 from dfo_analysis_engine.definition.lines import Lines, by_words, left_out_words
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_analysis_engine.run.one_year import OneYearMembers
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.admission.pricing import Price
@@ -66,7 +67,9 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
 from dfo_apis.datasets.analysis.builds.added_codes import codes_lacking
 from dfo_apis.datasets.analysis.builds.base_years import places_unchecked
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    CalculationSentence,
     calculation_sentence,
+    one_year_entries,
     one_year_facts,
 )
 from dfo_apis.datasets.analysis.builds.currency_years import last_years_before
@@ -576,12 +579,14 @@ class DerivedBuild:
         root_years = self._root_years(computed)
         years = self._years_read(computed, held=root_years)
         checked = self._checked(evaluation, made, absent=absent, years=years, root_years=root_years)
+        one_year = self._one_year(evaluation)
         found = findings_of_run(
             evaluation,
             checked,
             definition=self.definition,
             lines=self.lines,
             parties=self.deps.code_index.parties,
+            one_year=one_year or (),
         )
         named = named_version(
             made,
@@ -606,7 +611,7 @@ class DerivedBuild:
             named,
             files=files,
             stated=stated,
-            one_year=self._one_year(evaluation),
+            one_year=None if one_year is None else one_year_facts(one_year, versions=self.versions),
             left_out=[
                 words.node(party)
                 for party in sorted({party for each in checked.cuts for party in each.cut.parties})
@@ -692,12 +697,14 @@ class DerivedBuild:
         sides = Sides(self.definition["steps"], measure_names(self.measured, fields=fields))
         raise refused(faults, evaluation=evaluation, words=self._series_words(sides, fields))
 
-    def _one_year(self, evaluation: Evaluation[FrameFacts]) -> list[dict[str, object]] | None:
-        """The `one_year_members` of the version, `None` where the rows of a sum that a change reads
-        are not known (`inputs_again`)."""
+    def _one_year(
+        self, evaluation: Evaluation[FrameFacts]
+    ) -> list[tuple[str, OneYearMembers]] | None:
+        """The one-year members behind each change of the version, `None` where the rows of a sum
+        that a change reads are not known (`inputs_again`)."""
         if any(sums is None for sums in self.source.shared.sums.values()):
             return None
-        return one_year_facts(evaluation, self.definition, versions=self.versions)
+        return one_year_entries(evaluation, self.definition, versions=self.versions)
 
     def _changes_a_sum(self) -> bool:
         """Whether the calculation has a change over a sum, or over an input that may be one."""
@@ -944,16 +951,28 @@ class DerivedBuild:
         source, prices = self.source, named.prices
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
-        sentence = None
-        if named.words is not None:
-            with unworded(made.version_id):
-                sentence = calculation_sentence(
-                    named.words,
-                    bases=bases,
-                    definitions=definitions,
-                    last=self.definition["steps"][-1]["as"],
-                    findings=[each.finding for each in stated],
-                )
+
+        def sentence(
+            coverage: Mapping[str, object], unit: Mapping[str, object] | None
+        ) -> CalculationSentence | None:
+            if named.words is not None:
+                with unworded(made.version_id):
+                    return calculation_sentence(
+                        named.words,
+                        bases=bases,
+                        definition=self.definition,
+                        definitions=definitions,
+                        inputs={
+                            name: source.version(version.version_id)
+                            for name, version in self.versions.items()
+                        },
+                        lines=self.lines,
+                        findings=[each.finding for each in stated],
+                        coverage=coverage,
+                        unit=unit,
+                    )
+            return None
+
         with self.services.store.transaction() as tx:
             stored = v2_versions.get_version(tx, made.version_id)
         declared = names_under(

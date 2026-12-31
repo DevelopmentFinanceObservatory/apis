@@ -1053,6 +1053,10 @@ class LiveFrameStore:
             holder=holder,
         )
 
+    def keep_shown(self, *, frame_ref: FrameRef) -> None:
+        """Pin the v1 frame a live share slot shows (`pins.keep_shown`)."""
+        pins.keep_shown(self._deps, frame_ref)
+
     def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
         """Remove this component's reference after resolving the artefact digest. The pinned
         copy stays available for other references or inventory sweeps.

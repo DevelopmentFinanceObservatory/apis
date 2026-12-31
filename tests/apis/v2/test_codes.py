@@ -23,6 +23,7 @@ from dfo_apis.v2.codes import (
     stored_problem,
     v2_code,
 )
+from dfo_data_tools.platform.wire.codes import registered
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 # Every current code the code table retires. No `/v2` route answers one.
@@ -211,3 +212,8 @@ def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(c
         body = error_body(stored_problem(stored, job_id="job_1"))
     assert (body["code"], body["next"]) == ("version_expired", [ready])
     assert [record.job_id for record in caplog.records] == ["job_1"]
+
+
+def test_the_code_lookup_serves_every_code_of_the_contract() -> None:
+    assert [code for code in code_rules() if registered(code) is None] == []
+    assert registered("no_such_code") is None

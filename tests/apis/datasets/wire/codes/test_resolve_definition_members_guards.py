@@ -136,7 +136,7 @@ def test_empty_group_refuses_spec_not_exportable():
         _resolve(identity, graph=graph)
 
     assert exc_info.value.spec_id == _SPEC_ID
-    assert "enumerates no member" in str(exc_info.value)
+    assert "nobody_asserts_this" in str(exc_info.value)
 
 
 def test_member_enumeration_too_large_refuses_over_ceiling():

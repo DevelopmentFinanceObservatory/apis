@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -324,7 +325,7 @@ from search.engine.region.place_roles import (
     without_open_axis_gaps,
     without_unasked_axes,
 )
-from search.engine.region.place_spans import outside_places, place_spans, provider_texts
+from search.engine.region.place_spans import PlaceSpan, outside_places, place_spans, provider_texts
 from search.engine.region.qualifier_readings import (
     answer_reads_measure,
     match_query_readings,
@@ -356,7 +357,7 @@ from search.engine.region.value_labels import (
     named_values,
     value_names,
 )
-from search.engine.sector_choices import CHOICE_WORDS, choice_sectors, name_words
+from search.engine.sector_choices import CHOICE_WORDS, choice_sectors, name_words, names_read
 
 logger = logging.getLogger(__name__)
 
@@ -3214,6 +3215,7 @@ def _read_sources(
     query_text: str | None = None,
     places: Iterable[str] = (),
     providers: Collection[str] = (),
+    posted: Collection[str] = (),
     vocabularies: Iterable[frozenset[str]],
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
 ) -> _SourceReadings:
@@ -3222,7 +3224,8 @@ def _read_sources(
     the rows of its `datasets` entry (`qualifier_match.read_by_vocabulary`). The query's
     reading has no code naming only some of the words of one of `places`, the part's
     place names, or all of the words of one of `providers`, those it directs to the origin
-    end (`place_spans.outside_places`)."""
+    end (`place_spans.outside_places`), nor one within a name that the purposes `posted` are
+    read from (`sector_choices.names_read`)."""
     texts = [variable, *([query_text] if query_text else []), *dropped_qualifier_phrases]
     read = read_by_vocabulary(
         texts,
@@ -3232,7 +3235,10 @@ def _read_sources(
         datasets=datasets,
     )
     if query_text:
-        spans = place_spans(query_text, places, providers=providers)
+        spans = (
+            *place_spans(query_text, places, providers=providers),
+            *(PlaceSpan(*run, whole=True) for run in names_read(query_text, posted)),
+        )
         read = (read[0], outside_places(read[1], spans), *read[2:])
     return _SourceReadings(texts=read, owned=1 + bool(query_text))
 
@@ -3242,8 +3248,8 @@ def _part_sources(
 ) -> _SourceReadings:
     """The part's texts read in every code system and in each vocabulary of `shapes`,
     each binding codes within the rows of its shapes' datasets (`vocabulary_datasets`,
-    `_read_sources`): its variable, the raw query `query_text` with the part's places and
-    providers, and its dropped phrases."""
+    `_read_sources`): its variable, the raw query `query_text` with the part's places,
+    providers and posted codes, and its dropped phrases."""
     scopes = vocabulary_datasets(shapes)
     return _read_sources(
         state.variable,
@@ -3251,6 +3257,7 @@ def _part_sources(
         query_text=query_text,
         places=state.entity_texts,
         providers=provider_texts(state),
+        posted=[match.code_dcid for q in state.qualifiers or () if (match := q.posted)],
         vocabularies=scopes,
         datasets=scopes,
     )
@@ -4653,6 +4660,11 @@ def _menu_choices(
     though it lies under 410. 15180, "ending violence against women and girls", chosen for
     "girls education" reads nothing, because it lies outside 110 and has no "education",
     so "education" keeps 110 and "girls" stays unread.
+
+    A code below a hit that a term of the variable outside the phrase names is that term's, and
+    reads nothing here: 14031 is "basic drinking water supply" in "basic drinking water supply
+    and sanitation", so "sanitation" stays unread. A hit of the menu reads both phrases, as
+    130 reads "population policies" beside "reproductive health".
     """
     menus = _candidate_menus(state, shape)
     if not menus:
@@ -4674,6 +4686,13 @@ def _menu_choices(
             if not any(dcid in index.descendants(hit) for hit in menu.hits):
                 continue
             match = _code_match(_broadest_reading(row, menu, index), menu)
+            if dcid not in menu.hits and any(
+                term.code_dcid == dcid
+                and term.start is not None
+                and not _reads_in_place_of(match, term)
+                for term in terms
+            ):
+                continue
             if not all(
                 match.code_dcid in index.descendants(term.code_dcid)
                 or _holds_every_word(index, match.code_dcid, term.matched_text)
@@ -4863,7 +4882,9 @@ def _coverage_reading(
     which counts as stated, and ``"unread"`` when it rates it below, else ``"unread"``. A
     word that names a sector (`_sector_words`) is read by a code, or by the names of the
     members the read served, alone: the binder can rate "environment" as stated by all aid.
-    On a part that posts a purpose code, the code reads the names of `SECTOR_CHOICES`."""
+    On a part that posts a purpose code, the code reads the names of `SECTOR_CHOICES`. A sum
+    of money (`_states_a_sum`) is ``"unread"`` unless a reader reads it: the binder can rate
+    "$2.15 a day" as stated by the international poverty line, which is another sum."""
     index = get_index()
     variable = state.variable
     shape = state.shape_draft
@@ -4947,6 +4968,7 @@ def _coverage_reading(
     ratings = state.stated_word_ratings
     bar = settings().stated_word_bar
     measure_values = _uncarried_measure_words(state, tokens)
+    sums = {float(word) for word in measure_words or () if _is_number(word)}
     records: list[ResolvedQualifier] = []
     for run in reading.runs:
         if run.adjacent or run.joined:
@@ -4962,13 +4984,15 @@ def _coverage_reading(
             )
             continue
         # A word beside no code naming a measure value the answer does not include, or a
-        # sector, is unread whatever the binder would rate it. Any other is unread only on the
+        # sector, is unread whatever the binder would rate it, and so is a sum of money the
+        # served names do not state, since only an equal sum means the same. Any other is unread only on the
         # binder's rating, on a shape with a named member. Each stretch of unread words is one
         # record.
         unread: list[tuple[int, int]] = []
         for position in range(run.first, run.last + 1):
             sector = fold_word(tokens[position].text) in sectors
-            if position not in measure_values and not sector:
+            other_sum = _states_a_sum(tokens, position) and float(tokens[position].text) not in sums
+            if position not in measure_values and not sector and not other_sum:
                 if measure_words is None:
                     continue
                 rating = ratings.get(tokens[position].text.casefold())
@@ -5006,6 +5030,20 @@ def _coverage_reading(
         [*unsupported, *records],
         tuple((tokens[position].text, verdicts[position]) for position in sorted(verdicts)),
     )
+
+
+def _states_a_sum(tokens: Sequence[Token], position: int) -> bool:
+    """Whether the token at `position` is a number after a currency sign: "2.15" in "poverty
+    at $2.15 a day"."""
+    return (
+        position > 0
+        and _is_number(tokens[position].text)
+        and unicodedata.category(tokens[position - 1].text[-1]) == "Sc"
+    )
+
+
+def _is_number(word: str) -> bool:
+    return word.isascii() and word.replace(".", "", 1).isdigit()
 
 
 def _uncarried_measure_words(

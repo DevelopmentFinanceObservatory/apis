@@ -35,7 +35,7 @@ from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
-from tests.apis.v2.support import WITH_V1, fake_graph_checks
+from tests.apis.v2.support import WITH_V1, fake_graph_checks, schema_errors
 
 _SETTINGS = (
     "DFO_V2_MOUNT_SERVICE",
@@ -351,7 +351,13 @@ def test_the_first_party_operations_reach_the_v2_app() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/internal/presentation/other", "/internal/graph/nodes/extra", "/internal/graph/"]
+    "path",
+    [
+        "/internal/presentation/other",
+        "/internal/graph/nodes/extra",
+        "/internal/graph/",
+        "/v2/graph/node/",
+    ],
 )
 def test_an_unknown_path_under_a_claimed_prefix_is_the_v2_apps_404(path: str) -> None:
     response = _stand_in([RouteGroup.COMPONENTS, RouteGroup.GRAPH]).get(path)
@@ -388,7 +394,12 @@ def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
         ([RouteGroup.SERVICE], {PRESENTATION_PREFIX}),
         (
             [RouteGroup.DATASETS],
-            {PRESENTATION_PREFIX, CITATION_PREFIX, "/internal/datasets/records/"},
+            {
+                PRESENTATION_PREFIX,
+                CITATION_PREFIX,
+                "/internal/datasets/records/",
+                "/internal/datasets/imports",
+            },
         ),
         ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
         ([RouteGroup.GRAPH], {GRAPH_PREFIX}),
@@ -703,6 +714,7 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
     )
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
     published = publish_catalogue(tmp_path.as_uri())
     path = "/internal/search/catalogue"
@@ -757,6 +769,22 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
             )
             assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
             assert invalid.json()["parameter"] == "place"
+        # Without sign-in, the service document gives the counts and the questions.
+        service = client.get("/v2").json()
+        assert schema_errors("ServiceDocument", service) == []
+        catalogue = service["catalogue"]
+        assert catalogue["version"] == published.catalogue_version
+        assert (
+            catalogue["counts"].items()
+            >= {
+                "indicators": published.counts.indicators,
+                "countries": published.counts.countries,
+                "donors": published.counts.aid.donors,
+            }.items()
+        )
+        assert catalogue["examples"] == [
+            {"question": example.text, "place": example.place} for example in published.examples
+        ]
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
@@ -766,10 +794,12 @@ def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
     )
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
     with TestClient(composed()) as client:
         response = client.get("/internal/search/catalogue", headers={"x-dfo-principal": "refresh"})
         assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+        assert "catalogue" not in client.get("/v2").json()
 
 
 @pytest.mark.parametrize(

@@ -28,17 +28,6 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   other restore is checked as a new definition is, without the family requirement: it is
   canonicalised under the current rules and its canonical bytes must hash to `id`, else `400
   request_invalid` at `/id`, and its members are checked against the graph.
-- `{"import": {...}}` imports an identity version 1 definition, one the contract's
-  `DefinitionV1` schema admits (else `400 request_invalid` at the member it refuses). It goes through
-  the importer over the cutover taxonomy snapshot (`import_v1.import_publishable`, the import
-  the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
-  cutover. The imported definition is stored as a restore under that id. The version 1 id is
-  looked up first. One the id map has answers `200` with the dataset it maps to. One the
-  id-map load recorded as refused (`datasets.held_id`) answers `422` with the recorded reason as
-  the code, `merge_unverified` among them, whatever the taxonomy digest it was recorded under
-  (`_imported`). Only `admin load-id-map` writes or clears a `datasets.held_id` record. This route reads it. A
-  definition the importer refuses answers `422` with its reason as the code, such as
-  `no_family`, `pinned_variable` or `placement_error`.
 
 A new definition, a restore the registry does not hold, and an edit's `set`, have their role
 members and facet values checked against the bound release's graph before anything is stored.
@@ -97,6 +86,19 @@ base as the edit form does and stores the base's whole on that axis
 whole's option and any side option it rebinds. A whole the base does not have answers 422
 with the derivation's code and cause, and a ready edit for every whole it has in its place.
 
+`POST /internal/datasets/imports` with `{"import": {...}}` imports an identity version 1
+definition for the assistant, whose saved work states such definitions, one the contract's
+`DefinitionV1` schema admits (else `400 request_invalid` at the member it refuses). It goes
+through the importer over the cutover taxonomy snapshot (`import_v1.import_publishable`, the
+import the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
+cutover. The imported definition is stored as a restore under that id. The version 1 id is looked
+up first. One the id map has answers `200` with the dataset it maps to. One the id-map load
+recorded as refused (`datasets.held_id`) answers `422` with the recorded reason as the code,
+`merge_unverified` among them, whatever the taxonomy digest it was recorded under (`_imported`).
+Only `admin load-id-map` writes or clears a `datasets.held_id` record. This route reads it. A
+definition the importer refuses answers `422` with its reason as the code, such as `no_family`,
+`pinned_variable` or `placement_error`.
+
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the id
 the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result as
@@ -113,7 +115,8 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any, cast
 
 import jsonschema
@@ -122,6 +125,7 @@ from dfo_spec_kit.identity import canonicalize as canonicalize_bytes
 from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.contract import document
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
@@ -151,8 +155,10 @@ from dfo_apis.v2.edit_checks import (
     EditChecks,
     check_buildable,
     check_graph_refs,
+    check_slot_codes,
     checked_edit,
     edit_checks,
+    shape_slots,
 )
 from dfo_apis.v2.edits import without_declared_unit
 from dfo_apis.v2.jobs import json_response
@@ -172,6 +178,7 @@ from dfo_apis.v2.scope_edit import (
     options_definition,
     public_v2,
 )
+from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_apis.v2.work import blocking
@@ -182,7 +189,6 @@ _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _NEW = frozenset({"definition"})
 _RESTORE = frozenset({"id", "definition"})
-_IMPORT = frozenset({"import"})
 _EDIT = frozenset({"base", "options", "set", "clear"})
 
 
@@ -207,11 +213,38 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
     return router
 
 
+def imports_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -> APIRouter:
+    """The first-party import of an identity version 1 definition, reading the runtime in
+    `cell`."""
+    router = APIRouter(route_class=first_party_route_class(principals))
+    checked_body = json_body(check_origin=False)
+
+    @router.post("/internal/datasets/imports", include_in_schema=False)
+    async def import_dataset(request: Request, body: object = Depends(checked_body)) -> Response:
+        runtime = cell.get()
+        admitted = await runtime.admission.admit(request, WRITE_CLASS)
+        return await blocking(_import, runtime, body, tier=admitted.caller.tier)
+
+    return router
+
+
+def _import(runtime: DatasetsRuntime, body: object) -> Response:
+    """Store the dataset that the version 1 definition of `body` imports to, and answer route 6's
+    body for it."""
+    if not isinstance(body, dict) or frozenset(body) != {"import"}:
+        raise ProblemError("request_invalid", detail="The body is {import}.", pointer="")
+    definition, dataset_id = _imported(runtime, body["import"])
+    canonical = None
+    if definition is not None:
+        dataset_id, canonical = _canonical(definition, supplied_id=dataset_id)
+        check_buildable(canonical, pointer=lambda member: f"/import/{member}")
+    return _stored(runtime, dataset_id, canonical, inputs_at="/import")
+
+
 def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) -> Response:
     """Store the definition `body` posts and answer route 6's body for it, with `headers`, the
     admission's `X-RateLimit-*` headers."""
     inputs_at = "/derive" if isinstance(body, dict) and "derive" in body else "/definition"
-    canonical: bytes | None
     whole: dict[str, Any] | None = None
     stated: Mapping[str, Any] | None = None
     held: bytes | None = None
@@ -226,26 +259,19 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             )
         dataset_id, canonical = derive_definition(runtime, body["derive"])
     else:
-        if isinstance(body, dict) and frozenset(body) == _IMPORT:
-            definition, supplied_id = _imported(runtime, body["import"])
-        else:
-            definition, supplied_id = _stored_form(body)
-            stated = definition
-            if supplied_id is not None:
-                supplied_id = _current_id(runtime, supplied_id)
-                held = _held_restore(runtime, supplied_id, definition)
-                if held is not None:
-                    # A trusted restore reads no rule, taxonomy or graph.
-                    definition, stated = json.loads(held), None
-                    if "inputs" in definition:
-                        check_held_inputs(runtime, definition)
-                elif "inputs" in definition or "steps" in definition:
-                    check_restored(runtime, definition)
-        if definition is None:
-            # A version 1 id the id map has. The load stored its dataset with the mapping.
-            assert supplied_id is not None
-            dataset_id, canonical = supplied_id, None
-        elif held is not None:
+        definition, supplied_id = _stored_form(body)
+        stated = definition
+        if supplied_id is not None:
+            supplied_id = _current_id(runtime, supplied_id)
+            held = _held_restore(runtime, supplied_id, definition)
+            if held is not None:
+                # A trusted restore reads no rule, taxonomy or graph.
+                definition, stated = json.loads(held), None
+                if "inputs" in definition:
+                    check_held_inputs(runtime, definition)
+            elif "inputs" in definition or "steps" in definition:
+                check_restored(runtime, definition)
+        if held is not None:
             assert supplied_id is not None
             dataset_id, canonical = supplied_id, held
         else:
@@ -253,13 +279,37 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
         if stated is not None:
             with runtime.request_scope():
+                checks = stored_edit_checks(runtime)
+                check_slot_codes(
+                    checks,
+                    shape_slots(stated),
+                    pointer="/definition/shape/slots",
+                    rules=enabled_rules(),
+                )
                 check_graph_refs(
-                    stored_edit_checks(runtime),
+                    checks,
                     roles=stated.get("roles"),
                     facets=stated.get("facets"),
                     pointer="/definition",
                     aliases=enabled_rules().aliases,
                 )
+    return _stored(
+        runtime, dataset_id, canonical, inputs_at=inputs_at, whole=whole, headers=headers
+    )
+
+
+def _stored(
+    runtime: DatasetsRuntime,
+    dataset_id: str,
+    canonical: bytes | None,
+    *,
+    inputs_at: str,
+    whole: dict[str, Any] | None = None,
+    headers: Mapping[str, str] = MappingProxyType({}),
+) -> Response:
+    """Store `canonical` as `dataset_id` and answer route 6's body for it, with `whole` and
+    `headers`. `canonical` is `None` for a dataset that is stored already: that of a version 1 id
+    the id map has, which the load stored with the mapping."""
     stored = V2Stored.EXISTING
     if canonical is not None:
         try:
@@ -305,7 +355,7 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
         pointer = f"/{extra[0]}" if extra else "/definition"
         raise ProblemError(
             "request_invalid",
-            detail="The body is {definition}, {id, definition}, an edit, a derive or an import.",
+            detail="The body is {definition}, {id, definition}, an edit or a derive.",
             pointer=pointer,
         )
     definition = body["definition"]
@@ -647,4 +697,4 @@ def _exact_bytes(definition: Mapping[str, Any]) -> bytes | None:
         return None
 
 
-__all__ = ["definitions_router", "imported_definition"]
+__all__ = ["definitions_router", "imported_definition", "imports_router"]

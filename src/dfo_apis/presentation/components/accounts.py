@@ -39,10 +39,12 @@ class AccountMove:
 
 @dataclass(frozen=True, slots=True)
 class AccountDeletion:
-    """Acknowledged component withdrawals and cancelled account intents."""
+    """Acknowledged component withdrawals and cancelled account intents. `erased` is False while a
+    v1 share of the account is not taken down, and `finish_deletions` returns to it."""
 
     withdrawn: int
     cancelled: int
+    erased: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +90,9 @@ def move_guest(
 def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Fence the account, withdraw every component, and forget its daily counts. One component
-    that fails leaves the others to go, and its error is raised after them, with the counts kept."""
+    """Fence the account, withdraw every component, forget its daily counts, and erase what the
+    person wrote (`presentation.erase_account_text`). One component that fails leaves the others
+    to go, and its error is raised after them, with the counts and the text kept."""
     owner = Owner(kind="user", subject=user)
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         v2_components.fence_subject(tx, owner)
@@ -116,20 +119,23 @@ def delete_account(
     if failure is not None:
         raise failure
     component_retention.forget_caller(datasets, user)
-    return AccountDeletion(withdrawn=withdrawn, cancelled=cancelled)
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+        row = tx.fetch_one("SELECT presentation.erase_account_text(%s) AS erased", (user,))
+    return AccountDeletion(
+        withdrawn=withdrawn, cancelled=cancelled, erased=row is not None and bool(row["erased"])
+    )
 
 
 def finish_deletions(
     *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
 ) -> FinishedDeletions:
-    """Delete again up to `limit` deleted accounts that still have a component not withdrawn, or
-    one whose withdrawal is not released, their moved guests' included. An account that fails is
-    logged and counted, and the others still run."""
+    """Delete again up to `limit` deleted accounts whose deletion did not finish. An account that
+    fails is logged and counted, and the others still run."""
     finished = failed = 0
     for user in _unfinished_deletions(presentation, limit=limit):
         try:
-            delete_account(presentation=presentation, datasets=datasets, user=user)
-            finished += 1
+            deletion = delete_account(presentation=presentation, datasets=datasets, user=user)
+            finished += deletion.erased
         except Exception:
             failed += 1
             logger.exception(
@@ -139,42 +145,20 @@ def finish_deletions(
 
 
 def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str]:
-    """The deleted accounts whose components, as `delete_account` selects them, are not all
-    withdrawn and released."""
+    """The deleted accounts whose text is not erased, the last step of `delete_account`."""
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         if (
-            tx.fetch_one(
-                "SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL "
-                "AND to_regclass('presentation.component_withdrawal') IS NOT NULL"
-            )
+            tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL")
             is None
         ):
             return []
-        # The union lets each half use the partial index made for it.
+        # In random order, so that accounts waiting for a share do not fill every run.
         rows = tx.fetch_all(
-            """
-            WITH held AS (
-                SELECT s.owner_kind, s.owner, account.owner AS account
-                FROM presentation.component_subject account
-                JOIN presentation.component_subject s
-                  ON COALESCE(s.moved_to, s.owner) = account.owner
-                 AND (s.owner_kind = 'user' OR s.state = 'moved')
-                WHERE account.owner_kind = 'user' AND account.state = 'deleted'
-            )
-            SELECT held.account FROM held
-            JOIN presentation.v2_component c
-              ON c.owner_kind = held.owner_kind AND c.owner = held.owner
-            WHERE c.withdrawn_at IS NULL
-            UNION
-            SELECT held.account FROM presentation.component_withdrawal w
-            JOIN presentation.v2_component c ON c.id = w.component_id
-            JOIN held ON held.owner_kind = c.owner_kind AND held.owner = c.owner
-            WHERE w.released_at IS NULL
-            ORDER BY account LIMIT %s
-            """,
+            "SELECT owner FROM presentation.component_subject WHERE owner_kind = 'user' "
+            "AND state = 'deleted' AND text_erased_at IS NULL ORDER BY random() LIMIT %s",
             (limit,),
         )
-    return [cast(str, row["account"]) for row in rows]
+    return [cast(str, row["owner"]) for row in rows]
 
 
 def _owned(

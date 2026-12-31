@@ -27,6 +27,7 @@ from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
 from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
+from dfo_analysis_engine.run.one_year import OneYearGroup, OneYearMembers
 from dfo_analysis_engine.verbs.leave_out import LeavingOut
 from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import AbsentCodes
@@ -161,6 +162,17 @@ class StoredFault(Finding):
 
     def stated(self, words: Words) -> Stated:
         return stored_fault(self.cause).warning["detail"], None
+
+
+@dataclass(frozen=True)
+class NoRows(Finding):
+    """The steps leave no row, as a filter on a name where the column has ids does."""
+
+    code = "empty_result"
+    kind = FindingKind.CODED
+
+    def stated(self, words: Words) -> Stated:
+        return "The calculation has no rows: no data meet the conditions of its steps.", None
 
 
 @dataclass(frozen=True)
@@ -477,6 +489,118 @@ class YearsLacking(Finding):
             return None
         made = reader_words.made_of_years(words.sides.steps, self.step)
         return made, words.series.inputs_of(self.input)
+
+
+_ALTERS_CHANGE = 0.10
+_ALTERS_START = 0.01
+"""The least share of a change, and of the total it starts from, that its one-year members add to it
+or take from it where a caution states them. A small gap beside a change near zero is not stated."""
+
+
+@dataclass(frozen=True)
+class ChangeAltered(Finding):
+    """Changes from the year `start` to `end` of the totals of `step`, `groups` of the `compared`
+    ones, that members in the column `role` alter, since a total adds a member for the years it has
+    a figure for alone. `members` are the largest of those members, each with the year it lacks.
+    `more` says that there can be more such changes."""
+
+    step: str
+    role: str
+    start: str
+    end: str
+    groups: tuple[OneYearGroup, ...]
+    compared: int
+    more: bool
+    members: tuple[tuple[str, str], ...]
+
+    code = "one_year_members"
+    kind = FindingKind.ONE_YEAR_MEMBERS
+
+    @property
+    def refs(self) -> list[str]:
+        """The members, and the entities of a change stated alone."""
+        alone = self.groups[0].key.values() if self.compared_alone else ()
+        return [*(ref for ref, _ in self.members), *alone]
+
+    @property
+    def facts(self) -> FindingFacts:
+        changes = () if self.more else tuple(self._by_word(group) for group in self.groups)
+        return FindingFacts(kind=self.kind, changes=changes)
+
+    @staticmethod
+    def _by_word(group: OneYearGroup) -> dict[str, str]:
+        return {line_rules.column_word(column): ref for column, ref in group.key.items()}
+
+    @property
+    def compared_alone(self) -> bool:
+        return len(self.groups) == 1 and not self.more
+
+    def stated(self, words: Words) -> Stated:
+        params = {
+            "step": self.step,
+            "from": self.start,
+            "to": self.end,
+            "changes": len(self.groups),
+            "members": [{**words.node(ref), "lacks": year} for ref, year in self.members],
+        }
+        text = reader_words.change_altered_text(
+            params,
+            role=line_rules.party_word(self.role),
+            group=self.groups[0] if self.compared_alone else None,
+            entities=[words.node(ref)["label"] for ref in self.groups[0].key.values()],
+            compared=self.compared,
+            more=self.more,
+        )
+        return text, params
+
+
+def changes_altered(entries: Iterable[tuple[str, OneYearMembers]]) -> list[ChangeAltered]:
+    """The changes of `entries`, each with the step whose totals it compares, that members with a
+    figure in one of the two years alone alter."""
+    found: list[ChangeAltered] = []
+    for step, entry in entries:
+        groups = tuple(group for group in entry.groups if _alters(group))
+        if not groups:
+            continue
+        named = [
+            (one, lacked)
+            for group in groups
+            for figures, lacked in (
+                (group.start_only, entry.window_end),
+                (group.end_only, entry.window_start),
+            )
+            for one in figures.largest
+        ]
+        named.sort(key=lambda each: -abs(each[0].amount))
+        members = dict.fromkeys((one.member, lacked) for one, lacked in named)
+        found.append(
+            ChangeAltered(
+                step=step,
+                role=entry.role,
+                start=entry.window_start,
+                end=entry.window_end,
+                groups=groups,
+                compared=entry.groups_compared,
+                # The groups are in the order of their share of the change, so where the last one
+                # listed has too small a share each one omitted has too.
+                more=bool(entry.groups_omitted) and _alters_change(entry.groups[-1]),
+                members=tuple(members)[:MAX_NAMED_MEMBERS],
+            )
+        )
+    return found
+
+
+def _alters(group: OneYearGroup) -> bool:
+    return _alters_change(group) and _net(group) >= _ALTERS_START * abs(group.value_start)
+
+
+def _alters_change(group: OneYearGroup) -> bool:
+    return 0 < _net(group) >= _ALTERS_CHANGE * abs(group.value_end - group.value_start)
+
+
+def _net(group: OneYearGroup) -> float:
+    """What the one-year members of `group` add to its change or take from it."""
+    return abs(group.end_only.amount - group.start_only.amount)
 
 
 LEAVE_OUT_NOTES = "leave_out_notes"
@@ -1028,14 +1152,18 @@ def findings_of_run(
     definition: Mapping[str, Any],
     lines: Mapping[str, Lines],
     parties: Mapping[str, PartyRow],
+    one_year: Iterable[tuple[str, OneYearMembers]] = (),
 ) -> list[Finding]:
     """What a build says of the run that `evaluation` is of, in the order in which a reader gets it.
 
-    The steps of `definition` read inputs of `lines`, whose parties are among `parties`."""
+    The steps of `definition` read inputs of `lines`, whose parties are among `parties`. `one_year`
+    are the one-year members behind its changes (`calculation_facts.one_year_entries`)."""
     several = several_series(checked.held)
     found: list[Finding] = []
     if checked.stored_fault is not None:
         found.append(StoredFault(checked.stored_fault))
+    if evaluation.frame.table.num_rows == 0:
+        found.append(NoRows())
     if checked.unchecked_at:
         two_series = len(frozenset().union(*checked.held.values())) == 2
         found.append(BaseYearNotChecked(tuple(checked.unchecked_at), two_series))
@@ -1051,6 +1179,7 @@ def findings_of_run(
     if checked.resolved and checked.resolved.get("newer"):
         found.append(NewerPeriod(checked.resolved))
     found += years_lacking(evaluation, definition=definition, lines=lines)
+    found += changes_altered(one_year)
     found += cells_short(evaluation, definition=definition, lines=lines)
     if checked.absent:
         found.append(CodesLacking(checked.absent))

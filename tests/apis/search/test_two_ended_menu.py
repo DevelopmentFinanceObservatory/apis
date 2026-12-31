@@ -297,7 +297,7 @@ def resolve_two_ended(
             **{
                 dcid: {"label": name, "type": "Place"}
                 for name, dcid in places.items()
-                for dcid in (dcid, *shared_membership_policy().members(dcid).members)
+                for dcid in (dcid, *shared_membership_policy().places(dcid))
             },
         },
         detect={

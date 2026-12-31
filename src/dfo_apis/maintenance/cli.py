@@ -415,24 +415,24 @@ unkept version row, its file jobs and a `pinned_version_map` row. Every pair wit
 that is not kept for its citers, an import included, is then kept from its stored objects: they are
 copied to the pinned bucket, and the version takes a `hold` row for each pin holder and each live
 reference's own holder, and for the `pin` holder `cited-frames` for a conversation or a reference
-with no holder of its own, which no door releases. A card head's holder is its component. A live
-share slot cites the pair it serves under the slot's holder while the slot pass keeps the slot, and
-under `cited-frames` otherwise, since a settle then ends every hold of that holder; a slot serving a
-frame other than its card's also cites the card's frame under the card's component, since a read
-draws it `stale`. A slot's hold is placed by settling the slot (`slot_pass.settle_slot`), under its
-lock, on the version it then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per
-pair whose final class fails the gate or whose action was refused, with the action, the class and
-the evidence, the accepted and unmatched lines `admin cited-frames-gate` writes, then one
-`datasets_cited_frames_backfilled` line with the count of each class and each action. An action that
-raises is logged and reported as `error` while the run goes on. An `--accept` takes the gate's form
-and passes the same `v2_expired` pairs. It exits 1 when any final class fails the gate and no
-`--accept` or `--accept-shortfall` passes it, any action raised, an `--accept` passed no pair, or a
-refusal of the gate's stands (`inventory_empty`, `id_map_empty`, `nothing_proven`).
-`--accept-shortfall` takes the list the gate and `migrate-pins` take. `--dry-run` writes nothing and
-names the action each pair would take, and a rerun writes nothing for a pair that passes. It reads
-`BUCKET` and writes nothing to it, so its identity needs object read on that bucket. It opens the
-served graph release once at its start, and with none to open it exits 1 as `admin migrate-pins`
-does.
+with no holder of its own, which no door releases. A v1 frame that a live share slot serves is
+pinned on `/api`. A card head's holder is its component. A live share slot cites the pair it serves
+under the slot's holder while the slot pass keeps the slot, and under `cited-frames` otherwise,
+since a settle then ends every hold of that holder; a slot serving a frame other than its card's
+also cites the card's frame under the card's component, since a read draws it `stale`. A slot's hold
+is placed by settling the slot (`slot_pass.settle_slot`), under its lock, on the version it then
+serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per pair whose final class fails
+the gate or whose action was refused, with the action, the class and the evidence, the accepted and
+unmatched lines `admin cited-frames-gate` writes, then one `datasets_cited_frames_backfilled` line
+with the count of each class and each action. An action that raises is logged and reported as
+`error` while the run goes on. An `--accept` takes the gate's form and passes the same `v2_expired`
+pairs. It exits 1 when any final class fails the gate and no `--accept` or `--accept-shortfall`
+passes it, any action raised, an `--accept` passed no pair, or a refusal of the gate's stands
+(`inventory_empty`, `id_map_empty`, `nothing_proven`). `--accept-shortfall` takes the list the gate
+and `migrate-pins` take. `--dry-run` writes nothing and names the action each pair would take, and a
+rerun writes nothing for a pair that passes. It reads `BUCKET` and writes nothing to it, so its
+identity needs object read on that bucket. It opens the served graph release once at its start, and
+with none to open it exits 1 as `admin migrate-pins` does.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after

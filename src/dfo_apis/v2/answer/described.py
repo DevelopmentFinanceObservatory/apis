@@ -63,6 +63,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.answer.identity_entry import (
     NotDescribable,
+    PinnedVariable,
     base_definition,
     describe_entry,
     is_derived,
@@ -129,13 +130,13 @@ class DefinitionWithheld(ProblemError):
         self.dataset_id = dataset_id
 
 
-type NotDescribedKind = Literal["derived", "engine"]
+type NotDescribedKind = Literal["derived", "pinned", "engine"]
 
 
 class NotDescribed(Exception):
     """A stored dataset `describe` cannot state, with the `kind` that stops it: a derived
-    definition, or one the engine refuses outright (`engine`, `cause` the `IdentityError`
-    or `EngineInputError`)."""
+    definition, one that names one variable (`pinned`), or one the engine refuses outright
+    (`engine`, `cause` the `IdentityError` or `EngineInputError`)."""
 
     def __init__(self, dataset_id: str, kind: NotDescribedKind, cause: Exception) -> None:
         super().__init__(f"{dataset_id} cannot be described ({kind})")
@@ -279,8 +280,8 @@ async def described_part(
         ProblemError: `dataset_unknown` when neither the registry nor a definition row that
             hashes to the id records the dataset, or the registry has no readable definition
             of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
-        NotDescribed: the definition cannot be described: a derived definition, or one the
-            engine refuses outright.
+        NotDescribed: the definition cannot be described: a derived definition, one that
+            names one variable, or one the engine refuses outright.
         TimeoutError: the describe, or a read it needs whole, reached its deadline.
         MintedQueryMismatch: the engine read another member query than the stored
             definition's, an internal error naming the dataset.
@@ -303,7 +304,7 @@ async def described_part(
         # The index counts these slot options, so one describe serves every picker.
         coverage = coverage or (not answer and index_decides_membership(identity))
     except (NotDescribable, IdentityError, EngineInputError) as exc:
-        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+        raise NotDescribed(dataset_id, _not_described_kind(stored, exc), exc) from exc
 
     async def run(budget: RequestBudget | None) -> DescribedPart:
         try:
@@ -315,7 +316,7 @@ async def described_part(
                 budget=budget,
             )
         except (NotDescribable, IdentityError, EngineInputError) as exc:
-            raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+            raise NotDescribed(dataset_id, _not_described_kind(stored, exc), exc) from exc
         cut = _cut(resolution)
         described = DescribedPart(
             dataset_id=dataset_id,
@@ -365,7 +366,8 @@ async def described_identity(dataset_id: str, *, store: DatasetStore) -> Describ
     Raises:
         DatasetMoved: the id map has `dataset_id`.
         ProblemError: as `described_part` raises for the lookup.
-        NotDescribed: a derived definition, or one this process's identity model refuses.
+        NotDescribed: a derived definition, one that names one variable, or one this process's
+            identity model refuses.
     """
     stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
     try:
@@ -375,7 +377,7 @@ async def described_identity(dataset_id: str, *, store: DatasetStore) -> Describ
             identity=describe_entry(stored).identity,
         )
     except (NotDescribable, IdentityError) as exc:
-        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+        raise NotDescribed(dataset_id, _not_described_kind(stored, exc), exc) from exc
 
 
 def _stored_definition(
@@ -394,9 +396,11 @@ def _stored_definition(
     return known.stored
 
 
-def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
-    """The kind of the stored definition `describe` refused: derived, or a base definition
-    the engine refuses."""
+def _not_described_kind(stored: StoredDefinition, cause: Exception) -> NotDescribedKind:
+    """The kind of the stored definition `describe` refused with `cause`: derived, a
+    definition that names one variable, or another base definition the engine refuses."""
+    if isinstance(cause, PinnedVariable):
+        return "pinned"
     return "derived" if is_derived(stored.identity) else "engine"
 
 

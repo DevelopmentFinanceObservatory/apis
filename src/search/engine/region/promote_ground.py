@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
+from collections.abc import Collection, Mapping
+from types import MappingProxyType
 from typing import NoReturn, cast
 
 from dfo_spec_kit import identity as identity_core
@@ -597,13 +599,37 @@ def _as_read(answer: AnswerIdentity, minted_as: BaseIdentity) -> BaseIdentity:
     return BaseIdentity.model_validate(imported)
 
 
-def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIdentity:
+def _without_values(
+    definition: BaseIdentity, unread: Mapping[str, Collection[str]]
+) -> BaseIdentity:
+    """`definition` with the `unread` values, by property, left out of the sets it binds."""
+    if not unread:
+        return definition
+    document = definition.model_dump(mode="json", exclude_none=True)
+    for slot in document["slots"]:
+        binding = slot["binding"]
+        if binding["state"] != "set" or slot["property"] not in unread:
+            continue
+        refs = [ref for ref in binding["refs"] if ref not in unread[slot["property"]]]
+        slot["binding"] = (
+            {"state": "set", "refs": refs} if len(refs) > 1 else {"state": "value", "ref": refs[0]}
+        )
+    return BaseIdentity.model_validate(document)
+
+
+def minted_answer(
+    answer: AnswerIdentity,
+    minted_as: BaseIdentity,
+    *,
+    unread: Mapping[str, Collection[str]] = MappingProxyType({}),
+) -> AnswerIdentity:
     """`answer` minted as `minted_as`, the posted identity the promote read the member query
     of (`ResubmitIdentityPayload.minted_as`), under its spec_id.
 
     The answer's sources must be ones the definition plan of `minted_as` admits
     (`stores.specs.definition_plan.DefinitionPlan.admits_facet`), the sources a build of it may read
-    (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`).
+    (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`). The `unread` values of
+    its slots have no member, so an answer without them reads the same rows.
 
     Raises:
         EngineInputError: `requested_option_unavailable` (422), the refusal a build of
@@ -623,7 +649,8 @@ def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIden
                 status=422,
                 pointer="/input/identity/family",
             )
-    read, posted = _member_query(answer.identity), _member_query(_as_read(answer, minted_as))
+    read = _member_query(answer.identity)
+    posted = _member_query(_as_read(answer, _without_values(minted_as, unread)))
     if read != posted:
         members = sorted(
             key for key in read.keys() | posted.keys() if read.get(key) != posted.get(key)
@@ -767,6 +794,7 @@ def _ground_and_build_spec(
                 named_groups=named_groups,
             ),
             state.inp.minted_as,
+            unread=state.unread_values,
         )
     )
     spec = state.spec = build_spec(

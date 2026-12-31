@@ -871,9 +871,7 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
         "numerator": "Current PPP international dollars",
         "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
     }
-    assert {row["unit_label"] for row in rows} == {
-        "Current PPP international dollars per Total population"
-    }
+    assert {row["unit_label"] for row in rows} == {"Current PPP international dollars per person"}
 
 
 @pytest.mark.parametrize("kind", ["line", "bar", "table"])

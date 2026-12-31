@@ -8,6 +8,7 @@ import pytest
 
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.scope.axes.region import policy_members
 from dfo_apis.search.scope.rules import AXIS_RULES
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -49,7 +50,12 @@ _CASES = {
     "africa-no-group": (_SUMMED, _region_facts(group=None)),
     "asia-registry-group": (
         _LISTED.model_copy(
-            update={"entities": {"origin": ["country/FRA"], "destination": ["country/IDN"]}}
+            update={
+                "entities": {
+                    "origin": ["country/FRA"],
+                    "destination": sorted(policy_members("groups/OECD.DAC.Region.Asia")),
+                }
+            }
         ),
         _region_facts(
             group=EntityGroup(label="Asia (DAC)", group_id="groups/OECD.DAC.Region.Asia")
@@ -95,13 +101,16 @@ def test_every_option_a_rule_emits_has_a_label_other_than_its_id(case):
             "africa-summed",
             {
                 "region:members_and_residuals": "Africa incl. regional and unspecified amounts",
-                "region:members_only": "Africa's countries only",
+                "region:members_only": "Africa's countries and territories only",
             },
         ),
         # The region is named by its total's declared name whatever group is posted, so a
         # search and its switch name it alike.
-        ("africa-no-group", {"region:members_only": "Africa's countries only"}),
-        ("asia-registry-group", {"region:members_only": "Asia's 47 countries (UN regions)"}),
+        ("africa-no-group", {"region:members_only": "Africa's countries and territories only"}),
+        (
+            "asia-registry-group",
+            {"region:members_only": "Asia's 51 countries and territories (UN regions)"},
+        ),
     ],
 )
 def test_a_label_names_the_codes_or_the_region_it_counts(case, expected):

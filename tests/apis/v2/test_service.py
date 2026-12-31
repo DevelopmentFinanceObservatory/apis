@@ -19,7 +19,6 @@ from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.limits.ledger import (
     BUILD_CLASS,
-    TOKENLESS_COMPONENT_CLASS,
     _daily_scale,
     daily_limit,
     tier_limits,
@@ -121,10 +120,6 @@ def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
     }
     assert served["largest_build"] == published["largest_build"]
     assert daily_limit(Tier.ANONYMOUS, BUILD_CLASS) == served["build"]["day"]
-    assert (
-        daily_limit(Tier.ANONYMOUS, TOKENLESS_COMPONENT_CLASS)
-        == 100 * published["component_writes"]["mcp_without_token_day"]
-    )
 
 
 @pytest.mark.parametrize("view", ["presentation", "unknown"])

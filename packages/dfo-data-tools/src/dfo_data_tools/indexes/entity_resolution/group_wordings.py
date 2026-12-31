@@ -72,6 +72,9 @@ WORDINGS: tuple[str, ...] = (
     "member countries of the {}",
     "countries in the {}",
     "countries in {}",
+    "{} countries and territories",
+    "countries and territories in the {}",
+    "countries and territories in {}",
 )
 """The wordings each group name is put in; `{}` stands for the name."""
 

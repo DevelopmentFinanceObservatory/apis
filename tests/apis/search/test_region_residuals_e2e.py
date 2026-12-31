@@ -83,7 +83,7 @@ _DAC2A_NET = next(
     and row.constraint_properties.get("nettingBasis") == "Net"
 )
 _DAC_AFRICA = get_index().totals_by_group["africa"].dcid
-AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+AFRICA_MEMBERS = shared_membership_policy().places("africa")
 _AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
 _ALL = "region:members_and_residuals"
 _MEMBERS = "region:members_only"
@@ -366,8 +366,8 @@ _SSA = "SubSaharanAfrica"
 _SSA_ROW = next(row for row in REGION_READINGS if row.region == _SSA)
 _DAC_SSA = get_index().parties[_SSA_ROW.total]
 assert _DAC_SSA.totals is not None
-_OECD_SSA_MEMBERS = shared_membership_policy().members(_DAC_SSA.totals).members
-_GRAPH_SSA_MEMBERS = shared_membership_policy().members(_SSA).members
+_OECD_SSA_MEMBERS = shared_membership_policy().places(_DAC_SSA.totals)
+_GRAPH_SSA_MEMBERS = shared_membership_policy().places(_SSA)
 
 
 def _ssa_world(

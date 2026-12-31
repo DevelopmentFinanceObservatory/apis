@@ -630,15 +630,11 @@ def _graph_members(
 def _policy_members(
     dcids: list[str], membership: MembershipPolicy
 ) -> dict[str, frozenset[str] | None]:
-    """The members the membership policy includes today under the default projection for each
-    dcid in `dcids` that names one of its groups or regions, `None` where the authority
-    records no such projection. The policy answers without a graph read, so a group whose
+    """The places the membership policy has today (`MembershipPolicy.places`) for each
+    dcid in `dcids` that names one of its groups or regions. The policy answers without a graph read, so a group whose
     node has no member arcs, such as `GroupOfSeven`, is still confirmed, and a region
-    has the countries the Graph API's resolve and members doors give."""
-    members = {dcid: membership.members(dcid).members for dcid in dcids if dcid in membership}
-    return {
-        dcid: frozenset(held) if isinstance(held, tuple) else None for dcid, held in members.items()
-    }
+    has the places a first answer binds for it."""
+    return {dcid: frozenset(membership.places(dcid)) for dcid in dcids if dcid in membership}
 
 
 def _refuse_retired_group_id(group: EntityGroup, role: str) -> None:
@@ -685,9 +681,8 @@ def _registry_named_group(
     first answer names a group with no node (`phase_intake._phase_resolve_places`), with the
     total the code index declares for that group (`CodeIndex.totals_by_group`) kept aside,
     as a first answer keeps it (`ResolvedSpec.group_totals`). `None` when the registry's
-    members under the default projection are not the role's entities."""
-    members = registry_group.members()
-    if not isinstance(members, tuple) or frozenset(members) != role_entities:
+    places are not the role's entities."""
+    if frozenset(registry_group.places()) != role_entities:
         logger.info(
             "resubmit dropped group %s on role %s: its registry members differ from the "
             "role's entities",
@@ -932,7 +927,7 @@ def confirmed_named_sets(
     otherwise (`_graph_members`), are the posted members, or when they are the agencies the
     code index lists under the party (`CodeIndex.reads_party_closure`), and it takes the
     graph's label and type for the node. A set posting only a `group_id` is kept when the
-    registry's members under the default projection are the posted members, and takes the
+    registry's places are the posted members, and takes the
     registry's label, as a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
     kept set whose node the graph does not give any label keeps its posted label, as
     `resubmit_named_groups` keeps a group's, since the first answer named it by the
@@ -993,19 +988,14 @@ def confirmed_named_sets(
 
 def _registry_set(item: AskedSet) -> AskedSet | None:
     """`item`, a set posting a `group_id` and no dcid, with the registry's label where the
-    registry's members under the default projection are its members, else `None`."""
+    registry's places are its members, else `None`."""
     group_id = item.group.group_id
     assert group_id is not None, "only a set posting a group_id is read from the registry"
     try:
         registry_group = shared_memberships().groups.get(group_id)
     except UnknownMembership:
         registry_group = None
-    held = None if registry_group is None else registry_group.members()
-    if (
-        registry_group is None
-        or not isinstance(held, tuple)
-        or frozenset(held) != set(item.members)
-    ):
+    if registry_group is None or set(registry_group.places()) != set(item.members):
         logger.info(
             "resubmit dropped set %s of %d members: the registry does not confirm it",
             UNCONFIRMED if registry_group is None else group_id,

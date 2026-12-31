@@ -1,4 +1,4 @@
-"""The codes the raw query names outside the part's places.
+"""The codes the raw query names outside the words the part reads otherwise.
 
 A code read from the raw query that names only some of the words of a place the part
 resolves is a word of the place's name: "unspecified" in "developing countries
@@ -7,10 +7,11 @@ keeps its reading, so "regional aid to least developed countries" is DAC2a aid t
 though "least developed countries" is a place. A code naming the whole place keeps its
 reading only where the place is not the part's provider: DAC1 aid type 2102 is a provider's
 contribution to the EU institutions, so "contributions to EU institutions" reads it and
-"budget support from EU institutions", which names them as the provider, does not. Every
-reader of the raw query's codes reads them through `outside_places`, the value support
-check through `inside_places`, and the no-vocabulary scan skips each place's span
-(`place_spans`).
+"budget support from EU institutions", which names them as the provider, does not. A name of
+`SECTOR_CHOICES` whose codes the part posts holds its words in the same way: "education" of
+"secondary education" is not CRS purpose 110. Every reader of the raw query's codes reads them
+through `outside_places`, the value support check through `inside_places`, and the no-vocabulary
+scan skips each place's span (`place_spans`).
 """
 
 from __future__ import annotations
@@ -33,12 +34,12 @@ if TYPE_CHECKING:
 
 
 class PlaceSpan(NamedTuple):
-    """The character range of a span of the query naming a place, and whether the place
-    is the part's provider, so a code naming all of its words is the place's too."""
+    """The character range of a span of the query naming a place, and whether a code naming
+    all of its words is the place's too (`whole`), as it is for the part's provider."""
 
     start: int
     end: int
-    provider: bool
+    whole: bool
 
 
 type Spans = tuple[PlaceSpan, ...]
@@ -68,13 +69,13 @@ def place_spans(
 
 def inside_places(start: int | None, end: int | None, spans: Spans) -> bool:
     """Whether the range `start` to `end` lies inside one of `spans` and covers less of it,
-    or covers all of a provider's span. A range with no offsets lies inside none."""
+    or covers all of a `whole` span. A range with no offsets lies inside none."""
     if start is None or end is None:
         return False
     return any(
         span.start <= start
         and end <= span.end
-        and (span.provider or (start, end) != (span.start, span.end))
+        and (span.whole or (start, end) != (span.start, span.end))
         for span in spans
     )
 

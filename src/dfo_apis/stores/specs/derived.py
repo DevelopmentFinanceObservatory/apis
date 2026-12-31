@@ -120,7 +120,12 @@ class Rank(Step):
     by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
     # The engine's cap (`dfo_analysis_engine.spec.op_spec.MAX_RANK_LIMIT`).
-    limit: NotRequired[Annotated[int, Field(ge=1, le=1000)] | Literal["all"]]
+    limit: NotRequired[
+        Annotated[
+            Annotated[int, Field(ge=1, le=1000)] | Literal["all"],
+            Field(description="Lines that tie with the last one are kept above it."),
+        ]
+    ]
     period: NotRequired[Bound | Last | Span | Literal["all"]]
     # How the years of a line become the one value it ranks by.
     operation: NotRequired[Reduction]

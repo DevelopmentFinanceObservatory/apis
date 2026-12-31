@@ -53,6 +53,7 @@ from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settl
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.provider_scope import provider_scope_words
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
@@ -65,6 +66,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 
@@ -453,7 +455,7 @@ def _part(
         out["dataset"] = dataset_ref(base_id)
         # The answer's guides that apply to this part's dataset, most specific first.
         _put(out, "guides", res.get("skills"))
-    assumed = {a["binding_ref"] for a in p.get("assumptions") or []} | _left_open(res)
+    assumed = {a["binding_ref"] for a in p.get("assumptions") or []} | _left_open(spec, res)
     if flagged:
         assumed |= _unasked(p, res)
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
@@ -744,12 +746,23 @@ def _unasked(p: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
     }
 
 
-def _left_open(res: Mapping[str, Any]) -> set[str]:
+def _asked_window(spec: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The years the reading `spec` was asked for, as its identity states them in the names of
+    a public definition: `{kind, from?, to?}`. An engine identity names them otherwise."""
+    identity = (spec.get("definition") or {}).get("identity") or {}
+    if (engine := identity.get("requested_window")) is not None:
+        return _compact(
+            {"kind": engine["kind"], "from": engine.get("start_year"), "to": engine.get("end_year")}
+        )
+    return identity.get("window") or {"kind": "all"}
+
+
+def _left_open(spec: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
     """The `binding_ref` of the period and of the unit where the request limits neither. Such a
     period is every year with data and such a unit the one DFO chose, and the engine lists no
-    assumption for them."""
-    slots = [s for s in res.get("slots") or [] if s["key"]["axis"] == "when"]
-    left = {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
+    assumption for them. The when slot does not tell, since a composite binds it to the years
+    it serves (`composite.slots`)."""
+    left = {"when:"} if _asked_window(spec)["kind"] == "all" else set()
     unit = (res.get("facets") or {}).get("unit")
     return left | {"unit:"} if unit and not _requested(unit) else left
 
@@ -1200,10 +1213,10 @@ def _window_departure(
     range is not a departure."""
     if any(d.get("code") == "year_unavailable" for d in departures):
         return []
-    asked = ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
-    if not isinstance(asked, Mapping) or asked.get("kind") != "range":
+    asked = _asked_window(spec)
+    if asked["kind"] != "range":
         return []
-    start, end = _year(asked.get("start_year")), _year(asked.get("end_year"))
+    start, end = _year(asked.get("from")), _year(asked.get("to"))
     served_from, served_to = coverage.get("from"), coverage.get("to")
     if served_from is None or served_to is None:
         return []
@@ -2170,10 +2183,30 @@ def _source_alternative(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
         | {"node": key if key and key != "default" else None, "active": current}
         | {"reason": source.get("reason")}
-        | {"about": source.get("measure_label") if source.get("measure_differs") else None}
+        | {"about": _source_about(source, base, identity)}
         | {"caveats": source.get("caveats")}
         | action
     )
+
+
+def _source_about(
+    source: Mapping[str, Any],
+    base: Mapping[str, Any] | edits.EditRefused,
+    identity: Mapping[str, Any] | None,
+) -> str | None:
+    """What the figures of an offered source measure and count, where the part's do not: the measure
+    ("gross disbursements"), then what of a provider's aid it counts ("bilateral flows only"), as a
+    change from DAC1's total ODA to the CRS leaves out the core contributions to multilateral
+    organisations. `base` is the part's public definition and `identity` the source's."""
+    measure = source.get("measure_label") if source.get("measure_differs") else None
+    target = edits.public_of(identity) if identity else None
+    counted = provider_scope_words(target) if target is not None else None
+    if not isinstance(base, edits.EditRefused) and counted == provider_scope_words(base):
+        counted = None
+    if measure and target and (target.get("facets") or {}).get("provenance") in DECLARED_COMPOSITES:
+        # The measure of a source made of several tables says what it counts.
+        counted = None
+    return "; ".join(each for each in (measure, counted) if each) or None
 
 
 _NEW_QUESTION = ("family", "shape")

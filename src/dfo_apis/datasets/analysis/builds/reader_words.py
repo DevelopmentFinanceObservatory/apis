@@ -11,6 +11,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from dfo_analysis_engine.run.one_year import OneYearGroup
 from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_data_tools.description.text.steps_text import (
@@ -21,6 +22,9 @@ from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, m
 
 _NAMED_SPANS = 3
 """The most spans of years a sentence names."""
+
+_NAMED_CHIEF = 3
+"""The most members a sentence names of those that alter a change."""
 
 DATA = "the data"
 """What a sentence calls an input whose measure has no name, or that needs none."""
@@ -318,6 +322,55 @@ def years_text(params: Mapping[str, Any], *, sides: Sides, again: bool = False) 
     return text
 
 
+def change_altered_text(
+    params: Mapping[str, Any],
+    *,
+    role: str,
+    group: OneYearGroup | None,
+    entities: Sequence[str],
+    compared: int,
+    more: bool,
+) -> str:
+    """Changes of a total that members with a figure in one of its two years alone alter. `role` is
+    the column of those members. A change stated alone is that of `group`, for `entities`, and the
+    text then gives it without them. Otherwise the text counts the changes, of the `compared` ones,
+    at least so many where there can be `more`."""
+    noun = _COLUMNS.get(role, role)
+    start, end = params["from"], params["to"]
+    if group is None:
+        count = params["changes"]
+        names = listed([member["label"] for member in params["members"][:_NAMED_CHIEF]])
+        return (
+            f"{'At least ' if more else ''}{count:,} of {compared:,} changes from {start} to {end} "
+            f"rest in part on {noun}s with a figure for only one of the two years, such as {names}."
+        )
+    lacking = [
+        (lacked, only.count, [m["label"] for m in params["members"] if m["lacks"] == lacked])
+        for lacked, only in ((end, group.start_only), (start, group.end_only))
+        if only.count
+    ]
+    parts = []
+    for year, count, names in lacking:
+        who = listed(names[: _NAMED_CHIEF + 1 - len(lacking)], total=count)
+        parts.append(f"{who} {'has' if count == 1 else 'have'} no figure for {year}")
+    whole = f"The total for {listed(entities)}" if entities else "The total"
+    text = f"{whole} does not cover the same {noun}s in {start} and {end}: {' and '.join(parts)}."
+    totals = (group.value_start, group.value_end)
+    kept = (totals[0] - group.start_only.amount, totals[1] - group.end_only.amount)
+    if all(abs(left) <= 1e-9 * abs(total) for left, total in zip(kept, totals, strict=True)):
+        return f"{text} No {noun} has a figure for both years."
+    if min(*totals, *kept) <= 0:
+        return text
+    return (
+        f"{text} It changes by {_rate(*totals)}, and by "
+        f"{_rate(*kept)} over the {noun}s with a figure for both years."
+    )
+
+
+def _rate(start: float, end: float) -> str:
+    return f"{(end - start) / start:+,.1%}"
+
+
 def cells_text(
     params: Mapping[str, Any], *, sides: Sides, columns: Sequence[str], years: bool
 ) -> str:
@@ -376,6 +429,7 @@ __all__ = [
     "NAMED",
     "Sides",
     "cells_text",
+    "change_altered_text",
     "kept_input",
     "keys_text",
     "leave_out_text",

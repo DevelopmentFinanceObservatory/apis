@@ -141,7 +141,12 @@ def _phase_build_bindings(state: _PromoteState) -> None:
                     {sv: c.get(prop) for sv, c in resolved_constraints_by_sv.items()}, posted
                 )
                 if uncarried := [v for v in posted if not carrying[v]]:
-                    disclose_posted_values(state, prop, uncarried)
+                    unnamed = disclose_posted_values(state, prop, uncarried)
+                    if unnamed and state.inp.minted_as is not None:
+                        # Grounding opens a slot bound to a value it cannot name, so the
+                        # answer binds the others and is minted under the definition.
+                        state.unread_values[prop] = unnamed
+                        posted = [v for v in posted if v not in unnamed]
             if (
                 posted is not None
                 and set(vals) == state.union_constraints.get(prop, set())

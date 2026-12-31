@@ -340,7 +340,7 @@ _AFRICA = {"destination": EntityGroup(ref="africa", label="Africa", entity_type=
             [*_AFRICAN, *_UNALLOCATED],
             _AFRICA,
             True,
-            "the 4 countries in Africa and 2 unallocated amounts",
+            "the 4 countries and territories in Africa and 2 unallocated amounts",
             id="region",
         ),
         pytest.param(
@@ -354,10 +354,16 @@ _AFRICA = {"destination": EntityGroup(ref="africa", label="Africa", entity_type=
             [*_AFRICAN, *_UNALLOCATED],
             _AFRICA,
             False,
-            "the countries in Africa and unallocated amounts",
+            "the countries and territories in Africa and unallocated amounts",
             id="uncounted",
         ),
-        pytest.param(_AFRICAN, _AFRICA, True, "the 4 countries in Africa", id="countries-alone"),
+        pytest.param(
+            _AFRICAN,
+            _AFRICA,
+            True,
+            "the 4 countries and territories in Africa",
+            id="countries-alone",
+        ),
     ],
 )
 def test_an_unallocated_amount_is_not_counted_as_a_country(recipients, groups, counted, said):

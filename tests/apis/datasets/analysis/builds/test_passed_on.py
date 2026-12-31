@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -10,12 +10,14 @@ import pytest
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
+from dfo_apis.datasets.serving.builds.group_members import members_left_out_cautions
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.datasets.serving.builds.years_not_final import (
     not_final_caution,
     projected_prices_caution,
 )
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
+from dfo_apis.stores.database.stored_facts import Caution, FindingFacts, FindingKind
 from tests.apis.datasets.analysis.builds._inputs import passed_warnings
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
@@ -57,7 +59,7 @@ def _pair_of(left: str, right: str) -> dict[str, Any]:
 
 
 def _passed(
-    cautions: dict[str, list[dict[str, Any]]],
+    cautions: Mapping[str, Sequence[dict[str, Any] | Caution]],
     *steps: dict[str, Any],
     own: tuple[dict[str, Any], ...] = (),
     last_step: dict[str, Any] | None = None,
@@ -298,6 +300,43 @@ def test_a_place_of_unknown_level_stays_named_under_another_filter_on_a_level(ki
     assert len(found) == holds
 
 
+_NIGER = {
+    "code": "one_year_members",
+    "severity": "warn",
+    "detail": "The total for Niger does not cover the same donors in 2015 and 2020.",
+    "params": {
+        "step": "total",
+        "from": "2015",
+        "to": "2020",
+        "changes": 1,
+        "members": [{"id": "country/DEU", "label": "Germany", "lacks": "2015"}],
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("steps", "changes", "last", "holds"),
+    [
+        ([_KENYA], [{"place": "country/NER"}], _growth("total"), False),
+        ([_KENYA], [{"place": "country/NER"}, {"place": "country/KEN"}], _growth("total"), True),
+        ([_rank()], [{"place": "country/NER"}], _growth("total"), True),
+        # The finding can be about more changes than it lists.
+        ([_KENYA], [], _growth("total"), True),
+        # A step over the growths reads every one of them.
+        ([_KENYA], [{"place": "country/NER"}], _rank("change"), True),
+    ],
+    ids=["left-out", "one-kept", "no-filter", "more", "step-above"],
+)
+def test_a_caution_about_some_changes_holds_where_a_calculation_reads_one(
+    steps, changes, last, holds
+):
+    finding = FindingFacts(kind=FindingKind.ONE_YEAR_MEMBERS, changes=tuple(changes))
+
+    found = _passed({"a": [Caution(_NIGER, finding)]}, *steps, last_step=last)
+
+    assert [each["code"] for each in found] == ["one_year_members"] * holds
+
+
 def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():
     def stated(code: str, **params: Any) -> dict[str, Any]:
         return {"code": code, "severity": "warn", "detail": code, **params}
@@ -469,3 +508,26 @@ def test_a_caution_of_projected_prices_that_states_no_years_is_passed_on():
     [warning] = _passed({"a": [kept]}, _total(), years={2020})
 
     assert warning["code"] == "deflator_projected" and "params" not in warning
+
+
+@pytest.mark.parametrize(
+    ("steps", "holds"),
+    [
+        ([_total()], True),
+        ([_KENYA], False),
+        ([{**_KENYA, "where": {"column": "place", "place_level": "Country"}}], True),
+        (
+            [{**_KENYA, "where": {"column": "place", "in": [f"country/{n}" for n in range(30)]}}],
+            True,
+        ),
+    ],
+    ids=["whole-group", "one-country", "a-level", "a-group-in-the-group"],
+)
+def test_what_a_group_lacks_is_said_of_a_calculation_over_the_group_alone(steps, holds):
+    lacks = members_left_out_cautions({"place": ["AfricaUnallocated"]}, label=lambda ref: ref)
+    # A caution that names a country does not make a filter on a level one that names it.
+    kenya = _step_caution("members_left_out", "country/KEN", kind="unmatched")
+
+    passed = _passed({"a": [*lacks, kenya]}, *steps)
+
+    assert any("role" in each["params"] for each in passed) == holds

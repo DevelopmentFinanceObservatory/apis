@@ -26,6 +26,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.citations import CITE_PREFIX, cite_as
+from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.caching import CacheClass
@@ -116,13 +117,19 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
 
 
 def landing_page(cited: CitedVersion, *, site: str) -> str:
-    """The HTML landing page of the version `cited`: its sentence, dataset, build time, for a
-    calculation when its data were built where that is known, citation link and the links of its
+    """The HTML landing page of the version `cited`: its title, sentence, dataset, build time, for
+    a calculation when its data were built where that is known, what a reader of its figures should
+    know (`reader_warnings`), citation link, the date until which it is kept and the links of its
     facts and its CSV and Parquet files. An expired version's page has the date it expired and the
     request that rebuilds it instead of those links, which answer `410`."""
     version, data_built_at = cited.version, cited.data_built_at
+    title = v2_versions.version_title(version.facts) or version.version_id
     sentence = version.facts.get("sentence")
-    title = sentence if isinstance(sentence, str) and sentence else version.version_id
+    says = f"<p>{html.escape(str(sentence))}</p>" if sentence and sentence != title else ""
+    notes = "".join(
+        f"<li>{html.escape(str(warning['detail']))}</li>"
+        for warning in reader_warnings(version.facts)
+    )
     link = cite_as(version.version_id, site=site)
     data_of = (
         f" from data of {wire_time(data_built_at)}" if version.inputs and data_built_at else ""
@@ -141,15 +148,22 @@ def landing_page(cited: CitedVersion, *, site: str) -> str:
             f"{name.upper()}</a></li>"
             for name in ("csv", "parquet")
         )
+        kept = (
+            f"<p>This version is kept until {wire_time(version.expires_at)}, unless saved work uses it. "
+            "Download the files to keep the figures for longer.</p>"
+            if version.expires_at is not None
+            else ""
+        )
         facts = html.escape(version_href(version.dataset_id, version.version_id))
-        access = f'<p><a href="{facts}">Version facts</a></p><ul>{files}</ul>'
+        access = f'{kept}<p><a href="{facts}">Version facts</a></p><ul>{files}</ul>'
     return (
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title></head><body>"
-        f"<h1>{html.escape(title)}</h1>"
+        f"<h1>{html.escape(title)}</h1>{says}"
         f"<p>Version {html.escape(version.version_id)} of dataset "
         f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}{data_of}.</p>"
+        f"{f'<h2>About these figures</h2><ul>{notes}</ul>' if notes else ''}"
         f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>'
         f"{access}</body></html>\n"
     )

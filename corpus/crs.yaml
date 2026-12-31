@@ -534,8 +534,6 @@
   why: '''Today''s money'' means constant prices outside the price-basis synonyms; it reaches the unit binder, a nominal answer is wrong, and DAC2a answers in net disbursements.'
   tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: constant, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [constant_synonym_miss]}
-  # Known failure: search serves current prices with no unit bound.
-  known_failure: {issue: 750, checks: [request]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}

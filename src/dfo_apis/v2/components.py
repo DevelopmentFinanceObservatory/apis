@@ -545,20 +545,18 @@ def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
     return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
 
 
-def _withhold_search_parts(
-    document: dict[str, object],
-    withdrawn: Callable[[Set[VersionReference]], Set[VersionReference]],
-) -> None:
-    """Check all saved versions together and keep the original positions of surviving parts."""
-    payload = document["payload"]
+def search_part_references(payload: object) -> dict[int, set[VersionReference]] | None:
+    """The saved versions each part of a search share's `payload` names, by the part's position,
+    or `None` for a payload that no reader can open: one without its lists of parts, or with a
+    part that has no position of its own."""
     if not isinstance(payload, Mapping):
-        raise missing()
+        return None
     groups = ("parts", "version_parts") if "version_parts" in payload else ("parts",)
     by_position: dict[int, set[VersionReference]] = {}
     for group in groups:
         parts = payload.get(group)
         if not isinstance(parts, list):
-            raise missing()
+            return None
         seen: set[int] = set()
         for part in parts:
             if (
@@ -566,11 +564,24 @@ def _withhold_search_parts(
                 or type(part.get("part_index")) is not int
                 or part["part_index"] in seen
             ):
-                raise missing()
+                return None
             seen.add(part["part_index"])
             by_position.setdefault(part["part_index"], set()).update(
                 frame_references(part.get("spec_id"), part.get("content_version"))
             )
+    return by_position
+
+
+def _withhold_search_parts(
+    document: dict[str, object],
+    withdrawn: Callable[[Set[VersionReference]], Set[VersionReference]],
+) -> None:
+    """Check all saved versions together and keep the original positions of surviving parts."""
+    payload = document["payload"]
+    by_position = search_part_references(payload)
+    if by_position is None:
+        raise missing()
+    assert isinstance(payload, Mapping)
     references = {ref for refs in by_position.values() for ref in refs}
     if not references or not (removed := withdrawn(references)):
         return

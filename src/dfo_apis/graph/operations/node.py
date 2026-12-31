@@ -384,8 +384,9 @@ class _NodeBuilder:
                 block = self._unit(dcid, arcs, label)
             case "source" | "dataset" | "provenance":
                 block = self._source_family(kind, dcid, arcs, built)
-                label = block.parent.label if block.parent is not None else None
-                label = label if label is not None else _label(arcs, dcid)
+                # A provenance is one import of its dataset and often named by its file.
+                if kind == "provenance" and block.parent is not None and block.parent.label:
+                    label = block.parent.label
             case "other":
                 block = None
         if label is None:

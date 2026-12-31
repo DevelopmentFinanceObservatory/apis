@@ -198,7 +198,7 @@ from dfo_apis.stores.database import (
     write_grants,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.stored_facts import Statement, bound_facts
+from dfo_apis.stores.database.stored_facts import FindingKind, Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -1137,8 +1137,8 @@ def _settled_with(
 ) -> Statement:
     """What the `stored` facts state, with the `rules` of the `built` ones and their cautions of
     figures listed as wrong, which come from the declared list that a build that left the rest open
-    read too. The members of one year are those of the `built` facts where they know them, or where
-    the stored ones say nothing of them.
+    read too. The members of one year, and the cautions of them, are those of the `built` facts
+    where they know them, or where the stored ones say nothing of them.
 
     Where the inputs state other cautions than the stored version was made with, those that the
     build passed on take the place of the stored ones, but for those that say what one of the
@@ -1148,20 +1148,19 @@ def _settled_with(
     which a later build corrects them (`amounts_check`)."""
     settled, now = Statement.of(stored), Statement.of(built)
     restated = settled.input_cautions != now.input_cautions
+    known = any(value is not None for value in now.one_year_members.values())
+    members = now if known or not settled.one_year_members else settled
+    restated_kinds = {FIGURES_DIFFER} | (
+        {FindingKind.ONE_YEAR_MEMBERS} if members is now else set()
+    )
     own = [
         each
-        for each in settled.cautions
-        if not each.finding.passed_on and each.finding.kind != FIGURES_DIFFER
-    ]
-    own += [
-        each
-        for each in now.cautions
-        if not each.finding.passed_on and each.finding.kind == FIGURES_DIFFER
+        for stated, again in ((settled, False), (now, True))
+        for each in stated.cautions
+        if not each.finding.passed_on and (each.finding.kind in restated_kinds) is again
     ]
     of_inputs = (now if restated else settled).cautions
     passed_on = [each for each in of_inputs if each.finding.passed_on]
-    known = any(value is not None for value in now.one_year_members.values())
-    members = now if known or not settled.one_year_members else settled
     kept = replace(
         settled,
         cautions=[*own, *beside_own(passed_on, own)],

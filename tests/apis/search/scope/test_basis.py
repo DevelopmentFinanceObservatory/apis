@@ -849,6 +849,15 @@ def test_an_explicit_basis_wins_over_the_convention(
     assert _basis_choice(spec) == (option, "explicit", text)
 
 
+def test_a_basis_the_message_states_in_another_language_wins_over_the_convention():
+    message = "APD nette des États-Unis en 2019"
+
+    spec = _ask("net ODA", time="2019", recipient=False, message=message)
+
+    assert _served_basis(spec) == _NET_DAC1
+    assert _basis_choice(spec) == ("measure_basis:net", "explicit", "net")
+
+
 def test_a_stated_grant_equivalent_for_a_recipient_elects_the_crs_that_publishes_it():
     """DAC2a, the recipient convention's dataset, publishes no grant equivalents, so the
     stated basis elects the CRS's, ODA's flows 10 and 60 together."""
