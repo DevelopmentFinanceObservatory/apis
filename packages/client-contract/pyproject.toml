@@ -1,7 +1,7 @@
 [project]
 name = "dfo-spec-kit-client-contract"
-version = "0.1.0"
-description = "The DFO client contract: the served OpenAPI document, the strict fields, the caller actions per refusal code, the scenario and DatasetRef formats, the client rules and their vectors, shipped as package data."
+version = "0.2.0"
+description = "The DFO client contract: the caller actions per refusal code, the client, proxy and warning codes, the DatasetRef, saved-file and provenance formats, the client rules and their vectors, shipped as package data."
 authors = [
   { name = "ONE Campaign" }
 ]
@@ -33,9 +33,6 @@ module-name = ["dfo_client_contract"]
 # pins the contract files explicitly.
 source-include = [
     "src/dfo_client_contract/*.json",
-    "src/dfo_client_contract/served/*.json",
-    "src/dfo_client_contract/scenarios/*",
-    "src/dfo_client_contract/scenarios-v2/*",
     "src/dfo_client_contract/refs/*.json",
     "src/dfo_client_contract/saved-files/*.json",
     "src/dfo_client_contract/provenance/*.json",

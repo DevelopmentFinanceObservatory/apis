@@ -157,7 +157,6 @@ def _build_dc_graph_client(
     kwargs: dict[str, object] = {
         "base_url": f"{base.rstrip('/')}/core/api",
         "token": token or None,
-        "interactive_reads": True,
         "un_base_url": un_base_url,
         "un_availability": SdmxClient(base_url=un_base_url)
         if timeout is None

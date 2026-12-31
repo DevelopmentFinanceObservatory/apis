@@ -1,4 +1,0 @@
-{
- "stability": "preview",
- "formats": ["json", "csv", "parquet", "xlsx", "bundle", "png"]
-}

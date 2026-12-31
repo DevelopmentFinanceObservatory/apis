@@ -706,8 +706,9 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
         ("POST", "?rebuild=bad", "parameter", "rebuild"),
         ("POST", "?priority=background", "parameter", "priority"),
         ("GET", "?page_size=501", "parameter", "page_size"),
+        ("GET", f"?version=cv_{'0' * 32}", "parameter", "version"),
     ],
-    ids=["route-8-rebuild", "route-8-priority", "route-9-page-size"],
+    ids=["route-8-rebuild", "route-8-priority", "route-9-page-size", "route-9-version"],
 )
 def test_a_query_parameter_the_route_refuses_is_named(
     store, tmp_path, method, query, member, named

@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-definition-spec-id-mismatch-rejected",
   "description": "A member's definition is the definition for its own spec_id.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

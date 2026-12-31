@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-member-fixed-window",
   "description": "A format 2 ref naming a growth over a fixed window, which states no period relative to the latest and so resolves none.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

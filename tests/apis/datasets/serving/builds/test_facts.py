@@ -4,6 +4,7 @@ frames built in memory."""
 from __future__ import annotations
 
 import csv
+import importlib.resources
 import io
 import json
 from dataclasses import dataclass, field
@@ -678,17 +679,11 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
     ]
 
 
-_TRIAL_FIXTURE = Path(__file__).resolve().parents[5] / "contract" / "v2" / "fixtures" / "V02.json"
+_QUICKSTART_CSV = Path(__file__).resolve().parents[4] / "fixtures" / "quickstart_dac2a.csv"
 
 
-def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
-    """The CSV the trial mock serves for its DAC2a version, which
-    `contract/v2/test_trial_conformance.py` pins, is the file this writer stores for its row."""
-    (trial,) = [
-        entry["csv"]
-        for entry in json.loads(_TRIAL_FIXTURE.read_text())["versions"].values()
-        if entry.get("csv")
-    ]
+def test_the_csv_of_a_dac2a_version_is_the_one_the_quickstart_reads():
+    """`tests/ci/test_quickstart_guide.py` runs the guide's script over this file."""
     columns = derive_columns(["financingProvider", "financingRecipient"])
     cells = {
         "stat_var": "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal",
@@ -751,15 +746,11 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
         ),
     )
     written = client.bucket("working").objects[files["csv"].object_name].decode()
-    assert written.splitlines() == trial.splitlines()
+    assert written.splitlines() == _QUICKSTART_CSV.read_text(encoding="utf-8").splitlines()
 
 
 _FRAME_VECTOR = (
-    Path(__file__).resolve().parents[5]
-    / "contract"
-    / "vectors"
-    / "frame"
-    / "frame-basic-single-row.json"
+    importlib.resources.files("dfo_frame_grammar") / "vectors/frame/frame-basic-single-row.json"
 )
 # The `cv_` of the vector's rows under `_DATASET`, computed before served files stated bare
 # dcids and code systems.

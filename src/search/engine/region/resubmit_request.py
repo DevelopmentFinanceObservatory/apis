@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager
 from typing import Final
 
 from dfo_spec_kit.identity import IdentityError
@@ -74,17 +74,15 @@ from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     fail_open_reads,
-    note_degraded_read,
     note_lost_read,
 )
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError, graph_read_cut
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
 from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.issued import IdentityVersion
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -705,25 +703,16 @@ def _note_confirmation_loss(name: str, dcids: list[str], exc: BaseException) -> 
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
     note_lost_read(name, exc)
-    if graph_read_cut(exc):
-        note_degraded_read(name)
 
 
-@contextmanager
-def _confirmation_read(name: str, dcids: list[str]) -> Generator[None]:
-    """Keep the optional metadata budget, but report a transport cut that drops membership."""
-    with fail_open_reads(
+def _confirmation_read(name: str, dcids: list[str]) -> AbstractContextManager[float]:
+    """Read `name` of the posted `dcids` under the fail-open budget, with no posted id logged."""
+    return fail_open_reads(
         name,
         budget_s=settings().fail_open_read_budget_s,
         about={"posted ids": len(dcids)},
         log_error_text=False,
-    ):
-        try:
-            yield
-        except GraphDeadlineExceededError as exc:
-            if not graph_read_cut(exc):
-                raise
-            _note_confirmation_loss(name, dcids, exc)
+    )
 
 
 def resubmit_named_groups(

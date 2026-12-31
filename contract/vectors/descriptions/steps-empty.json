@@ -1,7 +1,0 @@
-{
-  "id": "steps-empty",
-  "description": "An empty step list is accepted.",
-  "schema": "steps",
-  "input": [],
-  "expect": "accept"
-}

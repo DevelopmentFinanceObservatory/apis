@@ -65,7 +65,6 @@ from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
-from scripts.project_consumer_fixtures import engine_answer
 from search.engine import withheld_fields, withheld_figures, withheld_options, withheld_previews
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
@@ -103,6 +102,7 @@ from tests.apis.search.test_minted_sources import (
     listing,  # noqa: F401  # fixture
 )
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.answer.recorded import engine_answer
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import make_resolver
 
@@ -228,7 +228,7 @@ _CONTRACT = Path(__file__).parents[3] / "contract"
 
 
 def _resolutions(document: object) -> Iterator[Resolution]:
-    """Every resolution in a recording, less those a scenario breaks on purpose."""
+    """Every resolution in a recording, less those it breaks on purpose."""
     if isinstance(document, dict):
         if document.get("kind") == "resolution" and isinstance(document.get("parts"), list):
             with suppress(ValueError):
@@ -244,7 +244,6 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
     folders = (
         _RECORDINGS / "recorded_answers",
         _RECORDINGS / "consumer_surface_recordings",
-        _CONTRACT / "client" / "scenarios",
     )
     answers = PANEL + [
         (path.stem, answer)
@@ -348,6 +347,10 @@ def _left(response: Resolution, part: Part) -> set[tuple[str, str]]:
         for path, number in _numbers(part.model_dump(mode="json"))
         if number not in asked and not _NOT_FROM_THE_DATA.match(path)
     }
+
+
+def test_the_recordings_hold_every_resolution() -> None:
+    assert len(RECORDED) - len(PANEL) == 91
 
 
 @pytest.mark.parametrize(("case", "response"), RECORDED, ids=[case for case, _ in RECORDED])
