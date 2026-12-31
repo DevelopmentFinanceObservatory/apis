@@ -1173,6 +1173,23 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
     assert declared <= stated
 
 
+def test_the_written_nestings_agree_with_the_parents_the_data_publishes(index: CodeIndex):
+    """The graph gives a line's parent without the definition that states it, so a line is
+    written here for its citation (`NESTINGS`). One that the data has moved must not refuse a sum
+    by its old total. The data gives no parent to the lines left over."""
+    parents = {row.dcid: row.parent for row in index.codes if row.parent is not None}
+    published = [row for row in NESTINGS if row.part in parents]
+
+    assert [row for row in published if not index.code_within(row.part, row.total)] == []
+    assert {row.property for row in published} == {"dac1AidType"}
+    assert {row.part for row in NESTINGS} - parents.keys() == {
+        "DAC2aAidType207", "DAC2aAidType213", "DAC2aAidType216",
+        "IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT",
+        "IDSCreditorTypePBND", "IDSCreditorTypePCBK", "IDSCreditorTypePROP",
+        "IDSDebtorTypeCB", "IDSDebtorTypeGG", "IDSDebtorTypeOPS",
+    }  # fmt: skip
+
+
 def test_only_two_forms_of_one_flow_are_told_as_forms(relations: SeriesRelations):
     committed = f"{_COMMITTED}_DAC1AidType1010_Nominal"
 

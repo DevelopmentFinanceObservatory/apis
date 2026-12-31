@@ -328,6 +328,16 @@ bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/v2_answer_c
 
 Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.
 
+## `correction_rates.sql`
+
+Counts how often each correction of a question's reading fired in the last 30 days, by reader, from the `corrections`, `reader` and `fallback_reason` fields of the `request_metrics` lines. The names are those of `CORRECTIONS` in `src/search/engine/entry/corrections.py`. A correction that real questions don't need is one to delete. `tests/apis/search/test_reader_closure.py` has the counts over the recorded readings.
+
+```bash
+bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/correction_rates.sql
+```
+
+Needs read access to the project's linked log dataset, `dfo_logs`.
+
 ## `warm_resolvekit_cache.py`
 
 Converts every bundled and BYOD resolvekit pack from WAL journal mode to rollback-journal mode, so the read-only Cloud Run filesystem can open them at cold start.

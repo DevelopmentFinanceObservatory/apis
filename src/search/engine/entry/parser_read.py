@@ -63,6 +63,7 @@ from search.engine.entry.clause_places import (
     merges_clauses,
     misreads_clauses,
 )
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.corrections import read_parts
 from search.engine.entry.entity_guard import (
     drops_every_place,
@@ -89,6 +90,9 @@ ENTITY_UNSUPPORTED = "entity_unsupported"
 ENTITY_DROPPED = "entity_dropped"
 CLAUSES_MISREAD = "clauses_misread"
 REFUSED = "refused"
+
+# What a search's log line calls a question sent to the parser with its place names in English.
+ENGLISH_NAMES = "english_names"
 
 
 class MeasureLeftOut(Exception):
@@ -141,6 +145,15 @@ def expected_reader() -> tuple[str, str | None]:
     if not parser_service.BREAKER.admits():
         return fallback_reader_id(), "breaker_open"
     return parser_reader(), None
+
+
+def question_sent(query: str) -> str:
+    """`query` as the parser service is asked it, its place names in English
+    (`entity_guard.with_english_names`)."""
+    sent = with_english_names(query)
+    if sent != query:
+        note_corrected(ENGLISH_NAMES)
+    return sent
 
 
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
@@ -289,7 +302,7 @@ async def read_query(
     if settings().parser_service_url:
         try:
             reply = await parser_service.parse(
-                with_english_names(query), year=year, ceiling_s=deadline - time.monotonic()
+                question_sent(query), year=year, ceiling_s=deadline - time.monotonic()
             )
         except parser_service.ParserUnavailable as exc:
             reason = exc.kind

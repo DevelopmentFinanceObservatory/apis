@@ -120,6 +120,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.corrections import normalise_read, read_parser_query
 from search.engine.entry.dropped_phrases import (
     narrowing_words,
@@ -1201,6 +1202,8 @@ async def read_request(
         parts = await with_sectors_read_as_places(
             parts, query=exclusions.text, resolver=resolver, deadline=deadline
         )
+        if parts != posted:
+            note_corrected("sectors_as_places")
         reading = read_parser_query(parts, query=exclusions.text)
         reader = dataclasses.replace(reader, reading=reading)
         parts = list(reading.parts)
@@ -1226,6 +1229,8 @@ async def read_request(
         read = list(parts)
         for i, part in zip(sourced, read_sourced, strict=True):
             read[i] = part
+        if read != parts:
+            note_corrected("parties_in_measure")
         parts = read
         if parts != posted:
             exclusions, scope_intakes = query_reads(inp, parts)

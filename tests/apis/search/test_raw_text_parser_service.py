@@ -30,14 +30,16 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import problem_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
-from search.engine.core import ResolveRecord, resolve_async, resolve_events
+from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
+from search.engine.core import ResolveRecord, _log_resolve, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parser_read import read_query
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._harness import member_walk_reader, resolve_log_lines
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -204,6 +206,31 @@ def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog
     assert record.reader is not None
     assert (record.reader.reader, record.reader.fallback_reason) == (_PARSER_READER, None)
     assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
+
+
+def test_the_log_names_the_corrections_a_reading_took(monkeypatch) -> None:
+    """The metrics line has them too, since it is the one that the log dataset keeps."""
+    target = _target()
+    target["parts"][0]["sources"] = [{"name": "Ministry of Magic"}]
+    _serve(monkeypatch, _ok(target))
+    metrics, record = RequestMetrics(), ResolveRecord()
+    token = current_metrics.set(metrics)
+    try:
+        with resolve_log_lines() as lines:
+            _resolve(llm=_ElectingLLM(), record=record)
+            _log_resolve(
+                ResolveRequest(input=RawTextInput(query=_QUERY)),
+                record,
+                caller=None,
+                transport="buffered",
+                identity=UNRESOLVED_IDENTITY,
+                trace="off",
+            )
+    finally:
+        current_metrics.reset(token)
+    assert lines[0]["corrections"] == ["unlisted_sources"]
+    for name in ("corrections", "reader", "fallback_reason"):
+        assert metrics.fields[name] == lines[0][name]
 
 
 def _open_breaker() -> None:

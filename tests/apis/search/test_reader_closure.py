@@ -29,9 +29,12 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     fallback_message,
 )
 from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
+from dfo_apis.search.runtime.clients.parser_service import ParserReply
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeIntake
-from search.engine.entry.corrections import read_parser_query
+from search.engine.entry import parser_read
+from search.engine.entry.correction_tally import tallying_corrections
+from search.engine.entry.corrections import CORRECTIONS, read_parser_query
 from search.engine.entry.interpreted import (
     InterpretedPart,
     InterpretedRequest,
@@ -76,6 +79,32 @@ _GAPS = {
     "by_giver": 3,
 }
 
+# How many recorded questions each correction changes, read by the parser service and by the
+# fallback, of `_QUESTIONS`. A step absent here changes none. Its unit tests hold the question
+# whose answer was silently wrong without it, so it stays until the log of real questions
+# (`corrections` on the `request_metrics` line) shows that nobody asks for it.
+#
+# The four most used correct no mistake of the reader. The contract has no field for what they
+# state: a source that no dataset lists, a rank or a forecast, the question's word for an open
+# side ("donor"), and a price basis said in words.
+_QUESTIONS = {"parser": 502, "fallback": 514}
+_CORRECTED = {
+    "unlisted_sources": (28, 20),
+    "derived_operations": (18, 15),
+    "sides_asked": (7, 7),
+    "price_basis": (3, 2),
+    "english_names": (3, 0),
+    "compared_parts": (1, 1),
+    "currency_qualifier": (1, 0),
+    "sector_words": (0, 1),
+}
+# What the fallback is asked to read again, or the door refuses, of the same questions.
+_REFUSED = {
+    "entity_unsupported": (1, 0),
+    "entity_dropped": (1, 0),
+    "refused": (0, 1),
+}
+
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
 _READ = 1518
 _COMPARED = 1449
@@ -117,8 +146,12 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
         refuse_unanswerable(inp)
     except (ValidationError, EngineInputError):
         return None
-    if inp.target_kind != "resolution":
-        return None
+    return _interpreted(reader, query, inp) if inp.target_kind == "resolution" else None
+
+
+def _interpreted(reader: str, query: str, inp: ParsedInput) -> InterpretedRequest | None:
+    """`reader`'s request `inp` for `query` as the parsed door interprets it, None for one it
+    refuses."""
     deduped = _dedupe_parts_with_indices(inp.parts)
     parts = [part for _, part in deduped]
     exclusions, intakes = query_reads(inp, parts)
@@ -126,7 +159,7 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
     alone = parsed_sources_alone(reading.parts, query=query)
     try:
         return interpret_parts(
-            reading.parts,
+            list(reading.parts),
             pointer_prefixes=[f"/input/parts/{i}" for i, _ in deduped],
             query=query,
             exclusions=exclusions,
@@ -288,6 +321,61 @@ def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
     assert (read_count, compared) == (_READ, _COMPARED)
     assert noted
     assert dict(misses) == _GAPS
+
+
+def test_each_correction_is_measured_over_the_recorded_readings() -> None:
+    """How often each correction changes a reader's first reading of a question. A count that
+    falls to none, with a new reader, is a correction to delete."""
+    asked: collections.Counter[str] = collections.Counter()
+    corrected = collections.defaultdict(collections.Counter)
+    refused = collections.defaultdict(collections.Counter)
+    seen = set()
+    for reader, query, target in _readings():
+        if (reader, query) in seen:
+            continue
+        seen.add((reader, query))
+        asked[reader] += 1
+        with tallying_corrections() as made:
+            why = _corrected(reader, query, Target.model_validate(target))
+        for name in made:
+            corrected[name][reader] += 1
+        if why is not None:
+            refused[why][reader] += 1
+
+    def counts(table: dict[str, collections.Counter[str]]) -> dict[str, tuple[int, int]]:
+        return {name: (by["parser"], by["fallback"]) for name, by in table.items()}
+
+    names = [step.name for stage in CORRECTIONS.values() for step in stage]
+    assert len(set(names)) == len(names)
+    assert _CORRECTED.keys() <= {*names, parser_read.ENGLISH_NAMES}
+    assert asked == _QUESTIONS
+    assert counts(corrected) == _CORRECTED
+    assert counts(refused) == _REFUSED
+
+
+def _corrected(reader: str, query: str, target: Target) -> str | None:
+    """Correct `target` as the raw-text door does short of its resolver reads, and return why
+    the reading does not stand (`parser_read`), None where it does."""
+    if reader == "parser":
+        parser_read.question_sent(query)
+        read = parser_read._parser_reading(
+            ParserReply(target=target, model="", route="full", service_ms=0),
+            query=query,
+            routing=False,
+            route_record=None,
+            t0=0,
+        )
+        if isinstance(read, str) or read.fallback_reason is not None:
+            return read if isinstance(read, str) else read.fallback_reason
+        request = read.request
+    else:
+        try:
+            request, _ = parser_read._request(target, query=query, routing=False, route_record=None)
+        except (ValidationError, EngineInputError, parser_read.MeasureLeftOut):
+            return parser_read.REFUSED
+    if request is not None and request.target_kind == "resolution":
+        _interpreted(reader, query, request)
+    return None
 
 
 def test_a_part_the_normal_form_grows_past_a_cap_still_restates() -> None:
