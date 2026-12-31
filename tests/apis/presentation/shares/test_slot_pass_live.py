@@ -10,11 +10,13 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple, cast
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
 import dfo_apis.presentation.shares.slot_pass as slot_pass
@@ -30,6 +32,9 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import run_reconcile_slot_holds
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.presentation.reads import retention
+from dfo_apis.presentation.reads.retention import RetentionUnreadable
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import operations, slots
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
@@ -833,6 +838,88 @@ def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_ended(reads
     assert ended() == (MOVED.content_version, None)
     with store.transaction() as tx:
         assert tx.fetch_all("SELECT id FROM datasets.operation") == []
+
+
+def _withdrawn_later(reads: ShareOperations) -> LiveDatasetStore:
+    """The dataset store, with the card's version in it and each frame checked against it."""
+    store = reads.deps.slot_pass.keeping.store
+    _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    reads.deps.check_frame = refusing_withdrawn(store)
+    return store
+
+
+@pytest.mark.parametrize("latest", [True, False], ids=["live", "snapshot"])
+@pytest.mark.parametrize("route", ["data", "slot_card"])
+def test_a_slot_whose_version_is_withdrawn_refuses_a_reader_that_cached_it(reads, route, latest):
+    store = _withdrawn_later(reads)
+    read = partial(getattr(reads, route), reads.share(reads.card(), latest=latest)["id"])
+    etag = read().headers["etag"]
+    assert read(if_none_match=etag).status_code == 304
+
+    _take_down_head(store, _O)
+
+    for kept in (None, etag):
+        with pytest.raises(FrameUnavailable) as refusal:
+            read(if_none_match=kept)
+        assert refusal.value.reason == "revoked"
+
+
+def test_a_slot_card_whose_retention_says_it_was_taken_down_refuses_a_reader_that_cached_it(
+    reads, monkeypatch
+):
+    gone = False
+
+    def unreadable(frame: FrameRef, *, snapshot_reader: object) -> dict[str, object]:
+        raise RetentionUnreadable(
+            subject_id=frame.spec_id,
+            content_version=frame.content_version,
+            reason="",
+            taken_down=gone,
+        )
+
+    monkeypatch.setattr(retention, "frame_retention", unreadable)
+    read = partial(reads.slot_card, reads.share(reads.card(), latest=False)["id"])
+    etag = read().headers["etag"]
+    assert read(if_none_match=etag).status_code == 304
+
+    gone = True
+
+    with pytest.raises(FrameUnavailable) as refusal:
+        read(if_none_match=etag)
+    assert refusal.value.reason == "revoked"
+
+
+@pytest.mark.parametrize("route", ["data", "slot_card"])
+def test_a_slot_that_moved_off_a_withdrawn_version_drops_its_title_for_a_reader_that_cached_it(
+    reads, route
+):
+    """The author can have stated a figure of the withdrawn version in the title."""
+    store = _withdrawn_later(reads)
+    share = reads.share(reads.card(), latest=True)
+    card = reads.deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    now = reads.clock()
+    reads.deps.share_store.set_slot_check(
+        share_id=share["id"],
+        slot=1,
+        card=card,
+        check=SlotCheck(frame=MOVED, freshness="current", checked_at=now, next_check_at=now),
+        read=None,
+    )
+    fields = {"format_": "csv"} if route == "data" else {}
+    read = partial(getattr(reads, route), share["id"], **fields)
+
+    def titled(reply: httpx.Response) -> bool:
+        given = reply.headers["content-disposition"] if route == "data" else reply.text
+        return "malaria-grants-to-ethiopia" in given.lower().replace(" ", "-")
+
+    before = read()
+    etag = before.headers["etag"]
+    assert (titled(before), read(if_none_match=etag).status_code) == (True, 304)
+
+    _take_down_head(store, _O)
+
+    after = read(if_none_match=etag)
+    assert (after.status_code, titled(after)) == (200, False)
 
 
 def _age_holds(world: World) -> None:
