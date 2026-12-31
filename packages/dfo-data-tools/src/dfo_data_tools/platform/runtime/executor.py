@@ -72,7 +72,39 @@ def current_thread_is_owned_by(executor: Executor) -> bool:
     return getattr(_worker_owner, "executor", None) is executor
 
 
-class SaturationTrackingExecutor(ThreadPoolExecutor):
+class _RunsOrRefuses(ThreadPoolExecutor):
+    """Thread pool whose `submit` raises only for work that will not run.
+
+    `ThreadPoolExecutor.submit` queues the work before it starts a thread for it, so when no
+    thread can start, it raises and leaves the work to any worker the pool has. Here the work
+    is cancelled before the error leaves, unless a worker already has it.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._start = threading.local()
+
+    @override
+    def submit(self, fn, /, *args: Any, **kwargs: Any):  # type: ignore[override]
+        self._start.error = None
+        future = super().submit(fn, *args, **kwargs)
+        error, self._start.error = self._start.error, None
+        try:
+            if error is not None and future.cancel():
+                raise error
+            return future
+        finally:
+            del error  # Its traceback refers to this frame.
+
+    @override
+    def _adjust_thread_count(self) -> None:
+        try:
+            super()._adjust_thread_count()
+        except Exception as exc:
+            self._start.error = exc
+
+
+class SaturationTrackingExecutor(_RunsOrRefuses):
     """Thread pool that logs a WARNING when its workers are all busy, so further work queues.
 
     The platform installs one as the loop's default executor (`dfo-io`), which every
@@ -143,7 +175,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
             )
 
 
-class ContextCarryingExecutor(ThreadPoolExecutor):
+class ContextCarryingExecutor(_RunsOrRefuses):
     """Thread pool whose every `submit` runs under a copy of the submitter's context.
 
     For pools that only ever run a request's work, so request-scoped state such as the
@@ -242,5 +274,10 @@ def map_in_threads[T, R](
         with lock:
             stopped = True
     if errors:
-        raise errors[min(errors)]
+        try:
+            raise errors[min(errors)]
+        finally:
+            # Each error holds a frame that reads `errors` through its traceback, so a reference
+            # back would keep the results in memory until a garbage collection.
+            errors.clear()
     return [results[index] for index in range(len(items))]

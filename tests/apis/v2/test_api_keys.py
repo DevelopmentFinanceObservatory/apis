@@ -31,9 +31,11 @@ from dfo_apis.v2.api_keys import (
     verifier_from,
 )
 from dfo_apis.v2.callers import Credential, component_caller, v2_caller
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import install_problem_handlers
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.v2.token_support import install_signer
 
 SECRET = "s" * 32
@@ -54,12 +56,16 @@ class Issuer:
         self.reply = reply
         self.down = False
         self.asked: list[str] = []
+        self.closed = 0
 
     def introspect(self, key_hash: str) -> KeyedAccount | None:
         self.asked.append(key_hash)
         if self.down:
             raise IssuerUnavailable
         return self.reply
+
+    def close(self) -> None:
+        self.closed += 1
 
 
 class Clock:
@@ -126,6 +132,54 @@ def test_an_outage_keeps_a_confirmed_key_for_ten_minutes_and_no_other() -> None:
     clock.now += 1
     with pytest.raises(IssuerUnavailable):
         _ask(verifier)
+
+
+def test_a_failed_check_is_remembered_per_key_and_asked_again_after_five_seconds() -> None:
+    issuer, clock = Issuer(), Clock()
+    issuer.down = True
+    verifier = _verifier(issuer, clock)
+    other = make_key("b")
+    for key in (SITE_KEY, SITE_KEY, other, SITE_KEY):
+        with pytest.raises(IssuerUnavailable):
+            _ask(verifier, key)
+    assert issuer.asked == [key_hash(SITE_KEY), key_hash(other)]
+    issuer.down = False
+    clock.now += 4.9
+    with pytest.raises(IssuerUnavailable):
+        _ask(verifier)
+    clock.now += 0.1
+    assert _ask(verifier) == ACCOUNT
+
+
+def test_the_failed_checks_kept_are_bounded_and_displace_no_answer() -> None:
+    issuer = Issuer()
+    verifier = ApiKeyVerifier((SECRET,), issuer, clock=Clock(), max_answers=1)
+    _ask(verifier)
+    issuer.down = True
+    failing = [make_key("b"), make_key("c"), make_key("b")]
+    for key in failing:
+        with pytest.raises(IssuerUnavailable):
+            _ask(verifier, key)
+    assert _ask(verifier) == ACCOUNT
+    assert issuer.asked == [key_hash(key) for key in (SITE_KEY, *failing)]
+
+
+def test_a_slow_website_does_not_hold_the_next_request_with_an_unconfirmed_key() -> None:
+    issuer = _Stuck(SITE_KEY)
+    verifier = ApiKeyVerifier((SECRET,), issuer, clock=Clock(), answer_seconds=0.05)
+
+    async def ask() -> None:
+        try:
+            with pytest.raises(IssuerUnavailable):
+                await verifier.account(SITE_KEY)
+            verifier.answer_seconds = 5
+            async with asyncio.timeout(1):
+                with pytest.raises(IssuerUnavailable):
+                    await verifier.account(SITE_KEY)
+        finally:
+            await _late_answer(verifier, issuer)
+
+    asyncio.run(ask())
 
 
 def test_an_unknown_key_is_not_known_through_an_outage() -> None:
@@ -321,6 +375,7 @@ def test_a_cloud_run_website_is_also_sent_the_token_in_the_header_cloud_run_chec
         httpx.Response(401, json={"known": False}),
         httpx.Response(302, headers={"Location": "https://elsewhere.test"}),
         httpx.Response(200, text="<html>"),
+        httpx.Response(200, text="[" * 10_000),
         httpx.Response(200, json=[]),
         httpx.Response(200, json={"known": "false"}),
         httpx.Response(200, json={"known": True, "key_id": "k"}),
@@ -452,6 +507,36 @@ def test_a_bad_key_is_refused_where_a_credential_is_read_and_nowhere_else(
     assert client.get("/public", headers=headers).text == '"served"'
 
 
+def test_a_key_sent_without_bearer_is_told_how_to_send_it_and_not_repeated() -> None:
+    refused = _app(Issuer()).get("/route", headers={"Authorization": SITE_KEY}).json()
+    unknown = _app(Issuer(None)).get("/route", headers={"X-API-Key": SITE_KEY}).json()
+    assert refused["code"] == unknown["code"] == "invalid_api_key"
+    assert "Authorization: Bearer" in refused["detail"]
+    assert "X-API-Key" in refused["detail"]
+    assert SITE_KEY not in str(refused)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_app_logs_whether_it_checks_keys_and_closes_the_issuer(caplog, on) -> None:
+    issuer = Issuer()
+    verifier = _verifier(issuer) if on else None
+    app = build_v2_app([RouteGroup.SERVICE], release_id=lambda: None, api_keys=verifier)
+    caplog.set_level(logging.INFO, logger="dfo_apis.v2.mount")
+    with TestClient(app):
+        assert issuer.closed == 0
+    assert issuer.closed == int(on)
+    logged = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    (line,) = [fields for fields in logged if fields.get("event") == "v2_api_key_checks"]
+    assert line == {"event": "v2_api_key_checks", "api_key_checks": "on" if on else "off"}
+    assert SECRET not in caplog.text
+
+
+def test_a_closed_issuer_has_no_open_connection() -> None:
+    issuer = _issuer(httpx.Response(200, json={"known": False}), [])
+    ApiKeyVerifier((SECRET,), issuer).close()
+    assert issuer._client.is_closed
+
+
 def test_a_key_that_cannot_be_checked_is_not_served_as_anonymous() -> None:
     issuer = Issuer()
     issuer.down = True
@@ -471,3 +556,4 @@ def test_neither_a_key_nor_its_hash_is_logged(caplog) -> None:
     assert caplog.records
     for secret in (SITE_KEY, key_hash(SITE_KEY)):
         assert secret not in caplog.text
+    assert SECRET not in repr(verifier)

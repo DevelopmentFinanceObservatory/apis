@@ -18,6 +18,7 @@ from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     parse_sse,
 )
+from tests.apis.search.support._picks import named_rows
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_withheld_figures import (
     _Reader,
@@ -157,7 +158,7 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
         (dac2a.DAC2A_MEMBER, {france, dac2a.ETH}, [False, False]),
         (dac2a.DAC2A_MEMBER, {germany, dac2a.ETH}, [True, False]),
         (dac2a.DAC2A_MEMBER, {germany, dac2a.KEN}, [True, True]),
-        ("another", (), [True, True]),
+        (next(iter(named_rows(other=True))).stat_var, (), [True, True]),
     ):
         named = WithheldRows(version_id="cv_other", stat_var=variable, nodes=frozenset(nodes))
         reader._rows = frozenset({named})
@@ -172,3 +173,17 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
             part["spec"]["resolved"] == held["spec"]["resolved"]
             for part, held in zip(parts, before, strict=True)
         ] == kept
+
+    def offered(part: dict[str, Any]) -> list[bool]:
+        """Whether each option of the menus states rows."""
+        menus = part["spec"]["resolved"]["slot_options"]
+        return ["served_rows" in option for menu in menus for option in menu["options"]]
+
+    # A variable of its measure that the answer does not serve, and a pick of an option can.
+    reader._rows = frozenset({WithheldRows(version_id="cv_other", stat_var="another")})
+    parts = ask()["parts"]
+    assert any(offered(before[0]))
+    assert not any(offered(parts[0]))
+    assert [part["spec"]["resolved"]["coverage"] for part in parts] == [
+        part["spec"]["resolved"]["coverage"] for part in before
+    ]

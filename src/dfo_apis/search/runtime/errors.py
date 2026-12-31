@@ -11,10 +11,11 @@ HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TypeGuard
+from typing import Self, TypeGuard
 
 import httpx
 from fastapi.exceptions import RequestValidationError
@@ -59,6 +60,19 @@ class RateGap:
     window_base_year: int | None = None
 
 
+def raise_if(error: Exception | None) -> None:
+    """Raise `error`, unless it is None. A caller passes the call that made it and keeps no
+    name for it: a raised error's traceback refers to each frame it passed, so a frame that
+    also refers to the error keeps all of them, and the search's state, until a garbage
+    collection."""
+    if error is None:
+        return
+    try:
+        raise error
+    finally:
+        del error
+
+
 class EngineInputError(Exception):
     """Deterministic input refusal, HTTP 400 by default, separate from infrastructure errors.
 
@@ -90,6 +104,13 @@ class EngineInputError(Exception):
         self.pointer = pointer
         self.alternatives = alternatives
         self.cause = cause
+
+    def at_pointer(self, pointer: str) -> Self:
+        """This refusal at `pointer`, with every other field the same. The copy has no
+        traceback, so it holds no frame this one passed."""
+        moved = copy.copy(self)
+        moved.pointer = pointer
+        return moved
 
 
 class EngineInfraError(Exception):

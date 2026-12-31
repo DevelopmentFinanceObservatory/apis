@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from functools import partial
@@ -362,10 +363,16 @@ class ObservationReads:
         facets: dict = {}
         read = 0
 
-        def send(var_group: list[str], entity_group: list[str]) -> None:
-            """GET one group and merge its body. A front-door refusal naming several entities
-            halves them. One naming a single entity records it as blocked and leaves it out."""
-            nonlocal read
+        allowed = [entity for entity in entities if entity not in blocked]
+        groups = deque(
+            _pack_observation_query(stat_vars, allowed, fixed=fixed, budget=budget)
+            if allowed
+            else ()
+        )
+        # A front-door refusal naming several entities halves them. One naming a single entity
+        # records it as blocked and leaves it out.
+        while groups:
+            var_group, entity_group = groups.popleft()
             params = httpx.QueryParams(
                 [
                     *fixed,
@@ -396,22 +403,16 @@ class ObservationReads:
             except FrontDoorRefused:
                 if len(entity_group) == 1:
                     self._record_blocked_observation_entity(stamp, entity_group[0])
-                    return
+                    continue
                 mid = len(entity_group) // 2
-                send(var_group, entity_group[:mid])
-                send(var_group, entity_group[mid:])
-                return
+                groups.extendleft(
+                    [(var_group, entity_group[mid:]), (var_group, entity_group[:mid])]
+                )
+                continue
             for stat_var, entry in body.get("byVariable", {}).items():
                 by_entity = by_variable.setdefault(stat_var, {}).setdefault("byEntity", {})
                 by_entity.update(entry.get("byEntity", {}))
             facets.update(body.get("facets", {}))
-
-        allowed = [entity for entity in entities if entity not in blocked]
-        if allowed:
-            for var_group, entity_group in _pack_observation_query(
-                stat_vars, allowed, fixed=fixed, budget=budget
-            ):
-                send(var_group, entity_group)
         return {"byVariable": by_variable, "facets": facets}
 
     def blocked_observation_entities(self) -> frozenset[str]:
