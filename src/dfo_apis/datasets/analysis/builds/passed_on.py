@@ -236,6 +236,9 @@ def _holds(
     params = caution.get("params", {})
     if lacks_codes(caution) and not _by_party(steps, lines=lines, several=several):
         return True
+    if (role := params.get("role")) is not None:
+        # The members of a group that a dataset lists. A filter that names some of them reads no group.
+        return any(not named.get(role) for named in read)
     if params.get("reasons") == [COUNTRIES_WITH_DATA]:
         places = lines.names & {"place"} or lines.names & PARTY_WORDS
         if len(places) != 1:

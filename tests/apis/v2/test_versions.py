@@ -123,7 +123,7 @@ _KNOWN = NativePrices(
     by_variable=frozenset({("SV_a", _DOLLARS), ("SV_b", _DOLLARS), ("SV_d", _LOCAL)}),
     unsure_at=frozenset({"country/JAM"}),
     not_amounts=frozenset({"share"}),
-    per=frozenset({"person"}),
+    per=frozenset({(None, "person"), ("SV_a", "person"), ("ops_a", None)}),
     stated=("current", frozenset({("dcid:SV_a", None), ("dcid:SV_b", "constant")})),
 )
 

@@ -197,3 +197,18 @@ def test_a_change_in_rank_says_which_way_is_up() -> None:
 
     assert "negative number is a move up" in changed.sentence()
     assert "negative number" not in changed.sentence(changed.steps[0])
+
+
+def test_a_ranking_of_a_change_names_no_year_that_it_is_of() -> None:
+    [ranked] = [
+        each
+        for each in real_calculations()
+        if len(each.steps) == 1 and each.steps[0]["op"] == "rank" and len(each.inputs) == 1
+    ][:1]
+    [rank] = ranked.steps
+    grown = {"as": "grown", "op": "growth", "input": rank["input"], "operation": "difference"}
+    grown["period"] = {"from": 2019, "to": 2022}
+    of_change = {"as": "top", "op": "rank", "input": "grown", "period": "latest", "limit": 10}
+
+    assert "The ranking is of" in ranked.sentence()
+    assert "The ranking is of" not in ranked.sentence(grown, of_change)

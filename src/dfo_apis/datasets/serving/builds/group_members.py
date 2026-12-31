@@ -25,7 +25,10 @@ def members_left_out(
 ) -> dict[str, tuple[str, ...]]:
     """By role of the public base `definition`, the residual members that one of `datasets`, the
     sources of its rows, counts in its total of the group that the role lists, and the role has not.
-    A role that lists no group, or all of its total, has no entry."""
+    A role that lists no group, or all of its total, has no entry, and neither has a measure that is
+    divided by something, whose figures have no sum."""
+    if (definition.get("shape") or {}).get("measurement_denominator"):
+        return {}
     found: dict[str, tuple[str, ...]] = {}
     for role, refs in (definition.get("roles") or {}).items():
         axis = role_key_axis(ENGINE_ROLES.get(role, role))
@@ -51,9 +54,13 @@ def members_left_out_cautions(
                 f"The published total of this group also counts {', '.join(map(label, refs))}. "
                 "These amounts are not in this dataset, so its sum is lower than that total."
             ),
-            "params": {"members": [{"id": ref, "label": label(ref)} for ref in refs]},
+            "params": {
+                "members": [{"id": ref, "label": label(ref)} for ref in refs],
+                "count": len(refs),
+                "role": role,
+            },
         }
-        for refs in left_out.values()
+        for role, refs in left_out.items()
     ]
 
 

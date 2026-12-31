@@ -43,3 +43,19 @@ def test_a_definition_says_what_it_counts_of_a_providers_aid(
     }
 
     assert provider_scope_words(definition) == words
+
+
+@pytest.mark.parametrize(
+    ("provider", "words"),
+    [("country/CAN", BILATERAL), ("DACMultilaterals", None), ("GatesFoundation", None)],
+)
+def test_aid_of_no_government_is_not_said_to_leave_out_core_contributions(
+    provider: str, words: str | None
+) -> None:
+    definition = {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "shape": {"measure": "amount"},
+        "roles": {"provider": [provider]},
+    }
+
+    assert provider_scope_words(definition) == words

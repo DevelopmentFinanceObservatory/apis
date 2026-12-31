@@ -137,6 +137,14 @@ class RateFacts(_Member):
     into: RateCurrency | None = None
 
 
+class DivisorFacts(_Member):
+    """The `word` for what the values of the `variables` are divided by, `None` for amounts. The
+    variable `None` is each one of a base version that no entry lists."""
+
+    word: str | None = None
+    variables: tuple[str | None, ...]
+
+
 class StatedFacts(_Member):
     """The prices that the `measurementQualifier` of a base version's variables states: `prices`
     for every variable but those of `variables`, which has each one's own."""
@@ -162,7 +170,7 @@ class AmountsFacts(_Member):
     by_variable: tuple[DeclaredFacts, ...] = ()
     unsure_at: tuple[str, ...] = ()
     not_amounts: tuple[str, ...] = ()
-    per: tuple[str | None, ...] = ()
+    per: tuple[DivisorFacts, ...] = ()
     stated: StatedFacts | None = None
 
 

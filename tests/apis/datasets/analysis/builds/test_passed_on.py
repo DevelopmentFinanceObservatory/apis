@@ -10,6 +10,7 @@ import pytest
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
+from dfo_apis.datasets.serving.builds.group_members import members_left_out_cautions
 from dfo_apis.datasets.serving.builds.wrong_figures import wrong_figures_cautions
 from dfo_apis.datasets.serving.builds.years_not_final import (
     not_final_caution,
@@ -469,3 +470,18 @@ def test_a_caution_of_projected_prices_that_states_no_years_is_passed_on():
     [warning] = _passed({"a": [kept]}, _total(), years={2020})
 
     assert warning["code"] == "deflator_projected" and "params" not in warning
+
+
+@pytest.mark.parametrize(
+    ("steps", "holds"),
+    [
+        ([_total()], True),
+        ([_KENYA], False),
+        ([{**_KENYA, "where": {"column": "place", "place_level": "Country"}}], True),
+    ],
+    ids=["whole-group", "one-country", "a-level"],
+)
+def test_what_a_group_lacks_is_said_of_a_calculation_over_the_group_alone(steps, holds):
+    lacks = members_left_out_cautions({"place": ["AfricaUnallocated"]}, label=lambda ref: ref)
+
+    assert bool(_passed({"a": lacks}, *steps)) == holds

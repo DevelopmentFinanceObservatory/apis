@@ -509,11 +509,12 @@ def graph_named_refs(
 
 def title_refs(record: DescriptionRecord) -> list[str]:
     """The dcids a record's title names (`dfo_data_tools.description.text.compose.version_title`), sorted: its
-    one variable, fixed values and the codes its dimensions narrow to. A computed version's
-    title names its inputs by their versions' titles, so it names no dcid."""
+    one variable, what it is divided by, fixed values and the codes its dimensions narrow to. A computed
+    version's title names its inputs by their versions' titles, so it names no dcid."""
     if (variables := record.variables) is None or record.computed is not None:
         return []
     refs = {item.value for item in variables.fixed}
+    refs.update(item.value for item in variables.shape if item.property == MEASUREMENT_DENOMINATOR)
     refs.update(code for dimension in variables.dimensions or [] for code in dimension.narrowed_to)
     if variables.variable is not None:
         refs.add(variables.variable)

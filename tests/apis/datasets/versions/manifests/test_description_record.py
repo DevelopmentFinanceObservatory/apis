@@ -48,6 +48,7 @@ from dfo_apis.datasets.versions.manifests.description_record import (
 from dfo_apis.datasets.versions.manifests.description_steps import (
     method_status_build,
     named_refs,
+    title_refs,
     with_labels,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
@@ -371,13 +372,16 @@ def test_the_shape_records_the_measurement_denominator(
         for n, denominator in enumerate(stated)
     ]
 
-    variables = _mint(
+    record = _mint(
         manifest,
         trace=_with_trace(manifest, resolved_stat_vars=entries),
         definition={**definition, "identity": {**identity, "shape": shape}},
-    ).variables
+    )
 
+    variables = record.variables
     assert variables is not None
+    # The title names it, so its label is read for a card that names the version as an input.
+    assert expected is None or expected in title_refs(record)
     assert [
         item.value for item in variables.shape if item.property == "measurementDenominator"
     ] == ([expected] if expected is not None else [])

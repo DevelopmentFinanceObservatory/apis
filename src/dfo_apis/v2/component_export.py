@@ -582,14 +582,19 @@ def _key_number(
     draw: ImageDraw.ImageDraw,
     row: Mapping[str, Any],
     font: _Font,
+    *,
+    of: str,
 ) -> None:
     """Draw the figure of `row` with its year and unit, then its change, then what it is the figure
-    of (`_figure_of`)."""
+    `of`."""
     value = _number(row.get(VALUE_COLUMN))
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
     draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
-    unit = _stated_unit(row) or _unit_text(row.get(UNIT_COLUMN), one=value == 1)
+    stated = _stated_unit(row)
+    if stated is None or not isinstance(_unit_cell(row.get(UNIT_COLUMN)), Mapping):
+        stated = _unit_text(stated or row.get(UNIT_COLUMN), one=value == 1)
+    unit = stated
     detail = " · ".join(part for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), unit) if part)
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
@@ -601,7 +606,7 @@ def _key_number(
         draw.text(
             (31, 204), f"{difference} · {' to '.join(change['basis'])}", fill=_DARK, font=font
         )
-    lines = textwrap.wrap(_figure_of(row), width=_FIGURE_TEXT, max_lines=5, placeholder=" …")
+    lines = textwrap.wrap(of, width=_FIGURE_TEXT, max_lines=5, placeholder=" …")
     draw.multiline_text((31, 250), "\n".join(lines), fill=_DARK, font=font)
 
 
@@ -662,7 +667,9 @@ def component_png(
         footer = _table(draw, rows, small_font)
     elif kind == "key_number" and (chart or rows):
         point = {**chart, TIME_PERIOD_COLUMN: chart.get("period")} if chart else rows[0]
-        _key_number(draw, point, text_font)
+        # A drawn chart has the label of its figure, and the dataset the parties of its one row.
+        of = _figure_of(rows[0]) if len(rows) == 1 or not chart else str(chart.get("label") or "")
+        _key_number(draw, point, text_font, of=of)
     elif kind in {"bar", "line"} and (chart or rows):
         if chart:
             rows = _resolved_chart_rows(chart)

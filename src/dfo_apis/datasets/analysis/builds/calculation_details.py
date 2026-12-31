@@ -92,14 +92,17 @@ def bound_words(bound: object) -> str:
     return f"{-offset} year{'' if offset == -1 else 's'} before the latest year"
 
 
-def step_details(step: Mapping[str, Any], names: StepNames, *, values: Values | None) -> list[str]:
+def step_details(
+    step: Mapping[str, Any], names: StepNames, *, values: Values | None, spans: bool = False
+) -> list[str]:
     """What the canonical `step` states and its text leaves out, each as a sentence without its full
-    stop. `values` is what its result holds (`lines.Lines.values`)."""
+    stop. `values` is what its result holds (`lines.Lines.values`). `spans` says that each line it
+    reads has one figure for a span of years, as a growth gives, so that it reads no year of them."""
     match step["op"]:
         case "aggregate":
             details = _aggregate(step, names)
         case "rank":
-            details = _rank(step, names)
+            details = _rank(step, names, spans=spans)
         case "share":
             details = _share(step, names)
         case "compare" | "join":
@@ -134,9 +137,11 @@ def _aggregate(step: Mapping[str, Any], names: StepNames) -> list[str]:
     return details
 
 
-def _rank(step: Mapping[str, Any], names: StepNames) -> list[str]:
+def _rank(step: Mapping[str, Any], names: StepNames, *, spans: bool) -> list[str]:
     period = step.get("period", "latest")
-    if not several_periods(period):
+    if spans:
+        details = []
+    elif not several_periods(period):
         details = [f"The ranking is of {bound_words(period)}"]
     elif step.get("per_period"):
         details = [f"Each year is ranked apart, {_years(period)}"]

@@ -419,8 +419,9 @@ def _divided(
     """`words` for a measure whose `shape` may name a `measurementDenominator`, which
     `divides` it when the matched label leaves it unstated (`Vocabulary.measure`). A per-head
     denominator names it "per capita", or "per head of the recipient's population" where the
-    `owner` of the population is known. Any other names it "as a share of" the `base`, the
-    `owner`'s where that is known, as Search's family label and headings do. A count of persons
+    `owner` of the population is known. Any other with a noun names it "as a share of" the
+    `base`, the `owner`'s where that is known, as Search's family label and headings do, and one
+    without a noun "divided by" its label. A count of persons
     per head, which is a share of the population, leaves the measure unnamed."""
     denominator = shape.get(MEASUREMENT_DENOMINATOR)
     if denominator is None or not divides:
@@ -428,8 +429,10 @@ def _divided(
     if not is_per_head_denominator(denominator):
         if owner is not None:
             return _over(words, f"as a share of the {owner}'s {base}", words.definition)
+        # A total without a noun can be of another kind, as emissions are to GDP.
+        over = "divided by" if denominator_noun(denominator) is None else "as a share of"
         return MeasureWords(
-            label=f"{words.label} as a share of {base}",
+            label=f"{words.label} {over} {base}",
             stated=words.stated,
             definition=words.definition,
         )

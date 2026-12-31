@@ -114,7 +114,12 @@ def calculation_sentence(
             steps,
             texts=texts,
             details={
-                step["as"]: step_details(step, names, values=lines_of[step["as"]].values)
+                step["as"]: step_details(
+                    step,
+                    names,
+                    values=lines_of[step["as"]].values,
+                    spans=lines_of[step["input"]].kind == "span",
+                )
                 for step in steps
             },
             data={

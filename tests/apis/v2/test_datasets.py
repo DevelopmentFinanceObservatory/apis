@@ -212,7 +212,7 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
     assert [row["unit_label"] for row in rows] == [
         "Current US dollars",
         "Constant 2023 US dollars",
-        None,
+        "Current US dollars per person",
         "Tonnes of CO2",
     ]
     assert rows[2]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'

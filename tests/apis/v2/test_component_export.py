@@ -271,6 +271,34 @@ def test_a_key_number_says_what_it_is_the_figure_of(monkeypatch):
     assert "2023 · Current US dollars" in text
 
 
+def test_a_key_number_of_a_chart_draws_the_label_of_its_figure_alone(monkeypatch):
+    text = _drawn_text(monkeypatch)
+    card = {
+        "type": "stat_card",
+        "label": "ODA to Kenya",
+        "value": 5,
+        "unit": "Percent",
+        "period": "2023",
+        "change": {"derivation": "percent_change", "value": 3, "basis": ["2022", "2023"]},
+    }
+
+    payload = {"chart": {"resolved_payload": {"component": card}}, "rows": []}
+    component_png({"kind": "key_number", "payload": payload})
+
+    assert "ODA to Kenya" in text
+    assert not any("stat_card" in each or "derivation" in each for each in text)
+
+
+@pytest.mark.parametrize(("value", "expected"), [(60, "2020 · Years"), (1, "2020 · Year")])
+def test_the_label_of_a_countable_unit_agrees_with_its_number(monkeypatch, value, expected):
+    text = _drawn_text(monkeypatch)
+    row = {"time_period": "2020", "unit": "Year", "unit_label": "Year", "value": value}
+
+    component_png({"kind": "key_number", "payload": {"rows": [row]}})
+
+    assert expected in text
+
+
 def test_a_table_names_a_unit_that_no_conversion_made_as_its_rows_do(monkeypatch):
     text = _drawn_text(monkeypatch)
     converted = '{"currency":"USD","prices":"current"}'

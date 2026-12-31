@@ -311,7 +311,7 @@ def test_axis_names_come_from_code_systems_and_labelled_measure_axes(prop: str, 
             {**_FLOW_SHAPE, "measurementDenominator": "Amount_EconomicActivity_GDP"},
             {"financialFlowType": "ServicingPayment", "debtor": "Government"},
             MeasureWords(
-                "external debt service as a share of Amount_EconomicActivity_GDP",
+                "external debt service divided by Amount_EconomicActivity_GDP",
                 frozenset({"financialFlowType"}),
                 _DEBT_SERVICE,
             ),
