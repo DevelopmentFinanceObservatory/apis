@@ -152,13 +152,30 @@ _EDUCATION = "education, level unspecified"
             ["120"],
             ["health"],
         ),
-        # Another sector beside the one a code states is a qualifier.
-        (
-            "Aid to Kenya for energy and tourism",
-            _part("aid", "230"),
-            "aid",
-            ["230"],
-            ["tourism"],
+        # The names of a list stand in the measure in place of the codes a reader gave for them.
+        *(
+            (
+                f"Aid to Kenya for {sectors}",
+                _part("aid", *codes),
+                measure,
+                [*filter(sectors.__contains__, codes)],
+                [],
+            )
+            for sectors, codes, measure in (
+                ("energy and tourism", ["230"], "aid for energy and tourism"),
+                ("energy and tourism", [], "aid for energy and tourism"),
+                (
+                    "basic health care, primery education and basic nutrition",
+                    ["12220", "110"],
+                    "aid for basic health care and primery education and basic nutrition",
+                ),
+                (
+                    "basic health care as well as basic nutrition",
+                    ["12220", "12110"],
+                    "aid for basic health care and basic nutrition",
+                ),
+                ("110, tourism and energy", ["110"], "aid for tourism and energy"),
+            )
         ),
         # A name stands before the measure or after "for", "in" or "on".
         ("Health aid to Kenya", _part("aid", "998"), "Health aid", [], []),
@@ -187,7 +204,13 @@ _EDUCATION = "education, level unspecified"
             [],
             ["rural"],
         ),
-        ("Energy and tourism aid to Kenya", _part("aid", "998"), "tourism aid", [], ["Energy"]),
+        (
+            "Energy and tourism aid to Kenya",
+            _part("aid", "998"),
+            "aid for Energy and tourism",
+            [],
+            [],
+        ),
         (
             "Aid to Kenya for Communications last year",
             _part("aid", "998"),
@@ -288,6 +311,73 @@ _EDUCATION = "education, level unspecified"
             [],
         ),
         ("Trade balance of Kenya", _part("trade balance"), "trade balance", [], []),
+        # The items of a list that no field has are in the measure, a sector's name or not.
+        *(
+            (query, _part(measure), listed, [], [])
+            for query, measure, listed in (
+                (
+                    "Aid to Kenya for basic health care, primery education and basic drinking "
+                    "water supply",
+                    "aid for basic health care",
+                    "aid for basic health care and primery education and basic drinking water "
+                    "supply",
+                ),
+                (
+                    "Aid to Kenya for primary education as well as basic nutrition",
+                    "aid for primary education",
+                    "aid for primary education and basic nutrition",
+                ),
+                (
+                    "Aid to Kenya for tourizm, energy and health",
+                    "aid for health",
+                    "aid for health and tourizm and energy",
+                ),
+                (
+                    "For my thesis, health and education aid to Kenya",
+                    "health aid",
+                    "health and education aid",
+                ),
+                # One whose words other items have between them, or whose name one has within its
+                # own, is still in no field.
+                (
+                    "Aid to Kenya for primary education, basic health care and basic education",
+                    "aid for primary education and basic health care",
+                    "aid for primary education and basic health care and basic education",
+                ),
+                (
+                    "Aid to Kenya for secondary education and primery education",
+                    "aid for secondary education",
+                    "aid for secondary education and primery education",
+                ),
+                (
+                    "Aid to Kenya for education and multisector education & training",
+                    "aid for multisector education & training",
+                    "aid for multisector education & training and education",
+                ),
+                (
+                    "Aid to Kenya for health and preveniton of violent extremism",
+                    "aid for health",
+                    "aid for health and preveniton of violent extremism",
+                ),
+                # "Information" is the first word of a sector's name.
+                (
+                    "Aid to Kenya for information services and forestry service",
+                    "aid for information services",
+                    "aid for information services and forestry service",
+                ),
+            )
+        ),
+        # Words beside a sector the measure has, and those after a comma alone, are no item.
+        *(
+            (f"Aid to Kenya for {rest}", _part(measure), measure, [], [])
+            for rest, measure in (
+                ("health, bar chart", "aid for health"),
+                ("health and education combined", "aid for health and education"),
+                ("rural energy", "aid for energy"),
+                ("basic nutrition in primary education", "aid for basic nutrition"),
+                ("agriculture, forestry and fishing", "aid for agriculture, forestry and fishing"),
+            )
+        ),
     ],
 )
 def test_a_lone_part_reads_the_sectors_the_query_writes(
@@ -428,6 +518,59 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             "GDP and aid to Kenya for communications",
             [_part("GDP"), _part("aid")],
             [("GDP", [], [], ()), ("aid", [], [], ("communications",))],
+        ),
+        # A sector split from its list has the flow of the others. Another measure has none.
+        *(
+            (
+                f"Aid to Kenya for {rest}",
+                [_part(measure) for measure in measures],
+                [(measure, [], [], unapplied) for measure in read],
+            )
+            for rest, measures, read, unapplied in (
+                (
+                    "basic health care, primary education and basic drinking water supply",
+                    [
+                        "aid for basic health care",
+                        "aid for primary education",
+                        "basic drinking water supply",
+                    ],
+                    [
+                        "aid for basic health care",
+                        "aid for primary education",
+                        "aid for basic drinking water supply",
+                    ],
+                    (),
+                ),
+                ("health and GDP", *[["aid for health", "GDP"]] * 2, ()),
+                # A word that a part leaves out beside its sector's name is said.
+                ("rural energy", *[["aid for energy"]] * 2, ("rural",)),
+                ("energy projects", *[["aid for energy"]] * 2, ()),
+                # A synonym of a purpose may be another measure's name.
+                ("health and remittances", *[["aid for health", "remittances"]] * 2, ()),
+                ("health and trade", *[["aid for health", "trade"]] * 2, ()),
+                ("education and literacy rate", *[["aid for education", "literacy rate"]] * 2, ()),
+                # An item in no field joins the last of the parts, which the search counts together.
+                (
+                    "basic health care, primary education, primery education and basic nutrition",
+                    ["aid for basic health care", "aid for basic nutrition"],
+                    [
+                        "aid for basic health care",
+                        "aid for basic nutrition and primary education and primery education",
+                    ],
+                    (),
+                ),
+                # Compared parts are not counted together.
+                (
+                    "basic health care, primary education and basic nutrition compared",
+                    *[["aid for basic health care", "aid for basic nutrition"]] * 2,
+                    ("primary education",),
+                ),
+            )
+        ),
+        (
+            "Aid to Kenya for rural energy and tourism",
+            [_part("aid for energy"), _part("aid for tourism")],
+            [("aid for energy", [], [], ("rural",)), ("aid for tourism", [], [], ())],
         ),
     ],
 )

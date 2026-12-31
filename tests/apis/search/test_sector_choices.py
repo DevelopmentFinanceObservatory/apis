@@ -7,7 +7,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_CHO
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.entry.parsed import interpret_parts
 from search.engine.region.phase_rank_bind import _closest_sectors, _purpose_words
-from search.engine.sector_choices import named_choices, sector_readings
+from search.engine.sector_choices import named_choices, sector_readings, with_added_codes
 
 
 def test_every_reading_is_of_codes_the_index_holds():
@@ -32,6 +32,12 @@ def test_a_name_beside_an_official_flow_is_read(word):
         ("community justice aid", [], []),
         ("aid excluding democracy", [], []),
         ("water supply and sanitation aid", [], []),
+        ("aid for primary education, basic nutrition and sanitation", [], ["sanitation"]),
+        ("aid for basic nutrition and the hospitals", [], ["hospitals"]),
+        ("aid", ["basic nutrition and hospitals"], ["hospitals"]),
+        ("aid for basic education in schools", [], []),
+        ("aid for basic nutrition", ["hospitals"], []),
+        ("aid for rural energy and hospitals", [], []),
     ],
 )
 def test_a_part_asks_by_a_name_only_where_it_says_no_more(text, qualifiers, names):
@@ -66,6 +72,44 @@ def test_a_name_of_one_reading_is_read_as_its_codes():
     (part,) = interpret_parts([posted], pointer_prefixes=["/input/parts/0"]).parts
     assert part.restatement is not None
     assert part.restatement.purpose_codes == ["113", "11260"]
+
+
+@pytest.mark.parametrize(
+    ("text", "readings"),
+    [
+        (
+            "aid for primary education, basic drinking water supply and sanitation",
+            [
+                (["140"], "aid for primary education"),
+                (["14022", "14032"], "aid for primary education and basic drinking water supply"),
+            ],
+        ),
+        (
+            "basic drinking water supply and sanitation aid",
+            [(["140"], "aid"), (["14022", "14032"], "basic drinking water supply aid")],
+        ),
+        (
+            "aid for basic health care and secondary education",
+            [(["113", "11260"], "aid for basic health care")],
+        ),
+        # 113 and 11260 lie in 110, as do both sectors of "schools".
+        ("aid for education and secondary education", [([], "aid for education")]),
+        ("aid for education and schools", [([], "aid for education")]),
+    ],
+)
+def test_official_names_in_the_list_stay_beside_the_codes(text, readings):
+    part = ParsedPart(variable_text=text)
+    _, asked = sector_readings(part)
+    assert [(own.purpose_codes, own.variable_text) for _, own in asked] == readings
+    assert all(label.strip('"') for label, _ in asked)
+    assert with_added_codes(part) == (asked[0][1] if len(asked) == 1 else part)
+
+
+def test_a_qualifier_keeps_its_official_names():
+    part = ParsedPart(variable_text="aid", qualifiers=["basic nutrition and secondary education"])
+    read = with_added_codes(part)
+    assert (read.variable_text, read.qualifiers) == ("aid", ["basic nutrition"])
+    assert read.purpose_codes == ["113", "11260"]
 
 
 @pytest.mark.parametrize("words", [["democracy"], ["democracy", "promotion"]])

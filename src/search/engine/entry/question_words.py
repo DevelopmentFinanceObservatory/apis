@@ -159,6 +159,11 @@ class QuestionWords:
         """Each run that is `words`."""
         return [(at, at + len(words)) for at in run_starts(self.folded, words)]
 
+    @cached_property
+    def as_well_as(self) -> frozenset[int]:
+        """The positions of "as well as", which joins two items as "and" does."""
+        return frozenset(at for run in self.runs(["as", "well", "as"]) for at in range(*run))
+
     def between(self, position: int) -> frozenset[str]:
         """The signs between the word before `position` and the word at it."""
         between = self.query[self.tokens[position - 1].end : self.tokens[position].start]
