@@ -16,7 +16,7 @@ version stores in its facts: its `sentence`, its `citation`, its `dimensions` an
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from dfo_analysis_engine.definition.lines import PARTY_WORDS, party_word
@@ -67,29 +67,35 @@ def calculation_sentence(
 
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
-    """What `bases` cite, `None` where there is none or one of them states no citation."""
+    """What `bases` cite, each source once, `None` where there is none or one of them states no
+    citation. A source that several cite is stated as the version built last among those that read
+    its documentation has it."""
     if not bases or any(base.facts.get("citation") is None for base in bases):
         return None
-    in_order = dict.fromkeys(_cited(entry) for base in bases for entry in _citation(base))
-    newest = {
-        _cited(entry): entry
-        for base in sorted(bases, key=lambda base: (base.built_at, base.version_id))
-        for entry in _citation(base)
-    }
-    # A version built before citations had a ref names its source alone.
-    named = {(entry["source"], level) for (_, level), entry in newest.items() if "ref" in entry}
-    return [
-        newest[source]
-        for source in in_order
-        if "ref" in newest[source] or (newest[source]["source"], source[1]) not in named
+    cited = [
+        (documented, base.built_at, base.version_id, entry)
+        for base in bases
+        for documented, entry in _citation(base)
     ]
+    in_order = dict.fromkeys(_source(entry) for *_, entry in cited)
+    stated = {_source(entry): entry for *_, entry in sorted(cited, key=lambda each: each[:3])}
+    return [stated[source] for source in in_order]
 
 
-def _citation(base: Version) -> _Stated:
-    return cast("_Stated", base.facts["citation"])
+def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
+    """Each entry of what `base` cites, after whether its manifest has the source's documentation.
+    An entry from before citations had a ref gets the one that the manifest records."""
+    manifest = cast("Mapping[str, Any]", base.manifest or {})
+    recorded = {
+        source["label"]: source for source in manifest.get("citation", {}).get("sources", ())
+    }
+    for entry in cast("_Stated", base.facts["citation"]):
+        source = recorded.get(entry["source"], {})
+        ref = {"ref": source["ref"]} if source else {}
+        yield source.get("documentation") is not None, {**ref, **entry}
 
 
-def _cited(entry: Mapping[str, Any]) -> tuple[object, object]:
+def _source(entry: Mapping[str, Any]) -> tuple[object, object]:
     """What makes an entry of a citation the same source as another's."""
     return entry.get("ref", entry["source"]), entry.get("level")
 

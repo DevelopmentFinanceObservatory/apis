@@ -1375,7 +1375,8 @@ def get_statements(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Ver
 
 def recorded_sources(tx: Transaction, version_id: str) -> list[Mapping[str, object]]:
     """The sources that the manifests of the version and of every version under it cite
-    (`manifest.cited_source`), each once by its ref, as the version built last recorded it."""
+    (`manifest.cited_source`), each once by its ref, as the version built last among those that
+    read its documentation recorded it."""
     rows = tx.fetch_all(
         "WITH RECURSIVE under(id) AS (SELECT %s::text UNION "
         "SELECT input.id FROM under JOIN datasets.v2_version v ON v.id = under.id "
@@ -1385,11 +1386,12 @@ def recorded_sources(tx: Transaction, version_id: str) -> list[Mapping[str, obje
         "WHERE v.manifest IS NOT NULL ORDER BY v.built_at, v.id",
         (version_id,),
     )
-    recorded = [
+    in_order = [
         source
         for row in rows
         for source in cast("Sequence[Mapping[str, object]]", row["sources"] or ())
     ]
+    recorded = sorted(in_order, key=lambda source: source.get("documentation") is not None)
     return list({source["ref"]: source for source in recorded}.values())
 
 

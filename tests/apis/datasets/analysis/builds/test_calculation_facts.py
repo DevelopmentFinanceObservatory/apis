@@ -20,7 +20,7 @@ from tests.apis.v2.support import facts_of
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 _AID, _GNI, _RATE = ("spec_" + each * 32 for each in "abc")
-_CV_AID, _CV_GNI, _CV_RATE = ("cv_" + each * 32 for each in "abc")
+_CV_AID, _CV_GNI, _CV_RATE, _CV_BARE = ("cv_" + each * 32 for each in "abcd")
 _OECD = {"source": "crs", "level": "dataset", "url": "https://example.org/crs"}
 _BANK = {"source": "wdi"}
 _TO = {"name": "recipient", "count": 3, "axis": "destination"}
@@ -72,18 +72,31 @@ def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
     }
 
 
-def test_a_source_two_inputs_cite_is_stated_as_the_newer_one_read_it():
-    def cited(version_id, *, days, date):
-        entry = _OECD | {"ref": "provenance/CRS", "attribution": f"OECD, read on {date}"}
-        base = _base(version_id, _AID, citation=[entry, _BANK])
-        return replace(base, built_at=_AT + timedelta(days=days))
+def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_read_it():
+    ref = "provenance/CRS"
 
-    bases = (cited(_CV_AID, days=9, date="10 January"), cited(_CV_GNI, days=0, date="1 January"))
+    def read(version_id, entry, *, days, documentation=None):
+        source = {"ref": ref, "label": entry["source"], "documentation": documentation}
+        return replace(
+            _base(version_id, _AID, citation=[entry, _BANK]),
+            built_at=_AT + timedelta(days=days),
+            manifest={"citation": {"sources": [source]}},
+        )
 
-    before_refs = _base(_CV_RATE, _AID, citation=[_OECD])
-
-    crs, bank = citation_under((before_refs, *bases))
-    assert (crs["attribution"], bank) == ("OECD, read on 10 January", _BANK)
+    older, newer = (
+        _OECD | {"ref": ref, "attribution": f"OECD, read on {date}"}
+        for date in ("1 January", "10 January")
+    )
+    crs, bank = citation_under(
+        (
+            # Built before citations had a ref, under the source's older name.
+            read(_CV_RATE, _OECD | {"source": "crs (old name)"}, days=0),
+            read(_CV_AID, newer, days=9, documentation={}),
+            read(_CV_GNI, older, days=1, documentation={}),
+            read(_CV_BARE, _OECD | {"ref": ref}, days=20),
+        )
+    )
+    assert (crs, bank) == (newer, _BANK)
 
 
 @pytest.mark.parametrize(
