@@ -453,7 +453,7 @@ def _part(
         out["dataset"] = dataset_ref(base_id)
         # The answer's guides that apply to this part's dataset, most specific first.
         _put(out, "guides", res.get("skills"))
-    assumed = {a["binding_ref"] for a in p.get("assumptions") or []} | _left_open(res)
+    assumed = {a["binding_ref"] for a in p.get("assumptions") or []} | _left_open(spec, res)
     if flagged:
         assumed |= _unasked(p, res)
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
@@ -744,12 +744,23 @@ def _unasked(p: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
     }
 
 
-def _left_open(res: Mapping[str, Any]) -> set[str]:
+def _asked_window(spec: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The years the reading `spec` was asked for, as its identity states them in the names of
+    a public definition: `{kind, from?, to?}`. An engine identity names them otherwise."""
+    identity = (spec.get("definition") or {}).get("identity") or {}
+    if (engine := identity.get("requested_window")) is not None:
+        return _compact(
+            {"kind": engine["kind"], "from": engine.get("start_year"), "to": engine.get("end_year")}
+        )
+    return identity.get("window") or {"kind": "all"}
+
+
+def _left_open(spec: Mapping[str, Any], res: Mapping[str, Any]) -> set[str]:
     """The `binding_ref` of the period and of the unit where the request limits neither. Such a
     period is every year with data and such a unit the one DFO chose, and the engine lists no
-    assumption for them."""
-    slots = [s for s in res.get("slots") or [] if s["key"]["axis"] == "when"]
-    left = {_slot_key(s) for s in slots if s["binding"]["kind"] == "unbound"}
+    assumption for them. The when slot does not tell, since a composite binds it to the years
+    it serves (`composite.slots`)."""
+    left = {"when:"} if _asked_window(spec)["kind"] == "all" else set()
     unit = (res.get("facets") or {}).get("unit")
     return left | {"unit:"} if unit and not _requested(unit) else left
 
@@ -1200,10 +1211,10 @@ def _window_departure(
     range is not a departure."""
     if any(d.get("code") == "year_unavailable" for d in departures):
         return []
-    asked = ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
-    if not isinstance(asked, Mapping) or asked.get("kind") != "range":
+    asked = _asked_window(spec)
+    if asked["kind"] != "range":
         return []
-    start, end = _year(asked.get("start_year")), _year(asked.get("end_year"))
+    start, end = _year(asked.get("from")), _year(asked.get("to"))
     served_from, served_to = coverage.get("from"), coverage.get("to")
     if served_from is None or served_to is None:
         return []
