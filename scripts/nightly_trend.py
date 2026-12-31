@@ -17,7 +17,7 @@ from pathlib import Path
 from statistics import median
 from typing import get_args
 
-from dfo_evals.records import Run, Verdict, iter_runs, read_run
+from dfo_evals.records import CaseResult, Run, Verdict, iter_runs, read_run
 from dfo_evals.summary import TrialOutcome, trial_outcome
 from pydantic import BaseModel
 
@@ -31,6 +31,7 @@ from search.eval.cases import (
 )
 from search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
 from search.eval.degradation import ModalAnswer, degradation_summary
+from search.eval.stability_text import STABILITY_CHECK, recorded_answer_passes
 
 ANSWER = "answer"
 WINDOW = 14
@@ -57,14 +58,23 @@ class History(BaseModel):
             self.runs.clear()
         # The answer verdict already omits only the checks marked as known
         # failures. A different failure on the same case still counts.
-        scores = {
-            result.case_id: trial_outcome(result=result, headline_check=ANSWER)
-            for result in run.results
-        }
+        scores = {result.case_id: case_outcome(result) for result in run.results}
         if self.runs and scores.keys() != next(iter(self.runs.values())).keys():
             raise ValueError("Case set changed without a change of corpus digest")
         self.runs[manifest.run_id] = scores
         self.runs = {key: self.runs[key] for key in sorted(self.runs)[-WINDOW - 1 :]}
+
+
+def case_outcome(result: CaseResult) -> TrialOutcome:
+    """The case's ``answer`` as the nightly judged it: the first sample's, or a pass when it
+    failed there and passed on a later sample, since only a failure on every sample counts."""
+    outcome = trial_outcome(result=result, headline_check=ANSWER)
+    if outcome is TrialOutcome.FAIL and any(
+        check.name == STABILITY_CHECK and recorded_answer_passes(check.detail)
+        for check in result.checks
+    ):
+        return TrialOutcome.PASS
+    return outcome
 
 
 def pass_rate(scores: list[TrialOutcome]) -> Fraction | None:

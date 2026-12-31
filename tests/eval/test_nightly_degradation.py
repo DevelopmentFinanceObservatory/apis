@@ -11,6 +11,7 @@ from search.eval.corpus_dataset import SUITE
 from tests.eval.test_sync import (
     ETHIOPIA,
     AllExist,
+    _bare_manifest,
     _down_run_cases,
     _ethiopia_run_cases,
     _stub_nightly,
@@ -61,4 +62,6 @@ def test_degraded_pass_reaches_the_private_record_and_trend(tmp_path, monkeypatc
 
 
 def test_no_answer_has_no_degradation_rate():
-    assert "0/0 (unavailable)" in sync.nightly_markdown([], experiment=None, record=None)
+    assert "0/0 (unavailable)" in sync.nightly_markdown(
+        [], manifest=_bare_manifest(), experiment=None, record=None
+    )

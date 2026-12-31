@@ -5,8 +5,9 @@ judged nightly saved, and skips a scheduled run when nothing has changed. It pri
 JSON object:
 
 - ``deployed``: the commit the service at ``URL`` runs, from the ``x-dfo-commit`` header
-  on ``GET /api/search/capabilities``. The request carries the eval reader's Cloud Run ID
-  token (``search.eval.apis_auth``).
+  on ``GET /api/search/capabilities``. The request carries the Cloud Run ID token of the
+  account the run authenticates as (``search.eval.apis_auth``): the nightly account on
+  ``dev``, the eval reader elsewhere.
 - ``release``: the release id of the graph release pointer at ``GRAPH_RELEASE_URI``, for the
   release format this tree reads.
 - ``catalogue``: the build id of the origin catalogue pointer under ``ORIGIN_CATALOGUE_URI``,

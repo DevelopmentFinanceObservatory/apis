@@ -166,7 +166,12 @@ from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.platform.web.doors import path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
-from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_delivery_identity
+from dfo_data_tools.platform.wire.caller import (
+    AUTHORIZATION_HEADER,
+    SERVERLESS_AUTHORIZATION_HEADER,
+    USER_KEY_PREFIX,
+    current_delivery_identity,
+)
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, log_problem
@@ -261,15 +266,41 @@ def _accepts_sse(request: Request) -> bool:
     return False
 
 
-def _api_key_caller() -> bool:
-    """Whether the request in flight was made with an API key, that is by a vouched `user:`
-    caller. The website names the account key only after it has checked the key
-    (`dfo_data_tools.platform.wire.caller`)."""
+def _single_token_header(request: Request) -> bool:
+    """Whether the request has exactly one token header Cloud Run could have checked.
+
+    `X-Serverless-Authorization`, if present at all, must be one non-blank copy; without it,
+    `Authorization` must appear once. A repeated or blank header leaves open which copy
+    Cloud Run checked and which the claim was read from.
+    """
+    serverless = request.headers.getlist(SERVERLESS_AUTHORIZATION_HEADER)
+    if serverless:
+        return len(serverless) == 1 and bool(serverless[0].strip())
+    return len(request.headers.getlist(AUTHORIZATION_HEADER)) == 1
+
+
+def _skip_cache_caller(request: Request) -> bool:
+    """Whether `request` may set `response_options.skip_cache`: one made with an API key,
+    that is by a vouched `user:` caller, or one whose ID token, sent in a single token
+    header, names a service account in `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS`.
+
+    The website names the account key only after it has checked the key
+    (`dfo_data_tools.platform.wire.caller`). The token's `email` claim reaches the container unsigned, so it
+    names the caller only on a service Cloud Run IAM admits invokers alone to, which checks
+    the token first, as the deployed apis service does.
+    """
     identity = current_delivery_identity()
-    return (
+    if (
         identity.caller_source == "vouched"
         and identity.caller is not None
         and identity.caller.startswith(USER_KEY_PREFIX)
+    ):
+        return True
+    allowed = settings().skip_cache_service_accounts
+    return (
+        identity.upstream is not None
+        and identity.upstream.casefold() in allowed
+        and _single_token_header(request)
     )
 
 
@@ -570,9 +601,10 @@ async def resolve(
             )
 
     skip_cache = body.response_options is not None and body.response_options.skip_cache
-    if skip_cache and not _api_key_caller():
+    if skip_cache and not _skip_cache_caller(request):
         raise EngineInputError(
-            "response_options.skip_cache is open only to requests made with an API key.",
+            "response_options.skip_cache is open only to requests made with an API key "
+            "and to the service accounts this deployment lists.",
             code="request_invalid",
             status=400,
             pointer="/response_options/skip_cache",
