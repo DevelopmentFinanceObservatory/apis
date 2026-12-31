@@ -88,11 +88,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "candidates_collapsed_no_data": True,
     # Counts the variables served.
     "catalogue_index_drift": False,
-    "child_places_clamped": True,
-    "conjunction_cross_shape": True,
-    "conjunction_part_ambiguous": True,
-    "conjunction_part_no_data": True,
-    "constraint_filter_fell_back": True,
     # Name the currencies and years the converted figures leave out.
     "currency_unmapped_omitted": False,
     "date_coverage_partial": False,
@@ -113,7 +108,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # Counts the series the answer leaves out.
     "members_absent_from_graph": False,
     "membership_unverified": True,
-    "multi_recipient_truncated": True,
     "near_neighbor_ambiguous": True,
     "near_neighbor_pool_widened": True,
     # State the outcome of a read of the data.
@@ -150,8 +144,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # Says the default holds no data.
     "slot_default_not_applied": False,
     "slot_defaulted": True,
-    "standard_probe_places_clamped": True,
-    "starved_axis_binding_restored": True,
     "stated_choice_not_applied": True,
     "time_text_not_parsed": True,
     "time_window_defaulted": True,

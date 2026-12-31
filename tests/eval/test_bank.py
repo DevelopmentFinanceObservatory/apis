@@ -234,7 +234,7 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
 
     async def run_cases(bank, *, requests, concurrency):
         groups.append((bank.recording, list(requests), concurrency))
-        return {key: {"answer": {}, "status": 200, "degraded": False} for key in requests}
+        return {key: {"answer": {}, "status": 200} for key in requests}
 
     monkeypatch.setattr(bank_cli, "run_cases", run_cases)
     with patch.dict(os.environ, SEARCH_GRAPH_BASE="https://graph.invalid"):

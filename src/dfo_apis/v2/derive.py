@@ -112,7 +112,8 @@ later names.
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
 definition as written, with no input replaced, since its bytes must hash to its id. A restore
 of the bytes the registry holds under its id runs the input and depth checks alone
-(`check_held_inputs`). An old id
+(`check_held_inputs`). A restore under an id the registry does not hold is a new calculation, so
+an input that follows a dataset the importer set aside refuses it. An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
 owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
 every key column of both sides under one name no `by`.
@@ -120,6 +121,7 @@ every key column of both sides under one name no `by`.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -159,7 +161,13 @@ from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.datasets import between_parties, stored_definition
-from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
+from dfo_apis.v2.known import (
+    DatasetMoved,
+    DefinitionQuarantined,
+    KnownDefinition,
+    check_moved,
+    definition_at_id,
+)
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_unknown, withdrawal_problem
@@ -302,10 +310,13 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     return dataset_id, canonical
 
 
-def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+def check_restored(
+    runtime: DatasetsRuntime, definition: Mapping[str, Any], *, registered: bool
+) -> None:
     """Run the checks of the module docstring on the restored derived `definition` as
     written: bounds, inputs, depth, lines and the tree. The canonicaliser and the id check
     run where the restore is stored, so a definition the canonicaliser refuses is left to it.
+    `registered` says whether the registry holds the id the restore names.
 
     Raises:
         ProblemError: as the module docstring lists, at `/definition`.
@@ -313,7 +324,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     pointer = "/definition"
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
-    tree = _restored_inputs(runtime, inputs, pointer=pointer)
+    tree = _restored_inputs(runtime, inputs, pointer=pointer, registered=registered)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -333,16 +344,25 @@ def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -
     Raises:
         ProblemError: as the module docstring's steps 2 and 3 list, at `/definition`.
     """
-    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition")
+    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition", registered=True)
     _promote(runtime, tree)
 
 
-def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
+def _restored_inputs(
+    runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str, registered: bool
+) -> _Tree:
     """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
     tree = _tree(runtime)
     with runtime.store.transaction() as tx:
         for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+            _resolved_input(
+                tx,
+                value,
+                pointer=f"{pointer}/inputs/{name}",
+                tree=tree,
+                restored=True,
+                registered=registered,
+            )
     return tree
 
 
@@ -397,13 +417,20 @@ def _dataset_id_form(value: str) -> bool:
 
 
 def _resolved_input(
-    tx: Transaction, value: object, *, pointer: str, tree: _Tree, restored: bool = False
+    tx: Transaction,
+    value: object,
+    *,
+    pointer: str,
+    tree: _Tree,
+    restored: bool = False,
+    registered: bool = False,
 ) -> object:
     """The input `value` as it is stored, an old dataset id replaced by its identity version 2
     id and a mapped `cv_` by its kept version, after the input's existence and its depth are
-    checked."""
+    checked. A calculation the registry holds (`registered`) still follows a dataset the importer
+    set aside, and a new one does not."""
     if isinstance(value, str):
-        known = _known(tx, value, pointer=pointer, tree=tree)
+        known = _known(tx, value, pointer=pointer, tree=tree, carried_over=not registered)
         _check_depth(tx, known, pointer=pointer, tree=tree)
         return known.dataset.id
     assert isinstance(value, dict)
@@ -420,18 +447,30 @@ def _resolved_input(
 
 
 def _known(
-    tx: Transaction, value: str | dict[str, str], *, pointer: str, tree: _Tree
+    tx: Transaction,
+    value: str | dict[str, str],
+    *,
+    pointer: str,
+    tree: _Tree,
+    carried_over: bool = False,
 ) -> KnownDefinition:
     """The input dataset, following a move unless a restored version still belongs to it.
+    `carried_over` refuses a dataset that the importer set aside, as a new calculation that
+    follows its latest version is. One over a stored version of it, and a stored calculation,
+    still read it.
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
-            not have among them, at `pointer`.
+            not have among them, and `410 dataset_not_carried_over` for one the importer set
+            aside, where `carried_over` or for an `ops_` id. Each is at `pointer`.
     """
     dataset_id = _dataset_of(value)
-    if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
-        raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
+        if carried_over or re.fullmatch(_OPS_ID, dataset_id):
+            with contextlib.suppress(DatasetMoved):
+                check_moved(tx, dataset_id)
+                if re.fullmatch(_OPS_ID, dataset_id):
+                    raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.")
         return tree.at_id(tx, tree.target(tx, value)[0])
     except ProblemError as problem:
         problem.pointer = pointer

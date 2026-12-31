@@ -995,7 +995,6 @@ def search_surface(
             FamilyUnplaced("exemplar read of two families"),
         ),
         lifespan=lifespan,
-        registry_endpoints={},
         request_scope=api_request_scope,
     )
 

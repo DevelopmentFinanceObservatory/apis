@@ -24,6 +24,7 @@ from uuid import uuid4
 import httpx
 
 from dfo_apis.search.models.request import ResolveRequest
+from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case
 from search.eval.dataset import resubmit_identity
@@ -33,7 +34,6 @@ logger = logging.getLogger(__name__)
 RESOLVE_PATH = "/v2/search/resolve"
 SCHEMA_PATH = "/v2/openapi.json"
 PRINCIPAL_HEADER = "x-dfo-principal"
-DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
 # Every request the eval sends names it, so request logs and analytics can leave it out.
 EVAL_HEADERS = {"User-Agent": "dfo-search-eval"}
 
@@ -75,7 +75,7 @@ class Sample:
     otherwise, including a 500 that survived its retries. ``degraded`` marks an answer that
     stayed degraded after every retry. ``request_rejected`` marks a problem document refusing the request's shape.
     ``attempts`` counts posts for this sample, retries included; ``elapsed_s`` times the
-    last one.
+    last one. ``trace_id`` is the response's ``x-dfo-trace-id``.
     """
 
     body: dict
@@ -85,6 +85,7 @@ class Sample:
     attempts: int
     elapsed_s: float
     parser_calls: int | None = None
+    trace_id: str | None = None
 
 
 def native_release_mismatch(sample: Sample, expected: str) -> bool:
@@ -206,7 +207,7 @@ async def run_cases(
 
     At most ``concurrency`` posts are in flight at once. A post that fails on transport,
     times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
-    500 and an answer that reports a degraded leg or a partial part. Each sample gets two
+    500 and an answer with a partial part. Each sample gets two
     retries, ``backoff_s`` apart. A 429 is asked again after the wait it names, up to
     ``_RATE_WAIT_BUDGET_S`` a sample, and uses no retry. The app's request timeout, a 504
     with problem code ``timeout``, is not retried: the sample is infrastructure at once. A
@@ -471,11 +472,8 @@ def _retry_cause(sample: Sample) -> str | None:
     """Why a retry might change ``sample``, or None when it is final."""
     if sample.status == _APP_ERROR_STATUS:
         return f"HTTP {_APP_ERROR_STATUS}"
-    if not sample.degraded:
-        return None
-    if partial := _partial_parts(sample.body):
-        return f"partial answer in parts {partial}"
-    return f"{DEGRADED_LEG_HEADER} header"
+    partial = _partial_parts(sample.body)
+    return f"partial answer in parts {partial}" if partial else None
 
 
 def _partial_parts(body: Mapping) -> list[int]:
@@ -523,10 +521,11 @@ async def _post(
     return Sample(
         body=body,
         status=response.status_code,
-        degraded=bool(_partial_parts(body)) or response.headers.get(DEGRADED_LEG_HEADER) == "1",
+        degraded=bool(_partial_parts(body)),
         request_rejected=(response.is_client_error and body.get("code") in _REQUEST_REJECTED_CODES),
         attempts=attempts,
         elapsed_s=elapsed_s,
+        trace_id=response.headers.get(TRACE_ID_HEADER),
     )
 
 

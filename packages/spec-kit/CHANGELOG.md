@@ -6,6 +6,15 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The part of the code registry that described version 1. `registries/codes.json`, its bundled mirror and `schemas/registry/code-registry.schema.json` move to `format_version` 3, which breaks a reader of version 2, so the package moves from `0.2.0` to `0.3.0`.
+  - The endpoints are `v2`, `mcp.tools`, `platform.any` and `platform.codes`, and the channels `problem_details`, `answer_refusal`, `warning` and `mcp_refusal`. A mapping is `{endpoint, channel, http_status?}`: `doors`, `operations` and `documents` go. An entry has no `lifecycle`.
+  - The 111 entries with no mapping on those endpoints go, 94 active and 17 retired, which leaves 270. Every `mcp.tools` mapping stays.
+  - `CodeMapping.doors`, `CodeMapping.operations`, `CodeMapping.documents`, `CodeEntry.lifecycle` and `Lifecycle` go. `CodeEntry.permits` takes `endpoint` and `channel` only. `load_registry` raises `ValueError` on any `format_version` other than 3.
+  - `registries/operation-corrections.json` and its schema go.
+- The rule that a published entry is never deleted. `tools/validate_registry.py` still refuses a changed meaning: a code published at the baseline keeps every field other than `mappings` and `causes`. It does not compare with a baseline of another `format_version`, and it refuses a code with two HTTP statuses.
+
 ### Added
 
 - Channel `warning` on endpoint `v2` in `schemas/registry/code-registry.schema.json`, `registries/codes.json` and its bundled mirror: an entry in a `warnings` list of a `/v2` answer. Each of the 67 codes in the `x-warning-codes` of the version 2 document has one such mapping, written by `tools/validate_registry.py --write-v2`, and the check fails where the two differ. Sixteen of them are new entries: `amounts_overlap`, `combinations_missing`, `currency_not_yet_shared`, `figures_differ_from_source`, `group_total_differs`, `leave_out_notes`, `loose_match`, `measures_mixed`, `members_left_out`, `not_kept`, `not_refreshed`, `saved_edit_stale`, `splices_components`, `sums_components`, `unit_per_series` and `years_not_final`.

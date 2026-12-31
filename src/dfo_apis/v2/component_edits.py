@@ -36,7 +36,7 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.component_access import actor_key, component_owner, owner_model
 from dfo_apis.v2.component_render import stored_payload
 from dfo_apis.v2.frame_rows import served_rows
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import dataset_unknown, moved_to
 from dfo_apis.v2.limits.ledger import component_count_keys
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -162,25 +162,35 @@ def _check_selection(
 
 
 def _source(
-    runtime: DatasetsRuntime, body: dict[str, Any]
+    runtime: DatasetsRuntime, body: dict[str, Any], *, copied: bool
 ) -> tuple[str | None, str | None, str | None]:
+    """The dataset, fixed version and drawn version of `body`'s source, which is stored in `body`
+    under the id its dataset moved to. A source that names no version follows its dataset, and
+    one that `body` has `copied` from a stored component goes on following it.
+
+    Raises:
+        ProblemError: `dataset_not_carried_over` for a new source that follows a dataset the
+            importer set aside, `dataset_unknown` for one with no version to draw, and the
+            refusals of `available_version` and `_check_selection`.
+    """
     source = body.get("source")
     if source is None:
         return None, None, None
     dataset, fixed = source["dataset"], source.get("version")
     with runtime.store.transaction() as tx:
-        mapping = v2_versions.get_id_mapping(tx, dataset)
+        new_id = moved_to(tx, dataset, stored=copied or fixed is not None)
         if fixed is not None:
             known = v2_versions.get_version(tx, fixed)
             if known is None or known.dataset_id != dataset:
                 pinned = pinned_version_under(tx, dataset, fixed)
                 if pinned is not None:
                     dataset, fixed = pinned.dataset_id, pinned.new_version
-                elif mapping is not None:
-                    dataset = mapping.new_id
+                elif new_id is not None:
+                    dataset = new_id
             drawn = fixed
         else:
-            dataset = mapping.new_id if mapping is not None else dataset
+            if new_id is not None:
+                dataset = new_id
             head = v2_versions.get_head(tx, dataset)
             if head is None or head.dataset.latest_version is None:
                 raise dataset_unknown(dataset)
@@ -202,7 +212,10 @@ def component_edit(
     items: tuple[PageItem, ...] = (),
     items_changed: bool = False,
     preserve_legacy_hold: bool = False,
+    copied: bool = False,
 ) -> Edit:
+    """The write that makes a component from `body`, or that revises `current`. `copied` says that
+    `body`'s source is that of a stored component (`_source`)."""
     identity = (current.owner_kind, current.owner) if current else component_owner(caller)
     owner = owner_model(identity)
     kind = body["kind"]
@@ -251,7 +264,7 @@ def component_edit(
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             _check_selection(runtime, version, kind=kind, state=body)
     else:
-        dataset, fixed, drawn = _source(runtime, body)
+        dataset, fixed, drawn = _source(runtime, body, copied=copied)
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=actor_key(caller),

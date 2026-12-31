@@ -22,7 +22,6 @@ def test_capability_refusal_is_an_answer_but_service_outage_is_not(tmp_path):
             answers = await post_cases(bank, client, {"refusal": _QUESTION}, concurrency=1)
             assert answers["refusal"] == {
                 "status": 501,
-                "degraded": False,
                 "answer": {"code": "facet_binding_unsupported"},
             }
             with pytest.raises(ExceptionGroup) as exc:

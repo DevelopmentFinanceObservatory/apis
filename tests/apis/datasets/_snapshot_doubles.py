@@ -13,7 +13,6 @@ from typing import cast
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
-from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.records.versions import (
     NULL_VERSION_RECORD_WRITER,
     ArtifactRecord,
@@ -25,7 +24,6 @@ from dfo_apis.datasets.wire.records.versions import (
     WrittenVersion,
     unlinked_state,
 )
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -39,7 +37,6 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.web.app import Surface, create_app
-from dfo_data_tools.platform.web.doors import DoorContribution, endpoint_exemplars
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._version_facts import facts_from_body
@@ -396,22 +393,11 @@ def _store_and_locate(
     )
 
 
-def make_client_for_door(door: DoorContribution) -> TestClient:
-    """Mount one door on a bare platform app and preserve its middleware and exception handlers.
+def make_client_for_surface(surface: Surface) -> TestClient:
+    """Mount one surface on a bare platform app.
 
     Use this when the full datasets surface is unnecessary. Its request scope binds the release
     the process's release service serves, as the Datasets surface's does.
     """
-    surface = Surface(
-        name="datasets",
-        prefix="/api/datasets",
-        router=door.router,
-        capability_version=DATASETS_CAPABILITY_VERSION,
-        codes=DATASETS_CODE_CATALOGUE,
-        classify=door.classify,
-        exception_types=door.exception_types,
-        exception_exemplars=endpoint_exemplars((door,)),
-        middleware=door.middleware,
-        request_scope=lambda: bound_served_release(get_release_service()),
-    )
-    return TestClient(create_app([surface]), raise_server_exceptions=False)
+    scoped = replace(surface, request_scope=lambda: bound_served_release(get_release_service()))
+    return TestClient(create_app([scoped]), raise_server_exceptions=False)

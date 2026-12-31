@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dfo_apis.presentation.wire.codes import retryable_for
+from dfo_apis.presentation.wire.refusals import refused
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
 )
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
-from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 def classify_component_data_exception(exc: BaseException) -> ProblemSpec | None:
