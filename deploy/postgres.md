@@ -34,18 +34,17 @@ runtime vars, connecting over IAM auth once
 `DATASET_STORE_RUNTIME_DB_PASSWORD` otherwise. See `.env.example` for the
 block to copy into `.env`.
 
-## Mounting the Datasets HTTP surface
+## Turning on the Datasets surface
 
 `DFO_DATASETS_SURFACE` (default: unset, off) is read by
 `dfo_apis.app.deployed_surfaces()`. `dataset_store` does not read it directly.
-Set it to `1` or `true` (case-insensitive) to mount the Datasets API's
-register door (`POST /api/datasets/register`) and mint door
-(`POST /api/datasets`) alongside Search on the deployed service. The register
-door's lifespan builds a live registry over `dataset_store.shared_pool()`, so
+Set it to `1` or `true` (case-insensitive) to load the stores and the build
+pipeline the `/v2` datasets, jobs, and components routes use. The surface's
+lifespan builds a live registry over the shared `dataset_store` pool, so
 turning this on requires `DATASET_STORE_RUNTIME_DB_USER` (and the migrations
 under `src/dfo_apis/stores/database/migrations/`) to already be provisioned.
 
-The mint door's own lifespan additionally requires `DATASETS_GRAPH_BASE_URL`,
+The lifespan also requires `DATASETS_GRAPH_BASE_URL`,
 `DATASETS_SDMX_BASE_URL`, `DATASETS_ARTIFACT_BUCKET_WORKING`, and
 `DATASETS_ARTIFACT_BUCKET_PINNED` to be set. It builds its own
 `GraphClient`/`SdmxClient`/`LiveArtifactStore` from them, with no safe
@@ -54,53 +53,49 @@ default for any of the four (see `dfo_apis.datasets.runtime.config.DatasetsSetti
 SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 
 `DFO_PUBLIC_SITE_URL` is required by the Datasets surface, the Datasets worker,
-and the Presentation components door: a bare `http` or `https` origin such as
+and the Presentation surface: a bare `http` or `https` origin such as
 `https://developmentfinance.org`, which download bundles link to. Each of the
-three refuses to start without it. The Presentation frames door does not read
-it. `DFO_SITE_DATASET_LINKS` (default `false`) is optional and adds the
-website's dataset page to standalone dataset bundles
+three refuses to start without it. `DFO_SITE_DATASET_LINKS` (default `false`)
+is optional and adds the website's dataset page to standalone dataset bundles
 (see `dfo_data_tools.platform.runtime.config.PublicSiteSettings`).
 
 A deployment that hasn't provisioned every one of these must leave
 `DFO_DATASETS_SURFACE` off, or the service fails to serve any request once
-either door's lifespan runs.
+the surface's lifespan runs.
 
 `LIVE_REFRESH_PRINCIPAL` is optional and has no safe value to default to. It
-names the one caller of the frame refresh (`POST /api/datasets/frames/refresh`)
-and of the Presentation render routes, which read it whether or not the
-Datasets surface is mounted. `infra` generates it as the
-`<namespace>-live-refresh-principal` secret and mounts it on this service, the
+is the secret with the `refresh` grant, which opens the `/internal/search`,
+`/internal/graph`, and `/internal/presentation` routes, save the one that needs
+the `publish` grant (`docs/reference.md` lists each route's grant). `infra`
+generates it as the `<namespace>-live-refresh-principal` secret and mounts it on this service, the
 website, and `ai`. Unset or empty, the service starts and those routes refuse
-every caller with `refresh_not_permitted`.
+every caller.
 
-`VERIFY_PRINCIPAL` is optional and has no safe value to default to. It names
-the one caller of an analysis request with `verify` set
-(`POST /api/datasets/analysis`) and of the Presentation share sample
-(`GET /api/presentation/share-sample`), which the replay probe sends. Unset or
-empty, the service starts and both refuse every caller with
-`verify_not_permitted`. It opens no other route.
+`VERIFY_PRINCIPAL` is optional and has no safe value to default to. It is the
+secret with the `verify` grant, which opens the check of a recorded calculation
+(`POST /internal/datasets/records/{id}/versions/{cv}/verify`) and the component
+sample (`GET /internal/components/sample`). Unset or empty, the service starts
+and both refuse every caller. It opens no other route.
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
-safe default. The pin door names a caller without the pin grant by them
+safe default. The service names a caller for its limits by them
 (`dfo_data_tools.platform.wire.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
 website's `DFO_CALLER_PRINCIPAL`, which vouches for the `x-dfo-caller` it
 sends, and `DFO_CALLER_HMAC_KEY` must equal the website's `CALLER_HMAC_KEY`, so
-both name a client by one key. Unset, the service starts, and an open pin
-refuses `service_unavailable` (503) unless the website vouches for its caller.
+both name a client by one key. Unset, the service starts, `/v2` counts every
+caller it cannot name under one shared key, and creating a share answers
+`service_unavailable` (503) unless the website vouches for its caller.
 `DFO_TRUSTED_PROXY_HOPS` (default `0`) counts the X-Forwarded-For entries the
 proxies in front of this service append after the client's.
 `DATASETS_PIN_DAILY_ALLOWANCE` (default `100`), `DATASETS_PIN_OPEN_DAILY_MAX`
-(default `2000`) and `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) bound what
-such callers write (`src/dfo_apis/datasets/README.md`).
+(default `2000`), and `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) bound
+what such callers write (`src/dfo_apis/datasets/README.md`).
 
 Caller allowances live in `datasets.caller_allowance`, which migration
-`0039_caller_allowance.sql` creates. The pin door writes it as the datasets
-runtime role whenever a caller without the pin grant pins, so the migration
-must be applied before the image that opens the pin door takes traffic.
-Migration `0042_caller_allowance_card.sql` admits the `card` kind. No route
-spends it: the kinds in use are `share`, `pin`, `pin_budget` and
-`open_pin_budget` (`AllowanceKind` in
-`src/dfo_apis/datasets/admission/allowance.py`).
+`0039_caller_allowance.sql` creates. The service writes it as the datasets
+runtime role when a request spends an allowance, so the migration must be
+applied before the image takes traffic. Migration
+`0042_caller_allowance_card.sql` admits the `card` kind, which no route spends.
 
 Derived-frame recipes live in `datasets.frame_recipe`, which migration
 `0023_frame_recipe.sql` creates. The analysis runner writes to it when it

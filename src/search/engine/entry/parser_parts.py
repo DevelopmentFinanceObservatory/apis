@@ -69,6 +69,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_axis_for_text,
 )
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.entity_guard import written_places
 from search.engine.entry.parsed_fields import qualifier_phrases
 from search.engine.entry.question_words import QuestionWords, question_words
@@ -253,11 +254,13 @@ def _read_part(
             and (name := _as_countries(entity)) is not None
             and _names_a_set(resolutions.get(name))
         ):
+            note_corrected("party_as_countries")
             text = texts.setdefault(name, entity.text)
             kept.append(
                 entity.model_copy(update={"text": text, "name": None if text == name else name})
             )
         elif _unplaced(entity, resolution):
+            note_corrected("party_in_measure")
             measure = _with_words(measure, entity.text, query=query)
         else:
             kept.append(entity)
@@ -619,6 +622,7 @@ def with_sources_alone(parts: Sequence[ParsedPart], alone: SourcesAlone) -> list
                 and len(matches) > 1
                 and all(match.ref in named for match in matches)
             ):
+                note_corrected("one_source_each")
                 mentions.extend(
                     SourceMention(text=mention.text, ref=match.ref, polarity="include")
                     for match in matches

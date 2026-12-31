@@ -1,16 +1,19 @@
-"""The opaque cursor of the graph lists (`dfo_apis.v2.graph`).
+"""The opaque cursor of the paged Graph lists, the `page_token` of `GET /v2/graph/node?kind=` and
+`GET /v2/graph/node/members`.
 
 A cursor has the last item's sort key and dcid, and a digest of the walk it belongs to. The
-digest covers the node, the relation, the projection, the `as_of` date and the order, and the
-listing for a list served from one build, so its cursor refuses under another build. The digest
-also covers `ORDER_REVISION`, the revision of the relations' sort keys, so a cursor issued under
-another revision refuses where it would resume at a shifted position. A cursor sent with another
-binding, or one that does not decode, raises `CursorInvalid`, which the doors refuse 400
-`request_invalid`.
+digest covers the node, the relation, the projection, the `as_of` date and the order,
+and the listing for a list served from one build. The
+routes bind the build or table digest they read as the listing, so a cursor refuses under another
+build. A kind listing binds its path as the node. The digest also covers `ORDER_REVISION`, the
+revision of the relations' sort keys, so a cursor issued under another revision refuses where it
+would resume at a shifted position. A cursor sent with another binding, or one that does not
+decode, raises `CursorInvalid`, which the routes refuse 400 `request_invalid` at `page_token`.
 
 The wire form is unpadded base64url over compact JSON, `{"b": digest, "k": key, "d": dcid}`.
 The digest is not a signature: a client that forges one reaches a position in a list it may
-already read."""
+already read.
+"""
 
 from __future__ import annotations
 

@@ -144,9 +144,9 @@ class Deps:
     # the error.
     materialise_ledger: ByteLedger
     work_executor: ClassExecutor
-    # What the pin door keeps a v2 version with while `DFO_V2_KEEPING` is on
-    # (`dfo_apis.datasets.doors.stored.pin`). None when the setting was off at start-up, or the
-    # store or artefact store is not live.
+    # What a v2 version is kept with while `DFO_V2_KEEPING` is on
+    # (`dfo_apis.datasets.serving.builds.keeping`). None when the setting was off at start-up, or
+    # the store or artefact store is not live.
     keeping: KeepingDeps | None = None
 
     @property

@@ -176,7 +176,7 @@ class Version:
     `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
     v1 manifest facts the build described
     (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
-    Presentation's v1 doors load the version, `None` on a version published without one."""
+    Presentation's frame store loads the version, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str

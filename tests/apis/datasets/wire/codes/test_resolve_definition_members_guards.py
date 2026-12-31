@@ -156,8 +156,8 @@ def test_member_enumeration_too_large_refuses_over_ceiling():
     assert "701" in detail
     assert "member_cap=700" in detail
     assert "slot binding" in detail
-    assert "GET /api/datasets/{spec_id}" in detail
-    assert "definition.identity" in detail
+    assert "GET /v2/datasets/{spec_id}" in detail
+    assert "definition field" in detail
     assert "statvar_set" not in detail
     assert "unknown" not in detail
 
@@ -191,12 +191,11 @@ def test_truncated_reverse_query_refuses_over_ceiling_not_zero_members():
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
     detail = str(exc_info.value)
-    # The remedy narrows the identity or names `statvar_set`, in the `dcid:` form `statvars`
-    # requires. No request field adds a member.
+    # The remedy narrows the identity or stores a dataset of one variable. No request field
+    # adds a member.
     assert "resolved_stat_var_dcids" not in detail
-    assert 'kind "statvar_set"' in detail
-    assert "written dcid:<ref>" in detail
-    assert "a different, pinned spec" in detail
+    assert "POST /v2/datasets a definition whose shape is one variable" in detail
+    assert "stores a different dataset" in detail
     assert "one request per StatVar" in detail
     assert "member_cap=" not in detail
     assert str(CANDIDATE_CAP) in detail
@@ -253,7 +252,7 @@ def test_the_full_read_settles_a_root_past_the_first_page():
 
 def test_a_root_the_walk_does_not_reach_refuses_candidate_window():
     """Under a ceiling below the whole set, the full read stops at the ceiling. The remedy
-    narrows the identity or mints the StatVars directly."""
+    narrows the identity or stores a dataset of one variable."""
     identity, arcs = _value_bound_broad_family()
     cap = CANDIDATE_CAP + 1
 
@@ -269,8 +268,7 @@ def test_a_root_the_walk_does_not_reach_refuses_candidate_window():
     detail = str(exc_info.value)
     assert "resolved_stat_var_dcids" not in detail
     assert "another slot binding" in detail
-    assert 'kind "statvar_set"' in detail
-    assert "written dcid:<ref>" in detail
+    assert "POST /v2/datasets a definition whose shape is one variable" in detail
 
 
 def test_a_walk_past_its_deadline_raises_the_transient_deadline():
@@ -429,7 +427,7 @@ def test_hierarchical_parent_value_binding_on_a_broad_family_refuses_over_ceilin
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
-    assert "statvar_set" in str(exc_info.value)
+    assert "shape is one variable" in str(exc_info.value)
 
 
 def test_hierarchical_parent_set_binding_on_a_broad_family_refuses_over_ceiling_not_spec_not_exportable():
@@ -488,7 +486,7 @@ def test_hierarchical_parent_set_binding_on_a_broad_family_refuses_over_ceiling_
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
-    assert "statvar_set" in str(exc_info.value)
+    assert "shape is one variable" in str(exc_info.value)
 
 
 def test_hollow_parent_widening_is_not_safe_by_itself_only_a_second_bound_slot_makes_it_so():

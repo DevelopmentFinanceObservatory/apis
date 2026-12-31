@@ -1,46 +1,62 @@
-"""Every `StatVar` Search serves, one row per `StatVar`, and the Parquet table of them.
+"""Build and page the list of every `StatVar` Search serves, one row per `StatVar`.
 
-`dfo_apis.v2.graph` reads the rows for the indicators `/v2` browses and for a place's
-indicators, and `dfo_apis.graph.release_documents` publishes the table with a release and stages
-it from there.
+`dfo_apis.v2.graph` reads it for `GET /v2/graph/node?kind=indicator`, for the Parquet file
+`format=parquet` redirects to, and, through `Variables.at_place`, for the indicators
+`GET /v2/graph/node/members?relation=variable` lists at a place.
 
-The list is `dfo_data_tools.indexes.series_coverage.served_variables.served_variables`: the
-variables the origin catalogue lists under the DFO, base Data Commons and UN System origins, and
-the coverage variables with an observation on a facet of an admitted provenance, less the
-withheld ones. Search can also admit a base Data Commons indicator through a live lookup, and the
-list does not hold such a variable.
+The list is the set `GET /internal/search/catalogue` counts as `indicators`
+(`dfo_data_tools.indexes.series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
+under the DFO, base Data Commons and UN System origins, and the coverage variables with an
+observation on a facet of an admitted provenance, less the withheld ones. It is complete for the
+builds a request binds: the origin catalogue, coverage index and code index, and the graph release
+whose arcs give the labels. Search can also admit a base Data Commons indicator through a live
+lookup, and the inventory does not list such a variable.
 
-Each row, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the
-`StatVar`'s dcid (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`,
-`data_commons`, `un`), the Dataset refs with it (`datasets`) and its sources (`sources`). A
-Dataset ref is a source-index entry, unless the entry has some member provenances of a declared
-code index dataset and not all of them
-(`dfo_data_tools.indexes.series_coverage.served_variables.split_dataset`). Such an entry is no
-ref, and its variables are listed under the declared dataset's id.
+Each row, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
+(`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
+Dataset refs with it (`datasets`), and the sources the source catalogue
+(`dfo_apis.graph.operations.sources.build_source_catalogue`) lists those refs' entries under
+(`sources`). A Dataset ref is a source catalogue entry, unless the entry has some member
+provenances of a declared code index dataset and not all of them
+(`dfo_data_tools.indexes.series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
+listed under the declared dataset's id, as `dfo_apis.graph.operations.members` lists them. The refs
+are built apart from the rows (`dfo_data_tools.indexes.series_coverage.served_variables.VariableRows.dataset_refs`, and
+the source catalogue's entries), so a Dataset whose variables Search serves none of is still a ref.
 
 Labels come from memory with no graph read, from the UN tables' names for a UN variable, else
 the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is `null` where its
 owner has no name, and where no in-memory table has the variable, such as a coverage
-variable no arc table names. The second kind adds the permanent gap `labels_not_held`.
+variable no arc table names. The second kind adds the permanent gap `labels_not_held` to
+`Variables.gaps` and to the Parquet table's `gaps` metadata.
 
 The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch, on a worker thread, with the source index lists they read (`catalogue_lists`).
-Concurrent requests under one key share one build, and only the build has a thread
-(`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
+switch (`ListingKey`), on a worker thread, with the source index lists they read
+(`catalogue_lists`). Concurrent requests under one key share one build, and only the build has a
+thread (`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
 running build never evicts a finished one, and during a swap the requests still bound to the old
 builds and those bound to the new ones each find theirs. A failed build is dropped with the
-local variables referenced by its traceback. A live surface builds the rows of the stamp it binds
-at startup (`warm_variables`), and a later stamp builds on its first request.
+local variables referenced by its traceback. A live surface builds the rows of the stamp it binds at startup
+(`warm_variables`), and a later stamp builds on its first request. The origin catalogue's
+background refresh, run on a request, checks for a new build at most once every 300 s
+(`ORIGIN_CATALOGUE_RECHECK_SECONDS`).
 
-The rows are in dcid order. `Variables.digest` is the sha256 hex of the table's bytes, which
-cover the rows and the table's `sources_held`, `datasets_held`, `origins_served` and
-`built_from`. A cursor (`dfo_apis.graph.wire.cursor`) is bound to it, so a cursor issued under
-another listing is refused. Two instances naming the same builds can differ in their packaged
-source registries, and so in `sources`, and their digests then differ. Identical rows give
-identical bytes on every instance of one image.
+`variable_page` pages rows in dcid order. `Variables.digest` names the listing: the sha256 hex of
+the table's Parquet bytes, which covers the rows and the table's `sources_held`, `datasets_held`,
+`origins_served` and `built_from`. Two instances naming the same builds can differ in their packaged
+source registries, and so in `sources`, and their digests then differ. The routes bind each cursor
+(`dfo_apis.graph.wire.cursor`) to the digest, so a cursor issued under another listing is refused and
+the client restarts the walk. During a rollout, or until every instance has refreshed after a build
+change (up to about six minutes), instances can serve different listings, so a walk can meet a
+refused cursor more than once.
 
-The table is Parquet with Snappy compression (`dfo_apis.graph.nodes.variables_table`, which
-lists its key-value metadata), built with the rows and stored in memory beside them.
+The whole list is also one Parquet file with Snappy compression
+(`dfo_apis.graph.nodes.variables_table`), built with the rows and stored in memory beside them.
+Identical rows give identical bytes on every instance of one image, so its digest names the same
+file on each. The file's `origins`, `datasets` and `sources` columns let a client filter it.
+
+`bind_variables` raises `VariablesNotServed` where the catalogue is not a loaded
+`CatalogueSnapshot`, since it has no tables to list from. The routes answer it 404 `not_found` with
+the cause `origin_not_served`.
 """
 
 from __future__ import annotations
@@ -89,7 +105,7 @@ _BUILDS_KEPT = 2
 
 class VariablesNotServed(Exception):
     """The bound catalogue is not a loaded `CatalogueSnapshot`, so it has no tables to list
-    statistical variables from. The door refuses 404 `not_found`."""
+    statistical variables from. The routes answer it 404 `not_found`."""
 
     def __init__(self) -> None:
         super().__init__("this deployment holds no origin catalogue to list StatVars from")

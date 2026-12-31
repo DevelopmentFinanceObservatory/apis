@@ -659,7 +659,7 @@ def _request_scope(
 ) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
     served graph release, and the process's whole-variable breadth reader, for one request,
-    and run it `UNMETERED`, since a v1 request reserves no model spend."""
+    and run it `UNMETERED`. `/v2`'s answer route sets its own spend scope inside."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
     with (
         unmetered(),
@@ -805,7 +805,7 @@ async def _run_first_search(
     Jev clients close a connection idle for 30 s, so a later visitor may dial those again.
 
     At `identity_version` 2 the run asks what route 4 of `/v2` asks of a question, under its
-    profile. At `spec1` it runs as `/api` does.
+    profile. At `spec1` it runs under the default profile.
 
     The answer is dropped. The run reads and writes no cached response or LLM memo
     (`pipeline_deps`) and has no caller, so it does not count against any limit.
@@ -880,7 +880,7 @@ def search_surface(
 
     With `first_search`, the lifespan resolves one fixed question before the app serves
     (`_run_first_search`), unless the graph did not answer at startup. `first_search_version` is
-    the identity version it issues: 2 runs it as `/v2` does, `spec1` as `/api` does.
+    the identity version it issues: 2 runs it as `/v2` does, `spec1` under the default profile.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.

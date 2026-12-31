@@ -46,7 +46,7 @@ class OrganisationExclusion:
     Bank" names the publisher alone (`ExcludedSource.organisation`,
     `ExcludedSource.publisher`). `organisations` has each such source the entity pack
     stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
-    excludes no party (C170a), so a reading that counts or may count one of them on a flow
+    excludes no party, so a reading that counts or may count one of them on a flow
     axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still includes
     the organisation in that role. `targets` are the positions of the measures the stretch
     qualifies."""

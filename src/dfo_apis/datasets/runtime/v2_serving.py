@@ -1,6 +1,6 @@
 """The two settings that let Datasets serve v2 versions, read on each call.
 
-`DFO_V2_KEEPING` (`keeping_enabled`) sends Presentation's v1 pin and share doors through v2
+`DFO_V2_KEEPING` (`keeping_enabled`) sends the frame pins of Presentation's shares through v2
 keeping. `DFO_V2_MOUNT_DATASETS` mounts the v2 dataset routes. `v2_serving_enabled` is on when
 either is, and lets a v1 reader be handed a v2 version. Both default off.
 """

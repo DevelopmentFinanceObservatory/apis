@@ -328,8 +328,8 @@ def check_options_supported(options: MintOptions, *, code_index: CodeIndex | Non
             raise QueryOptionsInvalid(
                 pointer=f"/options/groupby/levels/{pointer_segment(code_system)}",
                 detail=f"groupby.levels names {code_system!r}, which this deployment does not "
-                "declare a summable hierarchical code system disjoint from its children; GET "
-                f"/api/datasets/capabilities lists them as groupby_level_axes: {sorted(allowed)!r}",
+                "declare a summable hierarchical code system disjoint from its children; it "
+                f"declares {sorted(allowed)!r}",
             )
 
 

@@ -1,4 +1,5 @@
-"""Build the mutable deployment capabilities document linked from `/json-schema`.
+"""Build the deployment's capabilities document, which `capability_version` hashes. No route
+serves it.
 
 Published caps come from enforced constants. Mint input kinds and formats report dispatch
 liveness. Revision provenance is disabled. An unbound facet axis takes the default its `StatVar`
@@ -171,7 +172,7 @@ class DeploymentFacetPolicy(BaseModel):
 
 
 class DatasetsCapabilities(BaseModel):
-    """The full `GET /api/datasets/capabilities` document."""
+    """The full capabilities document."""
 
     capability_version: str = Field(
         description=(

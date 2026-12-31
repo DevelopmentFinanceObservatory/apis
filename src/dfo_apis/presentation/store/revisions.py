@@ -11,7 +11,7 @@ component and composition writes atomic. Revision-key collisions (SQLSTATE 23505
 `EditConflict`. Other store failures become `PresentationStoreUnavailable`, which records
 whether the driver failure meant a dead connection so the presentation pool discards it.
 
-`LivePresentationStore` serves a card's own v1 routes, so it refuses to read or revise a card
+`LivePresentationStore` reads a card under its own id, so it refuses to read or revise one
 whose mapped v2 component is withdrawn. `SlotRevisionStore` reads the same revisions for a v1
 slot or share that shows one, and refuses a card withdrawn for any cause but a takedown, so a
 revision drawn on an available version stays. `MappedRevisionStore` reads them for a v2

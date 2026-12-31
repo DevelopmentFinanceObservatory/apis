@@ -141,24 +141,24 @@ _ROLE_EXISTENCE_PROBE = "typeOf"
 # The member count exceeds `member_cap`. Narrowing the five-tuple requires
 # another slot binding. Scope and window leave that count unchanged.
 _MEMBER_CARDINALITY_OVER_CAP_REMEDY = (
-    "Add another slot binding to the identity's own `slots` list to "
+    "Add another slot binding to the definition's `shape.slots` to "
     "narrow the member set. A member_cardinality ceiling is fixed by the "
     "identity's own five-tuple and slots, so a narrower scope.entities or "
     "scope.window does not clear it; a narrower identity hashes to a "
     "different spec_id, so this registers a new definition rather than "
     "editing this one. A caller holding only spec_id gets that identity "
-    "document from GET /api/datasets/{spec_id}, in the response's "
-    "definition.identity field."
+    "document from GET /v2/datasets/{spec_id}, in the response's "
+    "definition field."
 )
 
 # A walk refuses `candidate_window` when the whole filtered reverse set has more subjects than
-# the walk reads. The member total is unmeasured.
+# the walk reads. The member total is unmeasured. A `/v2` definition whose shape is one `variable`
+# pins that `StatVar`.
 _CANDIDATE_WINDOW_REMEDY = (
-    "Add another slot binding to the identity's own `slots` list to narrow the set the walk "
+    "Add another slot binding to the definition's `shape.slots` to narrow the set the walk "
     "reads; a narrower identity hashes to a different spec_id. Alternatively "
-    'POST /api/datasets with kind "statvar_set" and statvars set to one StatVar dcid, '
-    "written dcid:<ref>; that mints a different, pinned spec for that StatVar, one request "
-    "per StatVar."
+    "POST /v2/datasets a definition whose shape is one variable; that stores a different "
+    "dataset for that StatVar, one request per StatVar."
 )
 
 

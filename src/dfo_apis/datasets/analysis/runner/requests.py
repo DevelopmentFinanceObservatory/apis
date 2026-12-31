@@ -72,11 +72,9 @@ its `population`: the runner fills both, the populations from the tree
 the roots.
 
 A request may name `anchor_roots`, the roots the latest period is taken over in place of the
-tree's roots: the roots named in `POST /api/datasets/analysis/anchor`, such as both sides of
-a pairing when the tree grows one side. The runner reads them as it reads the tree's roots, at
-the versions `latest` gives, and takes the period over them by the anchor route's function
-(`dfo_analysis_engine.run.anchor.latest_period`), so a rolling literal the anchor route gave is the
-period the run checks it against. They are the top node's `anchor_roots` in the recipe's tree,
+tree's roots, such as both sides of a pairing when the tree grows one side. The runner reads them as it reads the tree's roots, at
+the versions `latest` gives, and takes the period over them by
+`dfo_analysis_engine.run.anchor.latest_period`, the period the run checks a rolling literal against. They are the top node's `anchor_roots` in the recipe's tree,
 so the recipe's normal form names them, its `roots` lists them after the tree's roots, and a replay
 of the stored recipe takes its period over them again. A recipe identifies its anchor roots on its
 top node alone, placed by one rule (`recipe_store.canonical_tree`,
@@ -467,7 +465,7 @@ docstring)."""
 
 
 class AnalysisRequest(BaseModel):
-    """`POST /api/datasets/analysis`: the tree to compute, and how its roots pick their
+    """An analysis run: the tree to compute, and how its roots pick their
     versions (`latest`). A `tree` that is a derived root alone computes that frame's stored
     recipe again, so `latest` reads it on its datasets' newest versions under the recipe's own
     ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
@@ -1134,7 +1132,7 @@ class ResolvedRoot:
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
         `base_content_version`, the dataset version a `StatVar` sum read, when that is another
-        version. A rendering that cuts party totals names none (conformance C121f)."""
+        version. A rendering that cuts party totals names none."""
         read = {"spec_id": self.dataset.spec_id, "content_version": self.dataset.content_version}
         base = self.base_content_version
         if base is None or base == self.dataset.content_version:
