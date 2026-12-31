@@ -80,7 +80,9 @@ def test_a_source_two_inputs_cite_is_stated_as_the_newer_one_read_it():
 
     bases = (cited(_CV_AID, days=9, date="10 January"), cited(_CV_GNI, days=0, date="1 January"))
 
-    crs, bank = citation_under(bases)
+    before_refs = _base(_CV_RATE, _AID, citation=[_OECD])
+
+    crs, bank = citation_under((before_refs, *bases))
     assert (crs["attribution"], bank) == ("OECD, read on 10 January", _BANK)
 
 

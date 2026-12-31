@@ -303,16 +303,18 @@ def _sources(
 ) -> tuple[SourceProvenance, ...]:
     """Each source the version's facts cite, with what the manifests `recorded` of it. A source
     that none of them names, such as one of an input whose row is gone, has what the facts state."""
-    by_name: dict[str, list[SourceProvenance]] = {}
-    for source in recorded:
-        provenance = source_provenance(str(source["ref"]), source)
-        by_name.setdefault(provenance.name, []).append(provenance)
-    stated = {entry["source"]: entry for entry in _citation(facts)}
-    return tuple(
-        source
-        for name, entry in stated.items()
-        for source in by_name.get(name) or [_stated_source(entry)]
-    )
+    known = [source_provenance(str(source["ref"]), source) for source in recorded]
+    sources: dict[str | None, SourceProvenance] = {}
+    for entry in _citation(facts):
+        # A version built before citations had a ref names its source alone.
+        matched = [
+            source
+            for source in known
+            if (source.ref == entry["ref"] if "ref" in entry else source.name == entry["source"])
+        ]
+        for source in matched or [_stated_source(entry)]:
+            sources.setdefault(source.ref, source)
+    return tuple(sources.values())
 
 
 def _stated_source(entry: Mapping[str, str]) -> SourceProvenance:

@@ -17164,7 +17164,7 @@
      },
      "cite_text": {
       "type": "string",
-      "description": "The citation of the version in one line, such as OECD DAC2A (2026), via the Development Finance Observatory. A component that draws the version as it is has the same line as description.cite.text. It does not have the texts that publishers ask for, which citation states as attribution. Absent where the version states no citation."
+      "description": "The citation of the version in one line, such as OECD DAC2A (2026), via the Development Finance Observatory. Its year is that of the data. It does not have the texts that publishers ask for, which citation states as attribution. Absent where the version states no citation."
      },
      "built_at": {
       "type": "string",

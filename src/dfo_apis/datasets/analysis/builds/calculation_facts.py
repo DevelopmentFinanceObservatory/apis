@@ -76,7 +76,13 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
         for base in sorted(bases, key=lambda base: (base.built_at, base.version_id))
         for entry in _citation(base)
     }
-    return [newest[source] for source in in_order]
+    # A version built before citations had a ref names its source alone.
+    named = {(entry["source"], level) for (_, level), entry in newest.items() if "ref" in entry}
+    return [
+        newest[source]
+        for source in in_order
+        if "ref" in newest[source] or (newest[source]["source"], source[1]) not in named
+    ]
 
 
 def _citation(base: Version) -> _Stated:

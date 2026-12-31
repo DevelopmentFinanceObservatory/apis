@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.builds.files import (
 )
 from dfo_apis.datasets.serving.builds.later_files import (
     BundleInputs,
+    _sources,
     csv_table_schema,
     write_bundle,
     write_xlsx,
@@ -159,6 +160,21 @@ class _Files:
 
     def open(self, file_format: FileFormat) -> io.BytesIO:
         return io.BytesIO(self._stored[file_format])
+
+
+def test_a_bundle_keeps_every_source_its_version_cites():
+    """Two sources share a name, and nothing is recorded of one, whose input's row is gone. The
+    other was renamed since."""
+    documented = {"attribution": "Cite A."}
+    recorded = [{"ref": "a", "label": "New name", "documentation": documented}]
+    cited = [{"source": "Aid", "ref": "a"}, {"source": "Aid", "ref": "b", "attribution": "Cite B."}]
+
+    for facts, texts in (
+        (cited, {"a": "Cite A.", "b": "Cite B."}),
+        ([{"source": "New name"}], {"a": "Cite A."}),
+    ):
+        sources = _sources({"citation": facts}, recorded)
+        assert {each.ref: each.documentation.attribution for each in sources} == texts
 
 
 def _row(stat_var: str, provider: str, **cells: object) -> dict[str, object]:

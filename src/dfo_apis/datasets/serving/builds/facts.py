@@ -118,7 +118,10 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    SourceCitation,
+    read_source_citations,
+)
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
@@ -358,13 +361,8 @@ def describe_build(
         held_runs=result.held_runs,
     )
     citation_refs = source_refs_of(labelled.trace)
-    source_citations = read_source_citations(
-        deps.graph,
-        citation_refs,
-        catalogue=current_catalogue(),
-        deadline=deps.deadline,
-        documented=True,
-        coverage_facts_of=coverage_facts_of(coverage_index),
+    source_citations = _read_documented_citations(
+        citation_refs, deps=deps, coverage_index=coverage_index
     )
     if materialised.component_runs is not None:
         origin = component_findings(
@@ -449,6 +447,31 @@ def describe_build(
         countries_fallback=result.countries_fallback,
         record=description,
     )
+
+
+def _read_documented_citations(
+    refs: Sequence[str], *, deps: ServeDeps, coverage_index: CoverageIndex | None
+) -> dict[str, SourceCitation]:
+    """The citation of each of `refs` with its documentation.
+
+    Raises:
+        GraphReadError: a read failed, as `read_entity_fields` raises it, so no version leaves out
+            the text a publisher asks to be cited by.
+    """
+    try:
+        citations = read_source_citations(
+            deps.graph,
+            refs,
+            catalogue=current_catalogue(),
+            deadline=deps.deadline,
+            documented=True,
+            coverage_facts_of=coverage_facts_of(coverage_index),
+        )
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the documentation read of {len(refs)} sources: {exc}") from exc
+    if failed := [ref for ref, cited in citations.items() if cited.documentation_read_failed]:
+        raise GraphReadError(f"the documentation of {', '.join(failed)} was not read")
+    return citations
 
 
 def change_facts(*, first: float, change_value: float | None) -> dict[str, float]:

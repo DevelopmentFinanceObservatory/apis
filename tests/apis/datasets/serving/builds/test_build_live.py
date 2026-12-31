@@ -87,6 +87,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.edits import public_base
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text import compose
@@ -96,6 +97,7 @@ from dfo_data_tools.indexes.binding.release import (
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _composite_doubles as composite_mint
@@ -1567,6 +1569,26 @@ def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
         assert stored == {}
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [GraphReadError("down"), GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2)],
+    ids=["failed", "over-the-cap"],
+)
+def test_no_version_is_stored_whose_source_documentation_was_not_read(
+    store, jobs, objects, monkeypatch, raised
+):
+    dataset = register_definition(build_deps(store))
+
+    def read(*_args, **_options):
+        raise raised
+
+    monkeypatch.setattr(provenance_doc, "read_provenance_doc", read)
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.result_version is None and final.status != "succeeded"
+    assert final.problem is None or final.problem["action"] == "retry"
 
 
 @pytest.mark.parametrize("totals", ["kept", "left_out"])
