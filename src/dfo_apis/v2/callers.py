@@ -9,8 +9,9 @@ memoises its answer per site on the request, so every reader at one site sees on
 
 At the `ROUTE` site (`v2_caller`), a verified API key comes first (`api_keys.presented_key`),
 where this service verifies keys, then a verified website visitor token, then a
-Datasets principal with any grant that names no other caller, then a caller a relay vouches for
-with `x-dfo-caller-principal` in `x-dfo-caller`, then the client address. A vouched Studio
+Datasets principal with any grant on a request without `x-dfo-caller-principal`, then a caller a
+relay vouches for with that header in `x-dfo-caller`, then the client address. `x-dfo-caller`
+without the proof beside it is ignored. A vouched Studio
 conversation counts under the caller it serves, which the harness names in `x-dfo-end-caller`
 (`END_CALLER_HEADER`): the `user:` account or `ip:` visitor the website identified for the
 turn. A conversation that names no end caller counts as an anonymous caller keyed by the

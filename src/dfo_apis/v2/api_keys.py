@@ -216,7 +216,13 @@ class HttpKeyIssuer:
                 logger.warning("The API key issuer answered %s", response.status_code)
                 raise IssuerUnavailable
             reply = response.json()
-        except (CloudRunAuthError, httpx.HTTPError, ValueError, RecursionError) as exc:
+        except (
+            CloudRunAuthError,
+            httpx.HTTPError,
+            ValueError,
+            RecursionError,
+            RuntimeError,
+        ) as exc:
             logger.warning("The API key issuer gave no answer: %s", type(exc).__name__)
             raise IssuerUnavailable from None
         if not isinstance(reply, dict) or type(reply.get("known")) is not bool:
