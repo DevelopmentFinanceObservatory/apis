@@ -590,6 +590,18 @@ def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes
         assert taken in problem["detail"]
 
 
+def test_an_unknown_axis_lists_only_the_axes_the_dataset_takes(rig: Rig):
+    with rig.v2() as v2:
+        unknown, place = (_options(v2, GERMANY_TO_GUATEMALA, axis) for axis in ("nope", "place"))
+        listed = unknown.json()["detail"].removeprefix("This dataset takes axis ").removesuffix(".")
+        entity_roles = [axis for axis in listed.split(", ") if axis in options_module.ENGINE_ROLES]
+        taken = [_options(v2, GERMANY_TO_GUATEMALA, axis) for axis in entity_roles]
+
+    assert unknown.json()["detail"] == place.json()["detail"]
+    assert entity_roles == ["provider", "recipient"]
+    assert [reply.status_code for reply in taken] == [200, 200]
+
+
 def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: Rig):
     """Each read takes a token from the caller's `read-heavy` bucket and adds one to its daily
     `read-heavy` count; past the minute's tokens the read answers `429 rate_limited`, and past

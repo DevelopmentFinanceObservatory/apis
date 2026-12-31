@@ -1583,6 +1583,15 @@ def _facts_of(version_id: str) -> dict:
     return facts
 
 
+def test_a_calculation_queued_without_an_estimate_states_the_rows_it_reads(rig):
+    derived = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_rank("aid")]})
+
+    job = _deliver(rig, _queued(rig, derived, "ops", rows=0).id)
+
+    assert job.status == "succeeded"
+    assert job.estimate.rows > 0
+
+
 def test_a_stale_version_2_dataset_is_rebuilt_after_a_version_1_search(rig):
     """The worker's build runs where no version to issue is stated."""
     base = _base(rig)
@@ -5022,14 +5031,22 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
 
 
-def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest", rule: str | None = None):
-    """A worker build of `dataset_id` that `caller` queued."""
+def _queued(
+    rig,
+    dataset_id: str,
+    caller: str,
+    *,
+    mode: str = "latest",
+    rule: str | None = None,
+    rows: int = 1,
+):
+    """A worker build of `dataset_id` that `caller` queued, estimated at `rows`."""
     job, inserted = rig.runtime.job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
         mode=mode,
         build_rule=rule or rig.runtime.build_rule,
-        estimate=Estimate(rows=1, requests=1),
+        estimate=Estimate(rows=rows, requests=1),
         inline=False,
         caller=caller,
     )

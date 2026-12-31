@@ -91,7 +91,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -144,7 +144,7 @@ from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import until_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.deps import SearchDeps, SearchDepsCell
-from search.engine.role_options import role_options
+from search.engine.role_options import role_options, role_target
 from search.engine.withheld_figures import (
     Content,
     OptionAxis,
@@ -402,7 +402,8 @@ async def _role_listing(
 
     Raises:
         ProblemError: for a dataset the engine cannot describe (`_undescribed`) or refuses
-            as a part (`_part_refusal`, and `_unit_refusal` for an entity role), and as
+            as a part (`_part_refusal`, and `_unit_refusal` for an entity role), for an axis the
+            dataset does not take (`_axis_refused`), and as
             `entity_listing` and `role_listing` raise.
     """
     try:
@@ -453,6 +454,9 @@ async def _role_listing(
         raise _undescribed(exc) from exc
     if refused := _part_refusal(described.part):
         raise refused
+    if role not in RESERVED_ROLES and role not in (slots := _slot_properties(described.part)):
+        found = await described_identity(dataset_id, store=store)
+        raise _axis_refused(await _entity_roles(found, deps=deps), slots=slots)
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
@@ -674,6 +678,38 @@ async def entity_listing(
     )
 
 
+async def _entity_roles(described: DescribedIdentity, *, deps: SearchDeps) -> list[str]:
+    """The entity roles the dataset `described` takes. One is left out where the options door
+    refuses it as undeclared (`option_target_invalid`). Each is asked on its own, since asking
+    for a role can elect other variables than the dataset's."""
+
+    async def taken(role: str) -> bool:
+        request = OptionsRequest(
+            identity=described.identity, **{"for": OptionsFor(role=ENGINE_ROLES[role])}
+        )
+        try:
+            await role_target(request, deps)
+        except EngineInputError as exc:
+            return not _lists_roles(exc)
+        return True
+
+    roles = list(ENGINE_ROLES)
+    return [
+        r for r, takes in zip(roles, await asyncio.gather(*map(taken, roles)), strict=True) if takes
+    ]
+
+
+def _axis_refused(entity_roles: Iterable[str], *, slots: set[str]) -> ProblemError:
+    """The refusal of an axis a dataset does not take, listing those it takes: `entity_roles`,
+    the facet and conversion roles, and its constraint slots `slots`."""
+    taken = [*sorted(entity_roles), *FACET_ROLES, *CONVERSION_ROLES, *sorted(slots)]
+    return ProblemError(
+        "request_invalid",
+        detail=f"This dataset takes axis {', '.join(taken)}.",
+        parameter="axis",
+    )
+
+
 def _lists_roles(exc: EngineInputError) -> bool:
     """Whether the options door's refusal `exc` is of a role the dataset's variables do not
     declare, whose problem lists the roles the dataset takes."""
@@ -689,17 +725,7 @@ def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
     it, else `request_invalid`."""
     if _lists_roles(exc):
         entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
-        taken = [
-            *sorted(entity_roles),
-            *FACET_ROLES,
-            *CONVERSION_ROLES,
-            *sorted(slots),
-        ]
-        return ProblemError(
-            "request_invalid",
-            detail=f"This dataset takes axis {', '.join(taken)}.",
-            parameter="axis",
-        )
+        return _axis_refused(entity_roles, slots=slots)
     if exc.code in DERIVE_STEP_CODES:
         return ProblemError(DERIVE_STEP, cause=exc.code, detail=str(exc), parameter="axis")
     code = exc.code if exc.code is not None and exc.code in code_rules() else "request_invalid"
@@ -731,7 +757,7 @@ def role_listing(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> RoleListing:
-    """The options `role`, any role but an entity role (`entity_listing`), lists on `part`,
+    """The options `role`, a facet or conversion role or one of the part's constraint slots, lists on `part`,
     the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an edit. The listing is
     whole. `DescribedPart.cuts` says whether a read behind the role's menu was cut.
@@ -745,9 +771,8 @@ def role_listing(
     `base_year_items`).
 
     Raises:
-        ProblemError: `request_invalid` when `role` is neither a reserved role nor the
-            property id of one of the part's constraint slots, or is `base_year` and the
-            part does not convert to `currency`.
+        ProblemError: `request_invalid` when `role` is `base_year` and the part does not
+            convert to `currency`.
     """
     resolved = part.spec.resolved if isinstance(part, DefinitePart) else None
     content = Content.of(part.spec) if isinstance(part, DefinitePart) else None
@@ -783,14 +808,6 @@ def role_listing(
             options=_named(options),
             cut=False,
             decorate=lambda shown: [_item(o, [], with_counts=False) for o in shown],
-        )
-    slots = _slot_properties(part)
-    if role not in slots:
-        taken = ", ".join([*RESERVED_ROLES, *sorted(slots)])
-        raise ProblemError(
-            "request_invalid",
-            detail=f"This dataset takes axis {taken}.",
-            parameter="axis",
         )
     assert resolved is not None  # a part with slots is definite
     settled = resolved.scope is None or not resolved.scope.unsettled
