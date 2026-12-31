@@ -108,7 +108,7 @@ def _provider_failed(failure: Exception, ceiling: float) -> bool:
     if isinstance(failure, TimeoutError | httpx.TimeoutException):
         return ceiling >= CEILING_S
     status = failure.response.status_code if isinstance(failure, httpx.HTTPStatusError) else None
-    return spend.is_provider_fault(failure, status=status)
+    return spend.is_provider_fault(failure, status=status, writes_output=False)
 
 
 async def decide(

@@ -105,6 +105,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
+    metered_class,
     question_text,
     to_resolve_request,
 )
@@ -114,7 +115,7 @@ from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.limits.admission import Admission
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS, SpendLedger
+from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
 from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
@@ -1096,8 +1097,7 @@ def answer_router(
         return await serve(request, body, restoring=False)
 
     async def serve(request: Request, body: object, *, restoring: bool) -> Response:
-        reads = not restoring and isinstance(body, Mapping) and "base" in body
-        metered = READ_HEAVY_CLASS if reads else ANSWER_CLASS
+        metered = ANSWER_CLASS if restoring else metered_class(body)
         streamed = _accepts_sse(request)
         # A caller that fails its check, or whose bucket is empty, is refused first, and
         # capacity next, before the token is taken, so a refusal at capacity charges nothing.

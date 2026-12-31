@@ -24,8 +24,9 @@ from uuid import uuid4
 import httpx
 
 from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.v2.answer.request_map import metered_class
 from dfo_apis.v2.callers import Tier
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, tier_limits
+from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import Case
@@ -98,12 +99,12 @@ def native_release_mismatch(sample: Sample, expected: str) -> bool:
     return 200 <= sample.status < 300 and (not expected or sample.body.get("release") != expected)
 
 
-def refused_as_first_party(sample: Sample) -> bool:
-    """Whether the app counted the question below the first-party rate, whatever proof it was sent
-    with. An answer states its rate, and an error that states none says nothing."""
+def refused_as_first_party(request: Mapping[str, object], sample: Sample) -> bool:
+    """Whether the app counted `request` at another rate than a first party's for its metered
+    class, whatever proof it was sent with. An answer states its rate, and an error that states none says nothing."""
     if sample.rate_limit is None and not 200 <= sample.status < 300:
         return False
-    return sample.rate_limit != tier_limits()[Tier.FIRST_PARTY][ANSWER_CLASS]["minute"]
+    return sample.rate_limit != tier_limits()[Tier.FIRST_PARTY][metered_class(request)]["minute"]
 
 
 @dataclass(frozen=True, slots=True)

@@ -497,7 +497,7 @@ class LLM:
                     # No request began to send its headers, so the call was never billed.
                     # Shielded, so the release runs even when a cancellation ended the call.
                     await asyncio.shield(spend.release(scope, hold))
-                elif spend.is_provider_fault(exc, status=_error_status(exc)):
+                elif spend.is_provider_fault(exc, status=_error_status(exc), writes_output=True):
                     scope.provider_failed(hold)
             if isinstance(exc, Exception):
                 raise LLMInfraError(f"Gemini API error: {exc}") from exc

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import asyncio
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -1053,8 +1054,41 @@ def test_a_plain_sync_whose_langfuse_does_not_answer_is_infrastructure(
 def test_a_native_sample_from_an_unknown_or_different_release_is_not_scored(release):
     sample = _answered({"release": release})
     with pytest.raises(m._InfraError, match="release"):
-        m._check_native_samples([sample], "expected")
-    m._check_native_samples([Sample({}, 422, False, False, 1, 0.1)], "expected")
+        m._check_native_run(CaseRun("c", {}, (sample,), sample, 1, None), "expected")
+    refusal = Sample({}, 422, False, False, 1, 0.1)
+    m._check_native_run(CaseRun("c", {}, (refusal,), refusal, 1, None), "expected")
+
+
+@pytest.mark.parametrize(
+    ("text", "tier", "metered", "stops"),
+    [
+        (ETHIOPIA, "first-party", "answer", False),
+        (RESUBMIT, "first-party", "read-heavy", False),
+        (RESUBMIT, "anonymous", "read-heavy", True),
+    ],
+    ids=["question", "resubmit", "resubmit-as-a-guest"],
+)
+def test_each_case_is_checked_at_the_first_party_rate_of_what_it_posts(
+    tmp_path, text, tier, metered, stops
+):
+    """The app states the rate of the class it meters the posted body in."""
+    ((case,),) = _write(tmp_path / "corpus", {"main": text}).values()
+    release = current_release().release_id
+    limit = str(tier_limits()[tier][metered]["minute"])
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=ethiopia(release), headers={"X-RateLimit-Limit": limit})
+
+    async def ask() -> CaseRun:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            runs = await m.run_cases(
+                [case], url="http://app", samples=1, concurrency=1, client=client
+            )
+        return runs[case.id]
+
+    run = asyncio.run(ask())
+    with pytest.raises(m._InfraError) if stops else nullcontext():
+        m._check_native_run(run, release)
 
 
 @pytest.mark.parametrize("rate_limit", [20, 60, None], ids=["guest", "account", "unstated"])

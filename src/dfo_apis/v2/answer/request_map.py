@@ -42,6 +42,7 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
+from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
@@ -135,6 +136,12 @@ class RequestInvalid(ValueError):
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
+
+
+def metered_class(body: object) -> str:
+    """The class whose limits count a route 4 `body`: a `base` is a read, and anything else, a
+    malformed body included, an answer."""
+    return READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
 
 
 def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:

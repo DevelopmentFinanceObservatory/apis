@@ -144,7 +144,6 @@ from search.eval.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
     CaseRun,
-    Sample,
     build_request,
     native_release_mismatch,
     refused_as_first_party,
@@ -417,7 +416,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                 observer_url=ctx.parser_observer,
             )
             state.run = runs[case.id]
-            _check_native_samples(state.run.samples, current_release().release_id)
+            _check_native_run(state.run, current_release().release_id)
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
@@ -655,10 +654,10 @@ def _schema(url: str) -> tuple[Any, str]:
     return response.json(), revision
 
 
-def _check_native_samples(samples: Sequence[Sample], expected: str) -> None:
-    if any(native_release_mismatch(sample, expected) for sample in samples):
+def _check_native_run(run: CaseRun, expected: str) -> None:
+    if any(native_release_mismatch(sample, expected) for sample in run.samples):
         raise _InfraError("native answer release is missing or differs from the evaluator release")
-    if any(refused_as_first_party(sample) for sample in samples):
+    if any(refused_as_first_party(run.request, sample) for sample in run.samples):
         raise _InfraError(
             "the app did not count a question as a first-party caller's, so its proof was refused"
         )

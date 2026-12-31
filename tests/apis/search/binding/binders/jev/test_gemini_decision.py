@@ -354,6 +354,7 @@ def test_a_scoped_call_reserves_its_input_bound_before_sending_and_settles_to_it
     ("response", "provider_failed"),
     [
         pytest.param(httpx.Response(500), True, id="an-error-status"),
+        pytest.param(httpx.Response(504), True, id="the-providers-own-timeout"),
         pytest.param(httpx.Response(400), False, id="a-refused-request"),
         pytest.param(httpx.Response(200, json={"answers": {}}), False, id="an-unanswered-reply"),
         pytest.param(

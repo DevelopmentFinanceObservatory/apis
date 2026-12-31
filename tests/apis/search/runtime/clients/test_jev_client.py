@@ -837,6 +837,7 @@ def test_a_refused_retry_is_not_sent_and_raises_the_refusal(jev: _Jev) -> None:
     assert raised.value is refusal
     assert len(jev.requests) == 1
     assert events == [("reserve", _per_request())]
+    assert scope.failed_micros == _per_request()
 
 
 @pytest.mark.parametrize("first", [None, 503], ids=["never-connected", "retry-never-connected"])
@@ -890,6 +891,65 @@ def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(
     assert {name for name, _ in events} == {"reserve"}
     assert scope.open_micros == scope.reserved_micros > 0
     assert scope.failed_micros == (scope.reserved_micros if provider_failed else 0)
+
+
+@pytest.mark.parametrize(
+    ("retry", "ending", "excused"),
+    [
+        ("stall", "deadline_cut", 1),
+        ("stall", "cancelled", 1),
+        ("stall", "queued_timeout", 2),
+        ("stall", "timeout", 2),
+        ("refuse", "rejected", 1),
+        (None, "deadline_cut", 0),
+        (None, "cancelled", 0),
+        (None, "queued_timeout", 1),
+    ],
+)
+def test_a_request_jev_failed_stays_off_the_callers_cap_however_its_call_ends(
+    jev: _Jev, retry: str | None, ending: str, excused: int
+) -> None:
+    """With `retry`, a 503 comes first and the retry stalls or is refused. Without, the first
+    request stalls. A stalled request is the caller's where the time its answer had left or a
+    cancellation cut it."""
+    failed: list[int] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        if retry is not None and not failed:
+            failed.append(1)
+            return httpx2.Response(503, json={"error": "scripted"}, headers=_NOW)
+        if retry == "refuse":
+            return httpx2.Response(400, json={"error": "scripted"})
+        return await _stall(request)
+
+    jev.serve(handler, jev_max_concurrency=1, jev_ceiling_s=5.0 if ending == "cancelled" else 0.4)
+    scope = _scope([])
+    wanted = 1 if retry is None else 2
+
+    async def run() -> BaseException | JevResponse:
+        slots = jev_client.SEMAPHORES.get(lambda: asyncio.Semaphore(1))
+        if ending == "queued_timeout":
+            await slots.acquire()
+        with spending(scope):
+            ceiling = 0.3 if ending == "deadline_cut" else None
+            call = asyncio.create_task(
+                ask(_STATE, _QUESTIONS, settings=jev.settings, ceiling=ceiling)
+            )
+        if ending == "queued_timeout":
+            await asyncio.sleep(0.05)
+            slots.release()
+        if ending == "cancelled":
+            while len(jev.requests) < wanted:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.02)
+            call.cancel()
+        return (await asyncio.gather(call, return_exceptions=True))[0]
+
+    ended = asyncio.run(run())
+    assert ending == ("cancelled" if isinstance(ended, asyncio.CancelledError) else ended.kind)
+    assert len(jev.requests) == wanted
+    assert scope.open_micros == wanted * _per_request()
+    assert scope.failed_micros == excused * _per_request()
 
 
 async def _stall(request: httpx2.Request) -> httpx2.Response:

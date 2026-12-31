@@ -161,12 +161,24 @@ def unmetered() -> Generator[None]:
         SPEND_SCOPE.reset(token)
 
 
-def is_provider_fault(failure: BaseException, *, status: int | None = None) -> bool:
+def is_provider_status(status: int, *, writes_output: bool) -> bool:
+    """Whether `status`, a provider's answer to a sent call, is a failure no question brings about:
+    our key, credit or rate refused, or a server error. A 408 or 504, the provider's own timeout,
+    is one only of a model that writes no output, since a question can make a model write until
+    time runs out."""
+    if status in (408, 504):
+        return not writes_output
+    return status in (401, 402, 403, 429) or status >= 500
+
+
+def is_provider_fault(
+    failure: BaseException, *, status: int | None = None, writes_output: bool
+) -> bool:
     """Whether the provider failed a sent call for a cause no question brings about: it answered
-    `status` 429 or 5xx, or broke the connection. A timeout is not one, and neither is a 504, the
-    provider's own timeout, since a question can make a model write until time runs out."""
+    `status` (`is_provider_status`), or broke the connection. A call that timed out here is the
+    client's to judge."""
     if status is not None:
-        return status == 429 or (status >= 500 and status != 504)
+        return is_provider_status(status, writes_output=writes_output)
     return isinstance(failure, httpx.NetworkError | httpx.RemoteProtocolError)
 
 
