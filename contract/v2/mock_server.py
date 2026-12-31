@@ -1632,7 +1632,7 @@ def job_body(world: World, job: dict) -> dict:
         "done": done,
         "progress": {
             "rows_written": int(job["rows_estimated"] * share),
-            "rows_estimated": job["rows_estimated"],
+            "rows_estimated": job["rows_estimated"] or None,
         },
         "created_at": job["created_at"],
     }

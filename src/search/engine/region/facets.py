@@ -27,7 +27,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
-    IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
 )
@@ -88,23 +87,6 @@ def _facet_source_dcid(facet: Facet) -> str | None:
     declared dataset its provenance is a member of, or None when it declares no provenance."""
     dcids = citable_source_ids([facet])
     return dcids[0] if dcids else None
-
-
-def binding_admits_value(
-    binding: IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent,
-    value: str | None,
-) -> bool:
-    """Whether a posted facet binding admits a facet whose axis value is `value`
-    (`dfo_data_tools.materialise.facets.facets.facet_axis_value`, `None` when the facet declares none).
-
-    A ref admits an equal value and a set any member. A null ref admits a facet that
-    declares no value on the axis. Materialise's `select_facet` matches a bound ref by the
-    same equality, `None` included, so the facets a posted binding admits are the facets a
-    pinned one serves.
-    """
-    if isinstance(binding, IdentityBindingSet):
-        return value in binding.refs
-    return value == binding.ref
 
 
 class _AxisFacetCandidate(Protocol):

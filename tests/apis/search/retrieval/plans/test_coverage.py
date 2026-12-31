@@ -9,7 +9,10 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
+    Headline,
+    HeadlineYear,
 )
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
@@ -1031,6 +1034,22 @@ def test_headline_from_coverage_index_role_counts_and_observations_series() -> N
     assert headline.observations == 2
     assert headline.series == 2
     assert headline.role_counts == {"financingProvider": 2, "financingRecipient": 1}
+
+
+def test_a_plain_dump_of_a_headline_leaves_the_counts_beside_its_year_out() -> None:
+    """`/api` serves the plain dump, and `/v2` reads the one under `ROW_IDENTITY_CONTEXT`."""
+    headline = Headline(
+        year=2025,
+        year_named=False,
+        observations=1,
+        series=1,
+        role_counts={},
+        recent_years=[HeadlineYear(year=2025, observations=1, series=1, role_counts={})],
+        recent_parties={2025: {"origin": 1}},
+    )
+    assert "recent_parties" not in headline.model_dump()
+    dumped = headline.model_dump(context=ROW_IDENTITY_CONTEXT)
+    assert dumped["recent_parties"] == {"2025": {"origin": 1}}
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:

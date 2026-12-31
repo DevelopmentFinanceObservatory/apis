@@ -40,6 +40,14 @@ class LegacyOutOfDate(Exception):
         super().__init__("the legacy row changed since it was mapped")
 
 
+class SlotWithdrawn(Exception):
+    """A new revision of a mapped page would show a withdrawn slot."""
+
+    def __init__(self, component_id: str) -> None:
+        self.component_id = component_id
+        super().__init__("a slot of the page is withdrawn")
+
+
 def owner_of(row: Row) -> Owner | None:
     """Return the identity on a component record."""
     if row["owner"] is None:
@@ -419,6 +427,37 @@ def _is_takedown(cause: str) -> bool:
 def can_replace_withdrawn_slot(cause: object) -> bool:
     """A later v1 slot drawing may replace an emptied slot or a removed version."""
     return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
+
+
+def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
+    """Whether the page of the v1 share that `old_slot` belongs to has stored the share's
+    `revision`. A run that stopped between the two leaves the slot ahead of its page, and a
+    drawing of that same revision can still replace the slot once it is withdrawn."""
+    row = tx.fetch_one(
+        "SELECT 1 FROM presentation.v2_component_map "
+        "WHERE old_id = %s AND kind = 'share' AND legacy_revision >= %s",
+        (old_slot.split(":", 1)[0], revision),
+    )
+    return row is not None
+
+
+def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | None:
+    """One of the live items of a v1 share's page that is withdrawn for a cause a later drawing
+    replaces (`can_replace_withdrawn_slot`), or `None`. An item counts although its slot has another
+    component by now, and one that its owner edited on `/v2` does not: no v1 drawing replaces it.
+    The withdrawal of a mapped slot takes the share's lock (`lock_legacy_components`), so the
+    answer stays true while the caller has that lock."""
+    rows = tx.fetch_all(
+        "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
+        "WHERE w.component_id = ANY(%s) AND NOT EXISTS ("
+        "SELECT 1 FROM presentation.v2_component_map m "
+        "WHERE m.comp_id = w.component_id AND m.authority = 'v2') ORDER BY w.component_id",
+        (list(component_ids),),
+    )
+    closed = (
+        cast(str, row["component_id"]) for row in rows if can_replace_withdrawn_slot(row["cause"])
+    )
+    return next(closed, None)
 
 
 STILL_DRAWS = """(

@@ -172,6 +172,13 @@ def _members(plans: Sequence[ReadPlan]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(sv for plan in plans for sv in plan.members))
 
 
+def _family(plans: Sequence[ReadPlan]) -> tuple[str, ...]:
+    """The variables the reads of `plans` confirmed their members from (`PlanRoles.family`)."""
+    return tuple(
+        dict.fromkeys(sv for plan in plans if plan.roles is not None for sv in plan.roles.family)
+    )
+
+
 def _declared(plans: Sequence[ReadPlan]) -> DeclaredPolicies:
     """The defaults each member of `plans` declares (`PairPlan.declared`), so the merged
     plan agrees on them over the union's populated members (`PairPlan.declared_defaults`)."""
@@ -220,7 +227,7 @@ def _merged_role_pairs(
         share_latest_year=plans[0].share_latest_year,
         members=members,
         years=plans[0].years,
-        roles=PlanRoles(bound=bound, role_names=role_names),
+        roles=PlanRoles(bound=bound, role_names=role_names, family=_family(plans)),
         probes=probes,
         index_sourced=all(plan.index_sourced for plan in plans),
         declared=_declared(plans),
@@ -331,7 +338,7 @@ def _merged_bulk(plans: Sequence[BulkPlan]) -> BulkPlan | None:
         read_years=first.read_years,
         **election._asdict(),
         candidates=candidates,
-        roles=first.roles,
+        roles=None if first.roles is None else replace(first.roles, family=_family(plans)),
         index_sourced=index_sourced,
         declared=declared,
         left_out=frozenset().union(*(plan.left_out for plan in plans)),

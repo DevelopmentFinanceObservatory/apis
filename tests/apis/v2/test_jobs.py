@@ -549,3 +549,15 @@ def test_a_job_read_refuses_a_failed_api_key_before_it_reads_the_job(
     response = TestClient(app).get(f"/v2/jobs/job_{'0' * 26}", headers=sent)
 
     assert (response.status_code, response.json()["code"]) == (status, code)
+
+
+def test_a_job_nobody_estimated_states_no_estimate():
+    job = _job("queued")
+    unknown = dataclasses.replace(job, estimate=Estimate(rows=0, requests=0))
+
+    estimates = [
+        jobs.job_body(SimpleNamespace(), each, caller=None)["progress"]["rows_estimated"]
+        for each in (job, unknown)
+    ]
+
+    assert estimates == [500, None]

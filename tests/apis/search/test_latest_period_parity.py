@@ -34,6 +34,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -837,12 +838,17 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         ),
         stat_vars=dict.fromkeys(ends, ("latestParityAmount", None)),
     )
-    with world_module.door_loop():
+    with world_module.door_loop(), answering(AnswerProfile(counts_recent_parties=True)):
+        planned = world.first([BLAND], DATES["latest"], preview=False, unit_text=None)
         buffered = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
+    # The read found 2024 empty and serves 2023, so the index's counts of those are left out.
+    beside = planned.specs[0].resolved.headline.recent_parties
+    assert set(beside) == {2024, 2023, 2022}
     (spec,) = buffered.specs
     stated = spec.resolved.headline
     assert stated is not None and (stated.year, stated.series) == (2023, 5)
     assert stated.recent_years[0].year == 2023
+    assert stated.recent_parties == {2022: beside[2022]}
 
     buffering = World._options
 
@@ -876,7 +882,38 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         (event,) = world_module.run_to_completion(trailing())
 
     assert isinstance(event, ObservationsEvent)
-    assert event.headline == stated
+    # `/v2`, which alone states the counts beside the year, streams no event.
+    assert event.headline == stated.model_copy(update={"recent_parties": None})
+
+
+@pytest.mark.parametrize(
+    ("indexed", "read", "served", "left"),
+    [
+        pytest.param((2024,) * 5, (2024,) * 4 + (2023,), (2024, 4), {2023, 2022}, id="own-year"),
+        pytest.param((2024,) * 4 + (2025,), (2023,) * 5, (2023, 5), set(), id="later-years-empty"),
+    ],
+)
+def test_a_restated_headline_drops_the_counts_of_the_years_the_read_contradicts(
+    indexed: tuple[int, ...], read: tuple[int, ...], served: tuple[int, int], left: set[int]
+) -> None:
+    """The index elects 2024. The read finds one of five creditors' series to end before it,
+    or finds none in 2024 or 2025."""
+    world = World(
+        route="discovered_pair",
+        rows=tuple(_creditor_rows(_TOTAL, indexed, read)),
+        stat_vars={_TOTAL: ("latestParityAmount", None)},
+    )
+    with world_module.door_loop(), answering(AnswerProfile(counts_recent_parties=True)):
+        planned, buffered = (
+            world.first([BLAND], DATES["latest"], preview=preview, unit_text=None)
+            for preview in (False, True)
+        )
+    beside = planned.specs[0].resolved.headline.recent_parties
+    newest = max(indexed)
+    assert set(beside) == {newest, newest - 1, newest - 2}
+    stated = buffered.specs[0].resolved.headline
+    assert (stated.year, stated.series) == served
+    assert (stated.recent_parties or {}) == {year: beside[year] for year in left}
 
 
 def _minted_by_stat_var(

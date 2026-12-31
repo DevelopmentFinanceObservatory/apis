@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 
 import pytest
 
@@ -38,9 +39,15 @@ _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _EVENTS = {"accept": "text/event-stream"}
 
 
-def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_alone() -> None:
+def test_a_cached_answer_and_a_kept_part_serve_the_version_they_were_issued_at_alone(
+    search_settings: Callable[..., object],
+) -> None:
     """`/v2` runs the engine with more settings than the version, and they key its entries apart
-    too. Here the version is the one thing that differs."""
+    too. Here the version is the one thing that differs.
+
+    An answer whose related measures were cut is not cached, so their reads get a budget that a
+    loaded machine does not reach."""
+    search_settings(related_measures_timeout_s=600.0)
     cache, memo, graph = _new_cache(), PartMemo(), FakeGraph()
     walk = member_walk_reader(graph)
     with admitting("spec1"):

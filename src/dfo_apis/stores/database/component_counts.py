@@ -12,6 +12,13 @@ type Count = tuple[str, str, int]
 """Caller key, metered class and daily limit."""
 
 
+def keyed_count_key(account: str) -> str:
+    """The caller key of the class counts of an account's API-key requests, while the account has
+    a raised daily limit (`v2.limits.ledger.class_count_keys`). A subject has no space, so no
+    other caller key equals it."""
+    return f"keyed {account}"
+
+
 class CountRefused(Exception):
     """A component write would exceed a daily limit."""
 

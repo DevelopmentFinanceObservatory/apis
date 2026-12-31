@@ -5,6 +5,7 @@ a snapshot or deletion. Creation uses the caller's existing limit and the
 website's token for idempotent retries, including a retry during rollback.
 """
 
+import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Annotated, Literal
@@ -22,6 +23,7 @@ from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAG
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
+from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.components import saved_drawing
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
@@ -29,7 +31,10 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.platform.wire.caller import CallerUnresolved
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import log_problem
+
+logger = logging.getLogger(__name__)
 
 _COLLECTION = "/internal/presentation/shares"
 _SHARE = _COLLECTION + "/{share_id}"
@@ -52,6 +57,11 @@ class Download(Pin):
     bundle: bool = False
 
 
+_REDRAW_REFUSALS = frozenset({"binding_invalid", "constraint_violation", "resource_exhausted"})
+"""Refusals of a stored chart that this release can no longer draw. No share operation of the
+contract lists them, so the answer is `request_invalid` with the code as its cause."""
+
+
 @contextmanager
 def _operation(request: Request, runtime: DatasetsRuntime):
     try:
@@ -62,21 +72,28 @@ def _operation(request: Request, runtime: DatasetsRuntime):
     except ShareNotFound:
         # A missing route or slot cannot prove that the owner can discard the write token.
         raise ProblemError("not_found", cause="share_not_found") from None
-    except CallerUnresolved:
-        raise ProblemError("service_unavailable") from None
     except PathParamInvalid as exc:
         raise ProblemError("request_invalid", parameter=exc.name) from None
     except Exception as exc:
-        failure = shares.classify_shares_exception(exc)
+        # The registry gives some of these codes another status on other endpoints.
+        with bound_registry_endpoint(SHARES_ENDPOINT):
+            failure = shares.classify_shares_exception(exc)
         if failure is None:
             raise
+        log_problem(failure, exc, logger=logger, context="presentation")
         code = failure.code
-        if failure.cause and failure.cause.code == "revoked":
+        reason = failure.cause.code if failure.cause else None
+        if reason == "revoked":
             code = "version_withdrawn"
         elif code.startswith("write_token_"):
             code = "forbidden"
         elif code == "frame_expired":
             code = "version_expired"
+        elif reason == "expired":
+            # The website then shares a canvas or a conversation with the figures the page holds.
+            code = "not_found"
+        elif code in _REDRAW_REFUSALS:
+            code = "request_invalid"
         elif code not in code_rules():
             if failure.retryable:
                 code = "service_unavailable"
@@ -85,8 +102,8 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             else:
                 code = "request_invalid"
         params = {}
-        if failure.cause:
-            params["frame_reason"] = failure.cause.code
+        if reason:
+            params["frame_reason"] = reason
         if failure.issues:
             params["share_issues"] = [
                 issue.model_dump(include={"pointer", "member"}, exclude_none=True)
