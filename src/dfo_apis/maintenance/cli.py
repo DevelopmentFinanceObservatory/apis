@@ -151,10 +151,10 @@ A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
 change gives the withdrawn figures another `cv_`. Until `admin lift-block` lifts it, no build or
 rebuild of the dataset, or of one derived from it, publishes, and a request for one
-answers the `410` of the version taken down, through `/api` too. `--source-corrected` states that
+answers the `410` of the version taken down. `--source-corrected` states that
 the source no longer has the figures: the datasets stay open, and only a build that began before
-the takedown is refused. Search still hides the figures of a dataset behind `/api` until a build of
-it publishes a clean version: `figures_hidden_until_built` names each, on the dry run too.
+the takedown is refused. Search still hides the figures of a dataset behind `/api`, for which
+no route builds a clean version: `figures_hidden_until_built` names each, on the dry run too.
 `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
 which have no block of their own that stands, though one on a dataset they are derived from still
 refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
@@ -171,9 +171,9 @@ that is public already, that holds the rows of the version, or that a lift freed
 issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
 first run does. That puts the source rows named for the version before back in force:
 `rows_in_force_again` has, by version, those `rows`, the `datasets` blocked again, and the `reason`
-the version was taken down for. The dry run has it too. `/api` quotes
-the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
-`reason_is_public`.
+the version was taken down for. The dry run has it too. The
+takedown's `--reason` stays on record with the version, and a refusal of the version can quote it,
+as the dry run says in `reason_is_public`.
 
 `admin migrate-pins` and `admin backfill-cited-frames` import no version of a dataset that has a
 block, one that stands or a lifted one, since a corrected source does not correct an old frame. They
@@ -190,8 +190,7 @@ run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
-`/api` marks nothing stale: a dataset whose head names a version taken down answers its `410` until
-a `POST` more than a recheck window after its last build builds it again.
+A dataset behind `/api` has nothing to mark stale, and no route builds its head again.
 Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
@@ -223,7 +222,7 @@ and a question with another place or year reads the same wrong source row in ano
 column, and a period in the range. Write each `--rows=ROWS` as one word, since `gcloud run jobs
 execute` refuses an argument list in which one word, such as `--rows`, comes twice. `source` is
 a provenance, the id of a declared dataset, or that of a composite, which stands for the table of
-each of its components (`composites.can_be_from`). No build that reads one publishes, on `/v2` or `/api`, whatever
+each of its components (`composites.can_be_from`). No build that reads one publishes, whatever
 its dataset, and neither does a calculation over a stored version that has one. It answers the
 `410` of the version taken down. This holds while a block of the version stands, so `admin
 lift-block` ends it. A run replaces all the rows named for the version before, and `--clear` names
@@ -723,7 +722,7 @@ or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
 `recipe.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
-the render door compares them (`dfo_apis.presentation.doors.render`), card revisions record no
+card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
 database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
@@ -1315,7 +1314,7 @@ def build_parser() -> argparse.ArgumentParser:
     takedown.add_argument(
         "--reason",
         required=True,
-        help="why; `/api` quotes it to anyone who asks for a v1 id of the version",
+        help="why; it stays on record, and a refusal of the version can quote it",
     )
     takedown.add_argument(
         "--serving",

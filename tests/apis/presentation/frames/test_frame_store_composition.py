@@ -251,7 +251,7 @@ def check_minted_frame(mint):
         spec_id = manifest["definition"]["spec_id"]
         content_version = manifest["content_version"]
 
-        # C79: the canonical frame is internal, so read its row from `version_artifact`.
+        # The canonical frame is internal, so read its row from `version_artifact`.
         assert len(manifest["artifacts"]) == 2
         csv_artifact = next(a for a in manifest["artifacts"] if a["media_type"] == "text/csv")
         with version_store.transaction() as tx:

@@ -20,8 +20,7 @@ from search.engine.entry.describe import DescribeInput, DescribeRequest
 async def describe(stored: StoredDefinition, *, context: SearchDeps) -> Part:
     """The answer part for the stored base definition `stored`.
 
-    `context` gives the engine its clients, caches and memos through `pipeline_deps`, the
-    binding the v1 resolve route uses. The part's status is the engine's: `definite`, or a
+    `context` gives the engine its clients, caches and memos through `pipeline_deps`. The part's status is the engine's: `definite`, or a
     refused or empty part with its alternatives.
 
     Raises:

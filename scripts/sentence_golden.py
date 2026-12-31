@@ -2,8 +2,8 @@
 """Trim a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads.
 
 The sentence panel run in process (`scripts/sentence_panel/run.py --in-process`) writes one
-`raw-<slice>.jsonl` per slice, each line a query, the full `/api/search/resolve` response and
-the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
+`raw-<slice>.jsonl` per slice, each line a query, the full response in Search's
+version 1 form and the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
 the sentence renderer reads and the plans it wrote, and writes
 `tests/fixtures/sentence_panel/<slice>.jsonl.gz`, one JSON line per query:
 

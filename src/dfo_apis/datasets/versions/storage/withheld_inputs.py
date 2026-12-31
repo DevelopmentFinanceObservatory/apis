@@ -1,7 +1,7 @@
 """Whether a calculation reads a source row that an operator named as wrong (`frames.withheld`).
 
 A stored version can have such a row: it was built before an operator named it, and only the
-versions a takedown lists are taken down. So an analysis or a grouping, on `/api` and on `/v2`,
+versions a takedown lists are taken down. So an analysis or a grouping
 compares the rows of each base version under it, read in batches from its canonical Parquet file,
 before it publishes.
 """

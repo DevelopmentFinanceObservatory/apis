@@ -76,7 +76,7 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
             for dcid in dcids
         )
     try:
-        # Cases post to `/api`.
+        # Cases name definitions at identity version 1.
         with admitting("spec1"):
             _spec_id, identity = build_spec_identity(
                 resubmit.shape.model_dump(mode="json", exclude_unset=True),

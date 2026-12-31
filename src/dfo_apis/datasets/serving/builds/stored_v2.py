@@ -1,24 +1,24 @@
-"""A v2 version as v1's stored doors serve it: the version door
-(`GET /api/datasets/{id}/{cv}`), its observations door and the download link each listed file
-names (`/api/datasets/{id}/{cv}/files/{digest}`).
+"""A v2 version in the shape of a v1 version record.
 
-A door reads the v1 records first. When they have no such version (`SnapshotNotFound`, or
-`SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
-`cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`, by
-`frame_record.resolve_frame`). The doors' dependencies bind `V2Files` only while
-`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`), so with
-both off a door answers its v1 refusal and reads no row. A failed read of the row answers
-`503`, as a failed spec read does. The row's `manifest` gives the version's facts as
-v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
-Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
-`keeping.file_location` names and listed under `sha256:<files[format].sha256>`. The Parquet is
-the canonical frame (`CANONICAL_FRAME_RENDERING`). The CSV has the frame's columns and the
-enrichment columns of each role (`builds.files`), so it is listed under
+`servable_v2_version` gives a `datasets.v2_version` row as a `ServableVersion`. The row's `manifest`
+gives the version's facts as v1's version record stores them
+(`snapshot.manifest_facts_from_document`), and its canonical Parquet and its CSV are the version's
+two servable locations (`V2FileLocation`), in the bucket `keeping.file_location` names and listed
+under `sha256:<files[format].sha256>`. The Parquet is the canonical frame
+(`CANONICAL_FRAME_RENDERING`). The CSV has the frame's columns and the enrichment columns of each
+role (`builds.files`), so it is listed under
 `{"format": "csv", "bundle": false, "layout": "frame"}`.
+
+`v1_or_v2` reads the v1 records first. When they have no such version (`SnapshotNotFound`, or
+`SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of the
+version whose `dataset_id` is the id asked for, it answers from that row
+(`frame_record.resolve_frame`). `Deps.v2_files` is bound only while `DFO_V2_KEEPING` or
+`DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`), so with both off the v1 refusal
+stands and no row is read. A failed read of the row raises as a failed spec read does.
 
 A withdrawn version refuses `snapshot_revoked`, and a version past its `expires_at`
 `artifact_expired`, as v1 refuses a revoked and an expired version. A row with no `manifest`
-cannot state its facts, so the door answers `snapshot_not_found` as it does with no row.
+cannot state its facts, so it answers `snapshot_not_found` as no row does.
 """
 
 from __future__ import annotations
@@ -108,8 +108,8 @@ def v1_or_v2[T](
     Raises:
         SpecRegistryUnavailable: The keyed v2 read had no connection free in time (retryable
             503), with a v2 setting on (`v2_serving.v2_serving_enabled`).
-        SpecRegistryStoreError: The keyed v2 read failed otherwise (503), as the door answers a
-            failed spec read.
+        SpecRegistryStoreError: The keyed v2 read failed otherwise (503), as for a failed spec
+            read.
     """
     try:
         found = frame_record.resolve_frame(
@@ -120,7 +120,7 @@ def v1_or_v2[T](
             misses=(SpecNotFound, SnapshotNotFound),
         )
     except frame_record.V2RecordUnreadable as exc:
-        # As the spec registry reader answers its store failure on these doors.
+        # As the spec registry reader answers its store failure.
         if exc.unavailable:
             raise SpecRegistryUnavailable(str(exc)) from None
         raise SpecRegistryStoreError(str(exc)) from None

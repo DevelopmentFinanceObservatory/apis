@@ -110,8 +110,7 @@ SEARCH_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
     "door_not_implemented": (
         "Door Not Implemented",
-        "This deployment does not serve this input door; consult GET "
-        "/api/search/capabilities for per-door liveness.",
+        "This deployment does not serve this input door.",
     ),
     "unit_request_unsupported": (
         "Unit Request Unsupported",

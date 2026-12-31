@@ -226,9 +226,8 @@ class ResolutionTrace(StrictModel):
     capability_version: str | None = Field(
         default=None,
         description=(
-            "the deployment capability version that produced this Spec, shared "
-            "verbatim with GET /api/search/capabilities and every problem-details "
-            "body's own capability_version. None only in hand-built fixtures that "
+            "the deployment capability version that produced this Spec "
+            "(SearchSettings.capability_version). None only in hand-built fixtures that "
             "predate this field; every engine-produced Spec populates it."
         ),
     )

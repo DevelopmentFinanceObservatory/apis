@@ -1,4 +1,4 @@
-"""Publish Graph documents before the release pointer moves and seed the v1 caches.
+"""Publish Graph documents before the release pointer moves and seed the Graph caches.
 
 Run this module as the release job to opt into publication. The side file leaves the
 release id and the parts older revisions read unchanged. It is specific to the origin

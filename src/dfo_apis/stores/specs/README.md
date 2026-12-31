@@ -1,6 +1,6 @@
 # `spec_registry`
 
-`spec_registry` handles storage and identity validation for dataset specification definitions backed by PostgreSQL (`dataset_store`). It operates as an HTTP-free domain package consumed by `datasets_api` doors (`POST /api/datasets/register`, `POST /api/datasets`, `GET /api/datasets/{id}`, `GET /api/datasets/{id}/{content_version}`, and `POST /api/datasets/{id}/{content_version}/pin`) and materialisation workflows.
+`spec_registry` handles storage and identity validation for dataset specification definitions backed by PostgreSQL (`dataset_store`). It has no HTTP code. `/v2` stores and reads definitions through it, and the build workers read them.
 
 ## Identity architecture
 
@@ -114,49 +114,23 @@ class SpecReader(Protocol):
 
 All domain exceptions inherit from `SpecRegistryError`. Store operations catch database driver exceptions, suppressing raw driver messages and exposing SQLSTATE codes when present.
 
-| Exception | Cause / Condition | HTTP Status (in `datasets_api`) |
+| Exception | Cause / Condition | Answer on `/v2` |
 | --- | --- | --- |
-| `SpecIdMismatch` | Client-provided `spec_id` differs from server-recomputed identity. | `422 Unprocessable Entity` (`spec_id_mismatch`) |
-| `IdentityCollision` | Stored `identity_bytes` differ from incoming canonical bytes for the same id. Both are quarantined. | `500 Internal Server Error` (`identity_collision`) |
-| `IdentityQuarantined` | Identifier is present in `datasets.identity_quarantine`. Requests for this ID are refused. | `500 Internal Server Error` (`identity_quarantined`) |
-| `SpecRegistryUnavailable` | Database connection pool exhausted (`PoolTimeoutError`). Transient condition. | `503 Service Unavailable` (`service_unavailable`) |
-| `SpecRegistryStoreError` | Database query failure or connection error. | `503 Service Unavailable` (`service_unavailable`) |
+| `SpecIdMismatch` | The supplied `spec_id` differs from the recomputed identity. | `500 internal_error`, since `/v2` checks a caller's id before it registers a definition. Promotion of a version 1 definition logs it and promotes nothing. |
+| `IdentityCollision` | Stored `identity_bytes` differ from incoming canonical bytes for the same id. Both are quarantined. | `409 identity_quarantined` |
+| `IdentityQuarantined` | Identifier is present in `datasets.identity_quarantine`. Requests for this ID are refused. | `409 identity_quarantined` |
+| `SpecRegistryUnavailable` | Database connection pool exhausted (`PoolTimeoutError`). Transient condition. | `503 service_unavailable` |
+| `SpecRegistryStoreError` | Database query failure or connection error. | `503 service_unavailable` when the store did not answer, else `500 internal_error` |
 
-## Integration with `spec-kit` and `datasets_api`
-
-```
-+--------------------------------------------------------------------------------+
-|                                  datasets_api                                  |
-|  (Doors: /register, POST /api/datasets, /{id}, /{id}/{ver}, /{id}/{ver}/pin)  |
-+---------------------------------------+----------------------------------------+
-                                        |
-                                        | Calls SpecRegistry / SpecReader
-                                        v
-+--------------------------------------------------------------------------------+
-|                                 spec_registry                                  |
-|  - recompute_identity()                - LiveSpecRegistry                      |
-|                                        - LiveSpecReader                        |
-|                                        - Quarantine handling                   |
-+-----------------------+--------------------------------+-----------------------+
-                        |                                |
-                        | Uses canonicalization          | Reads/Writes
-                        v                                v
-+---------------------------------------+  +-------------------------------------+
-|               spec-kit                |  |            dataset_store            |
-|  - identity.build_projection          |  |  (PostgreSQL tables in              |
-|  - identity.canonicalize              |  |   datasets.* schema)                |
-|  - identity.mint_spec_id              |  +-------------------------------------+
-+---------------------------------------+
-```
-
-### Integration points
+## Integration points
 
 - **`spec-kit`**:
   - `spec_registry.identity` acts as an adapter over `dfo_spec_kit.identity`.
   - Normalisation, projection building, and canonical serialisation conform to RFC 8785 (JSON Canonicalization Scheme) implemented in `spec-kit`.
   - Spec ID minting uses `dfo_spec_kit.identity.mint_spec_id`.
-- **`datasets_api`**:
-  - **Register Door (`POST /api/datasets/register`)**: Calls `LiveSpecRegistry.register_definition`, which takes identity version 1 alone (`identity.posted_identity`), on a dedicated `ThreadPoolExecutor` with semaphore-gated backpressure. Maps domain exceptions to standard RFC 9457 problem details envelopes.
-  - **Definition Retrieval Door (`GET /api/datasets/{id}`)**: Uses `LiveSpecReader.read_definition` and `read_definitions` to resolve canonical definitions prior to rehydration and materialisation.
-  - **Mint Door (`POST /api/datasets`)**: Persists definitions to the registry during artefact materialisation workflows.
-  - **Threading**: All `spec_registry` operations are synchronous. Callers in asynchronous contexts dispatch calls to dedicated thread poo
+- **`dfo_apis.v2`**:
+  - `POST /v2/datasets` stores an identity version 2 definition with `registry.store_v2_definition` (`builds.store_definition`).
+  - The first version request of a dataset that an answer named registers its definition row (`builds.promote_definition`). A version 1 definition goes through `LiveSpecRegistry.register_definition`, which takes identity version 1 alone (`identity.posted_identity`).
+- **`dfo_apis.datasets`**: builds and stored reads resolve a definition with `LiveSpecReader.read_definition` and `read_definitions`.
+
+All `spec_registry` operations are synchronous. Callers in asynchronous contexts run them in a thread pool.

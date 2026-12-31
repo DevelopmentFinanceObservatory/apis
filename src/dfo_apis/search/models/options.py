@@ -15,7 +15,7 @@ from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, require_schema_version_int
 
 # OptionsRequest/OptionsResponse: the options door
-# (POST /api/search/options)
+# (GET /v2/datasets/{id}/options builds an OptionsRequest)
 
 
 class OptionsFor(StrictModel):
@@ -57,7 +57,7 @@ class OptionsFor(StrictModel):
 
 
 class OptionsRequest(StrictModel):
-    """Request body for the options door (POST /api/search/options): enumerate
+    """The options door's request: enumerate
     the candidate set for one resolved entity role of a posted identity.
 
     An identity block only. The door derives the identity's own StatVar
@@ -130,7 +130,7 @@ class OptionsSet(StrictModel):
 
 
 class OptionsResponse(StrictModel):
-    """Response for POST /api/search/options: `{schema_version, diagnostics,
+    """The options door's response: `{schema_version, diagnostics,
     for, options}`. Carries no semantic status: the door either refuses
     (through the identity validation a described dataset runs) or returns options -- possibly an empty
     list -- with no definite/candidates/no_data three-way to report on top.
