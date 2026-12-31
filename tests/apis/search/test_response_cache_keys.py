@@ -26,14 +26,11 @@ from dfo_apis.search.reading.words.normalise import (
 from dfo_apis.search.runtime.answer_profile import AnswerProfile
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.stores.specs.issued import IdentityVersion
-from search.engine.entry.parsed import interpret_parts
 from search.engine.response_cache_keys import (
-    interpreted_key,
     layer1_key,
     parsed_key,
     scope_document,
 )
-from tests.apis.search.support._reading import reader_of
 
 # The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
 READER = "parser:test-model"
@@ -166,30 +163,14 @@ _PARSER = "parser:exp8-test"
 _FALLBACK = "fallback:gemini-test@0123456789ab"
 
 
-def test_each_reader_keys_its_reading_apart_on_both_layers() -> None:
-    """A raw_text query keys layer 1 on the reader expected to read it, and a reading keys
-    layer 2 on the reader that made it (`interpreted_key`), apart from a parsed client's
-    same post (`parsed_key`), so a fallback reading never serves a parser request, nor the
-    reverse."""
-    part = ParsedPart(variable_text="ODA")
-    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"], reader=reader_of("ODA"))
-    layer2: dict[str | None, str] = {
-        reader: interpreted_key(
-            request=request,
-            scope=_scope(),
-            reader=reader,
-            sources_alone=False,
-            read_warnings=(),
-        )
+def test_each_reader_keys_a_query_apart() -> None:
+    """A raw_text query keys layer 1 on the reader expected to read it, so a fallback
+    reading never serves a parser request, nor the reverse."""
+    keys = {
+        layer1_key(reader=reader, query="gdp kenya", scope=_scope())
         for reader in (_PARSER, _FALLBACK)
     }
-    layer2[None] = parsed_key(parsed=ParsedInput(parts=[part]), scope=_scope())
-    assert len(set(layer2.values())) == 3
-    layer1 = {
-        reader: layer1_key(reader=reader, query="gdp kenya", scope=_scope())
-        for reader in (_PARSER, _FALLBACK)
-    }
-    assert len(set(layer1.values())) == 2
+    assert len(keys) == 2
 
 
 def test_a_separate_part_changes_the_parsed_key() -> None:

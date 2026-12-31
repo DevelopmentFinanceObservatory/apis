@@ -4,8 +4,8 @@ Work of the background class (`ledger.CallerClass.background`, given by
 `classes.class_for_work`) is admitted without waiting, and only while it leaves a place for the
 callers that wait on theirs. Where a foreground caller would wait or be refused, it is refused at
 once with `MintBackgroundDeclined` and nothing queues. Its work seat
-(`class_executor.ClassExecutor.run`) comes only from the background seats of the work executor
-(`class_executor.ClassSeats`). Its ledger bytes (`admission.bounded_materialise_slot`) are
+(`class_executor.ClassExecutor.run`) comes only from the background executor
+(`classes.build_class_executors`). Its ledger bytes (`admission.bounded_materialise_slot`) are
 reserved for the whole fetch, only within the background cap and while no ask is queued
 (`ledger.ByteLedger.try_reserve`). A release replaced under it refuses.
 """
@@ -29,6 +29,12 @@ class HeadroomSemaphore(threading.BoundedSemaphore):
                 return False
             self._value -= 1
             return True
+
+    @property
+    def free(self) -> int:
+        """The units free now."""
+        with self._cond:
+            return self._value
 
     def has_leaving(self, headroom: int) -> bool:
         """Whether `acquire_leaving` would take a unit now. It takes none."""

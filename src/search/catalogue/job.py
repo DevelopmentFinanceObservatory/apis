@@ -67,9 +67,7 @@ the run before it takes the lease.
 Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
 engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
-The checks run as `/v2` answers while `DFO_V2_MOUNT_SEARCH` and
-`DFO_V2_IDENTITY` are on, and otherwise at identity version 1 under the default profile
-(`dfo_apis.search.runtime.answer_profile.API`).
+The checks run as `/v2` answers.
 `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
 4).
 """
@@ -150,6 +148,9 @@ if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
 
 logger = logging.getLogger(__name__)
+
+IDENTITY_VERSION: Final = 2
+"""The identity version the run's searches issue, as `/v2` answers do."""
 
 FLOOR: Final[int] = 5
 """The fewest passing lines a build publishes."""
@@ -703,24 +704,21 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 @contextmanager
 def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
-    run, and the graph's place names. It answers as the
-    surface that takes new questions does (`dfo_apis.app.question_version`). Closes the
+    run, and the graph's place names. It answers as `/v2` does. Closes the
     clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
-    from dfo_apis.app import question_version
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
     from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
-    from dfo_apis.search.runtime.answer_profile import API, V2, answering
+    from dfo_apis.search.runtime.answer_profile import V2, answering
     from dfo_apis.search.runtime.config import settings as engine_settings
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from search.engine.core import resolve_async
 
-    issued = question_version()
     # `check.judge` reads the preview, which `/v2` leaves out of an answer with several indicators.
-    profile = replace(V2, unshown_left_out=False) if issued == 2 else API
+    profile = replace(V2, unshown_left_out=False)
 
     with ExitStack() as stack:
         shared = acquire_shared()
@@ -734,10 +732,10 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
         rate_cache = RateTableCache()
 
         async def resolve(request: ResolveRequest) -> ResolveResponse:
-            with admitting(issued), answering(profile):
+            with admitting(IDENTITY_VERSION), answering(profile):
                 return await resolve_async(
                     request,
-                    identity_version=issued,
+                    identity_version=IDENTITY_VERSION,
                     graph=graph,
                     resolver=resolver,
                     sdmx=sdmx,
@@ -758,28 +756,24 @@ def main(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    # Importing the app reads the engine's settings, which importing this module must not need.
-    from dfo_apis.app import question_version
-
     argparse.ArgumentParser(prog="python -m search.catalogue.job").parse_args(argv)
     started_at = datetime.fromtimestamp(clock(), UTC)
     version = new_build_id()
     logging.basicConfig(level=logging.INFO)
     settings = JobSettings()
     commit = build_commit()
-    identity_version = question_version()
     try:
         examples = load_examples()
         pointed = _pointer_inputs(settings, examples=examples, commit=commit)
         if pointed is not None and nothing_to_build(
-            settings, inputs=pointed, identity_version=identity_version, clock=clock
+            settings, inputs=pointed, identity_version=IDENTITY_VERSION, clock=clock
         ):
             return 0
         root = format_root(settings.artifact_uri)
         lease, waited = _take_lease(
             root,
             version=version,
-            key=build_key(pointed, identity_version=identity_version)
+            key=build_key(pointed, identity_version=IDENTITY_VERSION)
             if pointed is not None
             else None,
             clock=clock,
@@ -795,7 +789,7 @@ def main(
                 waited=waited,
                 examples=examples,
                 commit=commit,
-                identity_version=identity_version,
+                identity_version=IDENTITY_VERSION,
                 clock=clock,
             )
             if reason is not None:
@@ -823,7 +817,7 @@ def main(
                         resolve=resolve,
                         place_names=place_names,
                         commit=commit,
-                        identity_version=identity_version,
+                        identity_version=IDENTITY_VERSION,
                         version=version,
                         started_at=started_at,
                         lease=lease,

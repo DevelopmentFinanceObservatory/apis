@@ -116,13 +116,6 @@ up() {
     start_server
 }
 
-V2_SETTINGS=(
-    DFO_V2_IDENTITY
-    DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
-    DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS
-    DFO_V2_MOUNT_COMPONENTS DFO_V2_COMPONENT_WRITES DFO_V2_ANSWER_SHARES
-)
-
 smoke_v2() {
     run python scripts/local-stack/smoke_v2.py
 }
@@ -141,9 +134,6 @@ status() {
         echo "dfo-apis not running"
     fi
 }
-
-# The stripped stack serves the v2 groups on every invocation.
-for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
 
 case "${1:-}" in
     up) up ;;

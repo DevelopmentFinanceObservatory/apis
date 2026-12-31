@@ -26,7 +26,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogueService,
 )
 from dfo_apis.search.runtime import answer_profile
-from dfo_apis.stores.specs.issued import IdentityVersion, admits_version_2
+from dfo_apis.stores.specs.issued import admits_version_2
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueUriMissingError
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -309,16 +309,8 @@ def test_cancelling_startup_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> 
     asyncio.run(cancelled_start())
 
 
-@pytest.mark.parametrize(
-    ("version", "profile", "skills"),
-    [("spec1", answer_profile.API, False), (2, answer_profile.V2, True)],
-    ids=["api", "v2"],
-)
 def test_the_first_search_runs_as_the_surface_it_warms_does(
     monkeypatch: pytest.MonkeyPatch,
-    version: IdentityVersion,
-    profile: answer_profile.AnswerProfile,
-    skills: bool,
 ) -> None:
     asked: list[tuple[object, ...]] = []
 
@@ -336,9 +328,9 @@ def test_the_first_search_runs_as_the_surface_it_warms_does(
         )
 
     monkeypatch.setattr(app_module, "resolve_async", resolve)
-    with TestClient(_app(first_search_version=version)):
+    with TestClient(_app()):
         pass
-    assert asked == [(version, version == 2, profile, True, skills)]
+    assert asked == [(2, True, answer_profile.V2, True, True)]
 
 
 def test_the_first_search_ends_at_the_startup_deadline(
@@ -351,11 +343,7 @@ def test_the_first_search_ends_at_the_startup_deadline(
     monkeypatch.setattr(app_module, "refresh_generation", AsyncMock())
     monkeypatch.setattr(app_module, "pipeline_deps", lambda _deps, *, uncached: {})
     started = time.monotonic()
-    asyncio.run(
-        app_module._run_first_search(
-            object(), nullcontext, identity_version="spec1", deadline=started + 0.2
-        )
-    )
+    asyncio.run(app_module._run_first_search(object(), nullcontext, deadline=started + 0.2))
     assert time.monotonic() - started < app_module._FIRST_SEARCH_TIMEOUT_S / 2
     assert [error for _, _, error in _first_search_lines(caplog)] == ["TimeoutError"]
 

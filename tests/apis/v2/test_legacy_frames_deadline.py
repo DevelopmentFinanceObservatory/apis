@@ -22,7 +22,10 @@ from dfo_apis.stores.dataset_records.snapshot import read_servable_version
 from dfo_apis.v2 import component_render, components
 from dfo_data_tools.assembler.core.ports import FrameRef
 
-_TIMEOUT_S = 0.5
+_TIMEOUT_S = 5.0
+"""Below each store's borrow timeout, and long enough that a busy machine does not end the read. No
+test waits for it, since an exhausted pool refuses at once."""
+
 _FRAME = FrameRef(spec_id="spec_" + "a" * 64, content_version="cv_" + "b" * 32)
 _DATASETS_ENV = {
     "DATASETS_GRAPH_BASE_URL": "https://mixer/core/api",

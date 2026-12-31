@@ -58,8 +58,8 @@ is true:
   its `inputs`.
 
 A withdrawn version keeps its row, though takedown wrote tombstones over its objects: the row has
-the digest of its rows and its inputs, by which a repeat of the takedown finds the versions that
-still have the figures (`takedown_closure.standing_versions`). The registry row of a deleted
+its inputs and the trace of its rows, by which a repeat of the takedown finds what is made from it
+(`takedown.take_down`). The registry row of a deleted
 definition stays, as registry rows always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.dataset_stands`) until its
 definition is posted again, which answers `201` with the same id, or an answer names it.
 """

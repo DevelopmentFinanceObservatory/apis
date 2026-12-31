@@ -43,7 +43,7 @@ def test_image_probe_reads_the_v2_graph_from_the_packaged_release():
         if step.get("name") == "Run the image read-only and confirm the Graph surface starts"
     )
     assert "--read-only" in probe
-    assert "-e DFO_V2_MOUNT_GRAPH=1" in probe
+    assert "-e DFO_GRAPH_SURFACE=1" in probe
     assert 'graph_probe="/v2/graph/node?kind=source&page_size=1"' in probe
     assert "x-dfo-commit" in probe
     assert "/api/graph/healthz" not in probe

@@ -35,7 +35,6 @@ from tests.apis.datasets.analysis.builds.test_tree import (
     INDEX_FIXTURE,
     _Stored,
     load_index,
-    v2_identity,  # noqa: F401  (a fixture)
 )
 from tests.apis.v2.support import schema_errors
 
@@ -373,7 +372,6 @@ def test_cautions_with_one_sentence_are_stated_once_for_every_input():
 def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable_measures(
     stored,
     kept,
-    v2_identity,  # noqa: F811
 ):
     aid = public_definition(_CALCULATIONS["education-aid-to-uganda"]["definitions"]["in0"])
     people = {

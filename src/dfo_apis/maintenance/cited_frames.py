@@ -27,7 +27,7 @@ Every pair a live citer names is kept for the holders its live citers need, the 
 own holder (a `component` holder, a share slot's holder), and `CITED_FRAMES_HOLDER` only for a
 conversation role other than `requested` or a reference that names no holder, as a slot the slot
 pass does not keep does. So every `hold` row the run places on a reference's behalf has an end:
-a component's ends through `pins.release_pin`, a slot's at the slot's next switch or the share's
+a component's ends through `component_retention`, a slot's at the slot's next switch or the share's
 delete. The run writes no slot's `hold` row itself: it settles the slot
 (`slot_pass.settle_slot`), which under the slot's lock reads the slot again and keeps the
 version it serves then. A pair no live citer names is excluded by the gate (`holder_gone`,
@@ -642,7 +642,7 @@ def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
     named = holder_slot(holder.id)
     if named is None:
         raise ValueError(f"{holder_label(holder)} names no share slot")
-    return settle_slot(*named, slots)
+    return settle_slot(*named, slots).job
 
 
 def _held_by(store: DatasetStore, holder: Holder) -> set[str]:

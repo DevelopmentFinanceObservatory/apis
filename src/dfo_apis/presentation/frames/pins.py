@@ -1,5 +1,5 @@
 """The pins a presentation component's frame takes, and the roots its recipe names, for
-`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin` and `release_pin`.
+`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`.
 
 `pin()` records a presentation reference and promotes working artefacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
@@ -10,8 +10,7 @@ Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
 
-With `DFO_V2_KEEPING` on (`v2_serving.keeping_enabled`), a frame ref v1 does not record whose
-version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with
+A frame ref v1 does not record whose version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with
 the `holder` the pin names as its holder: the component by default, or a live share's slot
 (`share_holds.slot_holder`) when the shares door pins a slot the slot pass keeps. A v1 pin is
 always the component's reference. A keep that copies the version's files, a new holder's keep of
@@ -19,16 +18,11 @@ a version with no `kept_at`, spends what a new pinned copy spends
 (`retention_admission.spend_keep_units`) and refuses as `copy_to_pinned` does, and a repeat by the
 same holder, or a keep of a version kept already, spends nothing. A keep writes no presentation reference. A version
 past its expiry, or whose objects have gone, refuses `expired`, and a keep that did not finish
-refuses `io`, which a retry or the `recover` task finishes. With the setting off, or for any
-other version, every pin takes the v1 path above.
+refuses `io`, which a retry or the `recover` task finishes. Any other version takes the v1 path
+above.
 
 Whether a ref is a v1 or a v2 version is decided by `frame_record.resolve_frame` through
 `locate.resolve`: the v1 records first, then the `datasets.v2_version` row by key.
-`release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
-`hold` row (`keeping.release`) whatever the setting says, so `hold` rows placed while it was on are
-released after it is turned off. Any other release takes the v1 path,
-and when the pinned map (`pinned_map`, the pin migration's map from a v1 pair to the version
-it kept) has the ref's pair, it also ends the component's `hold` row on that version.
 """
 
 from __future__ import annotations
@@ -40,14 +34,12 @@ from typing import cast
 
 from dfo_apis.datasets.admission.allowance import AllowanceExhausted
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
     copy_to_pinned,
     spend_keep_units,
 )
-from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.presentation.frames import locate
@@ -55,7 +47,6 @@ from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
 from dfo_data_tools.platform.telemetry.job_output import key_digest
@@ -67,7 +58,6 @@ __all__ = [
     "pin",
     "pin_frame",
     "recipe_roots",
-    "release_pin",
     "root_closure",
 ]
 
@@ -130,8 +120,7 @@ def pin(
             root's pin failed transiently.
         PinBudgetExhausted: The day's pin budget is spent.
         OpenPinBudgetExhausted: The open callers' pin budget is spent.
-        PinUnitHeld: A claim has the last unit of a limit.
-        CopyClaimUnsettled: The copy ran out of lease before it began.
+        PinUnitHeld: An unfinished keep has the last unit of a limit.
         AllowanceExhausted: `caller`'s `pin` limit is spent.
     """
     roots = root_closure(deps, frame_ref)
@@ -253,25 +242,22 @@ def pin_frame(
     holder: Holder | None = None,
 ) -> bool:
     """Pin one frame for `component_id`: keep a v2 version for `holder` (the component when
-    `None`) under `DFO_V2_KEEPING`, else copy it to pinned and record the component's
+    `None`), else copy it to pinned and record the component's
     reference."""
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
-    if v2_serving.keeping_enabled():
-        now = deps.now()
-        found = locate.resolve(deps, frame_ref, revoked_under=revoked_under, now=now)
-        if isinstance(found, frame_record.V2Frame):
-            kept: KeepingDeps = deps.keeping
-            return _keep(
-                kept,
-                frame_ref,
-                holder=holder or Holder(kind="component", id=component_id),
-                deps=deps,
-                caller=caller,
-            )
-        canonical = locate.drawable_frame(found, now=now)
-    else:
-        _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
+    now = deps.now()
+    found = locate.resolve(deps, frame_ref, revoked_under=revoked_under, now=now)
+    if isinstance(found, frame_record.V2Frame):
+        kept: KeepingDeps = deps.keeping
+        return _keep(
+            kept,
+            frame_ref,
+            holder=holder or Holder(kind="component", id=component_id),
+            deps=deps,
+            caller=caller,
+        )
+    canonical = locate.drawable_frame(found, now=now)
     if canonical.tier != Tier.pinned.value:
         try:
             copy_to_pinned(
@@ -286,7 +272,6 @@ def pin_frame(
             PinBudgetExhausted,
             OpenPinBudgetExhausted,
             PinUnitHeld,
-            CopyClaimUnsettled,
             AllowanceExhausted,
         ):
             raise
@@ -304,19 +289,7 @@ def pin_frame(
 
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     try:
-        claim = getattr(deps.reference_writer, "claim_reference_unless_revoked", None)
-        if claim is None:
-            deps.reference_writer.record_reference_unless_revoked(
-                principal=principal,
-                artifact_digest=canonical.artifact_digest,
-                subject_id=frame_ref.spec_id,
-                content_version=frame_ref.content_version,
-                reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
-                now=deps.now(),
-                revoked_under=revoked_under,
-            )
-            return True
-        write = claim(
+        write = deps.reference_writer.claim_reference_unless_revoked(
             principal=principal,
             artifact_digest=canonical.artifact_digest,
             subject_id=frame_ref.spec_id,
@@ -331,80 +304,6 @@ def pin_frame(
         # A re-render replaced the link after its working copy aged out during the copy.
         raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
     return write.changed
-
-
-def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
-    """Remove this component's reference after resolving the artefact digest. The pinned
-    copy stays available for other references or inventory sweeps. A v2 version ends the
-    component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off. A v1
-    pair the pinned map has ends the component's `hold` row on the version it maps to as well
-    as the v1 reference (`_release_migrated`). That `hold` row ends before the ref
-    is resolved, so it ends even when the old `cv_` is revoked or no store records it, and the
-    release then refuses as the ref's resolution does.
-    """
-    _release_migrated(deps, frame_ref, component_id=component_id)
-    now = deps.now()
-    found = locate.resolve(
-        deps, frame_ref, revoked_under=locate.revoked_ids(deps, frame_ref.spec_id), now=now
-    )
-    if isinstance(found, frame_record.V2Frame):
-        kept: KeepingDeps = deps.keeping
-        try:
-            keeping.release(
-                kept.store,
-                version_id=frame_ref.content_version,
-                holder=Holder(kind="component", id=component_id),
-            )
-        except Exception as exc:
-            raise _keeping_failure(frame_ref, exc) from None
-        return
-    canonical = locate.drawable_frame(found, now=now)
-    principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
-    deps.reference_writer.remove_reference(
-        principal=principal,
-        artifact_digest=canonical.artifact_digest,
-        subject_id=frame_ref.spec_id,
-        content_version=frame_ref.content_version,
-        reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
-        now=deps.now(),
-    )
-
-
-def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
-    """End the component's `hold` row on the version the pinned map maps the ref's pair
-    (`spec_id`, `content_version`) to, the version `admin migrate-pins` kept for the v1 pin.
-    Another v1 dataset's pin of the same rows keeps its `hold` row. A ref with no such row, and a store with no keeping deps, change nothing. A store
-    that cannot answer refuses `io` while a v2 setting is on
-    (`v2_serving.v2_serving_enabled`), and with both off the release goes on as a v1 release,
-    with a warning, as it did before any pin was migrated."""
-    kept: KeepingDeps | None = deps.keeping
-    if kept is None:
-        return
-    try:
-        with kept.store.transaction() as tx:
-            mapping = pinned_map.get_pinned_mapping(
-                tx, frame_ref.spec_id, frame_ref.content_version
-            )
-    except Exception as exc:
-        if v2_serving.v2_serving_enabled():
-            raise _keeping_failure(frame_ref, exc) from None
-        logger.warning(
-            "reading the id map for %s at %s failed; releasing it as a v1 pin",
-            frame_ref.spec_id,
-            frame_ref.content_version,
-            exc_info=True,
-        )
-        return
-    if mapping is None:
-        return
-    try:
-        keeping.release(
-            kept.store,
-            version_id=mapping.new_version,
-            holder=Holder(kind="component", id=component_id),
-        )
-    except Exception as exc:
-        raise _keeping_failure(frame_ref, exc) from None
 
 
 def _keep(

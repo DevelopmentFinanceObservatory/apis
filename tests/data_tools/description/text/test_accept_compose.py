@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 import functools
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import cache
 from types import MappingProxyType
@@ -80,7 +80,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     SourceCodeRow,
     StatVarRow,
 )
-from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from tests.data_tools.description._kit import validate_description
 
 _SPEC_ID = "spec_91d7345eec81a029629938b3d0ffd775"
@@ -696,20 +695,7 @@ def test_worked_example_serves_the_designs_description(path: str) -> None:
     assert _cut(_at(served, path), _at(expected, path)) == _at(expected, path)
 
 
-@pytest.fixture
-def _emission_reread() -> Iterator[None]:
-    """Leaves no reading of `DFO_EMIT_V2_PATHS` the test made to a later one."""
-    yield
-    emits_v2_paths.cache_clear()
-
-
-@pytest.mark.usefixtures("_emission_reread")
-def test_a_description_links_only_v2_routes_unless_told_otherwise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("DFO_EMIT_V2_PATHS", raising=False)
-    emits_v2_paths.cache_clear()
-
+def test_a_description_links_only_v2_routes() -> None:
     served = checked_version_description(_worked_example(), todays_words())
 
     assert "/api/" not in json.dumps(served)
@@ -1205,7 +1191,7 @@ def test_quotient_chain_links_each_input_to_its_own_description() -> None:
     assert "about" not in json.dumps(served["sources"]), "no description nests another"
 
 
-def test_a_computed_versions_data_link_is_its_version() -> None:
+def test_a_computed_version_cites_its_own_route() -> None:
     record = quotient_record()
 
     served = checked_version_description(record)

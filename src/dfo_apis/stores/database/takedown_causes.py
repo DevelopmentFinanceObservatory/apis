@@ -4,10 +4,10 @@ closings that ended.
 
 An id is closed by a `withdrawal` row or by a `version_revocation` row. Here it is one text: a v2
 version by its `cv_`, a v1 one as `DATASET@VERSION` (`pair_name`). A takedown records a `Cause` for
-each id it closes (`record`). `rows` is the version named, or one that holds the same rows, and
-only a lift that names the id frees it (`free_rows`). `made_from` is one derived from it or cut
-from it, and a lift frees it once every block of its root is lifted (`free_made_from`).
-`takedown_closure.causes` tells the two apart.
+each id it closes (`record`). `rows` is the version named, or one that has a withdrawn row, and
+`made_from` is one made from such a version. A lift frees the `made_from` ones once every block of
+their root is lifted, with the v2 versions whose rows are not all those of the root
+(`free_unnamed`). Any other `rows` one is freed only by a lift that names the id (`free_rows`).
 
 A freed id stays closed until a build issues it again. `freed_at` gives the time of the last lift
 for an id whose every cause is freed, by the database's own rule (`datasets.takedown_freed_at`),
@@ -27,7 +27,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database.dataset_blocks import SOURCE_CORRECTED
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Withdrawal, withdrawals_of
+from dfo_apis.stores.database.v2_versions import INHERITED, ROWS_PREFIX, Withdrawal, withdrawals_of
 
 type Why = Literal["rows", "made_from"]
 type State = Literal["closed", "freed", "public"]
@@ -55,14 +55,13 @@ class Build(NamedTuple):
 
 
 class IdState(NamedTuple):
-    """The `state` of an id that a takedown closes, whether a build `reissued` it once, and whether
-    the takedown has a cause `recorded` for the closing it has now. `corrected` says that a freed id
-    was closed only as one `made_from` the root, and that the takedown freed it itself, because the
-    source no longer had the figures (`dataset_blocks.SOURCE_CORRECTED`)."""
+    """The `state` of an id that a takedown closes, and whether a build `reissued` it once.
+    `corrected` says that only this
+    takedown closed a freed id, and that it freed the id itself, because the source has dropped the
+    numbers (`dataset_blocks.SOURCE_CORRECTED`)."""
 
     state: State
     reissued: bool
-    recorded: bool
     corrected: bool
 
 
@@ -144,15 +143,25 @@ def record(
     )
 
 
-def free_made_from(tx: Transaction, roots: Collection[str], *, freed_by: str, reason: str) -> None:
-    """Free each `made_from` cause of the `roots` that have a block and none that stands. A root is
-    blocked under its `cv_`, or for a v1 version under its dataset."""
+def free_unnamed(tx: Transaction, roots: Collection[str], *, freed_by: str, reason: str) -> None:
+    """Free what the takedowns of `roots` closed beside them, for each root that has a block and
+    none that stands: every id `made_from` one closed, and each v2 version that the run closed because
+    it has a withdrawn source row (`v2_versions.ROWS_PREFIX`). One of those with equal rows to the
+    root's, or whose rows no digest tells, stays closed, since a build that gives it again gives the
+    withdrawn numbers. A root is blocked under its `cv_`, or for a v1 version under its dataset."""
     tx.execute(
         "UPDATE datasets.takedown_cause c SET freed_at = clock_timestamp(), freed_by = %s, "
-        "free_reason = %s WHERE c.freed_at IS NULL AND c.why = 'made_from' AND c.root = ANY(%s) "
+        "free_reason = %s WHERE c.freed_at IS NULL AND c.root = ANY(%s) "
+        "AND (c.why = 'made_from' OR EXISTS (SELECT 1 FROM datasets.withdrawal w "
+        "JOIN datasets.v2_version v ON v.id = w.version_id WHERE w.version_id = c.closed "
+        "AND w.withdrawn_by = %s || c.root AND v.facts ->> 'rows_sha256' <> COALESCE("
+        "(SELECT r.facts ->> 'rows_sha256' FROM datasets.v2_version r WHERE r.id = c.root), "
+        "(SELECT o.frame_sha256 FROM datasets.version_record o "
+        "WHERE o.subject_id = split_part(c.root, '@', 1) "
+        "AND o.content_version = split_part(c.root, '@', 2))))) "
         "AND (SELECT bool_and(b.lifted_at IS NOT NULL) FROM datasets.dataset_block b "
         "WHERE c.root IN (b.version_id, b.dataset_id || '@' || b.version_id))",
-        (freed_by, reason, sorted(roots)),
+        (freed_by, reason, sorted(roots), ROWS_PREFIX),
     )
 
 
@@ -248,6 +257,16 @@ def closed_with(tx: Transaction, roots: Collection[str], datasets: Collection[st
     return closed(tx, {cast(str, row["closed"]) for row in rows})
 
 
+def closed_by(tx: Transaction, root: str) -> set[str]:
+    """Every id closed now that the takedown of `root` closed, one without a cause included."""
+    rows = tx.fetch_all(
+        "SELECT closed FROM datasets.takedown_cause WHERE root = %s "
+        "UNION SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s)",
+        (root, [f"{prefix}{root}" for prefix in INHERITED]),
+    )
+    return closed(tx, {cast(str, row["closed"]) for row in rows})
+
+
 def issued_again(tx: Transaction, ids: Collection[str]) -> set[str]:
     """Those of `ids` that a build issued again after a takedown, and that are not closed now."""
     rows = tx.fetch_all(
@@ -266,10 +285,7 @@ def takedown_ids(tx: Transaction, root: str, ids: Collection[str]) -> dict[str, 
         "SELECT n.id, CASE WHEN g.closed_at IS NULL THEN 'public' "
         "WHEN datasets.takedown_freed_at(n.id) IS NULL THEN 'closed' ELSE 'freed' END AS state, "
         "EXISTS (SELECT 1 FROM datasets.withdrawal_ended e WHERE e.closed = n.id) AS reissued, "
-        "EXISTS (SELECT 1 FROM datasets.takedown_cause c WHERE c.closed = n.id AND c.root = %s "
-        "AND c.set_at >= g.closed_at) AS recorded, "
-        "COALESCE((SELECT bool_and(c.why = 'made_from' AND c.root = %s "
-        "AND COALESCE(c.free_reason = %s, false)) FROM datasets.takedown_cause c "
+        "COALESCE((SELECT bool_and(c.root = %s AND COALESCE(c.free_reason = %s, false)) FROM datasets.takedown_cause c "
         "WHERE c.closed = n.id AND c.set_at >= g.closed_at), false) AS corrected "
         "FROM (SELECT unnest(%s::text[]) AS id UNION "
         "SELECT closed FROM datasets.takedown_cause WHERE root = %s) n LEFT JOIN LATERAL ("
@@ -277,13 +293,12 @@ def takedown_ids(tx: Transaction, root: str, ids: Collection[str]) -> dict[str, 
         "UNION ALL SELECT x.revoked_at FROM datasets.version_revocation x "
         "WHERE x.subject_id = split_part(n.id, '@', 1) "
         "AND x.content_version = split_part(n.id, '@', 2)) g ON true ORDER BY n.id",
-        (root, root, SOURCE_CORRECTED, sorted({root, *ids}), root),
+        (root, SOURCE_CORRECTED, sorted({root, *ids}), root),
     )
     return {
         cast(str, row["id"]): IdState(
             state=cast(State, row["state"]),
             reissued=bool(row["reissued"]),
-            recorded=bool(row["recorded"]),
             corrected=bool(row["corrected"]),
         )
         for row in rows
@@ -356,10 +371,11 @@ __all__ = [
     "Why",
     "blocked_by",
     "closed",
+    "closed_by",
     "closed_with",
     "end",
-    "free_made_from",
     "free_rows",
+    "free_unnamed",
     "freed_at",
     "issued_again",
     "last_withdrawal",

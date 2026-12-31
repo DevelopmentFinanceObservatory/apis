@@ -7,7 +7,6 @@ import datetime
 import json
 import subprocess
 import sys
-from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 from urllib.parse import quote
@@ -56,7 +55,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
-from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import (
     BASIC_HEALTH,
@@ -292,21 +290,20 @@ def _party_kinds_description() -> dict[str, Any]:
     )
 
 
-@pytest.fixture
-def _api_links(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Links name the `/api` routes, as those in the kit's released vectors do."""
-    monkeypatch.setenv("DFO_EMIT_V2_PATHS", "false")
-    emits_v2_paths.cache_clear()
-    yield
-    monkeypatch.undo()
-    emits_v2_paths.cache_clear()
-
-
-@pytest.mark.usefixtures("_api_links")
 def test_the_kits_party_kinds_vector_is_the_composers_description() -> None:
     """The kit's accepted `party_kinds` vector is this composer's description, so the kit
-    pins the shape dfo-apis serves."""
-    assert _party_kinds_description() == _kit_vector("description-party-kinds")
+    pins the shape dfo-apis serves. The released vector's three links name `/api` routes."""
+    served = _party_kinds_description()
+    vector = _kit_vector("description-party-kinds")
+    for part in (
+        lambda description: (description["cite"], "data"),
+        lambda description: (description["about"]["varies"][0], "values"),
+        lambda description: (description["sources"][0], "documentation"),
+    ):
+        (block, key), (kit_block, _) = part(served), part(vector)
+        assert block.pop(key).startswith("/v2/")
+        assert kit_block.pop(key).startswith("/api/")
+    assert served == vector
 
 
 _PROVIDER_DIMENSION = DimensionFacts(

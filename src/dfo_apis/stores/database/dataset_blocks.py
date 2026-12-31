@@ -34,6 +34,7 @@ from datetime import datetime
 from typing import Any, Literal, cast
 
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.api_heads import OTHER_IDS
 from dfo_apis.stores.database.store import Transaction
 
 type BlockReason = Literal["version_withdrawn", "version_replaced"]
@@ -83,10 +84,6 @@ class DatasetIds:
     possible: frozenset[str] = frozenset()
     uncovered: Mapping[str, str] = field(default_factory=dict)
     names: NamesOf = _no_names
-
-
-type IdsOf = Callable[[Transaction, Collection[str]], Mapping[str, DatasetIds]]
-"""Reads the `DatasetIds` of each dataset it is given (`datasets.identities.dataset_ids`)."""
 
 
 _COLUMNS = "dataset_id, version_id, reason_code, set_by, set_at, lifted_at, lifted_by, lift_reason"
@@ -204,46 +201,11 @@ def add_names(
     return sorted({cast(str, row["dataset_id"]) for row in rows})
 
 
-def would_block(
-    tx: Transaction, versions: Iterable[tuple[str, str]], *, closed_now: Collection[str] = ()
-) -> list[str]:
-    """The datasets `set_blocks` would write a row for if the (dataset, version) pairs of
-    `versions` were taken down now, `closed_now` being those the run would withdraw or revoke."""
-    rows = tx.fetch_all(
-        f"SELECT DISTINCT n.dataset_id FROM {_NAMED} "
-        "WHERE NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
-        "WHERE b.dataset_id = n.dataset_id AND b.version_id = n.version_id "
-        "AND (b.lifted_at IS NULL OR b.version_id <> ALL(%s))) ORDER BY n.dataset_id",
-        (*_columns(versions), sorted(closed_now)),
-    )
-    return [cast(str, row["dataset_id"]) for row in rows]
-
-
-def lifted_among(tx: Transaction, versions: Iterable[tuple[str, str]]) -> set[str]:
-    """The versions of the (dataset, version) pairs `versions` whose block was lifted."""
-    rows = tx.fetch_all(
-        f"SELECT version_id FROM datasets.dataset_block JOIN {_NAMED} "
-        "USING (dataset_id, version_id) WHERE lifted_at IS NOT NULL",
-        _columns(versions),
-    )
-    return {cast(str, row["version_id"]) for row in rows}
-
-
-# The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
-# `spec_alias` binds it to, since a posted id and its canonical one build the same rows.
-_OTHER_IDS = """
-    SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = {of}
-    UNION ALL SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = {of}
-    UNION ALL SELECT a.served_spec_id FROM datasets.spec_alias a WHERE a.posted_spec_id = {of}
-    UNION ALL SELECT a.posted_spec_id FROM datasets.spec_alias a WHERE a.served_spec_id = {of}
-"""
-
-
 # Every id of each dataset an array names.
 _EACH_ID = (
     "own(named, dataset_id) AS (SELECT id, id FROM unnest(%s::text[]) AS given(id) "
     "UNION SELECT own.named, other.id FROM own CROSS JOIN LATERAL "
-    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id))"
+    f"({OTHER_IDS.format(of='own.dataset_id')}) AS other(id))"
 )
 
 
@@ -260,7 +222,7 @@ def ids_of(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, set[str]]
 
 def blocked_datasets(tx: Transaction, dataset_ids: Sequence[str]) -> frozenset[str]:
     """Those of `dataset_ids` that are blocked, in one statement by index. A dataset is blocked
-    under each of its ids (`_OTHER_IDS`) while one of them is."""
+    under each of its ids (`OTHER_IDS`) while one of them is."""
     if not dataset_ids:
         return frozenset()
     rows = tx.fetch_all(
@@ -287,7 +249,7 @@ _TREE = f"""
                 WHEN 'object' THEN s.definition -> 'identity' -> 'inputs' END
             ) AS i(name, value)
             WHERE s.spec_id = tree.dataset_id
-            UNION ALL {_OTHER_IDS.format(of="tree.dataset_id")}
+            UNION ALL {OTHER_IDS.format(of="tree.dataset_id")}
         ) AS below
         WHERE below.dataset_id IS NOT NULL
     )
@@ -369,6 +331,16 @@ def block_of_version(tx: Transaction, version_id: str) -> DatasetBlock | None:
     return None if row is None else _block(row)
 
 
+def blocks_of_version(tx: Transaction, version_id: str) -> list[DatasetBlock]:
+    """Every block that a takedown of `version_id` set, by dataset. Two v1 datasets can have the
+    same version, so its takedown under each sets one."""
+    rows = tx.fetch_all(
+        f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE version_id = %s ORDER BY dataset_id",
+        (version_id,),
+    )
+    return [_block(row) for row in rows]
+
+
 def import_blocks(
     tx: Transaction, dataset_id: str, *, also: Collection[str] = ()
 ) -> list[DatasetBlock]:
@@ -417,8 +389,9 @@ def lift(
 ) -> tuple[list[DatasetBlock], list[DatasetBlock]]:
     """Lift every block of the dataset under each of its ids and the ids `also`, those of v1 versions that group or cut
     another included, since they have the dataset's id, and every block a derived dataset got from
-    the takedown of one of its versions (`Withdrawal.inherited_from`). Return the dataset's own lifted blocks
-    and the derived ones, each oldest first."""
+    the takedown of one of its versions (`Withdrawal.inherited_from`). The block of a derived version
+    that an operator named too stays, with the rows it was named for. Return the lifted blocks of
+    the dataset and the derived ones, each oldest first."""
     returning = (
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
         f"lift_reason = %s WHERE lifted_at IS NULL AND {{}} RETURNING {_COLUMNS}"
@@ -426,7 +399,12 @@ def lift(
     own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, sorted({dataset_id, *also})))
     derived = tx.fetch_all(
         returning.format(
-            "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s))"
+            "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s)) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.withheld_rows w "
+            "WHERE w.version_id = dataset_block.version_id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.takedown_cause c "
+            "WHERE c.closed = dataset_block.version_id AND c.root = c.closed "
+            "AND c.why = 'rows' AND c.freed_at IS NULL)"
         ),
         (
             lifted_by,
@@ -448,22 +426,20 @@ __all__ = [
     "BlockReason",
     "DatasetBlock",
     "DatasetIds",
-    "IdsOf",
     "add_names",
     "block_of_version",
     "blocked_datasets",
     "blocked_since",
     "blocks_of",
+    "blocks_of_version",
     "built_from",
     "ids_of",
     "import_blocks",
     "lift",
-    "lifted_among",
     "refused_among",
     "refusing_block",
     "set_blocks",
     "standing",
     "takedown_reason",
     "v2_pairs",
-    "would_block",
 ]

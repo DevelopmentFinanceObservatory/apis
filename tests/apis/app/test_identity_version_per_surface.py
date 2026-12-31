@@ -1,5 +1,4 @@
-"""One process issues identity version 1 on `/api` and version 2 on `/v2`, with
-`DFO_V2_IDENTITY` on. The requests run where no version is stated, so each surface states its
+"""One process issues identity version 1 on `/api` and version 2 on `/v2`. The requests run where no version is stated, so each surface states its
 own (`dfo_apis.stores.specs.issued`)."""
 
 from __future__ import annotations
@@ -32,6 +31,7 @@ _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _EVENTS = {"accept": "text/event-stream"}
 
 
+@pytest.mark.usefixtures("_related_reads_inline")
 def test_a_cached_answer_and_a_describe_serve_the_version_they_were_issued_at_alone() -> None:
     """`/v2` runs the engine with more settings than the version, and they key its entries apart
     too. Here the version is the one thing that differs."""

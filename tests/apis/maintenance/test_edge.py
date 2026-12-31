@@ -8,7 +8,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from dfo_apis.maintenance import cli, edge, upkeep
+from dfo_apis.maintenance import cli, edge, takedown_command
 
 _CONFIGURATION = edge.EdgePurge(zone_id="a" * 32, token=SecretStr("local-test-token"))
 _COMMIT, _OTHER_COMMIT = "a" * 40, "b" * 40
@@ -55,14 +55,14 @@ def test_takedown_validates_the_purge_token_before_accessing_the_database(monkey
     monkeypatch.setenv("DFO_EDGE_PURGE_DATASET_FILES", "true")
     monkeypatch.setenv("CLOUDFLARE_ZONE_ID", "a" * 32)
     monkeypatch.delenv("CLOUDFLARE_PURGE_API_TOKEN", raising=False)
-    monkeypatch.setattr(upkeep, "MaintenanceSettings", object)
+    monkeypatch.setattr(takedown_command, "MaintenanceSettings", object)
 
     def unexpected_pool():
         raise AssertionError("database opened without the required purge token")
 
-    monkeypatch.setattr(upkeep, "shared_pool", unexpected_pool)
+    monkeypatch.setattr(takedown_command, "shared_pool", unexpected_pool)
     assert (
-        upkeep.takedown_command(
+        takedown_command.takedown_command(
             version="cv_" + "a" * 32,
             reason="withdrawn",
             by="operator",
@@ -103,12 +103,12 @@ def test_a_takedown_opens_a_store_only_on_the_serving_image(
         monkeypatch.delenv("DFO_BUILD_COMMIT", raising=False)
     else:
         monkeypatch.setenv("DFO_BUILD_COMMIT", image)
-    monkeypatch.setattr(upkeep, "shared_pool", opened)
-    monkeypatch.setattr(upkeep, "MaintenanceSettings", object)
+    monkeypatch.setattr(takedown_command, "shared_pool", opened)
+    monkeypatch.setattr(takedown_command, "MaintenanceSettings", object)
     monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
 
     def run():
-        return upkeep.takedown_command(
+        return takedown_command.takedown_command(
             version=version,
             reason="withdrawn",
             by="operator",

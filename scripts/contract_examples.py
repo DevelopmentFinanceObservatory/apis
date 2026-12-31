@@ -9,7 +9,7 @@ its operation, with a body that validates against that status's schema.
     .venv/bin/python scripts/contract_examples.py --write
     .venv/bin/python scripts/contract_examples.py --check
 
-The app runs at identity version 2 (`DFO_V2_IDENTITY`), where route 5 serves. `--write`
+`--write`
 replaces each example's `value` with the answered body. `--check` exits 1 when an example
 differs from what the app serves, naming it. Both exit 2, naming the routes, when a route an
 example or one of its actions needs is not mounted on this tree, so a tree without route 4
@@ -161,9 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
-    # The examples' edits post to route 5, which serves at identity version 2 only. The
-    # engine's settings need a graph base, which the offline app never reads.
-    os.environ["DFO_V2_IDENTITY"] = "true"
+    # The engine's settings need a graph base, which the offline app never reads.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
     from fastapi.testclient import TestClient

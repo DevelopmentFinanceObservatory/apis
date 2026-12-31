@@ -154,7 +154,6 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.output.projection import period_cell, period_grain
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.output.unit_cells import UnitKeyAmbiguous, bind_unit_key
-from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 __all__ = [
@@ -401,7 +400,6 @@ def export_component_data(
                 site_url=site_url,
                 links=BundleLinks(version=address),
                 warnings=card.warnings,
-                emit_v2_paths=emits_v2_paths(),
             ),
             codes=codes,
         )

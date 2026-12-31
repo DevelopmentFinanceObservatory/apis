@@ -70,7 +70,6 @@ _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
 
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
     for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     surfaces = entry.deployed_surfaces()
@@ -88,7 +87,7 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "mount_search",
+    "datasets",
     [
         pytest.param(
             False,
@@ -100,11 +99,8 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         True,
     ],
 )
-def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
-    monkeypatch, mount_search
-):
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
+def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(monkeypatch, datasets):
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", str(datasets).lower())
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
     path = "/internal/search/stated-scope"
@@ -114,7 +110,7 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     control = client.post(path, json=body, headers=accepted)
     for old_path in ("/api/search/stated-scope", "/api/search/stated-scope-read"):
         assert client.post(old_path, json=body, headers=accepted).status_code == 404
-    if not mount_search:
+    if not datasets:
         assert control.status_code == 404
         return
 
@@ -167,8 +163,6 @@ def _install_surfaces(
         ),
     )
     serve_catalogue(origin_snapshot(tmp_path))
-    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
@@ -354,7 +348,6 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
 def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setenv("RECORDS_PRINCIPAL", _RECORDS)
     database = request.getfixturevalue("store")
     components = request.getfixturevalue("component_database")
@@ -538,10 +531,8 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
 
 def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
     monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "false")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
     monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
@@ -576,8 +567,6 @@ def test_v2_composition_in_a_fresh_interpreter(tmp_path, monkeypatch):
     monkeypatch.setenv("GRAPH_RELEASE_URI", release)
     for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
-    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     code = """
 import os
 from dfo_apis.app import create_v2_app

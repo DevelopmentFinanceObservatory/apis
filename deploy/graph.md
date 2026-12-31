@@ -4,7 +4,7 @@ The Graph surface reads DCP (Data Commons Platform) directly. It holds no persis
 
 ## Turning on the Graph surface
 
-`DFO_GRAPH_SURFACE` (default: unset, off) is read by `dfo_apis.app.deployed_surfaces()`. Set it to `1` or `true` (case-insensitive) to load the Graph surface: the graph client, node readers, name resolver, schema build, and origin catalogue. The surface serves no route itself. `DFO_V2_MOUNT_GRAPH` mounts the routes that read it, `/v2/graph` for every caller and `/internal/graph` for first-party callers, and startup needs both settings for those routes.
+`DFO_GRAPH_SURFACE` (default: unset, off) is read by `dfo_apis.app.deployed_surfaces()`. Set it to `1` or `true` (case-insensitive) to load the Graph surface: the graph client, node readers, name resolver, schema build, and origin catalogue. The surface serves no route itself. The routes that read it mount with it: `/v2/graph` for every caller and `/internal/graph` for first-party callers.
 
 The surface's own lifespan requires `GRAPH_DCP_BASE_URL` to already be set once the flag is on. There is no safe default, so startup fails fast instead of a request failing mid-flight. It builds the origin catalogue's graph client from it to read DCP, and acquires the process's shared facet profile cache over the same root for graph and SDMX availability reads (`dfo_data_tools.materialise.facets.shared_profiles`). Search and Datasets share that cache when mounted beside it and naming the same roots; a surface naming other roots gets a cache of its own. Surface construction also loads the origin catalogue, so a missing or unloadable `ORIGIN_CATALOGUE_URI` fails startup.
 

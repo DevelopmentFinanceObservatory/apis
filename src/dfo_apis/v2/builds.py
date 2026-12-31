@@ -73,15 +73,14 @@
    comes before the request joins a job.
 4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, in
    the foreground, and for a request that waits for the job (a wait above zero with room in
-   `runtime.OpenWaits`), the build runs inline when this instance has a slot for the caller
-   (`InlineSlots`, or in class mode a build seat). A base definition that leaves party totals
+   `work.wait_slot`), the build runs inline when this instance has a build seat for the caller
+   (`classes.WorkClass.build`). A base definition that leaves party totals
    out then answers the `422 too_many_rows` its build would fail with when the cut's price
    passes the caller's class cap (`build.build_charge`) in the ledger of the process the build
    runs in: this process's for an inline build, and for any other a one-holder ledger of the
-   worker's `single_holder_bytes`, read from the settings. A waiting request that finds no slot
-   joins the key's live job, and with none waits for a slot (`_when_seated`), then its build goes
-   to the worker. In module mode a signed-in or first-party one goes there without that wait. So
-   does a build past the budget, and one whose request does not wait: for want of open-wait room,
+   worker's `single_holder_bytes`, read from the settings. A waiting request that finds no seat
+   joins the key's live job, and with none waits for a seat (`_when_seated`), then its build goes
+   to the worker. So does a build past the budget, and one whose request does not wait: for want of open-wait room,
    or for a signed-in or first-party caller with `Prefer: wait=0` or `"priority": "background"`.
 
    An anonymous caller's worker build runs on the background queue and goes on after the
@@ -129,8 +128,8 @@
 The route then waits on the job (`jobs.wait_for_job`), which the end of an inline build wakes
 (`InlineRun.ended_event`), to a deadline taken before step 1, unless
 the request has
-`"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`). The caller
-already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
+`"priority": "background"` or no room is left for the wait (`work.wait_slot`). The caller
+already has `classes.WAIT_CALLER_LIMIT` open waits, or the instance `classes.WAIT_LIMIT`.
 
 An inline build runs only while its request is in flight, since the service has CPU only then.
 The build hands its own job to the worker (`v2_jobs.InlineStop`, `_hand_off`) once its
@@ -163,7 +162,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import logging
 import threading
 import time
@@ -298,15 +296,13 @@ class InlineRun:
     request's wait. Setting `stop` stops the build at its next chunk before then. `priority`
     is the one its job takes at hand-off: `background` for an anonymous request, else `None`,
     which keeps the job's own. `ended` is set once the build has ended, however it did, and
-    returned its slot or seat (`finish`). A module-mode build runs on `thread`, which ends just
-    after that."""
+    returned its seat (`finish`)."""
 
     job: Job
     deadline: float
     priority: Priority | None = None
     stop: threading.Event = field(default_factory=threading.Event)
     ended: threading.Event = field(default_factory=threading.Event)
-    thread: threading.Thread | None = None
     _wake: Callable[[], None] | None = None
 
     def finish(self) -> None:
@@ -338,9 +334,6 @@ class InlineRun:
 
     def wait_ended(self, timeout: float) -> bool:
         """Wait up to `timeout` seconds for the build to end, and return whether it has."""
-        if self.thread is not None:
-            self.thread.join(timeout)
-            return not self.thread.is_alive()
         return self.ended.wait(timeout)
 
 
@@ -482,31 +475,6 @@ def _inline_build(runtime: DatasetsRuntime, run: InlineRun) -> None:
         logger.exception("v2 inline build of job %r raised", run.job.id)
 
 
-def _start_inline(runtime: DatasetsRuntime, run: InlineRun) -> None:
-    """Start a module-mode inline thread, `run.thread`, which returns its slot when it ends."""
-
-    def build() -> None:
-        try:
-            _inline_build(runtime, run)
-        finally:
-            try:
-                runtime.slots.release()
-            finally:
-                run.finish()
-
-    context = contextvars.copy_context()
-    run.thread = threading.Thread(
-        target=context.run, args=(build,), name=f"build-{run.job.id}", daemon=True
-    )
-    try:
-        run.thread.start()
-    except BaseException:
-        run.thread = None
-        runtime.slots.release()
-        run.finish()
-        raise
-
-
 def _job_for(
     runtime: DatasetsRuntime,
     *,
@@ -522,11 +490,11 @@ def _job_for(
     """Create or join the job of the key, start or dispatch a new one, and recover a joined
     one. A build runs inline only for a request that waits until the `time.monotonic`
     `wait_deadline`. `wait_declined` says the request asked for no wait (`Prefer: wait=0`).
-    `queue` sends a build that finds no slot to the worker. Runs under the request scope, in a
+    `queue` sends a build that finds no seat to the worker. Runs under the request scope, in a
     worker thread.
 
     Raises:
-        BuildSeatsBusy: a build that may run inline found no slot and no live job, and `queue`
+        BuildSeatsBusy: a build that may run inline found no seat and no live job, and `queue`
             is false.
     """
     budget = not cost.uncounted and within_sync_budget(
@@ -535,16 +503,12 @@ def _job_for(
         sync_budget_requests=runtime.settings.sync_budget_requests,
     )
     tier = _build_tier(caller)
-    classes = current_classes()
     guest = tier is Tier.ANONYMOUS
-    slot: Seat | Callable[[], None] | None = None
+    seat: Seat | None = None
     waits = wait_deadline is not None and time.monotonic() < wait_deadline
     if budget and priority == "foreground" and waits:
-        if classes is not None:
-            slot = classes.take(WorkClass.build, tier)
-        elif runtime.slots.try_acquire(tier):
-            slot = runtime.slots.release
-        if slot is None and not queue and (classes is not None or guest):
+        seat = current_classes().take(WorkClass.build, tier)
+        if seat is None and not queue:
             joined = runtime.job_store.join_live(
                 kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
             )
@@ -552,7 +516,7 @@ def _job_for(
                 raise BuildSeatsBusy(cost)
             job, raised = joined
             return _dispatched(runtime, job, written=raised), None
-    inline = slot is not None
+    inline = seat is not None
     try:
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
         if guest and not inline and (cost.uncounted or wait_declined):
@@ -609,24 +573,21 @@ def _job_for(
                 admission.give_back_build(caller, counted_on)
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
-        if inserted and slot is not None and job.state == "running":
+        if inserted and seat is not None and job.state == "running":
             assert wait_deadline is not None
             run = InlineRun(
                 job=job,
                 deadline=wait_deadline,
                 priority="background" if guest else None,
             )
-            transferred, slot = slot, None
+            transferred, seat = seat, None
             try:
-                if isinstance(transferred, Seat):
-                    transferred.executor.submit_seated(
-                        transferred,
-                        lambda: _inline_build(runtime, run),
-                        refuse=lambda: class_full(WorkClass.build),
-                        on_done=run.finish,
-                    )
-                else:
-                    _start_inline(runtime, run)
+                transferred.executor.submit_seated(
+                    transferred,
+                    lambda: _inline_build(runtime, run),
+                    refuse=lambda: class_full(WorkClass.build),
+                    on_done=run.finish,
+                )
             except Exception:
                 # The row says `running`, and no thread here runs it.
                 _hand_off(runtime, job, priority=run.priority)
@@ -634,10 +595,8 @@ def _job_for(
             return job, run
         return _dispatched(runtime, job, written=inserted), None
     finally:
-        if isinstance(slot, Seat):
-            slot.release()
-        elif slot is not None:
-            slot()
+        if seat is not None:
+            seat.release()
 
 
 def _input_needs(runtime: DatasetsRuntime, dataset_id: str, mode: str) -> set[tuple[str, str]]:
@@ -1241,12 +1200,7 @@ async def _when_seated(
         while not await disconnected():
             now = time.monotonic()
             last = not waiting or now >= until
-            free = (
-                runtime.slots.has_slot(tier)
-                if classes is None
-                else classes.has_seat(WorkClass.build, tier)
-            )
-            if free or last or now >= look_at:
+            if classes.has_seat(WorkClass.build, tier) or last or now >= look_at:
                 try:
                     return await attempt(refused.cost, queue=last)
                 except BuildSeatsBusy as busy:

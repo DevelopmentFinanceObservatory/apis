@@ -10,7 +10,7 @@ A spec registry read or write that fails in its store raises
 `SpecRegistryStoreError`, which maps to a retryable 503 response on every door.
 
 A Datasets reader takes a version's stored frame through `read_stored_frame`, its rows
-through `stored_frame_rows`, or one column's distinct cells through `stored_frame_distinct`
+through `stored_frame_table`, or one column's distinct cells through `stored_frame_distinct`
 (after `stored_frame_row_count` has bounded them), and each refuses a stored frame that does not read as one with
 `StoredFrameUnreadable`.
 
@@ -20,7 +20,7 @@ store that cannot answer refuses the request.
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import pg8000.exceptions
@@ -141,31 +141,20 @@ def stored_frame_distinct(
         return pc.unique(cells).to_pylist()
 
 
-def stored_frame_rows(
-    data: bytes, *, media_type: str, digest: str
-) -> tuple[tuple[str, ...], Iterator[tuple[object, ...]]]:
-    """The columns and rows of a version's stored frame `data`, at `digest`, without its
-    `status` column: its frame1 document read by `read_frame1`, or its canonical frame read by
-    `read_canonical_frame_table`, the check Presentation reads one by. The rows are built a
-    slice at a time (`canonical_frame_rows`).
+def stored_frame_table(data: bytes, *, media_type: str, digest: str) -> pa.Table:
+    """A version's stored frame `data`, at `digest`, as a table without its `status` column: its
+    frame1 document read by `read_frame1`, or its canonical frame read by
+    `read_canonical_frame_table`, the check Presentation reads one by.
 
     Raises:
-        StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`), when
-            they are read or while the rows are built.
+        StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`).
     """
     with _decoding(digest):
         if media_type == formats.FRAME1_MEDIA_TYPE:
             table = formats.read_frame1(data).table
         else:
             table = formats.read_canonical_frame_table(data)
-    table = table.drop_columns(STATUS_COLUMN)
-    return tuple(table.column_names), _readable_rows(formats.canonical_frame_rows(table), digest)
-
-
-def _readable_rows(rows: Iterator[tuple[object, ...]], digest: str) -> Iterator[tuple[object, ...]]:
-    """`rows`, with a cell that does not read raising `StoredFrameUnreadable` at `digest`."""
-    with _decoding(digest):
-        yield from rows
+        return table.drop_columns(STATUS_COLUMN)
 
 
 def classify_store_exception(exc: BaseException) -> ProblemSpec | None:

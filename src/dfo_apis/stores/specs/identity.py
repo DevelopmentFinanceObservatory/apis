@@ -44,7 +44,7 @@ class RecomputedIdentity:
 
 def posted_identity(identity_definition: object) -> RecomputedIdentity:
     """`recompute_identity` that takes identity
-    version 1 alone, whatever `DFO_V2_IDENTITY` says. The kit's version 1 reader refuses an
+    version 1 alone. The kit's version 1 reader refuses an
     identity version 2 document with its `IdentityError`, as it refuses any other document
     that is not version 1.
     """

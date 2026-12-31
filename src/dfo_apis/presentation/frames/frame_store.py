@@ -295,8 +295,8 @@ class LiveFrameStore:
     recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike. `keeping` is what a pin of a v2 version keeps through
-    under `DFO_V2_KEEPING` (`dfo_apis.presentation.frames.pins`), what a release of one ends
-    its `hold` row through with the setting on or off, and what a load of one reads its row and
+    (`dfo_apis.presentation.frames.pins`), what a release of one ends
+    its `hold` row through, and what a load of one reads its row and
     files through (`dfo_apis.presentation.frames.locate`). `None` pins, releases and loads
     every version on the v1 path.
     """
@@ -1038,8 +1038,7 @@ class LiveFrameStore:
                 root's pin failed transiently.
             PinBudgetExhausted: The day's pin budget is spent.
             OpenPinBudgetExhausted: The open callers' pin budget is spent.
-            PinUnitHeld: A claim has the last unit of a limit.
-            CopyClaimUnsettled: The copy ran out of lease before it began.
+            PinUnitHeld: An unfinished keep has the last unit of a limit.
             AllowanceExhausted: `caller`'s `pin` limit is spent.
         """
         return pins.pin(
@@ -1049,9 +1048,3 @@ class LiveFrameStore:
             caller=caller,
             holder=holder,
         )
-
-    def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
-        """Remove this component's reference after resolving the artefact digest. The pinned
-        copy stays available for other references or inventory sweeps.
-        """
-        pins.release_pin(self._deps, frame_ref=frame_ref, component_id=component_id)

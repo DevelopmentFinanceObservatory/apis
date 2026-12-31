@@ -264,21 +264,6 @@ def test_column_docs_title_fields_and_unknown_columns_refuse():
         _standalone(member=_member(columns=stray))
 
 
-def test_v2_documentation_links_keep_the_same_bundle_request():
-    legacy = _descriptor(_standalone())["dfo"]
-    files = _standalone(emit_v2_paths=True)
-    updated = _descriptor(files)["dfo"]
-    ref = "provenance/OECDCreditorReportingSystem"
-    path = "/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem"
-
-    assert updated["links"] == {
-        **legacy["links"],
-        "documentation": {ref: f"{_SITE}{path}"},
-    }
-    assert f"{_SITE}{path}" in files["SOURCES.md"].decode()
-    assert updated["reproducing_call"] == legacy["reproducing_call"]
-
-
 def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call():
     dfo = _descriptor(_standalone())["dfo"]
 
@@ -290,7 +275,7 @@ def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call
         "latest": f"{_SITE}/api/datasets/{_SPEC_ID}",
         "documentation": {
             "provenance/OECDCreditorReportingSystem": (
-                f"{_SITE}/api/graph/documentation/provenance/OECDCreditorReportingSystem"
+                f"{_SITE}/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem"
             )
         },
     }

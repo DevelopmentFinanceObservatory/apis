@@ -4,19 +4,17 @@
 surface's `DepsCell`. Doors build no client and no store. The bundle has one graph client, one
 SDMX client, one artefact store, the stores over one `dataset_store` pool borrow, the task client,
 the limit ledger, the coverage service and rate cache, the source of the code index each request reads, the
-whole-variable breadth reader, one byte ledger, and the work executor.
-
-The work executor runs publishes, which parse and write frames of up to 250,000 rows.
+whole-variable breadth reader, and one byte ledger. The doors run their work on the process's
+class executors (`dfo_apis.datasets.admission.classes`), which the bundle does not own.
 
 A dependency the caller supplies in `DepsOverrides` is used as given and never closed here.
-Every other one is built live from `DatasetsSettings` and closed when the lifespan ends, after
-the work executor drains within one `ShutdownBudget`, so no client or store closes under a
+Every other one is built live from `DatasetsSettings` and closed when the lifespan ends. The
+class executors drain first (`classes.ClassAdmission`), so no client or store closes under a
 running call.
 """
 
 from __future__ import annotations
 
-import asyncio
 import functools
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -28,12 +26,6 @@ from dfo_apis.datasets.admission.allowance import (
     SharedAllowanceLedger,
     allowance_limits,
 )
-from dfo_apis.datasets.admission.class_executor import (
-    ClassExecutor,
-    ClassSeats,
-    build_class_executor,
-)
-from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeStore
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
@@ -49,8 +41,6 @@ from dfo_apis.datasets.runtime.generation import (
     register_place_scope_memo,
 )
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
-from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
-from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
@@ -143,9 +133,7 @@ class Deps:
     # has the whole ledger. An error's traceback can keep a frame until the door has answered
     # the error.
     materialise_ledger: ByteLedger
-    work_executor: ClassExecutor
-    # What a v2 version is kept with while `DFO_V2_KEEPING` is on
-    # (`dfo_apis.datasets.serving.builds.keeping`). None when the setting was off at start-up, or
+    # What a v2 version is kept with (`dfo_apis.datasets.serving.builds.keeping`). None when
     # the store or artefact store is not live.
     keeping: KeepingDeps | None = None
 
@@ -285,18 +273,6 @@ def index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
     return get_index if given is None else lambda: given
 
 
-def build_work_executor(settings: DatasetsBuildSettings) -> ClassExecutor:
-    """The work executor, sized by `work_max_concurrency` and seated by caller class
-    (`DatasetsBuildSettings.work_outside_seats`, `work_background_seats`)."""
-    return build_class_executor(
-        settings.work_max_concurrency,
-        "work",
-        seats=ClassSeats(
-            outside=settings.work_outside_seats, background=settings.work_background_seats
-        ),
-    )
-
-
 def build_ledger(settings: DatasetsBuildSettings) -> ByteLedger:
     """The process's byte ledger, sized by the `materialise_*_bytes` settings.
 
@@ -328,7 +304,6 @@ async def open_deps(
     An omitted graph is a live origin client keyed on the process-wide graph generation,
     acquired against `catalogue`, with the default-scope memo registered on it, and with it the
     process's shared facet profile cache, whose reader is `variable_breadth`. Shutdown
-    cancels queued calls on the work executor, waits for running ones within one budget, then
     closes the clients and the pool borrow. A failure while building closes whatever was
     already built.
     """
@@ -364,7 +339,6 @@ async def open_deps(
             )
             stack.callback(live_graph.close)
             graph = live_graph
-            # Registered before the drain, so the profiles are released after it.
             variable_breadth = open_profile_breadth(
                 stack,
                 settings=settings,
@@ -421,28 +395,10 @@ async def open_deps(
         # estimate and the budget decision take, beside the frames other requests build.
         stack.callback(overrides.release.register_swap_guard(materialise_ledger.exclusive))
 
-        shared = current_classes()
-        work_executor = (
-            shared.executors[WorkClass.build] if shared else build_work_executor(settings)
-        )
-        budget = ShutdownBudget()
         code_index_source = index_source(overrides.code_index)
 
-        async def _drain() -> None:
-            if shared is None:
-                work_executor.executor.shutdown(wait=False, cancel_futures=True)
-                await asyncio.to_thread(work_executor.drain, budget)
-
-        # Registered last, so the drain runs before any client or the pool closes.
-        stack.push_async_callback(_drain)
-
         keeping = overrides.keeping
-        if (
-            keeping is None
-            and keeping_enabled()
-            and store is not None
-            and isinstance(artifact_store, LiveArtifactStore)
-        ):
+        if keeping is None and store is not None and isinstance(artifact_store, LiveArtifactStore):
             keeping = KeepingDeps(
                 store=store,
                 copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
@@ -495,7 +451,6 @@ async def open_deps(
             now=overrides.now,
             variable_breadth=variable_breadth,
             materialise_ledger=materialise_ledger,
-            work_executor=work_executor,
             keeping=keeping,
         )
 
@@ -506,6 +461,5 @@ __all__ = [
     "DepsCell",
     "DepsOverrides",
     "build_ledger",
-    "build_work_executor",
     "open_deps",
 ]

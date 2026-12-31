@@ -1,4 +1,4 @@
-"""Select the identity domain for new mints. Existing documents keep their version."""
+"""The identity rules in force, and the identity projections Search and the registry read."""
 
 import gzip
 import hashlib
@@ -12,7 +12,6 @@ from typing import Any
 import rfc8785
 from dfo_spec_kit import identity
 from pydantic import TypeAdapter
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.specs.definition import (
     ENGINE_ROLES,
@@ -51,21 +50,6 @@ _COMPOSED_OF = {
     for composite in COMPOSITES
 }
 """The datasets each composite provenance reads, which its family does not all name."""
-
-
-class IdentitySettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-    v2_identity: bool = False
-
-
-@cache
-def opens_new_definitions() -> bool:
-    """Whether `DFO_V2_IDENTITY` is on, which is fixed for the lifetime of the process. It opens
-    the two doors that store new version 2 definitions: route 5
-    (`dfo_apis.v2.mount.build_v2_app`), and route 4 for a question or parts
-    (`dfo_apis.v2.answer.route`). A stored one is read, built and refreshed whatever it says. The version an answer issues is
-    stated by its surface."""
-    return IdentitySettings().v2_identity
 
 
 @cache

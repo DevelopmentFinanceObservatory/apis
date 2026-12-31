@@ -8,11 +8,8 @@ Every writer of a slot's `hold` rows or check takes the slot's lock first (`lock
 transaction advisory lock keyed on the holder id, taken in a dataset store transaction the writer
 keeps open across its steps. A process that dies frees it with its connection.
 
-`DFO_V2_LIVE_SLOT_PASS` (`live_slot_pass_enabled`, default off, read on each call) turns the slot
-pass on, and counts as off unless `DFO_V2_KEEPING` is on (`v2_serving.keeping_enabled`). With it on,
-a slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the pass moves it. With it
-off, a pass job finishes without moving any slot, share writes place no `hold` row, and
-`datasets-maintenance reconcile-slot-holds` ends every slot's `hold` rows.
+A slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the slot pass moves it.
+`datasets-maintenance reconcile-slot-holds` brings every slot's `hold` rows in line with its share.
 
 The reads here are SQL alone: the `hold` rows a pass visits in id order (`pass_batch`), a
 holder's live `hold` rows (`holder_holds`), the holders a stopped switch left two or more
@@ -30,18 +27,13 @@ from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import (
-    VERSION_LIFETIME,
+    HeldVersion,
     Holder,
     is_v2_version,
+    settle_holds,
 )
-from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 # The `hold` rows one batch of a pass reads.
@@ -62,31 +54,10 @@ class ShareHold(NamedTuple):
     created_at: datetime
 
 
-class _SlotPassSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_live_slot_pass: bool = False
-
-    @field_validator("v2_live_slot_pass", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def live_slot_pass_enabled() -> bool:
-    """Whether `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_KEEPING` are both on, read on each call.
-    Only `1` and `true` turn either on."""
-    return _SlotPassSettings().v2_live_slot_pass and keeping_enabled()
-
-
 def slot_pass_keeps(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
-    """Whether the slot pass keeps a live slot over the frame `version_id` of `dataset_id`:
-    the setting is on (`live_slot_pass_enabled`) and the frame is a v2 version of the dataset,
-    read by key. With the setting off this reads nothing, and with it on a v1 frame costs one
-    read."""
-    return live_slot_pass_enabled() and is_v2_version(
-        store, dataset_id=dataset_id, version_id=version_id
-    )
+    """Whether the slot pass keeps a live slot over the frame `version_id` of `dataset_id`: the
+    frame is a v2 version of the dataset, read by key. A v1 frame costs one read."""
+    return is_v2_version(store, dataset_id=dataset_id, version_id=version_id)
 
 
 def slot_holder(share_id: str, slot: int) -> Holder:
@@ -120,22 +91,21 @@ def answer_holder(share_id: str) -> Holder:
     return Holder(kind="pin", id=f"{_ANSWER_HOLDER_PREFIX}{share_id}")
 
 
-def answer_holds(tx: Transaction, *, older_than: timedelta) -> list[tuple[str, str]]:
-    """The share id and version of every live `hold` row an `answer_holder` placed more than
-    `older_than` ago, in share id then version order."""
+def answer_holds(tx: Transaction, *, older_than: timedelta) -> dict[str, list[HeldVersion]]:
+    """The live `hold` rows an `answer_holder` placed more than `older_than` ago, by share id."""
     rows = tx.fetch_all(
-        "SELECT holder_id, version_id FROM datasets.hold "
+        "SELECT id, holder_id, version_id FROM datasets.hold "
         "WHERE holder_kind = 'pin' AND starts_with(holder_id, %s) AND released_at IS NULL "
-        "AND created_at <= now() - make_interval(secs => %s) ORDER BY holder_id, version_id",
+        "AND created_at <= now() - make_interval(secs => %s) ORDER BY holder_id, id",
         (_ANSWER_HOLDER_PREFIX, older_than.total_seconds()),
     )
-    return [
-        (
-            cast(str, row["holder_id"]).removeprefix(_ANSWER_HOLDER_PREFIX),
-            cast(str, row["version_id"]),
+    holds: dict[str, list[HeldVersion]] = {}
+    for row in rows:
+        share_id = cast(str, row["holder_id"]).removeprefix(_ANSWER_HOLDER_PREFIX)
+        holds.setdefault(share_id, []).append(
+            HeldVersion(cast(int, row["id"]), cast(str, row["version_id"]), answer_holder(share_id))
         )
-        for row in rows
-    ]
+    return holds
 
 
 def lock_slot(tx: Transaction, holder_id: str) -> None:
@@ -183,22 +153,10 @@ def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -
     """Release every slot's `hold` row after the share's deletion has committed."""
     with store.transaction() as tx:
         # Fence a pass or replace even if it has not yet written its slot's `hold` row.
-        for slot in range(1, max_slots + 1):
-            lock_slot(tx, slot_holder(share_id, slot).id)
-        holds = tx.fetch_all(
-            f"{_SHARE_HOLDS} AND starts_with(h.holder_id, %s) ORDER BY h.version_id, h.id",
-            (share_id + ":",),
-        )
-        versions = sorted({cast(str, hold["version_id"]) for hold in holds})
-        v2_versions.lock_versions(tx, versions)
-        for hold in holds:
-            v2_versions.release_hold(
-                tx,
-                version_id=cast(str, hold["version_id"]),
-                holder_kind="share",
-                holder_id=cast(str, hold["holder_id"]),
-            )
-        v2_versions.end_keeps(tx, versions, lifetime=VERSION_LIFETIME)
+        holders = [slot_holder(share_id, slot) for slot in range(1, max_slots + 1)]
+        for holder in holders:
+            lock_slot(tx, holder.id)
+        settle_holds(tx, dict.fromkeys(holders, ()))
 
 
 def holders_to_repair(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
@@ -270,7 +228,6 @@ __all__ = [
     "holder_slot",
     "holders_to_repair",
     "live_shares",
-    "live_slot_pass_enabled",
     "lock_slot",
     "pass_batch",
     "share_holders",

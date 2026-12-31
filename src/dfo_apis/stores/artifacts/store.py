@@ -144,30 +144,10 @@ class ArtifactSink(Protocol):
     def result(self) -> StoredArtifact: ...
 
 
-class ExistsRead(StrEnum):
-    """Budgets for `ArtifactStore.exists`. Use `short` while a work permit is active and
-    `long` for the sweep, which runs without a permit."""
-
-    short = "short"
-    long = "long"
-
-    @property
-    def within(self) -> timedelta:
-        """The longest a read takes: retries up to its deadline, then a last attempt's
-        timeout."""
-        attempt, deadline = _EXISTS_READS[self]
-        return timedelta(seconds=deadline + attempt)
-
-
-_EXISTS_READS: Mapping[ExistsRead, tuple[float, float]] = {
-    # 5 s attempts retried within 5 s, so one 503 does not leave a copy unsettled and a bucket
-    # that is down answers in about 10 s.
-    ExistsRead.short: (5.0, 5.0),
-    # The library's 60 s attempts, retried within 60 s, so one read, 120 s at most, fits a
-    # sweep run beside its ledger writes.
-    ExistsRead.long: (60.0, 60.0),
-}
-"""Each read's attempt timeout and retry deadline, in seconds."""
+# `ArtifactStore.exists` makes 5 s attempts, retried within 5 s, so one 503 does not lose the
+# answer and a bucket that is down answers in about 10 s, inside a work permit.
+_EXISTS_ATTEMPT_SECONDS = 5.0
+_EXISTS_DEADLINE_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -181,15 +161,6 @@ class CopyBounds:
     connect: float = 10.0
     read: float = 30.0
     retry_deadline: float = 30.0
-
-    @property
-    def lands_within(self) -> timedelta:
-        """How long `copy_blob` takes to land its object in the usual case: its retries, then a
-        last attempt whose connection and reply each come within their timeouts. A server that
-        trickles its reply can run past it, and a copy that lands later costs one free pinned
-        object for its digest. What follows the landing, a size read and the inventory write,
-        changes nothing an existence read says."""
-        return timedelta(seconds=self.retry_deadline + self.connect + self.read)
 
 
 DEFAULT_COPY_BOUNDS = CopyBounds()
@@ -257,14 +228,8 @@ class ArtifactStore(Protocol):
         """
         ...
 
-    @property
-    def copy_lands_within(self) -> timedelta:
-        """How long `copy` takes to land its object in the usual case (`CopyBounds`)."""
-        ...
-
-    def exists(self, digest: str, *, tier: Tier, read: ExistsRead = ExistsRead.short) -> bool:
-        """Whether the tier's bucket has the object of `digest`, whatever the inventory says,
-        read as `read` says."""
+    def exists(self, digest: str, *, tier: Tier) -> bool:
+        """Whether the tier's bucket has the object of `digest`, whatever the inventory says."""
         ...
 
     def copy(
@@ -984,14 +949,13 @@ class LiveArtifactStore:
                 digest=digest, tier=tier, stored_bucket=bucket, stored_object_name=object_name
             )
 
-    @property
-    def copy_lands_within(self) -> timedelta:
-        return self._copy_bounds.lands_within
-
-    def exists(self, digest: str, *, tier: Tier, read: ExistsRead = ExistsRead.short) -> bool:
-        timeout, deadline = _EXISTS_READS[read]
+    def exists(self, digest: str, *, tier: Tier) -> bool:
         bucket = self._client.bucket(self._buckets[tier])
-        blob = bucket.get_blob(digest, timeout=timeout, retry=DEFAULT_RETRY.with_timeout(deadline))
+        blob = bucket.get_blob(
+            digest,
+            timeout=_EXISTS_ATTEMPT_SECONDS,
+            retry=DEFAULT_RETRY.with_timeout(_EXISTS_DEADLINE_SECONDS),
+        )
         return blob is not None
 
     def copy(
