@@ -33,6 +33,7 @@ from dfo_apis.datasets.execution.definition import resolve_spec_requests
 from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.datasets.runtime import delivery
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
@@ -86,6 +87,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.deliveries import VERSION_REQUEST
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -105,6 +107,7 @@ from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.materialise.vocabulary import window as materialisation_window
 from dfo_data_tools.materialise.vocabulary.window import LatestYear
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine.definition_rows import definitions_first
 from search.engine.events import SentenceEvent
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -404,7 +407,19 @@ def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> 
 # Route 8
 
 
-def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path):
+def _requested(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]:
+    """The delivery lines of version requests since the last call."""
+    lines = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    caplog.clear()
+    return [
+        (line["content_version"], line["rows_served"], bool(line["measures"]))
+        for line in lines
+        if line.get("door") == VERSION_REQUEST
+    ]
+
+
+def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path, caplog):
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path)
 
     created = rig.post()
@@ -430,6 +445,9 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.status_code == 200
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
+    assert _requested(caplog) == [(cv, 0, True)] * 2
+    assert rig.post(body=_BACKGROUND, headers=_SIGNED_IN).status_code == 200
+    assert _requested(caplog) == []
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
     listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
     assert [item["id"] for item in listed["items"]] == [cv]
@@ -1225,7 +1243,8 @@ def test_a_malformed_dataset_id_is_not_found(store, tmp_path, method, path):
     assert "next" not in problem
 
 
-def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path):
+def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path, caplog):
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path, sync_budget_rows=1)
 
     accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
@@ -1255,6 +1274,8 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     cv = body["result"]["version"]
     assert body["result"]["href"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert read.headers["preference-applied"] == "wait=20"
+    # The version request had no version to tell of, so the read that names it writes the line.
+    assert _requested(caplog) == [(cv, 0, True)]
     assert rig.client.get(body["result"]["href"]).status_code == 200
 
 

@@ -61,6 +61,7 @@ from dfo_apis.v2.access import single_authorization
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.deliveries import version_requested
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -120,10 +121,12 @@ def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str
     return error_body(stored_problem(stored, job_id=job_id))
 
 
-def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
+def job_result(runtime: DatasetsRuntime, job: Job, *, tells: bool = False) -> dict[str, Any]:
     """A succeeded job's `result`: `kind` `version`, the version it published with its
     `files` as routes 8 and 10 state them (`versions.version_files`), empty when the row is
-    gone, and for a rebuild that returned another `cv_`, what changed."""
+    gone, and for a rebuild that returned another `cv_`, what changed. With `tells`, the caller that the version
+    was built for reads of it here, so the version's delivery line is logged
+    (`deliveries.version_requested`)."""
     assert job.result_version is not None
     result: dict[str, Any] = {
         "kind": "version",
@@ -139,12 +142,16 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
         if job.mode.startswith(REBUILD_PREFIX):
             requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
             result.update(rebuild_changes(tx, requested, built=built))
+    if tells and job.priority != "background":
+        version_requested(built)
     return result
 
 
-def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[str, Any]:
+def job_body(
+    runtime: DatasetsRuntime, job: Job, *, caller: str | None, tells: bool = False
+) -> dict[str, Any]:
     """The contract's `Job` for `job`, read by the caller of key `caller`, whose failed job's
-    problem is the one that caller reads (`jobs.problem_for`)."""
+    problem is the one that caller reads (`jobs.problem_for`). `tells` is `job_result`'s."""
     body: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
@@ -155,7 +162,7 @@ def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[
         "created_at": wire_time(job.created_at),
     }
     if job.status == "succeeded" and job.result_version is not None:
-        body["result"] = job_result(runtime, job)
+        body["result"] = job_result(runtime, job, tells=tells)
     elif job.status == "failed":
         body["problem"] = job_problem(problem_for(job, caller), job_id=job.id)
     return body
@@ -317,7 +324,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         if job.status == "failed" and caller is None:
             caller = _reader(runtime, request)
         key = None if caller is None else caller.key
-        body = await blocking(job_body, runtime, job, caller=key)
+        body = await blocking(job_body, runtime, job, caller=key, tells=True)
         return json_response(body, headers=headers)
 
     return router

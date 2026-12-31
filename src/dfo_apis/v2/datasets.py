@@ -120,7 +120,7 @@ from dfo_apis.datasets.analysis.builds.base_definitions import variables_between
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, dataset_lines
 from dfo_apis.datasets.analysis.builds.variable_names import variable_count
 from dfo_apis.datasets.execution.licences import restricted_sources
-from dfo_apis.datasets.runtime.delivery import Delivery, delivery_measures, log_delivery
+from dfo_apis.datasets.runtime.delivery import Delivery
 from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
@@ -150,6 +150,7 @@ from dfo_apis.v2.builds import (
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.deliveries import delivered, record_version, version_requested
 from dfo_apis.v2.frame_timing import frame_timing
 from dfo_apis.v2.jobs import (
     job_body,
@@ -384,29 +385,6 @@ def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None
         return v2_versions.get_version(tx, version_id)
 
 
-def _record_delivery_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
-    """Use the already-resolved version's recorded counts and statistical variables."""
-    event.content_version = version.version_id
-    coverage = version.facts.get("coverage")
-    if isinstance(coverage, Mapping) and type(rows := coverage.get("rows")) is int:
-        event.rows_available = rows
-    if type(series := version.facts.get("series_total")) is int:
-        event.series_count = series
-    trace = (version.manifest or {}).get("trace")
-    if isinstance(trace, Mapping) and (refs := delivery_measures(trace)) is not None:
-        event.measure_count = len(refs)
-        if measures:
-            event.measures = refs
-
-
-def _delivered(response: Response, *, door: str, event: Delivery) -> Response:
-    event.revalidated = response.status_code == 304
-    if event.revalidated:
-        event.rows_served = 0
-    log_delivery(door, event)
-    return response
-
-
 def datasets_router(
     cell: RuntimeCell | None = None, *, allowed_origins: frozenset[str] = frozenset()
 ) -> APIRouter:
@@ -437,7 +415,7 @@ def datasets_router(
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
         response = cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
-        return _delivered(response, door="definition", event=event)
+        return delivered(response, door="definition", event=event)
 
     @router.post("/v2/datasets/{dataset_id}/versions")
     async def post_version(
@@ -494,7 +472,7 @@ def datasets_router(
             waiting.close()
             raise
         if isinstance(outcome, Served):
-            return await blocking(
+            response = await blocking(
                 _version_response,
                 runtime,
                 outcome.version,
@@ -505,6 +483,9 @@ def datasets_router(
                 site=site,
                 latest=rebuild is None,
             )
+            if not background:
+                version_requested(outcome.version)
+            return response
         job = outcome.job
         headers = admitted.window.headers()
         with waiting:
@@ -530,7 +511,7 @@ def datasets_router(
         if job.status == "succeeded" and job.result_version is not None:
             built = await blocking(_stored_version, runtime, job.result_version)
             if built is not None:
-                return await blocking(
+                response = await blocking(
                     _version_response,
                     runtime,
                     built,
@@ -541,6 +522,9 @@ def datasets_router(
                     site=site,
                     latest=rebuild is None,
                 )
+                if not background:
+                    version_requested(built)
+                return response
         if job.status == "failed":
             raise stored_problem(problem_for(job, caller.key), job_id=job.id)
         body_out = await blocking(job_body, runtime, job, caller=caller.key)
@@ -640,8 +624,8 @@ def datasets_router(
             request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,)
         )
         event = Delivery(spec_id=found.dataset_id, rows_served=0)
-        _record_delivery_version(event, found, measures=True)
-        return _delivered(response, door="snapshot", event=event)
+        record_version(event, found, measures=True)
+        return delivered(response, door="snapshot", event=event)
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
     @page_handler
@@ -690,8 +674,10 @@ def datasets_router(
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
         )
         event = Delivery(spec_id=found.dataset_id)
-        _record_delivery_version(event, found)
-        return _delivered(response, door="file_selector", event=event)
+        record_version(event, found)
+        # Each file has every row of its version.
+        event.rows_served = event.rows_available
+        return delivered(response, door="file_selector", event=event)
 
     return router
 
@@ -904,7 +890,7 @@ def dataset_body(
     if latest is not None and (variables := variable_count(latest)) is not None:
         body["variables"] = variables
     if latest is not None and delivery is not None:
-        _record_delivery_version(delivery, latest, measures=True)
+        record_version(delivery, latest, measures=True)
     if head is None or latest is None:
         body["latest_version"] = None
     else:
@@ -1133,9 +1119,9 @@ def _json_rows(
         )
     response = cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
     event = Delivery(spec_id=version.dataset_id, rows_served=len(rows))
-    _record_delivery_version(event, version)
+    record_version(event, version)
     event.rows_available = total
-    return _delivered(response, door="observations", event=event)
+    return delivered(response, door="observations", event=event)
 
 
 __all__ = [

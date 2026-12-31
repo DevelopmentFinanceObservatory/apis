@@ -225,7 +225,7 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admi
         ("snapshot", True, 0),
         ("observations", False, 2),
         ("observations", True, 0),
-        ("file_selector", False, None),
+        ("file_selector", False, 3),
     ]
     assert {entry["spec_id"] for entry in deliveries} == {_DATASET}
     assert {entry["content_version"] for entry in deliveries} == {_CV}
