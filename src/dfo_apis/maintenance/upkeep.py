@@ -792,7 +792,11 @@ def map_components_command(
         owners = {} if owner_export is None else share_owners(owner_export)
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
         try:
-            reconciled = 0 if dry_run else reconcile_owners(presentation, owners)
+            reconciled = 0
+            if owners and not dry_run:
+                named = reconcile_owners(presentation, owners)
+                reconciled = named["named"]
+                emit("legacy_share_owners", dry_run=False, shares=len(owners), **named)
             copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
             cursor = after
             outcomes: list[Outcome] = []

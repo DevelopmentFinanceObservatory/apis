@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -253,7 +254,9 @@ def test_map_components_exits_1_while_it_leaves_work(
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
     monkeypatch.setattr(
-        upkeep, "reconcile_owners", lambda presentation, owners: applied.append(owners) or 0
+        upkeep,
+        "reconcile_owners",
+        lambda presentation, owners: applied.append(owners) or Counter(named=1),
     )
     monkeypatch.setattr(upkeep, "map_components", lambda **_: next(results))
     monkeypatch.setattr(
@@ -267,7 +270,7 @@ def test_map_components_exits_1_while_it_leaves_work(
         upkeep, "emit", lambda event, **line: lines.append({"event": event, **line})
     )
     owners = tmp_path / "owners.json"
-    owners.write_text("{}")
+    owners.write_text('{"old_1": "user-ana"}')
 
     assert (
         upkeep.map_components_command(
@@ -276,7 +279,7 @@ def test_map_components_exits_1_while_it_leaves_work(
         == status
     )
     assert next(results, None) is None
-    assert applied == ([] if dry_run else [{}])
+    assert applied == ([] if dry_run else [{"old_1": "user-ana"}])
     assert {line["dry_run"] for line in lines} == {dry_run}
     deferred = sum(count for count, _ in batches)
     named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
