@@ -309,7 +309,7 @@ def _get_again_lines(version: Version, *, site: str) -> tuple[str, str]:
     """What the README says on getting the data again: the command that downloads this bundle, and
     the one that downloads the latest data as a CSV.
 
-    Both follow redirects (`-L`) to the signed file and save it under its own name (`-OJ`). The
+    Both follow redirects (`-L`) to the signed file and save it under the name the server gives it (`-OJ`). The
     second sends its body with `-d` and no `-X POST`, which would make curl repeat the POST at
     the `303`, and quotes the body as every shell reads it."""
     versions = f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions"

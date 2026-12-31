@@ -204,7 +204,7 @@ def served_ids(table: pa.Table) -> pa.Table:
 def served_codes(codes: Iterable[CodeEntry]) -> tuple[CodeEntry, ...]:
     """The codebook's `codes` as the served files write their cells, sorted by code: each
     variable the bare dcid, as `served_ids` writes the `stat_var` column, and every other code as
-    it is. A variable labelled with its own code keeps the bare dcid as its label."""
+    it is. A variable whose label is its code has the bare dcid as its label."""
     served: list[CodeEntry] = []
     for entry in codes:
         if entry.kind == VARIABLE_KIND:

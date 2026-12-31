@@ -1,8 +1,8 @@
 """`GET /v/{cv}` and `GET /v/{cv}/data`, the citation link of a v2 version.
 
 - `GET /v/{cv}` answers a request whose `Accept` prefers `text/html` (`prefers_html`) with the
-  version's landing page (`landing_page`), which for an expired version says so and how to build
-  it again in place of its links, and any other request `303` to the version under
+  version's landing page (`landing_page`), which for an expired version gives the expiry date and
+  the request that rebuilds it in place of its links, and any other request `303` to the version under
   its dataset (`/v2/datasets/{id}/versions/{cv}`).
 - `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
 
