@@ -50,6 +50,7 @@ from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.release.serving.service import Release, ReleaseService
 
 GEO_MODULE_IDS: tuple[str, ...] = (
@@ -124,6 +125,17 @@ def shared_membership_policy() -> MembershipPolicy:
     """The process's membership policy (`shared_memberships`), for any caller, including one
     that has no resolver: a resubmit, an options read, a rendered sentence."""
     return shared_memberships().policy
+
+
+def listed_name(ref: str, *, index: CodeIndex) -> str | None:
+    """The name that the process holds for `ref` without a graph read: that of its code or its party
+    in `index`, else that of its group or region in the membership policy."""
+    if (code := index.code_by_dcid(ref)) is not None:
+        return code.label
+    if (party := index.parties.get(ref)) is not None and party.label:
+        return party.label
+    policy = shared_membership_policy()
+    return policy.get(ref).label if ref in policy else None
 
 
 @dataclass(frozen=True, eq=False)

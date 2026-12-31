@@ -255,7 +255,7 @@ class NamesByServer:
     `FAILED_READS_BEFORE_GIVING_UP` failed reads of one server in a row, each later read that
     needs it raises at once, and a read that needs the other goes on. A server that answers a
     read sets its count back to zero. A failure that belongs to the refs of the read
-    (`_refs_at_fault`) leaves the count as it is, so a few nodes the server cannot give do not
+    (`refs_at_fault`) leaves the count as it is, so a few nodes the server cannot give do not
     stop the run.
 
     A ref needs no server when the lookup's cache has it, when the catalogue's tables answer it,
@@ -336,7 +336,7 @@ class NamesByServer:
         try:
             answer = read(refs, deadline=deadline)
         except (GraphReadError, GraphCapExceededError) as exc:
-            if server is not None and not _refs_at_fault(exc):
+            if server is not None and not refs_at_fault(exc):
                 self._failed_in_a_row[server] += 1
             raise NamesUnread(
                 f"{server or 'the graph'} did not answer: {type(exc).__name__}"
@@ -356,7 +356,7 @@ def _server_of(ref: str, catalogue: Catalogue) -> NameServer | None:
     return NameServer.UN if catalogue.un_system_enabled else None
 
 
-def _refs_at_fault(exc: BaseException) -> bool:
+def refs_at_fault(exc: BaseException) -> bool:
     """Whether the failed read `exc` got an answer that refuses its refs, which every later read
     of them repeats: a node the graph omits, a read that does not advance or passes the byte cap,
     a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`."""

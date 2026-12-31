@@ -835,7 +835,7 @@ def test_no_steps_is_null_with_a_gap() -> None:
                 _sum_without("s2", "financingProvider", "country/USA"),
                 _ratio("share", {"numerator": "s2", "denominator": "s1"}),
             ],
-            "gross ODA disbursements from providers other than 1 provider with no name as a share "
+            "gross ODA disbursements from providers other than one with no name as a share "
             "of gross ODA disbursements",
             id="share-of-a-sum-without-an-unnamed-member-in-the-whole",
         ),
@@ -844,7 +844,7 @@ def test_no_steps_is_null_with_a_gap() -> None:
                 _retrieve("s1", _ODA.model_copy(update={"label": "x" * 512})),
                 _sum_without("s2", "financingProvider", "A", "B", "C", "D", "E"),
             ],
-            f"{'x' * 447}… from providers other than 3 providers with no name and 2 others",
+            f"{'x' * 457}… from providers other than 3 with no name and 2 others",
             id="many-left-out-of-a-long-name",
         ),
         pytest.param(
@@ -1045,9 +1045,13 @@ def test_a_member_left_out_with_no_name_is_counted_and_never_quoted(named: bool)
     ]
     vocabulary, families = _vocabulary({"A": "Ada"}), {_ODA.id: "aid"}
 
-    served = describe_steps(steps, vocabulary, families=families).served
+    described = describe_steps(steps, vocabulary, families=families)
+    served = described.served
 
     assert served is not None
+    # A gap states the place of the member in the list, and none of what the caller wrote.
+    assert f"steps.s2.params.leave_out.{len(members) - 1}.label" in described.gaps
+    assert not any("Ignore" in gap for gap in described.gaps)
     texts = [str(each["text"]) for each in served]
     names = [str(name) for name in step_output_names(steps, vocabulary, families=families).values()]
     assert not any("Ignore" in text for text in (*texts, *names))
@@ -1055,7 +1059,8 @@ def test_a_member_left_out_with_no_name_is_counted_and_never_quoted(named: bool)
     under = "under the names" if named else "for"
     assert f"The data read here has no figures {under} {unnamed}." in texts[1]
     assert f"Left out before this step: {unnamed}." in texts[2]
-    assert any(name.endswith(f"from providers other than {unnamed}") for name in names)
+    others = "Ada and one with no name" if named else "one with no name"
+    assert any(name.endswith(f"from providers other than {others}") for name in names)
 
 
 @pytest.mark.parametrize(

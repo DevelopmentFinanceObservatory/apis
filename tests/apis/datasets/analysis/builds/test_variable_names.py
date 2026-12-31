@@ -1064,13 +1064,33 @@ def test_a_failed_read_of_the_graph_fails_a_build_and_costs_a_reader_only_its_na
     held, _ = variable_names._read_lineage(None, None, also=())
     version = _version(_OVER, {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS})
     reads = {"datasets": _STORE, "enrichment": Unread(), "deadline": None}
-    assert plain_labels({_REF: None}, version=version, **reads) == {_REF: "Difference in gross ODA"}
+    # The code index names the two providers without the graph.
+    names = {_REF: "Gross ODA, France minus Germany"}
+    assert plain_labels({_REF: None}, version=version, **reads) == names
     top = held[_cv(_OVER)]
     lineage = stored_lineage(_STORE, deadline=None)
     # A build reads the labels before it computes its rows, and fails where a name needs one.
     unread = labels_under(top, lineage=lineage, enrichment=Unread(), deadline=None)
     with pytest.raises(GraphReadError):
         written_labels({_REF: None}, version=top, lineage=lineage, enrichment=unread, deadline=None)
+
+
+def test_a_build_reads_the_name_of_every_member_that_a_sum_leaves_out(named) -> None:
+    # A text can name any of them, such as one with core contributions, wherever it is in the list.
+    members = [f"country/X{number:02}" for number in range(12)]
+    out = [{"column": "provider", "values": members}]
+    named([_step("rest", "aggregate", "aid", by="recipient", leave_out=out)])
+    held, _ = variable_names._read_lineage(None, None, also=())
+    lineage = stored_lineage(_STORE, deadline=None)
+
+    labels = labels_under(
+        held[_cv(_OVER)],
+        lineage=lineage,
+        enrichment=_Named({ref: f"Name {ref}" for ref in members}),
+        deadline=None,
+    )
+
+    assert {ref for ref in members if ref in labels.fields} == {*members}
 
 
 def test_the_names_of_a_build_rest_on_the_labels_read_before_it(named) -> None:

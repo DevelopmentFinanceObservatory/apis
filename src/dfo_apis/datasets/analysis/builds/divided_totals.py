@@ -13,6 +13,7 @@ from typing import Any
 
 from dfo_analysis_engine.definition.lines import by_words, pairs_of
 from dfo_analysis_engine.definition.periods import PERIOD
+from dfo_apis.contract import derive_name_fits
 
 
 def ratio_sides(definition: Mapping[str, Any], name: str) -> tuple[str, str] | None:
@@ -44,7 +45,7 @@ def divided_totals(
     `None` where the definition does not say how: no `share` step made the ratios, a filter on
     anything but the period or a rank chose among them, the step leaves members out, it adds the
     ratios of several members that are each divided by an amount of their own, or the result has
-    more than `most_steps` steps."""
+    more than `most_steps` steps. Its names are ones that a new calculation can have."""
     steps = {step["as"]: step for step in definition["steps"]}
     step = steps[name]
     share = _share_under(definition, name, whole=True)
@@ -60,11 +61,7 @@ def divided_totals(
     taken = {*definition["inputs"], *steps}
 
     def named(part: str) -> str:
-        found = f"{name}_{part}"
-        while found in taken:
-            found += "_"
-        taken.add(found)
-        return found
+        return _free(f"{name}_{part}", taken)
 
     made: list[dict[str, Any]] = []
     totals: dict[str, str] = {}
@@ -107,7 +104,40 @@ def divided_totals(
         return None
     read = inputs_read({"steps": written}, [written[-1]["as"]])
     inputs = {key: value for key, value in definition["inputs"].items() if key in read}
-    return {"inputs": inputs, "steps": [dict(each) for each in written]}
+    return _with_fitting_names(inputs, written)
+
+
+def _free(name: str, taken: set[str]) -> str:
+    """`name`, with a number where `taken` has it already, which it then has too."""
+    found, count = name, 1
+    while found in taken:
+        count += 1
+        found = f"{name}_{count}"
+    taken.add(found)
+    return found
+
+
+def _with_fitting_names(
+    inputs: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """`inputs` and `steps` with a name that a new calculation can have (`derive_name_fits`) in
+    place of each that has none, as a stored definition can."""
+    names = [*inputs, *(step["as"] for step in steps)]
+    taken = {name for name in names if derive_name_fits(name)}
+    called = {
+        name: name if name in taken else _free("input" if name in inputs else "step", taken)
+        for name in names
+    }
+    return {
+        "inputs": {called[name]: value for name, value in inputs.items()},
+        "steps": [
+            {
+                key: called[value] if key in ("as", "input", "of") else value
+                for key, value in step.items()
+            }
+            for step in steps
+        ],
+    }
 
 
 def _share_under(

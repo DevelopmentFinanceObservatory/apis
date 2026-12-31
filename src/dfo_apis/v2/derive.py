@@ -6,7 +6,7 @@ in this order:
 1. Bounds. A derive has at most `derive_inputs` inputs and `derive_steps` steps
    (`x-input-bounds`), else `400 request_invalid` at `/derive/inputs` or `/derive/steps`. An
    input is a dataset id, `spec_` or an old `ops_` id, or `{dataset, version}`, else `400
-   request_invalid` at the input. The name of an input or a step has letters, digits, spaces and
+   request_invalid` at the input. The name of an input or a step has letters, digits and
    `_`, `.` or `-` alone, at most `derive_name_characters` of them (`_check_names`), else `400
    request_invalid` at the inputs or at the step's `as`.
 2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
@@ -70,8 +70,7 @@ in this order:
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
    - an `aggregate` whose `leave_out` names a column that it does not read by its members:
-     cause `role_ambiguous`. One that names a code the code index does not list: cause
-     `left_out_member_absent`, which a build answers where no name of the step has a row.
+     cause `role_ambiguous`.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.
@@ -104,10 +103,17 @@ in this order:
    or a rank across parties one of which may include another, since a party's kind is read by
    dataset and year. The build fails with that refusal
    (`datasets.execution.v2_jobs.step_refused_problem`).
-8. Members (`_check_members`). An `aggregate` whose `leave_out` names a provider, recipient or
-   place that neither the bound release nor its graph has a name for: `422 derive_step_invalid`
-   with cause `left_out_member_absent`. A `filter` that keeps a list of periods, one of which is
-   no period: `400 request_invalid`. A graph that does not answer: `503 service_unavailable`.
+8. Members (`_check_members`). The ids that a `leave_out` names and that a `filter` keeps with
+   `in`. A code is one of its column's code system in the code index. A provider, recipient or
+   place is one that the index or the membership policy lists, or a node of the bound release's
+   graph, and so is a member of any other column. One that is not known answers `422
+   derive_step_invalid` with cause `left_out_member_absent` at a `leave_out`, the answer of a build
+   where no name of the step has a row, and at a `filter` what route 5 answers a definition that
+   binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
+   other. One graph read asks for all, at most `derive_graph_members` of them, else `400
+   request_invalid`. A graph that does not answer: `503 service_unavailable`. A period that a
+   `filter` keeps with `in` is a period, and a `filter` on `value` has no `in`, else `400
+   request_invalid`.
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -142,7 +148,7 @@ from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
 from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.kernel.common import member_columns
 from dfo_analysis_engine.refusal import RefusalCode
-from dfo_apis.contract import input_bounds
+from dfo_apis.contract import derive_name_fits, input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
@@ -152,7 +158,6 @@ from dfo_apis.datasets.execution.step_refusals import (
     ratio_wholes_detail,
     ratio_years_detail,
 )
-from dfo_apis.datasets.serving.builds.facts import read_build_fields
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -164,6 +169,7 @@ from dfo_apis.stores.specs.derived import (
     column_name,
 )
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
+from dfo_apis.stores.specs.node_names import node_names
 from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
@@ -172,21 +178,23 @@ from dfo_apis.v2.edit_checks import (
     GRAPH_ERRORS,
     graph_unavailable,
     is_listed_party,
-    node_names,
 )
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_unknown, withdrawal_problem
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from dfo_data_tools.materialise.reads.enrichment import refs_at_fault
+from dfo_data_tools.materialise.reads.graph import GraphReader
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _CV_ID = r"^cv_[0-9a-f]{32}$"
 _FIXED = frozenset({"dataset", "version"})
 _DERIVE = frozenset({"inputs", "steps"})
-_NAME = re.compile(r"[A-Za-z0-9 _.-]+")
+_DCID = "dcid:"
 _NODE_ID = re.compile(r"[!-~]+")
 """What an id of a graph node can be: ASCII with no space."""
 _NAMED_CODES = 3
@@ -409,17 +417,13 @@ def _check_names(
     most = input_bounds()["derive_name_characters"]
     rule = (
         f"A name of an input or a step has at most {most} characters, each a letter from a to z, a "
-        "digit, a space, or one of _ . -"
+        "digit, or one of _ . -"
     )
-
-    def fits(name: str) -> bool:
-        return len(name) <= most and _NAME.fullmatch(name) is not None
-
-    if not all(map(fits, inputs)):
+    if not all(map(derive_name_fits, inputs)):
         raise _invalid(rule, pointer=f"{pointer}/inputs")
     for index, step in enumerate(steps):
         name = step.get("as")
-        if isinstance(name, str) and not fits(name):
+        if isinstance(name, str) and not derive_name_fits(name):
             raise _invalid(rule, pointer=f"{pointer}/steps/{index}/as")
 
 
@@ -923,7 +927,7 @@ def _check_aggregate(
 ) -> None:
     """Refuse an `aggregate` by a column its input lacks, one that leaves members of such a column
     out, and a roll-up by level the module docstring's step 5 rules out."""
-    _check_left_out(step, source, at=at, code_index=code_index)
+    _check_left_out(step, source, at=at)
     for item in step["by"]:
         word = item["role"] if line_rules.is_level(item) else item
         item_at = _by_pointer(posted, word, at=at, aliases=aliases)
@@ -961,11 +965,9 @@ def _check_aggregate(
         _check_level(word, item["level"], source, index=index, pointer=item_at)
 
 
-def _check_left_out(
-    step: Mapping[str, Any], source: Lines, *, at: str, code_index: Callable[[], CodeIndex]
-) -> None:
+def _check_left_out(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
     """Refuse a `leave_out` of a column that the sum neither adds up nor lists by its members, as the
-    engine does (`member_columns`), and one of a code that the code index does not list."""
+    engine does (`member_columns`)."""
     pointer = f"{at}/leave_out"
     slots = source.slots | source.codes
     named = source.names | source.codes if source.base else source.names
@@ -974,7 +976,7 @@ def _check_left_out(
         {line_rules.engine_column(word, slots=slots) for word in line_rules.by_words(step)},
     )
     for entry in step.get("leave_out", ()):
-        word, values = entry["column"], entry["values"]
+        word = entry["column"]
         if line_rules.engine_column(word, slots=slots) not in read:
             _check_column(word, source, name=step["input"], pointer=pointer)
             raise ProblemError(
@@ -983,60 +985,71 @@ def _check_left_out(
                 detail=f"{step['as']} does not read {word} by its members, so none is left out.",
                 pointer=pointer,
             )
-        if word in PARTY_WORDS or word not in (index := code_index()).declarations:
-            continue
-        listed = index.declarations[word].not_stated
-        unknown = [
-            value
-            for value in values
-            if value not in listed
-            and ((row := index.code_by_dcid(value)) is None or row.code_system != word)
-        ]
-        if not unknown:
-            continue
-        example = next((row.dcid for row in index.codes_by_system.get(word, ())), None)
-        raise ProblemError(
-            "derive_step_invalid",
-            cause=RefusalCode.LEFT_OUT_MEMBER_ABSENT.value,
-            detail=(
-                f"{word} has no code with the id {', '.join(unknown[:_NAMED_CODES])}. A leave_out "
-                "names a code by its id" + ("." if example is None else f", such as {example}.")
-            ),
-            pointer=pointer,
-        )
+
+
+type _Stated = tuple[str, str, str, list[str]]
+"""The members that a step states: the member of the request, whether a `filter`
+keeps them or a `leave_out` leaves them out, their column, and their ids."""
 
 
 def _check_members(
     runtime: DatasetsRuntime, steps: Sequence[Mapping[str, Any]], *, pointer: str
 ) -> None:
-    """Refuse a party or a place to leave out that has no name, and a period to keep that is none.
-    The definition and the texts of its versions would else state whatever a caller wrote there."""
-    parties: list[tuple[str, str, list[str]]] = []
-    for index, step in enumerate(steps):
-        at = f"{pointer}/steps/{index}"
+    """Refuse a period to keep that is none, and a member to keep or to leave out that neither the
+    bound release nor its graph has. The definition and the texts of its versions would else state
+    whatever a caller wrote there."""
+    stated: list[_Stated] = []
+    for number, step in enumerate(steps):
+        at = f"{pointer}/steps/{number}"
         where = step.get("where", {})
-        if where.get("column") == PERIOD and not all(map(_is_period, where.get("in", ()))):
+        if where.get("column") == PERIOD:
+            if not all(map(_is_period, where.get("in", ()))):
+                raise _invalid(
+                    "A period is YYYY, YYYY-MM or YYYY-MM-DD, or two of them joined by /.",
+                    pointer=f"{at}/where/in",
+                )
+        elif "in" in where and where["column"] == VALUE:
             raise _invalid(
-                "A period is YYYY, YYYY-MM or YYYY-MM-DD, or two of them joined by /.",
+                "A filter compares value with a number. An in names members of another column.",
                 pointer=f"{at}/where/in",
             )
-        parties += (
-            (f"{at}/leave_out", entry["column"], entry["values"])
+        elif "in" in where:
+            stated.append((f"{at}/where/in", "filter", where["column"], where["in"]))
+        stated += (
+            (f"{at}/leave_out", "leave_out", entry["column"], entry["values"])
             for entry in step.get("leave_out", ())
-            if entry["column"] in PARTY_WORDS
         )
-    named = _named_parties(runtime, {ref for _, _, refs in parties for ref in refs})
-    for at, word, refs in parties:
-        if unknown := [ref for ref in refs if ref not in named]:
-            raise ProblemError(
-                "derive_step_invalid",
-                cause=RefusalCode.LEFT_OUT_MEMBER_ABSENT.value,
-                detail=(
-                    f"No {word} has the id {', '.join(unknown[:_NAMED_CODES])}. A leave_out names a "
-                    f"{word} by its id, such as country/KEN."
-                ),
-                pointer=at,
+    if not stated:
+        return
+    with runtime.request_scope():
+        deps = runtime.definition_deps()
+        index = deps.code_index
+        unlisted: list[_Stated] = []
+        for at, verb, word, values in stated:
+            ids = [value.removeprefix(_DCID) for value in values]
+            if word in index.declarations and word not in PARTY_WORDS:
+                if unknown := [ref for ref in ids if not _is_code(ref, word, index=index)]:
+                    raise _code_unknown(unknown, word, verb=verb, index=index, pointer=at)
+                continue
+            asked = _not_listed(ids, index=index) if word in PARTY_WORDS else ids
+            unlisted.append((at, verb, word, asked))
+        absent, refused = _not_in_graph(
+            deps.graph,
+            unlisted,
+            deadline=sdmx_deadline(runtime.settings.definition_timeout_seconds),
+        )
+    for at, verb, word, ids in unlisted:
+        if unknown := [ref for ref in ids if ref in absent]:
+            named = ", ".join(unknown[:_NAMED_CODES])
+            detail = (
+                f"The graph cannot read the ids that the steps name, {named} among them."
+                if refused
+                else f"No {word} has the id {named}."
             )
+            detail += f" Name a {word} by its id" + (
+                ", such as country/KEN." if word in PARTY_WORDS else "."
+            )
+            raise _member_unknown(verb, "invalid_role_ref", detail=detail, pointer=at)
 
 
 def _is_period(value: str) -> bool:
@@ -1047,40 +1060,91 @@ def _is_period(value: str) -> bool:
     return True
 
 
-def _named_parties(runtime: DatasetsRuntime, refs: Collection[str]) -> set[str]:
-    """Those of `refs`, parties or places, that the bound release lists or its graph has a name
-    for, under any name of the node (`node_names`).
+def _is_code(ref: str, word: str, *, index: CodeIndex) -> bool:
+    """Whether `ref` is a code of the system `word`, or a value that states none."""
+    row = index.code_by_dcid(ref)
+    return ref in index.declarations[word].not_stated or (
+        row is not None and row.code_system == word
+    )
+
+
+def _code_unknown(
+    unknown: Sequence[str], word: str, *, verb: str, index: CodeIndex, pointer: str
+) -> ProblemError:
+    example = next((row.dcid for row in index.codes_by_system.get(word, ())), None)
+    return _member_unknown(
+        verb,
+        "requested_option_unavailable",
+        detail=(
+            f"{word} has no code with the id {', '.join(unknown[:_NAMED_CODES])}. A {verb} "
+            "names a code by its id" + ("." if example is None else f", such as {example}.")
+        ),
+        pointer=pointer,
+    )
+
+
+def _member_unknown(verb: str, kept: str, *, detail: str, pointer: str) -> ProblemError:
+    """The refusal of a member that is not known: the cause that a build gives a `leave_out` of one,
+    and for a `filter` the code `kept` that route 5 gives a definition that binds one."""
+    if verb == "leave_out":
+        return ProblemError(
+            "derive_step_invalid",
+            cause=RefusalCode.LEFT_OUT_MEMBER_ABSENT.value,
+            detail=detail,
+            pointer=pointer,
+        )
+    return ProblemError(kept, detail=detail, pointer=pointer)
+
+
+def _not_listed(ids: Sequence[str], *, index: CodeIndex) -> list[str]:
+    """Those of `ids`, parties or places, that the bound release and the membership policy list
+    under no name of the node (`node_names`)."""
+    aliases = enabled_rules().aliases
+    return [
+        ref
+        for ref in ids
+        if not any(is_listed_party(index, name) for name in node_names(ref, aliases))
+    ]
+
+
+def _not_in_graph(
+    graph: GraphReader, stated: Sequence[_Stated], *, deadline: float
+) -> tuple[set[str], bool]:
+    """The ids of `stated` that are no node of `graph` under any name, and whether the graph refused
+    the read because of an id, which then counts for every one it was asked for.
+
+    One read asks for all of them, and one more for those it left empty, as the graph can leave a
+    node empty in a read of several. No id is read by itself.
 
     Raises:
-        ProblemError: a retryable `503 service_unavailable` when the graph does not answer.
+        ProblemError: `400 request_invalid` at the step whose members pass `derive_graph_members`,
+            and a retryable `503 service_unavailable` when the graph does not answer.
     """
-    if not refs:
-        return set()
     aliases = enabled_rules().aliases
-    with runtime.request_scope():
-        deps = runtime.definition_deps()
-        names = {ref: node_names(ref, aliases) for ref in refs}
-        named = {
-            ref
-            for ref, known in names.items()
-            if any(is_listed_party(deps.code_index, name) for name in known)
-        }
-        asked = sorted(
-            name for ref in names.keys() - named for name in names[ref] if _NODE_ID.fullmatch(name)
-        )
-        try:
-            fields = read_build_fields(
-                deps.enrichment,
-                asked,
-                deadline=sdmx_deadline(runtime.settings.definition_timeout_seconds),
+    most = input_bounds()["derive_graph_members"]
+    names: dict[str, tuple[str, ...]] = {}
+    for at, _, _, ids in stated:
+        names |= {ref: node_names(ref, aliases) for ref in ids}
+        if len(names) > most:
+            raise _invalid(
+                f"The steps name more than {most} members that are no provider or recipient the "
+                "API lists. Name fewer.",
+                pointer=at,
             )
-        except GRAPH_ERRORS:
-            raise graph_unavailable() from None
-    return named | {
-        ref
-        for ref, known in names.items()
-        if any(fields.get(name, {}).get("label") for name in known)
-    }
+    asked = sorted({name for known in names.values() for name in known if _NODE_ID.fullmatch(name)})
+    found: set[str] = set()
+    try:
+        for _ in range(2):
+            if left := [name for name in asked if name not in found]:
+                read = graph.node_arcs_many(
+                    left, properties=("typeOf",), individual_probe_budget=0, deadline=deadline
+                )
+                found.update(name for name in left if read.get(name) is not None)
+    except (*GRAPH_ERRORS, GraphCapExceededError) as exc:
+        if refs_at_fault(exc):
+            return {ref for ref in names if found.isdisjoint(names[ref])}, True
+        raise graph_unavailable() from None
+    return {ref for ref, known in names.items() if found.isdisjoint(known)}, False
 
 
 def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:

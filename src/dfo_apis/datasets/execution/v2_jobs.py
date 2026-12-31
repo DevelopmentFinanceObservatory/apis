@@ -241,6 +241,7 @@ from dfo_apis.datasets.serving.reads.served_definition import (
     resolve_served_definition,
 )
 from dfo_apis.datasets.shared_amounts import STORED_FAULTS, certain_cause
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -2131,16 +2132,19 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
 
 
 def _labels(deps: DefinitionDeps) -> Labels:
-    """The graph's name of each place or party a refusal names, none when the read fails: the
-    refusal stands with ids alone."""
+    """The name of each place or party a refusal names (`with_known_names`), without the graph's
+    when its read fails."""
 
     def read(refs: Collection[str]) -> Mapping[str, str]:
         try:
-            fields = read_entity_fields(deps.enrichment, refs, deadline=deps.deadline)
+            fields = read_entity_fields(
+                deps.enrichment, names_to_read(refs), deadline=deps.deadline
+            )
         except GraphReadError:
             logger.warning("Datasets: no names for the refs of a refusal", exc_info=True)
-            return {}
-        return {ref: held["label"] for ref, held in fields.items() if held.get("label")}
+            fields = {}
+        fields = with_known_names(fields, refs, index=deps.code_index)
+        return {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
 
     return read
 

@@ -32,6 +32,7 @@ from dfo_apis.search.models.terms.role_kinds import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
+from dfo_apis.stores.specs.node_names import later_names, node_names
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
@@ -62,7 +63,7 @@ class EditChecks:
             ProblemError: a retryable `503 service_unavailable` when the graph does not
                 answer.
         """
-        later = _later_names(aliases)
+        later = later_names(aliases)
         wanted = list(
             dict.fromkeys(name for dcid in dcids for name in node_names(dcid, aliases, later))
         )
@@ -378,7 +379,7 @@ def _bound_refs(
     kept: object,
 ) -> _BoundRefs:
     """The refs of the bindings `roles` and `facets`, as `check_graph_refs` takes them."""
-    later = _later_names(aliases)
+    later = later_names(aliases)
     held = kept if isinstance(kept, dict) else {}
 
     def listed(name: str) -> bool:
@@ -543,26 +544,6 @@ def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]
     """Whether the name set `names` counts as a node without a read: it is one name, and
     `held_without_read` holds it. A set of several names is resolved by the graph alone."""
     return len(names) == 1 and held_without_read(names[0])
-
-
-def node_names(
-    ref: str, aliases: Mapping[str, str], later: Mapping[str, Sequence[str]] | None = None
-) -> tuple[str, ...]:
-    """The name set of the node `ref` names under the node `aliases`: its first name, then
-    every later name `aliases` maps to it, sorted. A stored definition holds first names, and
-    after a rename the graph holds a later one. `later` is `aliases` inverted
-    (`_later_names`), passed by a caller that resolves many refs."""
-    first = aliases.get(ref, ref)
-    later = _later_names(aliases) if later is None else later
-    return (first, *later.get(first, ()))
-
-
-def _later_names(aliases: Mapping[str, str]) -> dict[str, list[str]]:
-    """Each first name of `aliases`, with the later names that map to it, sorted."""
-    inverted: dict[str, list[str]] = {}
-    for name, first in sorted(aliases.items()):
-        inverted.setdefault(first, []).append(name)
-    return inverted
 
 
 def check_slot_codes(checks: EditChecks, slots: object) -> None:

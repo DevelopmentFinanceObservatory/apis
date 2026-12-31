@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -54,33 +55,64 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
             pointer=f"/{path}" if path else "",
         ) from error
     assert isinstance(payload, dict)
-    check_text(payload)
-    return payload
+    return written_text(payload)
 
 
-_UNSEEN = frozenset(
-    map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
-) | frozenset(map(chr, range(0xE0000, 0xE0080)))
-"""The characters that set the direction of text, and the tags. A page shows none of them, and they
-make what a program reads differ from what a person sees."""
+_DROPPED = re.compile("[\u200b\u202a-\u202e\u2066-\u2069\ufeff]")
+"""The zero-width space and byte order mark, and the embeddings, overrides and isolates of text
+direction. A text reads the same without them, and an override shows it in another order than it
+has. The marks U+200E, U+200F and U+061C stay, since text in right-to-left scripts is typed with
+them, and so do the joiners U+200C and U+200D, which emoji and several scripts are written with."""
+
+_FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
+"""The emoji flag of a part of a country, such as Scotland: a black flag, then the letters and digits
+of its code as tags, which end in a cancel tag."""
+
+_UNSEEN = re.compile(
+    "[\U000e0000-\U000e007f\U000e0100-\U000e01ef\u2060]|[\u180b-\u180d\u180f\ufe00-\ufe0f]{2,}"
+)
+"""Tags outside a `_FLAG`, variation selectors that no emoji takes, two or more selectors in a row,
+and the word joiner. A page shows none of them, and they can hold text that a person does not see."""
 
 
-def check_text(body: Mapping[str, Any]) -> None:
-    """Refuse a title, text or note with a control character, a lone surrogate or one of
-    `_UNSEEN`. A zero-width joiner stands, since emoji and several scripts are written with it."""
+def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
+    """`body` with its title, text and note as they are stored, without the characters of
+    `_DROPPED`.
+
+    Raises:
+        ProblemError: `request_invalid` for a control character, a lone surrogate or one of
+            `_UNSEEN`, and for a title or note that has no character left.
+    """
+    written = dict(body)
     for key in ("title", "text", "note"):
         value = body.get(key)
+        if not isinstance(value, str):
+            continue
+        text = _DROPPED.sub("", value)
         multiline = "" if key == "title" else "\t\r\n"
-        if isinstance(value, str) and any(
-            char not in multiline
-            and (char in _UNSEEN or unicodedata.category(char) in {"Cc", "Cs"})
-            for char in value
-        ):
+        found = _UNSEEN.search(_FLAG.sub(" ", text))
+        refused = next(
+            (
+                char
+                for char in text
+                if char not in multiline and unicodedata.category(char) in {"Cc", "Cs"}
+            ),
+            None if found is None else found[0][-1],
+        )
+        if refused is not None:
             raise ProblemError(
                 "request_invalid",
-                detail="Use text without control, direction or tag characters here.",
+                detail=f"The character U+{ord(refused):04X} cannot stand here. Take it out.",
                 pointer=f"/{key}",
             )
+        if value and not text and key != "text":
+            raise ProblemError(
+                "request_invalid",
+                detail=f"The {key} has no character that a page shows.",
+                pointer=f"/{key}",
+            )
+        written[key] = text
+    return written
 
 
 def _by_value(value: object) -> object:

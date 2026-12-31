@@ -524,8 +524,8 @@ def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeyp
         base,
     )
     assert cited and facts["citation"] == cited
-    # The measure, the operation and the noun of what it keeps.
-    assert all(words in facts["sentence"] for words in ("Kept", "share of", "recipient"))
+    # The operation, the measure and the name of what it keeps, which the code index has.
+    assert all(words in facts["sentence"] for words in ("Kept", "share of", "for Kenya"))
     [column] = facts["dimensions"]
     assert column["axis"] == "destination" and "count" not in column
     assert column["name"] in facts["preview"][0]
@@ -2562,6 +2562,8 @@ def test_a_sum_without_a_recipient_that_has_no_figure_says_so_and_is_rebuilt_as_
     assert _values_of(rig, version) == [3.0]
     [note] = _leave_out_notes(created.json())
     assert [each["id"] for each in note["params"]["members_without_figures"]] == [uganda]
+    # The graph here gives the two countries no name, and the code index does.
+    assert "Kenya and Uganda" in note["detail"], note["detail"]
     assert "periods_without_figures" not in note["params"]
     read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
     assert _leave_out_notes(read) == [note]

@@ -30,6 +30,8 @@ from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
+from dfo_data_tools.materialise.vocabulary.named_members import UNNAMED
+from dfo_data_tools.platform.vocabulary.roles import unnamed_text
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
@@ -190,14 +192,18 @@ type Labels = Callable[[Collection[str]], Mapping[str, str]]
 _REF_KEYS = (
     "example_members",
     "totals_left_out",
-    "member",
-    "group",
     "held_by",
 )
 # Encloses an id in a detail until its name is put beside it.
 _MARK = "\x00"
 # Encloses the id of a statistical variable, which gives way to its name.
 _VARIABLE_MARK = "\x01"
+
+
+# Encloses the ids of members that a definition names. A definition can state any text as an id, so
+# those with no name are counted, and no id of theirs is written.
+_STATED_MARK = "\x02"
+_STATED_BETWEEN = "\x03"
 
 
 # What the engine adds to the two units of a refusal.
@@ -313,7 +319,9 @@ def _named(detail: str, labels: Labels) -> str:
         called = dict(zip(variables, words, strict=False))
         parts[1::2] = [called[ref] for ref in parts[1::2]]
         detail = "".join(parts)
-    pieces = detail.split(_MARK)
+    parts = detail.split(_STATED_MARK)
+    parts[1::2] = [_stated_words(stated, labels) for stated in parts[1::2]]
+    pieces = "".join(parts).split(_MARK)
     refs = set(pieces[1::2])
     names = labels(sorted(refs)) if refs else {}
     met: set[str] = set()
@@ -378,9 +386,9 @@ def _step_detail(
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=_OR_A_MEAN if verb in _REDUCING else "",
-        member=refusal.fix.get("member", ""),
+        member=_stated([refusal.fix.get("member", "")]),
         members=_with_no_row([each["member"] for each in refusal.fix.get("members", ())]),
-        group=refusal.fix.get("group", ""),
+        group=_stated([refusal.fix.get("group", "")]),
         held_by=_some_of(refusal.fix.get("held_by", ()), count=refusal.fix.get("held_by_count", 0)),
     )
     return detail[0].upper() + detail[1:]
@@ -395,10 +403,27 @@ def _some_of(refs: Sequence[str], *, count: int) -> str:
 
 def _with_no_row(members: Sequence[str]) -> str:
     """Who has no row, `members`, as a clause that ends in the row."""
-    if len(members) == 1:
-        return f"{_MARK}{members[0]}{_MARK}, which has no row"
-    named = _some_of([f"{_MARK}{ref}{_MARK}" for ref in members], count=len(members))
-    return f"{named}, none of which has a row"
+    clause = "which has no row" if len(members) == 1 else "none of which has a row"
+    return f"{_stated(members)}, {clause}"
+
+
+def _stated(refs: Sequence[str]) -> str:
+    """The members `refs` that a definition names, marked for `_named`."""
+    return f"{_STATED_MARK}{_STATED_BETWEEN.join(refs)}{_STATED_MARK}"
+
+
+def _stated_words(stated: str, labels: Labels) -> str:
+    """The members of `stated`, a text of `_stated`: the first `_MOST_NAMED` by name and id, with
+    those of them that have no name counted, and how many more there are."""
+    refs = stated.split(_STATED_BETWEEN)
+    first = refs[:_MOST_NAMED]
+    names = labels(sorted(first))
+    words = [f"{_MARK}{ref}{_MARK}" for ref in first if names.get(ref)]
+    if unnamed := len(first) - len(words):
+        words.append(UNNAMED if len(refs) == 1 else unnamed_text(unnamed))
+    if more := len(refs) - len(first):
+        return f"{', '.join(words)} and {more} more"
+    return " and ".join(filter(None, (", ".join(words[:-1]), *words[-1:])))
 
 
 def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:

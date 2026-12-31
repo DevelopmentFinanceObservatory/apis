@@ -141,6 +141,7 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -564,7 +565,7 @@ def _build_version(
                 *left_out_refs,
                 *unserved_places(result.warnings),
                 *refused,
-                *lacking,
+                *names_to_read(lacking),
             ],
             deadline=deps.deadline,
         )
@@ -638,7 +639,8 @@ def _build_version(
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
     cautions += _not_final_cautions(facts, described=described, result=result)
-    cautions += [newer_year_warning(*each, fields=fields) for each in sorted(late)]
+    places = with_known_names(fields, lacking, index=deps.code_index) if lacking else fields
+    cautions += [newer_year_warning(*each, fields=places) for each in sorted(late)]
     if cautions:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
     record = described.record

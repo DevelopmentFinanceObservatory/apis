@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Collection, Iterator
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
@@ -669,12 +670,23 @@ def test_a_code_to_leave_out_is_named_by_its_id(listed):
     code = load_index(INDEX_FIXTURE).codes_by_system["crsPurpose"][0].dcid
     left_out = [{"column": "crsPurpose", "values": [code if listed else "110"]}]
 
-    problem, _ = _route_5([_total(leave_out=left_out)], {"a": lines})
+    index = load_index(INDEX_FIXTURE)
+    # The check of a code reads no graph.
+    runtime: Any = SimpleNamespace(
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(code_index=index, graph=None),
+        settings=SimpleNamespace(definition_timeout_seconds=30.0),
+    )
 
+    problem, document = _route_5([_total(leave_out=left_out)], {"a": lines})
+
+    assert problem is None
     if listed:
-        assert problem is None
+        derive._check_members(runtime, document["steps"], pointer="/derive")
         return
-    assert problem is not None
+    with pytest.raises(ProblemError) as refused:
+        derive._check_members(runtime, document["steps"], pointer="/derive")
+    problem = refused.value
     assert (problem.code, problem.cause) == ("derive_step_invalid", "left_out_member_absent")
     assert problem.pointer == "/derive/steps/0/leave_out"
 

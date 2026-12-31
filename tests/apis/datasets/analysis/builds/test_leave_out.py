@@ -258,20 +258,31 @@ def test_a_member_inside_a_total_of_another_year_is_not_left_out():
 @pytest.mark.parametrize(
     ("members", "code", "named"),
     [
-        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT, "country/JPN"),
+        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT, "out Japan (country/JPN), which"),
+        (
+            ["said by a caller"],
+            RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+            "out a member with no name, which",
+        ),
         (
             ["country/JPN", "country/USA"],
             RefusalCode.LEFT_OUT_MEMBER_ABSENT,
-            "country/JPN and country/USA",
+            "out Japan (country/JPN) and 1 member with no name, none of which",
         ),
         (
             ["country/DEU", "SomewhereUnlisted"],
             RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
-            "SomewhereUnlisted",
+            "out a member with no name, and a member with no name is a group",
         ),
         (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED, ""),
     ],
-    ids=["no-row", "two-with-no-row", "no-row-and-not-listed", "every-member"],
+    ids=[
+        "no-row",
+        "no-row-and-no-name",
+        "two-with-no-row",
+        "no-row-and-not-listed",
+        "every-member",
+    ],
 )
 def test_a_refused_sum_is_a_problem_of_the_step(members, code, named):
     step = _without(*members)
@@ -279,12 +290,16 @@ def test_a_refused_sum_is_a_problem_of_the_step(members, code, named):
         _run(_TOTAL_ALONE_IN_2025[:2], step)
 
     problem = step_refused_problem(
-        refused.value, definition={"steps": [step]}, lines=_LINES, labels=lambda refs: {}
+        refused.value,
+        definition={"steps": [step]},
+        lines=_LINES,
+        labels=lambda refs: {"country/JPN": "Japan"},
     )
 
     assert (problem["code"], problem["cause"]) == ("derive_step_invalid", code.value)
     assert "leave_out" in str(problem["detail"])
     assert named in str(problem["detail"])
+    assert "caller" not in str(problem["detail"]) and "Somewhere" not in str(problem["detail"])
 
 
 def test_a_sum_without_a_name_that_has_no_row_is_rebuilt_as_it_was():

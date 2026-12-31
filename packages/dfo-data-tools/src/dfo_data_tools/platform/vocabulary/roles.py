@@ -153,8 +153,11 @@ MEMBER_NOUN = RoleNoun("member", "members", preposition="")
 """The noun of the members of a column that no other noun is known for."""
 
 
-def unnamed_text(count: int, noun: RoleNoun = MEMBER_NOUN) -> str:
-    """What a sentence calls the `count` members it has no name for: "1 provider with no name"."""
+def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
+    """What a sentence calls the `count` members it has no name for: "1 provider with no name", and
+    "one with no name" where `noun` is `None`, after words that say what they are."""
+    if noun is None:
+        return f"{'one' if count == 1 else f'{count:,}'} with no name"
     return f"{count:,} {noun.singular if count == 1 else noun.plural} with no name"
 
 

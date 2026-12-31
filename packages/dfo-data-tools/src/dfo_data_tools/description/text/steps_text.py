@@ -560,13 +560,17 @@ def led_name(
             axis = role_key_axis(column) if family is not None else None
             noun = vocabulary.roles(family).noun(axis) if axis is not None else None
             joiner = f"{noun.preposition} {noun.plural} other than" if noun else "excluding"
-            led = led.without(_omission(joiner, members, vocabulary, noun=noun or MEMBER_NOUN))
+            led = led.without(_omission(joiner, members, vocabulary, noun_said=noun is not None))
     return led
 
 
 def _omission(
-    joiner: str, members: Sequence[str], vocabulary: Vocabulary, *, noun: RoleNoun
+    joiner: str, members: Sequence[str], vocabulary: Vocabulary, *, noun_said: bool
 ) -> Omission:
+    """The words for `members` after `joiner`. With `noun_said` the joiner has the noun they are, so
+    those with no name are "one with no name"."""
+    noun = None if noun_said else MEMBER_NOUN
+
     def words(named: int) -> str:
         return f"{joiner} {_capped_labels(members, vocabulary, cap=named, noun=noun)}"
 
@@ -1441,9 +1445,9 @@ def _notes_before(words: _Words) -> list[str]:
 def _left_out_words(words: _Words) -> str | None:
     """The members the step leaves out, as its sentence names them. `None` where it leaves none."""
     members = _members_named(words.step)
-    for member in members:
+    for place, member in enumerate(members):
         if words.vocabulary.label(member) is None:
-            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{member}.label")
+            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{place}.label")
     if not members:
         return None
     noun = _left_out_noun(words, [column for column, _ in _left_out_members(words.step)])
@@ -1500,11 +1504,12 @@ def without_figures_text(
 
 
 def _capped_labels(
-    members: Sequence[str], vocabulary: Vocabulary, *, cap: int, noun: RoleNoun
+    members: Sequence[str], vocabulary: Vocabulary, *, cap: int, noun: RoleNoun | None
 ) -> str:
     """The labels of the first `cap` of `members`, with those of them that have none and the
     others counted. A definition can name any text as a member, so the ones with no
-    label are counted as the `noun` they are (`unnamed_text`), and no id is stated."""
+    label are counted as the `noun` they are, `None` where the words before say it (`unnamed_text`),
+    and no id is stated."""
     labels = [vocabulary.label(member) for member in members[:cap]]
     names = [label for label in labels if label]
     if unnamed := len(labels) - len(names):
