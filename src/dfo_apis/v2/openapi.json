@@ -1852,7 +1852,7 @@
       "name": "place_scope",
       "in": "query",
       "required": false,
-      "description": "Which places axis=place lists. peers lists the places of the same type as the one the dataset names, or every country where it names none. inside lists those one level inside it, such as the states of a country or the countries of a continent. With another axis, and inside on a dataset that names no place, several, or one with no places listed inside it, it answers 400 request_invalid.",
+      "description": "Which places axis=place lists. peers lists the places of the same type as the one the dataset names, or every country where it names none. inside lists those one level inside it, such as the states of a country or the countries of a continent. With another axis, and inside on a dataset that names no place, several, or one of a type with no places inside it, it answers 400 request_invalid. A place whose inner places are not in the data lists none.",
       "schema": {
        "type": "string",
        "enum": [
@@ -12306,7 +12306,7 @@
       "items": {
        "type": "string"
       },
-      "description": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with or a latest version serves. A version of a definition with party_totals left_out does not count the group totals."
+      "description": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with or a latest version serves. A version of a definition with party_totals left_out does not count the group totals. Series are counted where the variables are observed by provider or recipient. A version of a variable observed at places, or one that joins several source tables, does not count them."
      },
      "held_back_runs": {
       "type": "array",
@@ -13818,7 +13818,7 @@
      },
      "years": {
       "type": "array",
-      "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none. On a source it is one span, from the first to the last year it has data.",
+      "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none. On a source it is one span, from the first to the last year it has data among those the part asks for.",
       "minItems": 1,
       "items": {
        "type": "array",
@@ -18163,7 +18163,7 @@
        },
        "left_out": {
         "type": "array",
-        "description": "The series that hold no value at the period. A version that is no calculation names a variable without any value there once, and then up to 100 other series, those with the newest last_year first. coverage.held_back counts them all.",
+        "description": "The series that hold no value at the period. A version that is no calculation names a variable without any value there once, and then up to 100 other series, those with the newest last_year first. coverage.held_back counts them all. Absent where the version does not count its series.",
         "items": {
          "type": "object",
          "required": [
