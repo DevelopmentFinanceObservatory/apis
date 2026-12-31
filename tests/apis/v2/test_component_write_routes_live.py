@@ -640,7 +640,7 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     counted = (
         "SELECT caller_key, class, count FROM datasets.daily_count WHERE class <> 'read-heavy'"
     )
-    assert _sql(counted) == [(ADDRESS, "component-tokenless", 1)]
+    assert _sql(counted) == [(ADDRESS, "component", 1)]
 
 
 def test_owner_delete_validates_then_commits_a_durable_withdrawal(

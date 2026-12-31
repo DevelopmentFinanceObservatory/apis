@@ -46,7 +46,7 @@ x-limits:
     write: { minute: 20, day: 500 }
     read-heavy: { minute: 60, day: 3000 }
     file_redirects: { day: 1000 }
-    component_writes: { day: 500, mcp_without_token_day: 50 }
+    component_writes: { day: 500 }
     largest_build: { rows: 300000, source_requests: 150 }
   signed-in:
     answer: { minute: 60, day: 5000 }

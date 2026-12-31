@@ -139,16 +139,12 @@ BUILD_CLASS = "build"
 WRITE_CLASS = "write"
 COMPONENT_CLASS = "component"
 CITE_CLASS = "cite"
-TOKENLESS_COMPONENT_CLASS = "component-tokenless"
 FILE_CLASS = "file"
 _CONTRACT_CLASS = {
     COMPONENT_CLASS: "component_writes",
-    TOKENLESS_COMPONENT_CLASS: "component_writes",
     FILE_CLASS: "file_redirects",
 }
 """The contract's name of a class the ledger stores under another."""
-_DAILY_WINDOWS = frozenset({"day", "mcp_without_token_day"})
-"""The windows of the contract's limits that count a UTC day."""
 
 
 def allowance(metered_class: str) -> str:
@@ -190,7 +186,7 @@ def tier_limits() -> dict[str, dict[str, dict[str, int]]]:
     return {
         tier: {
             name: {
-                window: value * scale if window in _DAILY_WINDOWS else value
+                window: value * scale if window == "day" else value
                 for window, value in limits.items()
             }
             for name, limits in classes.items()
@@ -203,16 +199,12 @@ def tier_limits() -> dict[str, dict[str, dict[str, int]]]:
 def daily_limit(tier: Tier, metered_class: str) -> int | None:
     """The daily limit (`tier_limits`) of `metered_class` for `tier`, or `None` when the tier
     has none."""
-    limits = tier_limits()[tier.value]
-    if metered_class == TOKENLESS_COMPONENT_CLASS:
-        return limits.get("component_writes", {}).get("mcp_without_token_day")
-    return limits.get(allowance(metered_class), {}).get("day")
+    return tier_limits()[tier.value].get(allowance(metered_class), {}).get("day")
 
 
 def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, str, int], ...]:
     """The daily rows and limits to reserve and persist with a component write attempt."""
-    write_class = COMPONENT_CLASS if caller.token else TOKENLESS_COMPONENT_CLASS
-    classes = (write_class, CITE_CLASS) if cite else (write_class,)
+    classes = (COMPONENT_CLASS, CITE_CLASS) if cite else (COMPONENT_CLASS,)
     return tuple(
         (key, metered_class, limit)
         for metered_class in classes
@@ -889,7 +881,6 @@ __all__ = [
     "READ_HEAVY_CLASS",
     "RESERVATION_SLOT_S",
     "SPEND_CLASS",
-    "TOKENLESS_COMPONENT_CLASS",
     "TOTAL_KEY",
     "WRITE_CLASS",
     "CountExhausted",
