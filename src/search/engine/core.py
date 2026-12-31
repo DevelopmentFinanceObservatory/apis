@@ -196,7 +196,7 @@ class ResolveRecord:
 
     def reading_fields(self) -> dict[str, object]:
         """Who read the question, why the fallback did, and the corrections of the reading, as
-        the `resolve` and `v2_request` lines have them. None of them holds a word of it."""
+        the `resolve` and `v2_request` lines have them. No field contains a word of the question."""
         note = self.reader
         return {
             "reader": note.reader if note is not None else None,
