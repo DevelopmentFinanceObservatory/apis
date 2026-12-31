@@ -547,8 +547,9 @@ def test_owner_delete_releases_pending_draws_and_leaves_a_durable_marker(
     assert not any(_counts(store).values())
 
 
-def test_a_page_delete_leaves_an_item_that_another_page_is_taking(
-    presentation, store, copies, monkeypatch
+@pytest.mark.parametrize("first", ["user:account", "user:b"])
+def test_a_page_delete_and_a_page_taking_its_item_go_one_after_the_other(
+    presentation, store, copies, monkeypatch, first
 ):
     def page(number, **updates):
         return _NOTE.model_copy(
@@ -565,36 +566,42 @@ def test_a_page_delete_leaves_an_item_that_another_page_is_taking(
     made = write.write_components(
         presentation=presentation, datasets=store, copies=copies, edits=[item, page(2)]
     )
-    taking, commit = Event(), Event()
+    applied, commit = Event(), Event()
     apply = write._apply_edit
 
     def parked(tx, intent, current):
         revision = apply(tx, intent, current)
-        if intent.edit.actor_key == "user:b":
-            taking.set()
+        if intent.edit.actor_key == first:
+            applied.set()
             assert commit.wait(10)
         return revision
 
     monkeypatch.setattr(write, "_apply_edit", parked)
-    other = page(3, actor_key="user:b", owner=Owner(kind="user", subject="b"))
+    edits = {
+        "user:account": _patch(made[1], dedup_key="delete", operation="withdraw"),
+        "user:b": page(3, actor_key="user:b", owner=Owner(kind="user", subject="b")),
+    }
     with ThreadPoolExecutor(2) as pool:
-        taken = pool.submit(_write, presentation, store, copies, other)
-        assert taking.wait(10)
-        deleted = pool.submit(
-            _write,
-            presentation,
-            store,
-            copies,
-            _patch(made[1], dedup_key="delete", operation="withdraw"),
-        )
+        ahead = pool.submit(_write, presentation, store, copies, edits.pop(first))
+        assert applied.wait(10)
+        [edit] = edits.values()
+        behind = pool.submit(_write, presentation, store, copies, edit)
         with pytest.raises(TimeoutError):
-            deleted.result(1)
+            behind.result(1)
         commit.set()
-        taken.result(10)
-        deleted.result(10)
+        ahead.result(10)
+        if first == "user:account":
+            with pytest.raises(
+                component_retention.ComponentWithdrawn,
+                check=lambda exc: exc.component_id == item.component_id,
+            ):
+                behind.result(10)
+        else:
+            behind.result(10)
 
     assert _component(presentation, made[1].component_id)["withdrawn_at"] is not None
-    assert _component(presentation, item.component_id)["withdrawn_at"] is None
+    gone = _component(presentation, item.component_id)["withdrawn_at"] is not None
+    assert gone == (first == "user:account")
 
 
 def test_snapshot_items_keep_their_own_revision_and_frame(presentation, store, copies):
