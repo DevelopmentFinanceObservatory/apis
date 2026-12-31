@@ -405,7 +405,7 @@ def _public_form_v2() -> StoredDefinition:
             "facets": {"provenance": None},
             "identity_version": 2,
             "roles": {"recipient": ["country/KEN"]},
-            "shape": {"variable": "MalariaGrantDisbursements"},
+            "shape": {"measure": "amount", "population_type": "FinancialFlow"},
             "window": {"kind": "all"},
         },
         identity_bytes=b"{}",

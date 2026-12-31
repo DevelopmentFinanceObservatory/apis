@@ -169,3 +169,41 @@ def test_with_no_alias_rows_a_listed_member_counts_unread_and_a_facet_value_is_r
     with pytest.raises(ProblemError) as refused:
         _check(nodes, roles=roles, facets=facets, aliases={})
     assert refused.value.code == code
+
+
+_CODE, _RETIRED = "CRSPurposeCode15220", "CRSPurposeCode_RETIRED"
+
+
+@pytest.mark.parametrize(
+    ("binding", "kept", "refused"),
+    [
+        (_CODE, None, None),
+        ({"set": [_CODE, _RETIRED]}, None, _RETIRED),
+        ({"exact": _RETIRED}, None, _RETIRED),
+        # A code the edit base binds stays valid for an edit of something else.
+        ({"set": [_CODE, _RETIRED]}, {"crsPurpose": {"set": [_RETIRED]}}, None),
+        # A later name of a code the index holds under its first name.
+        ("CRSPurposeCode_LATER", None, None),
+        (None, None, None),
+    ],
+)
+def test_every_code_a_slot_binds_is_a_code_of_its_system(binding, kept, refused):
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph(nodes={}, obs={}))
+
+    def check() -> None:
+        edit_checks.check_slot_codes(
+            checks,
+            {"crsPurpose": binding},
+            pointer="/definition/shape/slots",
+            aliases={"CRSPurposeCode_LATER": _CODE},
+            kept=kept,
+        )
+
+    if refused is None:
+        check()
+        return
+    with pytest.raises(ProblemError) as problem:
+        check()
+    assert problem.value.code == "requested_option_unavailable"
+    assert problem.value.pointer == "/definition/shape/slots/crsPurpose"
+    assert (problem.value.detail or "").startswith(refused)

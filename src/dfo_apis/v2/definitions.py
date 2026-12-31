@@ -151,8 +151,10 @@ from dfo_apis.v2.edit_checks import (
     EditChecks,
     check_buildable,
     check_graph_refs,
+    check_slot_codes,
     checked_edit,
     edit_checks,
+    shape_slots,
 )
 from dfo_apis.v2.edits import without_declared_unit
 from dfo_apis.v2.jobs import json_response
@@ -253,8 +255,15 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
         if stated is not None:
             with runtime.request_scope():
+                checks = stored_edit_checks(runtime)
+                check_slot_codes(
+                    checks,
+                    shape_slots(stated),
+                    pointer="/definition/shape/slots",
+                    aliases=enabled_rules().aliases,
+                )
                 check_graph_refs(
-                    stored_edit_checks(runtime),
+                    checks,
                     roles=stated.get("roles"),
                     facets=stated.get("facets"),
                     pointer="/definition",

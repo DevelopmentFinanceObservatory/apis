@@ -112,7 +112,7 @@ V1_TO_V2: Mapping[str, str] = {
     "snapshot_not_found": "version_unknown",
     "snapshot_revoked": "version_withdrawn",
     "spec_id_mismatch": "request_invalid",
-    "spec_not_exportable": "scope_too_broad",
+    "spec_not_exportable": "population_empty",
     "spec_not_found": "dataset_unknown",
     "timeout": "deadline_exceeded",
     "unit_request_unsupported": "unit_request_unsupported",

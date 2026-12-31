@@ -34,7 +34,12 @@ from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.scope.vocabulary import option_axis
-from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry, is_derived
+from dfo_apis.v2.answer.identity_entry import (
+    NotDescribable,
+    PinnedVariable,
+    describe_entry,
+    is_derived,
+)
 from dfo_apis.v2.known import KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -121,12 +126,19 @@ def stored_base(known: KnownDefinition) -> BaseIdentity:
         ProblemError: `400 request_invalid` at `/base` for a derived base, and for a base
             whose definition this process does not read or the describe entry cannot state,
             such as a version 2 base kept in its public form (`unreadable_base`), as route 5's
-            set and clear answer it.
+            set and clear answer it. `422 pinned_variable` at `/base` for a base that names one
+            variable.
     """
     if known.stored is None:
         raise unreadable_base(known.dataset.id)
     try:
         return describe_entry(known.stored).identity
+    except PinnedVariable:
+        raise ProblemError(
+            "pinned_variable",
+            detail=f"{known.dataset.id} names one variable, which this edit cannot apply to.",
+            pointer="/base",
+        ) from None
     except NotDescribable:
         if not is_derived(known.stored.identity):
             raise unreadable_base(known.dataset.id) from None
@@ -135,8 +147,6 @@ def stored_base(known: KnownDefinition) -> BaseIdentity:
             detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
             pointer="/base",
         ) from None
-    except ValidationError:
-        raise unreadable_base(known.dataset.id) from None
 
 
 def unreadable_base(dataset_id: str) -> ProblemError:

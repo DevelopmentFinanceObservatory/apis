@@ -7,7 +7,8 @@ names it as a dataset a version request builds. The answer is the dataset's desc
 answer to a question reads), projected as a one-part answer. Its question, and its part's,
 is the base id. The describe posts no words. Its scope options are the ones the dataset has,
 so every rule axis's active option is `settled_by: held`. It calls no model and reserves no
-spend, and route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
+spend, and route 7 shares its cached parts. A derived base, one that names one variable, or one
+the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
 
 The base is stored already, so this answer is served whatever `DFO_V2_IDENTITY` says. With it
@@ -250,6 +251,7 @@ def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
         return _refusal(cause.code, str(cause))
     what = {
         "derived": "a derived dataset",
+        "pinned": "a dataset of one named variable",
         "engine": "a dataset the engine cannot read again",
     }[exc.kind]
     refusal = _refusal(

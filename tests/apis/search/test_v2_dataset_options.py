@@ -182,6 +182,17 @@ DERIVED = StoredDefinition(
     identity_digest="sha256:test",
     identity_version="2",
 )
+PINNED = stored_definition(
+    {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": "TestDisbursements"},
+        "slots": [],
+        # The names the variable declares, which only a pinned definition may key its roles by.
+        "entities": {"financingProvider": [_DEU], "financingRecipient": [_GTM]},
+        "requested_window": {"kind": "all"},
+    }
+)
+"""A version 1 dataset of one named variable, its roles keyed as its caller spelled them."""
 UNKNOWN = "spec_" + "0" * 32
 
 _EDIT = jsonschema.Draft202012Validator(
@@ -865,6 +876,15 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
         refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"axis": "provider"})
     assert (refused.status_code, refused.json()["code"]) == (404, code)
     assert refused.headers["Cache-Control"] == "no-store"
+    assert rig.describes == []
+
+
+@pytest.mark.parametrize("axis", ["provider", "source", "currency"])
+def test_a_dataset_of_one_named_variable_says_it_has_no_options(rig: Rig, no_families, axis: str):
+    rig.datasets.stored[PINNED.spec_id] = PINNED
+    with rig.v2() as v2:
+        refused = _options(v2, PINNED, axis)
+    assert (refused.status_code, refused.json()["code"]) == (422, "pinned_variable")
     assert rig.describes == []
 
 

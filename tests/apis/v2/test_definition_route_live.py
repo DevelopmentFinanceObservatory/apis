@@ -1164,8 +1164,9 @@ def _levelled(level: str) -> dict:
     """The members that make a definition of a flow keep one line per code of two of the code
     system `level`, with `recipient` bound to one member."""
     measure = {**_FLOW["shape"], "measure": "amountMobilised"}
+    codes = sorted(row.dcid for row in get_index().codes if row.code_system == level)[:2]
     return {
-        "shape": {**measure, "slots": {level: {"set": ["Education", "Health"]}}},
+        "shape": {**measure, "slots": {level: {"set": codes}}},
         "open_roles": ["provider"],
     }
 
@@ -1639,6 +1640,42 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
         return
     assert response.status_code == 201, response.text
     assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
+
+
+def test_a_code_the_index_lacks_is_refused_wherever_a_shape_binds_it(client: TestClient):
+    """A build leaves the code out of its figures, so no form stores a definition with it."""
+    level = _level_axis()
+    base = {**_V2_DEFINITION, **_levelled(level)}
+    base_id = _stored(client, base)
+    mistyped = {**base["shape"], "slots": {level: {"set": ["NoSuchCode"]}}}
+    for body, member in (
+        ({"definition": {**base, "shape": mistyped}}, "/definition"),
+        ({"base": base_id, "set": {"shape": mistyped}}, "/set"),
+    ):
+        problem = _problem(
+            client.post("/v2/datasets", json=body), 422, "requested_option_unavailable"
+        )
+        assert problem["pointer"] == f"{member}/shape/slots/{level}"
+
+
+def test_a_dataset_of_one_named_variable_refuses_the_edits_of_a_scope(
+    client: TestClient, store: LiveDatasetStore
+):
+    """A version 1 dataset may key its roles by the names its variable declares."""
+    pinned = {
+        **_v1_vector("shape-stat-var-pin-empty-slots"),
+        "entities": {"financingProvider": ["country/DEU"]},
+    }
+    dataset_id = spec_id_from_value(pinned)
+    LiveSpecRegistry(store=store).register_definition(
+        identity_definition=pinned,
+        schema_version=1,
+        supplied_spec_id=dataset_id,
+        trace_id=None,
+    )
+    for edit in ({"set": {"window": {"kind": "all"}}}, {"whole": {"axis": "provider"}}):
+        response = client.post("/v2/datasets", json={"base": dataset_id, **edit})
+        assert _problem(response, 422, "pinned_variable")["pointer"] == "/base"
 
 
 @pytest.mark.parametrize(

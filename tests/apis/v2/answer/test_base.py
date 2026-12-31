@@ -38,6 +38,7 @@ from tests.apis.search.test_v2_dataset_options import (
     ANY_DONOR_TO_GUATEMALA,
     DERIVED,
     GERMANY_TO_GUATEMALA,
+    PINNED,
     UNKNOWN,
     Rig,
     _aid_identity,
@@ -367,6 +368,16 @@ def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(rig: Rig
     assert definitions.written == {DERIVED.spec_id}
     row = definitions.rows[DERIVED.spec_id]
     assert (row["identity_version"], row["definition"]) == (2, json.loads(DERIVED.identity_bytes))
+    assert rig.describes == []
+
+
+def test_a_base_of_one_named_variable_is_refused_as_a_part(rig: Rig, no_families):
+    rig.datasets.stored[PINNED.spec_id] = PINNED
+    buffered, streamed = _both(_app(rig, Definitions(), Ledger()), _base(PINNED.spec_id))
+
+    assert (buffered.status, streamed.status) == (200, 200)
+    (part,) = buffered.json()["parts"]
+    assert part["refusal"]["code"] == "description_unavailable"
     assert rig.describes == []
 
 
