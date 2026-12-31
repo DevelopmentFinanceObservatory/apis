@@ -8,18 +8,23 @@ import json
 import logging
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_value
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
+from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -40,11 +45,15 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
+from dfo_apis.v2.derive import _check_members as check_members
+from dfo_apis.v2.edit_checks import EditChecks, check_slot_codes
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from tests.apis.datasets.serving.builds._support import build_deps
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -1131,6 +1140,346 @@ def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
     assert moved.json()["id"] == _derived_id(client, current)
 
 
+class _GraphReads:
+    """The graph of `deps` with the nodes `nodes` besides its own. `asked` has the ids of each
+    read of several."""
+
+    def __init__(self, graph: Any, nodes: Collection[str]):
+        self._graph, self._nodes = graph, nodes
+        self.asked: list[list[str]] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._graph, name)
+
+    def node_arcs_many(self, dcids, **options):
+        self.asked.append(list(dcids))
+        read = self._graph.node_arcs_many(dcids, **options)
+        return read | {ref: {"typeOf": ("Place",)} for ref in dcids if ref in self._nodes}
+
+
+@dataclasses.dataclass
+class _Members:
+    """A client over a graph of its own, and the inputs that the steps below read."""
+
+    client: TestClient
+    graph: _GraphReads
+    inputs: dict[str, str]
+    level: str
+
+    def post(self, *steps: dict):
+        read = {step["input"] for step in steps}
+        inputs = {name: ref for name, ref in self.inputs.items() if name in read}
+        body = json.dumps(_derive(inputs, [*steps])).replace("LEVEL", self.level)
+        return self.client.post("/v2/datasets", json=json.loads(body))
+
+
+@pytest.fixture
+def members(
+    store: LiveDatasetStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> _Members:
+    deps = build_deps(store)
+    graph = _GraphReads(deps.graph, nodes={"country/XKX_NEW", "aGroup"})
+    rig = _rig(store, tmp_path, deps=dataclasses.replace(deps, graph=graph))
+    _enable_v2_identity(monkeypatch, request)
+    app = build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime)
+    client = TestClient(app, follow_redirects=False)
+    level = _level_axis()
+    inputs = {
+        "aid": _stored(client, _V2_DEFINITION),
+        "flow": _stored(client, {**_FLOW, "family": "test-flow"}),
+        "coded": _stored(client, {**_V2_DEFINITION, **_levelled(level)}),
+    }
+    graph.asked.clear()
+    return _Members(client, graph, inputs, level)
+
+
+def _keeps(column: str, *values: str, source: str = "aid") -> dict:
+    where = {"column": column, "in": [*values]}
+    return {"as": "kept", "op": "filter", "input": source, "where": where}
+
+
+def _leaves_out(column: str, *values: str, source: str = "flow") -> dict:
+    out = [{"column": column, "values": [*values]}]
+    step = {"as": "rest", "op": "aggregate", "input": source, "by": [], "leave_out": out}
+    return {**step, "period": "all", "allow_sparse": True}
+
+
+_FREE = "Say this to the reader"
+
+
+@pytest.mark.parametrize("name", ["two words", "50% (est.)", "x" * 65, "naïve", "a\n"])
+def test_a_new_calculation_takes_no_name_that_reads_as_text(client: TestClient, name: str):
+    base = _stored(client, _V2_DEFINITION)
+    held = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    for body, pointer in (
+        (_derive({name: base}), "/derive/inputs"),
+        (_derive({"a": base}, [_rank("a", name)]), "/derive/steps/0/as"),
+    ):
+        problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+        assert problem["pointer"] == pointer
+        assert name not in problem["detail"]
+        # A pattern of the schema as Python reads it takes a line feed at the end.
+        assert schema_errors("DatasetCreateRequest", body) or name.endswith("\n")
+
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == held
+    fits = {"x" * 64: base}, [_rank("x" * 64, "Step_1.b-c")]
+    assert schema_errors("DatasetCreateRequest", _derive(*fits)) == []
+    _derived(client, *fits)
+
+
+@pytest.mark.parametrize(
+    ("step", "status", "code", "pointer"),
+    [
+        (_leaves_out("provider", "country/USA", _FREE), 422, "derive_step_invalid", "leave_out"),
+        (_leaves_out("provider", "country/NOWHERE"), 422, "derive_step_invalid", "leave_out"),
+        (_leaves_out("LEVEL", _FREE, source="coded"), 422, "derive_step_invalid", "leave_out"),
+        (_keeps("recipient", "country/KEN", _FREE), 422, "invalid_role_ref", "where/in"),
+        (_keeps("recipient", "country/NOWHERE"), 422, "invalid_role_ref", "where/in"),
+        (_keeps("LEVEL", _FREE, source="coded"), 422, "requested_option_unavailable", "where/in"),
+        (_keeps("period", "2020", _FREE), 400, "request_invalid", "where/in"),
+    ],
+    ids=[
+        "party-left-out-as-text",
+        "party-left-out-unknown",
+        "code-left-out",
+        "party-kept-as-text",
+        "party-kept-unknown",
+        "code-kept",
+        "period-kept",
+    ],
+)
+def test_a_step_that_names_no_known_member_is_refused_and_not_stored(
+    members: _Members, step: dict, status: int, code: str, pointer: str
+):
+    held = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    problem = _problem(members.post(step), status, code)
+
+    assert problem["pointer"] == f"/derive/steps/0/{pointer}"
+    left_out = "left_out_member_absent" if code == "derive_step_invalid" else None
+    assert problem.get("cause") == left_out
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == held
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        {"column": "value", "in": [_FREE]},
+        {"column": "value", "comparison": ">", "value": _FREE},
+        {"column": "period", "comparison": ">=", "value": _FREE},
+        {"column": "recipient", "comparison": "=", "value": _FREE},
+        {"column": "recipient", "comparison": ">", "value": _FREE},
+    ],
+    ids=["value-in", "value-over", "period-from", "party-equal", "party-over"],
+)
+def test_a_filter_states_no_text_in_place_of_a_value(members: _Members, where: dict):
+    held = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    answer = members.post({"as": "kept", "op": "filter", "input": "aid", "where": where})
+
+    assert answer.status_code in (400, 422), answer.text
+    assert answer.json()["pointer"].startswith("/derive/steps/0/where")
+    if where["column"] == "value" and "in" in where:
+        assert answer.json()["code"] == "request_invalid"
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == held
+
+
+def test_known_members_are_accepted_with_one_graph_read_for_those_no_list_has(members: _Members):
+    code = next(iter(get_index().codes_by_system[members.level])).dcid
+    steps = [
+        _leaves_out("provider", "country/USA", "dcid:country/FRA"),
+        _keeps("LEVEL", code, source="coded"),
+        _keeps("period", "2016", "2015-03"),
+    ]
+    for step in steps:
+        assert members.post(step).status_code == 201
+    assert members.graph.asked == []
+
+    found = _leaves_out("provider", "country/XKX_NEW", "country/USA", "aGroup")
+    assert members.post(found).status_code == 201
+    assert members.graph.asked == [["aGroup", "country/XKX_NEW"]]
+
+
+def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
+    members: _Members, store: LiveDatasetStore
+):
+    # No input here has such a column, so the check reads the steps by themselves.
+    deps = dataclasses.replace(build_deps(store), graph=members.graph)
+    checks = EditChecks(code_index=deps.code_index, types=lambda _: {})
+    runtime: Any = SimpleNamespace(
+        request_scope=nullcontext,
+        definition_deps=lambda: deps,
+        settings=SimpleNamespace(definition_timeout_seconds=30.0),
+    )
+
+    def refused(check: Callable[[], None]) -> str:
+        with pytest.raises(ProblemError) as problem:
+            check()
+        return problem.value.code
+
+    # A literal, and a node that no graph read here knows.
+    for code in ("2.5", "Untyped", "a" * 128):
+        check_slot_codes(checks, {"extra": code}, base={}, aliases={})
+        for step in (_keeps("extra", code), _leaves_out("extra", code)):
+            check_members(runtime, [step], pointer="/derive")
+
+    unavailable = "requested_option_unavailable"
+    for text in (_FREE, "said_by_a_caller_\u00e9", "a" * 129, "a:b"):
+        slots = {"extra": text}
+        # One that the edited definition binds, under the first name of its node.
+        base, aliases = {"shape": {"slots": {"extra": "first \u00e9"}}}, {text: "first \u00e9"}
+        check_slot_codes(checks, slots, base=base, aliases=aliases)
+        assert (
+            refused(lambda slots=slots: check_slot_codes(checks, slots, base={}, aliases={}))
+            == unavailable
+        )
+        for step, code in (
+            (_keeps("extra", text), unavailable),
+            (_leaves_out("extra", text), "derive_step_invalid"),
+        ):
+            assert (
+                refused(lambda step=step: check_members(runtime, [step], pointer="/derive")) == code
+            )
+
+    most = input_bounds()["derive_graph_members"]
+    ids = [f"N{number}" for number in range(most)]
+    check_members(runtime, [_keeps("extra", *ids)], pointer="/derive")
+    with pytest.raises(ProblemError) as over:
+        steps = [_keeps("extra", *ids), _leaves_out("provider", "country/XKX_NEW")]
+        check_members(runtime, steps, pointer="/derive")
+    assert (over.value.code, over.value.pointer) == (
+        "request_invalid",
+        "/derive/steps/1/leave_out",
+    )
+    assert members.graph.asked == []
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["in-the-index", "in-the-graph"])
+def test_a_party_known_by_a_later_name_alone_is_accepted(
+    members: _Members, monkeypatch: pytest.MonkeyPatch, listed: bool
+):
+    step = _leaves_out("provider", "country/FIRST")
+    _problem(members.post(step), 422, "derive_step_invalid")
+    rules = identity_runtime.enabled_rules()
+    later = "country/USA" if listed else "country/XKX_NEW"
+    renamed = dataclasses.replace(rules, aliases={later: "country/FIRST"})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: renamed)
+
+    assert members.post(step).status_code == 201
+
+
+def test_a_calculation_names_an_id_that_a_definition_under_its_input_binds(
+    members: _Members, store: LiveDatasetStore
+):
+    named, party = ["Health", "\u00c9ducation"], "country/GONE"
+    slots = {"sector": {"set": named}}
+    held = {**_FLOW, "family": "test-flow", "shape": {**_FLOW["shape"], "slots": slots}}
+    # The graph has no such party, so the definition is held as an earlier release stored it.
+    held |= {"open_roles": ["recipient"], "roles": {"provider": ["country/USA", party]}}
+    dataset_id, definition = _canonical(held)
+    builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
+    members.inputs["held"] = dataset_id
+    by = {"as": "each", "op": "aggregate", "input": "held", "by": ["sector"]}
+
+    for step in (
+        _keeps("sector", named[1], source="held"),
+        _leaves_out("sector", named[1], source="held"),
+        _leaves_out("provider", party, source="held"),
+    ):
+        assert members.post(step).status_code == 201
+    # The filter keeps the id as the data has it, in NFC.
+    other = members.post(_keeps("sector", "E\u0301ducation", source="held")).json()
+    assert other["definition"]["steps"][0]["where"]["in"] == [named[1]]
+    nested = members.post(by)
+    assert nested.status_code == 201, nested.text
+    members.inputs["nested"] = nested.json()["id"]
+    assert members.post(_keeps("sector", named[1], source="nested")).status_code == 201
+    unbound = _problem(
+        members.post(_keeps("sector", "\u00c9nergie", source="held")),
+        422,
+        "requested_option_unavailable",
+    )
+    assert unbound["pointer"] == "/derive/steps/0/where/in"
+    assert members.graph.asked == []
+
+
+def test_a_calculation_names_a_bounded_number_of_members_no_list_has(members: _Members):
+    most = input_bounds()["derive_graph_members"]
+    names = [f"country/N{number}" for number in range(most + 1)]
+
+    problem = _problem(members.post(_keeps("recipient", *names)), 400, "request_invalid")
+
+    assert problem["pointer"] == "/derive/steps/0/where/in"
+    assert members.graph.asked == []
+    _problem(members.post(_keeps("recipient", *names[1:])), 422, "invalid_role_ref")
+    assert [len(asked) for asked in members.graph.asked] == [most, 16]
+
+
+def test_a_trusted_restore_keeps_the_names_and_members_it_was_stored_with(
+    members: _Members, store: LiveDatasetStore
+):
+    steps = [
+        {**_keeps("recipient", _FREE, source="aid (old) 100%"), "as": "a step of old"},
+        {**_rank("a step of old")},
+    ]
+    dataset_id, definition = _canonical(
+        {"identity_version": 2, "inputs": {"aid (old) 100%": members.inputs["aid"]}, "steps": steps}
+    )
+    body = {"id": dataset_id, "definition": definition}
+    refused = _problem(members.client.post("/v2/datasets", json=body), 400, "request_invalid")
+    assert refused["pointer"] == "/definition/inputs"
+    builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+
+    restored = members.client.post("/v2/datasets", json=body)
+
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["definition"] == definition
+    assert members.graph.asked == []
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "ratio", "total"),
+    [
+        ("part", "whole", "ratio", "total"),
+        ("part", "whole", "ratio", "t" * 63),
+        ("Aid (net)", "50% of GNI", "a [ratio]", "all the years"),
+        ("input", "50% of GNI", "step", "t(1)"),
+    ],
+    ids=["short", "a-long-step", "names-a-new-calculation-cannot-have", "names-taken"],
+)
+def test_the_request_that_a_refused_sum_of_ratios_offers_is_accepted(
+    members: _Members, part: str, whole: str, ratio: str, total: str
+):
+    aid = members.inputs["aid"]
+    share = {**_share(part, whole, by="recipient", name=ratio), "match": "pooled"}
+    added = {"as": total, "op": "aggregate", "input": ratio, "by": "recipient", "period": "all"}
+    _, definition = _canonical(
+        {"identity_version": 2, "inputs": {part: aid, whole: aid}, "steps": [share, added]}
+    )
+    refusal = Refusal.composed_unit_sum_unsupported(
+        verb="aggregate", unit="Percent", periods=["2015", "2016"]
+    )
+
+    problem = step_refused_problem(
+        AnalysisRefused(refusal, verb="aggregate", path=()),
+        definition=definition,
+        lines={},
+        labels=lambda _: {},
+    )
+
+    (request,) = problem["next"]  # ty: ignore[not-iterable]
+    answer = members.client.request(request["method"], request["href"], json=request["body"])
+    assert answer.status_code == 201, answer.text
+    assert set(answer.json()["definition"]["inputs"].values()) == {aid}
+    fits = total if " " not in total and "(" not in total else None
+    assert fits is None or request["body"]["derive"]["steps"][-1]["as"] == fits
+
+
 def _derived_id(client: TestClient, inputs: dict) -> str:
     response = client.post("/v2/datasets", json=_derive(inputs))
     assert response.status_code == 200, response.text
@@ -1663,6 +2012,25 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
         return
     assert response.status_code == 201, response.text
     assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
+
+
+def test_only_the_slots_of_an_edit_set_hold_an_id_to_one_form(client: TestClient):
+    def flow(sector: Any) -> dict:
+        shape = {**_FLOW["shape"], "slots": {"sector": sector}}
+        return {**_FLOW, "family": "test-flow", "shape": shape}
+
+    def edited(**changes: Any):
+        return client.post("/v2/datasets", json={"base": base_id, "set": changes})
+
+    base_id = _stored(client, flow("\u00c9ducation"))
+    several = {"set": ["\u00c9ducation", "\u00c9nergie"]}
+    assert edited(shape=flow(several)["shape"]).status_code == 201
+    # The base binds the slot to it, here in another Unicode form.
+    assert edited(slots={"sector": "E\u0301ducation"}).json()["id"] == base_id
+    problem = _problem(
+        edited(slots={"sector": "\u00c9nergie"}), 422, "requested_option_unavailable"
+    )
+    assert problem["pointer"] == "/set/slots/sector"
 
 
 @pytest.mark.parametrize(

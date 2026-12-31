@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from dfo_data_tools.platform.vocabulary.roles import UNNAMED, unnamed_text
+
 NAMED = 5
 """The most members a sentence names. The `params` beside it name more."""
 
@@ -14,9 +16,13 @@ MAX_NAMED_MEMBERS = 20
 
 
 def listed(names: Sequence[str], *, total: int | None = None) -> str:
-    """The first `NAMED` of `names` as a list in words, with how many of `total` it leaves out."""
-    shown = list(names[:NAMED])
-    if more := (len(names) if total is None else total) - len(shown):
+    """The first `NAMED` of `names` as a list in words, with how many of them have no name
+    (`UNNAMED`) and how many of `total` it leaves out."""
+    first = names[:NAMED]
+    shown = [name for name in first if name != UNNAMED]
+    if unnamed := len(first) - len(shown):
+        shown.append(unnamed_text(unnamed))
+    if more := (len(names) if total is None else total) - len(first):
         shown.append(f"{more:,} more")
     if len(shown) < 3:
         return " and ".join(shown)
@@ -40,7 +46,8 @@ def newer_period_text(params: Mapping[str, Any]) -> str:
 
 
 def labelled(ref: str, fields: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
-    return {"id": ref, "label": fields.get(ref, {}).get("label") or ref}
+    """The node `ref` with its name in `fields`, else `UNNAMED`."""
+    return {"id": ref, "label": fields.get(ref, {}).get("label") or UNNAMED}
 
 
 def key_params(

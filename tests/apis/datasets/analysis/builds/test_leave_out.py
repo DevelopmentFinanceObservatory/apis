@@ -12,7 +12,7 @@ import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Checked
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.analysis.builds.build import DerivedBuild
 from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_facts
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
@@ -23,7 +23,7 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
+from dfo_apis.datasets.analysis.runner.requests import SLOTS, DerivedRoot
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.stores.database.stored_facts import BuildFacts
@@ -256,35 +256,102 @@ def test_a_member_inside_a_total_of_another_year_is_not_left_out():
 
 
 @pytest.mark.parametrize(
-    ("members", "code", "named"),
+    ("members", "code", "named", "at"),
     [
-        (["country/JPN"], RefusalCode.LEFT_OUT_MEMBER_ABSENT, "country/JPN"),
+        (
+            ["country/JPN"],
+            RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+            "out Japan (country/JPN), which",
+            "/0/values/0",
+        ),
+        (
+            ["said by a caller"],
+            RefusalCode.LEFT_OUT_MEMBER_ABSENT,
+            "out a member with no name (provider 1 in the stored leave_out), which",
+            "/0/values/0",
+        ),
         (
             ["country/JPN", "country/USA"],
             RefusalCode.LEFT_OUT_MEMBER_ABSENT,
-            "country/JPN and country/USA",
+            "out Japan (country/JPN) and a member with no name (provider 2 in the stored leave_out), "
+            "none of which",
+            "",
         ),
         (
             ["country/DEU", "SomewhereUnlisted"],
             RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
-            "SomewhereUnlisted",
+            "out a member with no name (provider 2 in the stored leave_out), and a member with no "
+            "name (provider 2 in the stored leave_out) is a group",
+            "/0/values/1",
         ),
-        (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED, ""),
+        (["country/DEU", "country/FRA"], RefusalCode.STAT_VAR_UNRESOLVED, "", None),
     ],
-    ids=["no-row", "two-with-no-row", "no-row-and-not-listed", "every-member"],
+    ids=[
+        "no-row",
+        "no-row-and-no-name",
+        "two-with-no-row",
+        "no-row-and-not-listed",
+        "every-member",
+    ],
 )
-def test_a_refused_sum_is_a_problem_of_the_step(members, code, named):
+def test_a_refused_sum_is_a_problem_of_the_step(members, code, named, at):
     step = _without(*members)
     with pytest.raises(AnalysisRefused) as refused:
         _run(_TOTAL_ALONE_IN_2025[:2], step)
 
     problem = step_refused_problem(
-        refused.value, definition={"steps": [step]}, lines=_LINES, labels=lambda refs: {}
+        refused.value,
+        definition={"steps": [step]},
+        lines=_LINES,
+        labels=lambda refs: {"country/JPN": "Japan"},
     )
 
     assert (problem["code"], problem["cause"]) == ("derive_step_invalid", code.value)
     assert "leave_out" in str(problem["detail"])
     assert named in str(problem["detail"])
+    assert problem.get("pointer") == (None if at is None else f"/derive/steps/0/leave_out{at}")
+    assert "caller" not in str(problem["detail"]) and "Somewhere" not in str(problem["detail"])
+
+
+@pytest.mark.parametrize(
+    ("reads", "leaves_out", "pointer"),
+    [
+        ("abc", [True, False, False], "/derive/steps/0/leave_out/1/values/2"),
+        ("abc", [True, True, False], "/derive/steps/1/leave_out/1/values/2"),
+        ("abc", [False, False, True], None),
+        ("aac", [True, False, False], None),
+    ],
+    ids=["an-earlier-step", "the-last-before-it", "an-input", "a-step-it-does-not-read"],
+)
+def test_a_member_that_an_earlier_step_left_out_has_its_place_there(reads, leaves_out, pointer):
+    """The same party is a recipient that the steps leave out too."""
+    values = ["country/AAA", "country/BBB", "said by a caller"]
+    entries = [
+        {"column": "recipient", "values": values[2:]},
+        {"column": "provider", "values": values},
+    ]
+    steps = [
+        {"as": name, "op": "aggregate", "input": read, **({"leave_out": entries} if out else {})}
+        for name, read, out in zip("bcd", reads, leaves_out, strict=True)
+    ]
+    refusal = Refusal.left_out_member_held(
+        column="financingProvider",
+        member="said by a caller",
+        held_by=["DACCountriesTotal"],
+        earlier=True,
+    )
+
+    # The step `c` is refused, which `d` reads.
+    problem = step_refused_problem(
+        AnalysisRefused(refusal, verb="aggregate", path=(SLOTS["aggregate"][0],)),
+        definition={"steps": steps},
+        lines=_LINES,
+        labels=lambda _: {},
+    )
+
+    assert problem.get("pointer") == pointer
+    assert ("(provider 3 in" in str(problem["detail"])) == (pointer is not None)
+    assert "caller" not in str(problem["detail"])
 
 
 def test_a_sum_without_a_name_that_has_no_row_is_rebuilt_as_it_was():

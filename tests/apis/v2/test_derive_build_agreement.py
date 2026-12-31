@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Collection
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
@@ -660,12 +661,23 @@ def test_a_code_to_leave_out_is_named_by_its_id(listed):
     code = load_index(INDEX_FIXTURE).codes_by_system["crsPurpose"][0].dcid
     left_out = [{"column": "crsPurpose", "values": [code if listed else "110"]}]
 
-    problem, _ = _route_5([_total(leave_out=left_out)], {"a": lines})
+    index = load_index(INDEX_FIXTURE)
+    # The check of a code reads no graph.
+    runtime: Any = SimpleNamespace(
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(code_index=index, graph=None),
+        settings=SimpleNamespace(definition_timeout_seconds=30.0),
+    )
 
+    problem, document = _route_5([_total(leave_out=left_out)], {"a": lines})
+
+    assert problem is None
     if listed:
-        assert problem is None
+        derive._check_members(runtime, document["steps"], pointer="/derive")
         return
-    assert problem is not None
+    with pytest.raises(ProblemError) as refused:
+        derive._check_members(runtime, document["steps"], pointer="/derive")
+    problem = refused.value
     assert (problem.code, problem.cause) == ("derive_step_invalid", "left_out_member_absent")
     assert problem.pointer == "/derive/steps/0/leave_out"
 
@@ -1121,7 +1133,7 @@ def test_a_bound_code_column_that_does_not_add_up_is_refused_in_words_of_its_own
     )
 
     assert problem is not None
-    assert f"binds {column} to {code}" in str(problem.detail)
+    assert f"binds {column} to one code" in str(problem.detail)
     assert "leaves" not in str(problem.detail)
 
 
@@ -1132,7 +1144,7 @@ def test_a_filter_on_a_bound_code_column_is_told_of_the_aggregate():
         [_of("x", "filter", "a", where=where)], {**_LINES, "a": _bound_to("CRSPurposeCode110")}
     )
 
-    assert "binds crsPurpose to CRSPurposeCode110. Add an aggregate step" in str(problem.detail)
+    assert "binds crsPurpose to one code. Add an aggregate step" in str(problem.detail)
 
 
 @pytest.mark.parametrize("steps", [shape.values[0] for shape in _SHAPES if shape.values[1] is None])

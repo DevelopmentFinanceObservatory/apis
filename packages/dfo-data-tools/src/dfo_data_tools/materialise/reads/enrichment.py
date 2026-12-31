@@ -14,7 +14,7 @@ import functools
 import re
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 
@@ -255,7 +255,7 @@ class NamesByServer:
     `FAILED_READS_BEFORE_GIVING_UP` failed reads of one server in a row, each later read that
     needs it raises at once, and a read that needs the other goes on. A server that answers a
     read sets its count back to zero. A failure that belongs to the refs of the read
-    (`_refs_at_fault`) leaves the count as it is, so a few nodes the server cannot give do not
+    (`refs_at_fault`) leaves the count as it is, so a few nodes the server cannot give do not
     stop the run.
 
     A ref needs no server when the lookup's cache has it, when the catalogue's tables answer it,
@@ -336,7 +336,7 @@ class NamesByServer:
         try:
             answer = read(refs, deadline=deadline)
         except (GraphReadError, GraphCapExceededError) as exc:
-            if server is not None and not _refs_at_fault(exc):
+            if server is not None and not refs_at_fault(exc):
                 self._failed_in_a_row[server] += 1
             raise NamesUnread(
                 f"{server or 'the graph'} did not answer: {type(exc).__name__}"
@@ -356,24 +356,31 @@ def _server_of(ref: str, catalogue: Catalogue) -> NameServer | None:
     return NameServer.UN if catalogue.un_system_enabled else None
 
 
-def _refs_at_fault(exc: BaseException) -> bool:
-    """Whether the failed read `exc` got an answer that refuses its refs, which every later read
-    of them repeats: a node the graph omits, a read that does not advance or passes the byte cap,
-    a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`."""
+def refs_at_fault(exc: BaseException) -> bool:
+    """Whether the failed read `exc` got an answer that every later read of its refs repeats: a
+    node the graph omits, a read that does not advance or passes the byte cap, or a refusal of the
+    request (`request_refused`)."""
+    repeats = GraphNotAdvancingError | GraphOmittedDcidsError | GraphCapExceededError
+    return request_refused(exc) or any(isinstance(link, repeats) for link in _causes(exc))
+
+
+def request_refused(exc: BaseException) -> bool:
+    """Whether the server or its front door refused the request of the failed read `exc` for the
+    refs it names: a dcid the front door refuses, or a status in `_REQUEST_REFUSED_STATUSES`. The
+    error does not say which ref is at fault."""
+    return any(
+        isinstance(link, FrontDoorRefused)
+        or (isinstance(link, GraphReadError) and link.upstream_status in _REQUEST_REFUSED_STATUSES)
+        for link in _causes(exc)
+    )
+
+
+def _causes(exc: BaseException) -> Iterator[BaseException]:
+    """`exc` and each error it was raised from."""
     link: BaseException | None = exc
     while link is not None:
-        if isinstance(
-            link,
-            GraphNotAdvancingError
-            | GraphOmittedDcidsError
-            | GraphCapExceededError
-            | FrontDoorRefused,
-        ) or (
-            isinstance(link, GraphReadError) and link.upstream_status in _REQUEST_REFUSED_STATUSES
-        ):
-            return True
+        yield link
         link = link.__cause__
-    return False
 
 
 def _node_fields(dcid: str, node: Mapping[str, tuple[str, ...]]) -> dict[str, str]:

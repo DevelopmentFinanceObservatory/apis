@@ -28,13 +28,13 @@ from dfo_apis.v2.component_access import owns
 from dfo_apis.v2.component_edits import (
     Frame,
     check_kind,
-    check_text,
     checked_body,
     component_edit,
     fix_source,
     original_frame,
     original_versions,
     request_key,
+    written_text,
 )
 from dfo_apis.v2.component_page import EDITING_MEMBERS, item_problem
 from dfo_apis.v2.problems import ProblemError
@@ -177,8 +177,7 @@ def _checked_item(
         body = {"published": True, **{key: item[key] for key in item if key != "saved"}}
         if published and not body["published"]:
             raise _item_unpublished()
-        check_text(body)
-        checked = _Draft(body, saved="saved" in item)
+        checked = _Draft(written_text(body), saved="saved" in item)
     else:
         component = shown.get(item if isinstance(item, str) else item["from"])
         if component is None:
@@ -243,22 +242,32 @@ def _shown_as(
 
 def _changes(component: ComponentRevision, item: Mapping[str, Any]) -> dict[str, Any]:
     """The title, text and view of `item` that differ from those of `component`, each within what
-    a revision takes. A mapped component can have longer words, which stay as they are. Where `item`
-    has a `note`, the text is that of the component with the note after it."""
+    a revision takes and compared as it would be stored. A mapped component can have longer words,
+    which stay as they are. Where `item` has a `note`, the text is that of the component with the
+    note after it. Only the words that `item` states are checked (`written_text`), and the text the
+    component has stands as it is stored."""
     own = {"title": "", "text": "", "view": component.kind, **component.editing_state}
-    stated = {name: item[name] for name in ("title", "text", "view") if name in item}
+    stated = {
+        name: item[name]
+        for name in ("title", "text", "view")
+        if name in item and item[name] != own[name]
+    }
+    changes = {
+        name: value
+        for name, value in checked_body(stated, "ComponentPatch").items()
+        if value != own[name]
+    }
     if "note" in item:
-        check_text({"note": item["note"]})
-        stated["text"] = "\n\n".join(part for part in (own["text"], item["note"]) if part)
-        if not validator("ComponentText").is_valid(stated["text"]):
+        note = written_text({"note": item["note"]})["note"]
+        text = "\n\n".join(part for part in (own["text"], note) if part)
+        if not validator("ComponentText").is_valid(text):
             raise ProblemError(
                 "request_invalid",
                 detail="The component's text and the note are too long together.",
                 pointer="/note",
             )
-    return checked_body(
-        {name: value for name, value in stated.items() if value != own[name]}, "ComponentPatch"
-    )
+        changes["text"] = text
+    return changes
 
 
 def _made(

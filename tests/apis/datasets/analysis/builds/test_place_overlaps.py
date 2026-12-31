@@ -911,7 +911,7 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
             ),
             {
                 "members": [
-                    {"id": "WorldBankLowIncome", "label": "WorldBankLowIncome"},
+                    {"id": "WorldBankLowIncome", "label": "a member with no name"},
                     _KENYA_NODE,
                 ],
                 "shared": _KENYA_NODE,
@@ -920,7 +920,7 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
         ),
         (
             CountedTwice(refs=(_NO_LIST, "country/KEN")),
-            {"members": [{"id": _NO_LIST, "label": _NO_LIST}, _KENYA_NODE]},
+            {"members": [{"id": _NO_LIST, "label": "a member with no name"}, _KENYA_NODE]},
         ),
         (CountedTwice(), None),
     ],

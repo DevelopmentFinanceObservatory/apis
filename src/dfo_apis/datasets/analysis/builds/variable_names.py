@@ -52,6 +52,7 @@ from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.stored_facts import build_facts
@@ -70,7 +71,6 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.names import Name, shared_room
 from dfo_data_tools.description.text.steps_text import (
-    NAMED_LEFT_OUT,
     Lead,
     PartyCounts,
     PartyNouns,
@@ -605,8 +605,8 @@ def _sum_name(
 def _base_titles(
     calculation: Calculation, *, enrichment: LabelLookup, deadline: float | None
 ) -> dict[str, str]:
-    """What each base dataset under the calculation is called, by its id, with the graph's name of
-    each member that a filter keeps and the code index does not name."""
+    """What each base dataset under the calculation is called, by its id, with the name of each
+    member that a filter keeps or a sum leaves out and that is no code of the code index."""
     titles: dict[str, str] = {}
     index = current_release().views.code_index
     for version in calculation.versions.values():
@@ -621,8 +621,9 @@ def _base_titles(
                 title = with_publisher_name(title, ref.removeprefix("dcid:"))
         titles[version.dataset_id] = title or DATA
     alone, members = _named_by_the_graph(calculation.versions, calculation.definitions)
-    refs = sorted(members | set(alone.values()))
+    refs = sorted({*names_to_read(members), *alone.values()})
     fields = enrichment.lookup(refs, deadline=deadline) if refs else {}
+    fields = with_known_names(fields, sorted(members), index=index)
     named = {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
     titles.update((dataset, named[ref]) for dataset, ref in alone.items() if ref in named)
     if calculation.led:
@@ -656,7 +657,7 @@ def _named_by_the_graph(
         for definition in definitions.values()
         for step in definition.get("steps", ())
         for entry in step.get("leave_out", ())
-        for ref in entry["values"][:NAMED_LEFT_OUT]
+        for ref in entry["values"]
         if index.code_by_dcid(ref) is None
     }
     return alone, members
@@ -689,7 +690,7 @@ def labels_under(
     its rows. A failed read is raised where a name needs it."""
     try:
         alone, members = _named_by_the_graph(*lineage(version, also=()))
-        refs = sorted(members | set(alone.values()))
+        refs = sorted({*names_to_read(members), *alone.values()})
         return LabelsRead(enrichment, enrichment.lookup(refs, deadline=deadline) if refs else {})
     except Exception as exc:
         return LabelsRead(enrichment, {}, failure=exc)

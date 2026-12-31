@@ -167,6 +167,7 @@ from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.execution.step_refusals import (
     Labels,
+    left_out_pointer,
     levels_mixed_detail,
     none_left,
     ratio_of_totals,
@@ -241,6 +242,7 @@ from dfo_apis.datasets.serving.reads.served_definition import (
     resolve_served_definition,
 )
 from dfo_apis.datasets.shared_amounts import STORED_FAULTS, certain_cause
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -2131,16 +2133,19 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
 
 
 def _labels(deps: DefinitionDeps) -> Labels:
-    """The graph's name of each place or party a refusal names, none when the read fails: the
-    refusal stands with ids alone."""
+    """The name of each place or party a refusal names (`with_known_names`), without the graph's
+    when its read fails."""
 
     def read(refs: Collection[str]) -> Mapping[str, str]:
         try:
-            fields = read_entity_fields(deps.enrichment, refs, deadline=deps.deadline)
+            fields = read_entity_fields(
+                deps.enrichment, names_to_read(refs), deadline=deps.deadline
+            )
         except GraphReadError:
             logger.warning("Datasets: no names for the refs of a refusal", exc_info=True)
-            return {}
-        return {ref: held["label"] for ref, held in fields.items() if held.get("label")}
+            fields = {}
+        fields = with_known_names(fields, refs, index=deps.code_index)
+        return {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
 
     return read
 
@@ -2162,7 +2167,8 @@ def step_refused_problem(
     (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
     (`PeriodReversed`) has a cause of its own and the step and its years as `params`. A sum that
     leaves out every member (`none_left`) has the cause of a step that reads no rows. A build
-    meets no other invalid argument."""
+    meets no other invalid argument. A refusal of what a step leaves out points at the member
+    (`step_refusals.left_out_pointer`)."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2187,6 +2193,11 @@ def step_refused_problem(
             )
         ),
         "action": "fix",
+        **(
+            {}
+            if (pointer := left_out_pointer(refused, definition)) is None
+            else {"pointer": pointer}
+        ),
         "detail": detail if settled is None else f"{detail} The request in next divides the sums.",
         **(
             {}

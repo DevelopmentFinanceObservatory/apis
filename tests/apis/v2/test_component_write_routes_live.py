@@ -679,25 +679,122 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
 
 
-def test_notes_accept_multilingual_text_but_refuse_control_characters(
+_SCOTLAND = "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"
+
+
+def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_show(
     store, presentation, tmp_path, monkeypatch
 ):
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
-    original = {"kind": "note", "title": "«Afrique\u00a0»", "text": "First.\n\nSecond. 👨‍👩‍👧‍👦"}
+    # Marks of direction, a joiner of a script and of an emoji, a selector, and the flag of Scotland.
+    original = {
+        "kind": "note",
+        "title": f"«Afrique\u00a0» \u200f\u05e9\u05dc\u05d5\u05dd\u200e \u061c {_SCOTLAND}",
+        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u2764\ufe0f\u200d\U0001f525 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}"
+        # Emoji before marks of direction, Mongolian, Hebrew with a grapheme joiner, and old Hangul.
+        " \u2764\ufe0f\u200f\u200e\u061c \u182c\u180e\u1820 \u05d0\u05b8\u034f\u05b4 \u115f\u1160\u11a8",
+    }
     created = client.post(_PATH, json=original, headers=owner)
     assert created.status_code == 201, created.text
     assert {key: created.json()[key] for key in original} == original
     path, etag = created.headers["location"], created.headers["etag"]
-    for denied in (
-        client.post(_PATH, json={"kind": "note", "text": "Invalid\x1b"}, headers=owner),
-        _patch(client, path, {"text": "Invalid\x1b"}, owner, etag=etag),
+    for unseen, named in (
+        ("\x1b", "U+001B"),
+        ("\U000e0041", "U+E0041"),
+        (_SCOTLAND[:-1], "U+E0067"),
+        ("\U0001f3f4" + "\U000e0061" * 20 + "\U000e007f", "U+E0061"),
+        ("\U000e0100", "U+E0100"),
+        ("\U000e01ef", "U+E01EF"),
+        ("\ufe0f\ufe0e", "U+FE0E"),
+        ("\u2060", "U+2060"),
+        ("\u2062", "U+2062"),
+        ("\u3164", "U+3164"),
+        ("\uffa0", "U+FFA0"),
+        ("\U000e0fff", "U+E0FFF"),
+        ("\u200c\u200d\u200c", "U+200C"),
+        ("\u034f\u115f\u180e", "U+180E"),
+        ("\u200d\u200e\u200d\u200f\u061c", "U+061C"),
+        ("\u2028", "U+2028"),
+        ("\u2029", "U+2029"),
     ):
-        assert (denied.status_code, denied.json()["code"], denied.json()["pointer"]) == (
-            400,
-            "request_invalid",
-            "/text",
-        )
+        title, text = ({member: f"Invalid{unseen}"} for member in ("title", "text"))
+        for denied, pointer in (
+            (client.post(_PATH, json={"kind": "note", **title}, headers=owner), "/title"),
+            (_patch(client, path, text, owner, etag=etag), "/text"),
+        ):
+            problem = denied.json()
+            assert (denied.status_code, problem["code"]) == (400, "request_invalid"), problem
+            assert problem["pointer"] == pointer
+            assert named in problem["detail"]
+
+
+def test_a_component_is_stored_without_characters_that_reorder_or_pad_its_text(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    dropped = "\u00ad\u200b\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u206a\u206f"
+    marked = {"title": "A" + "\u202e".join("id"), "text": "Net" + dropped + " aid"}
+
+    created = client.post(_PATH, json={"kind": "note", **marked}, headers=owner)
+
+    assert created.status_code == 201, created.text
+    assert (created.json()["title"], created.json()["text"]) == ("Aid", "Net aid")
+    path, etag = created.headers["location"], created.headers["etag"]
+    edited = _patch(client, path, {"text": f"{dropped}Gross aid"}, owner, etag=etag)
+    assert (edited.status_code, edited.json()["text"]) == (200, "Gross aid"), edited.text
+    for member in ("title", "text"):
+        for unseen in (dropped, " \u200f", "\ufe0f"):
+            blank = client.post(_PATH, json={"kind": "note", member: unseen}, headers=owner)
+            assert (blank.status_code, blank.json()["pointer"]) == (400, f"/{member}")
+    page = {"kind": "page", "items": [{"kind": "note", "text": f"{dropped}New"}]}
+    made = client.post(_PATH, json=page, headers=owner)
+    assert made.status_code == 201, made.text
+    (item,) = client.get(made.headers["location"] + "?expand=items").json()["items"]
+    assert item["text"] == "New"
+    # Words that are stored as the component has them state no change, so the page shows it.
+    shown = {"from": path.rsplit("/", 1)[-1], "revision": 2, "title": "A\u200bid"}
+    same = client.post(_PATH, json={"kind": "page", "items": [shown]}, headers=owner)
+    assert same.status_code == 201, same.text
+    (item,) = client.get(same.headers["location"] + "?expand=items").json()["items"]
+    assert item["id"] == shown["from"]
+
+
+def test_a_page_notes_a_component_whose_stored_text_a_request_could_not_state(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.presentation.store.test_v2_component_map import _connect_as_migrator
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    (note,) = _notes(client, owner, 1)
+    stored = "Old\u2060 text\u202e"
+    connection = _connect_as_migrator(presentation)
+    connection.cursor().execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = "
+        "jsonb_set(editing_state, '{text}', to_jsonb(%s::text)) WHERE component_id = %s",
+        (stored, note.json()["id"]),
+    )
+    connection.commit()
+
+    def page(**changes):
+        body = {"kind": "page", "items": [{"from": note.json()["id"], "revision": 1, **changes}]}
+        return client.post(_PATH, json=body, headers=owner)
+
+    noted = page(note="Mine\u200b.")
+    assert noted.status_code == 201, noted.text
+    (item,) = client.get(noted.headers["location"] + "?expand=items").json()["items"]
+    assert item["text"] == f"{stored}\n\nMine."
+    # The text sent back as it is stored states no change.
+    assert page(text=stored, title="Named").status_code == 201
+    for changes, pointer in (
+        ({"note": "A\u2060"}, "/note"),
+        ({"note": "\u200e"}, "/note"),
+        ({"text": "A\u2060"}, "/text"),
+    ):
+        refused = page(**changes)
+        assert (refused.status_code, refused.json()["pointer"]) == (400, f"/items/0{pointer}")
 
 
 def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two_requests(

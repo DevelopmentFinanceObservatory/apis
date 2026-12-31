@@ -2320,6 +2320,7 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
     assert last_years_before(found, inputs=inputs, held={}) == {_GREECE: 2000, _CROATIA: 2022}
     caution = said({_GERMANY: 1998, _GREECE: 2000})
     assert "Germany (until 1998) and Greece (until 2000)" in str(caution["detail"])
-    many = said({f"country/{each}": 2000 for each in "ABCDEFG"}, {})
-    assert "country/E (until 2000), and 2 more" in str(many["detail"])
+    lettered = {f"country/{each}": {"label": f"Place {each}"} for each in "ABCDEFG"}
+    many = said(dict.fromkeys(lettered, 2000), lettered)
+    assert "Place E (until 2000), and 2 more" in str(many["detail"])
     assert len(cast("dict[str, Any]", many["params"])["places"]) == 7

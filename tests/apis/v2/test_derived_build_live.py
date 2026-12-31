@@ -522,8 +522,8 @@ def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeyp
         base,
     )
     assert cited and facts["citation"] == cited
-    # The measure, the operation and the noun of what it keeps.
-    assert all(words in facts["sentence"] for words in ("Kept", "share of", "recipient"))
+    # The operation, the measure and the name of what it keeps, which the code index has.
+    assert all(words in facts["sentence"] for words in ("Kept", "share of", "for Kenya"))
     [column] = facts["dimensions"]
     assert column["axis"] == "destination" and "count" not in column
     assert column["name"] in facts["preview"][0]
@@ -941,6 +941,8 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
 ):
     """It takes the two series together in two steps, and was stored before a build said so."""
     _, farming = _recipients(rig, {"country/KEN": 1000})
+    graph = cast("FakeMintGraphReader", rig.deps.graph)
+    graph._arcs = {**graph._arcs, "country/VEN": {"name": ("Venezuela",)}}
     assert _build(rig, farming).status_code == 201
     with rig.store.transaction() as tx:
         stated = json.loads(read_stored_definitions(tx, [farming])[1][farming].identity_bytes)
@@ -1012,7 +1014,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
     assert (job.status, job.result_version) == ("succeeded", stored), job.problem
     [caution] = of_base_year(stored)
     assert (caution["code"], caution["severity"]) == ("amounts_overlap", "warn")
-    assert "country/VEN" in caution["detail"] and "params" not in caution
+    assert "for Venezuela" in caution["detail"] and "params" not in caution
     assert _facts_of(stored)["build"]["check"] == {"rules": SHARED_AMOUNTS_RULES}
 
     kept = {"as": "kept", "op": "filter", "input": "both"}
@@ -2575,6 +2577,8 @@ def test_a_sum_without_a_recipient_that_has_no_figure_says_so_and_is_rebuilt_as_
     assert _values_of(rig, version) == [3.0]
     [note] = _leave_out_notes(created.json())
     assert [each["id"] for each in note["params"]["members_without_figures"]] == [uganda]
+    # The graph here gives the two countries no name, and the code index does.
+    assert "Kenya and Uganda" in note["detail"], note["detail"]
     assert "periods_without_figures" not in note["params"]
     read = rig.client.get(f"/v2/datasets/{derived}/versions/{version}").json()
     assert _leave_out_notes(read) == [note]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -54,22 +55,86 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
             pointer=f"/{path}" if path else "",
         ) from error
     assert isinstance(payload, dict)
-    check_text(payload)
-    return payload
+    return written_text(payload)
 
 
-def check_text(body: Mapping[str, Any]) -> None:
+_IGNORABLE = (
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff"
+)
+"""The characters that a page shows nothing for: Unicode's Default_Ignorable_Code_Point. They can
+hold text that a person does not see."""
+
+_SELECTORS = "\u180b-\u180d\u180f\ufe00-\ufe0f"
+_JOINING = f"\u034f\u115f\u1160\u180e\u200c\u200d{_SELECTORS}"
+_WRITTEN_WITH = f"\u061c\u200e\u200f{_JOINING}"
+"""Those of `_IGNORABLE` that scripts and emoji are written with: the plain marks of direction, and
+as `_JOINING` the joiners, the combining grapheme joiner, the fillers of Hangul letters, the
+Mongolian vowel separator and the variation selectors."""
+
+_DROPPED = re.compile("[\u00ad\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
+"""The soft hyphen, the zero-width space and the byte order mark, the embeddings, overrides and
+isolates of text direction, and the format characters that Unicode deprecates (U+206A to U+206F). A
+text reads the same without them, and an override shows it in another order than it has."""
+
+_FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
+"""The emoji flag of a part of a country, such as Scotland: a black flag, then the letters and digits
+of its code as tags, which end in a cancel tag."""
+
+_UNSEEN = re.compile(
+    f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_JOINING}]{{3}}|[{_WRITTEN_WITH}]{{5}}"
+)
+"""A character of `_IGNORABLE` that no text is written with, two selectors in a row, three of
+`_JOINING`, or five of `_WRITTEN_WITH`. An emoji can have two of `_JOINING`, a selector and a joiner,
+and marks of direction after them."""
+
+_VISIBLE = re.compile(rf"[^\s{_IGNORABLE}]")
+
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+"""Control characters, lone surrogates, and the line and paragraph separators, which a browser and
+a file do not break a line at alike."""
+
+
+def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
+    """`body` with its title, text and note as they are stored, without the characters of
+    `_DROPPED`.
+
+    Raises:
+        ProblemError: `request_invalid` for a character of `_REFUSED_CATEGORIES`, for one that
+            `_UNSEEN` finds outside a `_FLAG`, and for a title, text or note with no `_VISIBLE`
+            character. An empty text states that there is none.
+    """
+    written = dict(body)
     for key in ("title", "text", "note"):
         value = body.get(key)
+        if not isinstance(value, str):
+            continue
+        text = _DROPPED.sub("", value)
         multiline = "" if key == "title" else "\t\r\n"
-        if isinstance(value, str) and any(
-            char not in multiline and unicodedata.category(char) in {"Cc", "Cs"} for char in value
-        ):
+        found = _UNSEEN.search(_FLAG.sub(" ", text))
+        refused = next(
+            (
+                char
+                for char in text
+                if char not in multiline and unicodedata.category(char) in _REFUSED_CATEGORIES
+            ),
+            None if found is None else found[0][-1],
+        )
+        if refused is not None:
             raise ProblemError(
                 "request_invalid",
-                detail="Use text without control characters here.",
+                detail=f"The character U+{ord(refused):04X} cannot stand here. Take it out.",
                 pointer=f"/{key}",
             )
+        if value and not _VISIBLE.search(text):
+            raise ProblemError(
+                "request_invalid",
+                detail=f"The {key} has no character that a page shows.",
+                pointer=f"/{key}",
+            )
+        written[key] = text
+    return written
 
 
 def _by_value(value: object) -> object:

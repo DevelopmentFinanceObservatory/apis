@@ -590,7 +590,7 @@ def test_an_identity_that_omits_a_pinned_slot_refuses():
     identity["slots"] = [slot for slot in identity["slots"] if slot["property"] != AID_TYPE]
     graph = _imputed_member_graph(code_index)
 
-    with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable):
+    with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable) as refused:
         resolve_definition_members(
             identity,
             spec_id=_SPEC_ID,
@@ -601,6 +601,8 @@ def test_an_identity_that_omits_a_pinned_slot_refuses():
         )
 
     assert reads() > 0
+    codes = [slot["binding"]["ref"] for slot in identity["slots"] if "ref" in slot["binding"]]
+    assert codes and not any(code in refused.value.detail for code in codes)
 
 
 @pytest.mark.parametrize(
@@ -927,7 +929,7 @@ def test_a_row_with_no_provenance_is_in_no_family():
     assert [shape.stat_var for shape in resolved.shapes] == ["dcid:Covered_Male"]
 
     only_uncovered = _person_identity(("gender", {"state": "value", "ref": "Female"}))
-    with pytest.raises(SpecNotExportable):
+    with pytest.raises(SpecNotExportable) as refused:
         resolve_definition_members(
             only_uncovered,
             spec_id=_SPEC_ID,
@@ -936,6 +938,8 @@ def test_a_row_with_no_provenance_is_in_no_family():
             code_index=code_index,
             bounds=mint_bounds(),
         )
+    # A definition can bind a slot to any text, so the refusal quotes none.
+    assert "Female" not in refused.value.detail
 
 
 def _population_line_index() -> CodeIndex:

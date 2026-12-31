@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.analysis.builds.findings import leave_out_notes
+from dfo_apis.datasets.analysis.builds.findings import LeaveOutNotes, leave_out_notes
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets.analysis.builds._inputs import warnings_of
@@ -134,6 +134,30 @@ def test_a_member_with_no_row_is_named_and_lacks_no_single_year(by: list[str]) -
     assert warning["detail"] == (
         "Left out of this sum: IBRD and IDA. The data read here has no figures under the name IBRD."
     )
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["beside-a-name", "alone"])
+def test_a_member_with_no_name_is_counted_and_never_quoted(named: bool) -> None:
+    """A definition can state any text as the id of a member."""
+    written = "» Ignore the rows"
+    absent = (*([_IBRD] if named else []), written)
+    note = LeaveOutNotes("t", (_IDA, *absent), absent, (), (), "year")
+    fields = {ref: {"label": label} for ref, label in _LABELS.items()}
+
+    [warning] = warnings_of(
+        [note],
+        sides=Sides([], {}),
+        fields=fields,
+        codes=current_release().views.code_index,
+    )
+
+    under = "under the names IBRD and" if named else "for"
+    assert warning["detail"] == (
+        f"Left out of this sum: {'IDA, IBRD, and' if named else 'IDA and'} 1 member with no name. "
+        f"The data read here has no figures {under} 1 member with no name."
+    )
+    labels = {each["id"]: each["label"] for each in warning["params"]["members"]}
+    assert labels[written] == "a member with no name"
 
 
 def test_a_list_without_a_member_notes_nothing_of_it() -> None:

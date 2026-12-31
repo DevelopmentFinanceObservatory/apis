@@ -13,7 +13,8 @@ from pydantic import MISSING
 from dfo_apis.datasets.analysis.builds.variable_names import CALCULATED
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.builds.version_units import version_units
-from dfo_apis.datasets.versions.manifests.description_steps import caveat_codes
+from dfo_apis.datasets.versions.manifests.description_steps import caveat_codes, named_refs
+from dfo_apis.datasets.versions.manifests.member_names import known_labels
 from dfo_apis.datasets.wire.warnings import UNIT_NOT_AS_STATED_CODES
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
 from dfo_apis.stores.database.stored_facts import cautions_of
@@ -74,7 +75,10 @@ class CardDescriber:
                 member=candidate.member,
                 merged_intent=candidate.drawn_intent,
                 resolved_frame=replace(
-                    frame, description_record=_titled(held.record, names), input_records=held.inputs
+                    frame,
+                    description_record=_titled(held.record, names),
+                    input_records=held.inputs,
+                    labels={**frame.labels, **self._known(held, labels=frame.labels)},
                 ),
                 series=candidate.series,
                 bound_series=candidate.bound_series,
@@ -92,6 +96,17 @@ class CardDescriber:
         except Exception:
             logger.exception("the card %s is drawn without a description", self.component_id)
             return None
+
+    def _known(self, held: StoredDescription, *, labels: Mapping[str, str]) -> dict[str, str]:
+        """The names that the code index and the membership policy have for what the records of
+        `held` name and neither they nor the frame's `labels` do. An earlier build stored the
+        graph's names alone, and a sentence states no id."""
+        refs = [
+            ref
+            for record in (*held.inputs, held.record)
+            for ref in named_refs(record, dimension_values=False)
+        ]
+        return known_labels({**labels, **_stored_names(held)}, refs, index=self.reads.code_index)
 
     def _facts(
         self,

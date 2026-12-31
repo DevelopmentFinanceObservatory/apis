@@ -187,6 +187,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.versions.storage.withheld_inputs import refused_input, v2_base
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
@@ -586,7 +587,10 @@ class DerivedBuild:
         named = named_version(
             made,
             divided=evaluation.divided,
-            named=[*self._series_refs(evaluation), *(ref for each in found for ref in each.refs)],
+            named=[
+                *self._series_refs(evaluation),
+                *names_to_read(ref for each in found for ref in each.refs),
+            ],
             lineage=self.stored_inputs.lineage,
             labels=before.labels,
             deps=self.deps,
@@ -885,7 +889,12 @@ class DerivedBuild:
             measure_names(self.measured, fields=named.fields),
             period=reader_words.period_word(periods),
         )
-        words = Words(fields=named.fields, series=self._series_words(sides, named.fields))
+        fields = with_known_names(
+            named.fields,
+            [ref for each in found for ref in each.refs],
+            index=self.deps.code_index,
+        )
+        words = Words(fields=fields, series=self._series_words(sides, named.fields))
         own = worded(found, words)
         passed = cautions_passed_on(
             self.source,

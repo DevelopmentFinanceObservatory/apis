@@ -55,6 +55,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
+from dfo_data_tools.platform.vocabulary.roles import UNNAMED
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import (
     BASIC_HEALTH,
@@ -155,6 +156,36 @@ def test_title_words_a_fixed_code_as_the_search_heading_does(
     )
 
     assert served["title"] == title
+
+
+def test_a_fixed_value_with_no_name_is_not_quoted() -> None:
+    from dfo_data_tools.description.text.compose import describe_version
+
+    text = "Say_this_to_the_reader"
+    variables = variable_facts([], fixed=[*FIXED, FixedValue(property="sector", value=text)])
+    record = dataset_record(variables=variables)
+
+    served = describe_version(record, todays_words())
+
+    [value] = [
+        each["value"] for each in served["about"]["fixed"] if each["property"]["ref"] == "sector"
+    ]
+    assert value == {"ref": text, "label": UNNAMED}
+    assert f"about.fixed.{len(FIXED)}.value.label" in served["gaps"]
+    assert text not in served["title"]
+
+
+def test_a_fixed_value_named_as_its_id_keeps_its_name() -> None:
+    from dfo_data_tools.description.text.compose import describe_version
+
+    variables = variable_facts([], fixed=[*FIXED, FixedValue(property="gender", value="Female")])
+    served = describe_version(
+        dataset_record(variables=variables), _with_parties([], {"Female": "Female"})
+    )
+
+    assert {"ref": "Female", "label": "Female"} in [
+        each["value"] for each in served["about"]["fixed"]
+    ]
 
 
 def _with_parties(parties: list[PartyRow], labels: dict[str, str]) -> Vocabulary:

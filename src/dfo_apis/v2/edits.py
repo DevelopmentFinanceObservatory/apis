@@ -304,7 +304,7 @@ def _checked_set(changes: object) -> dict[str, Any]:
         key = unicodedata.normalize("NFC", name)
         if key in roles:
             raise _invalid(
-                f"The set's roles name {key} twice.", pointer=f"/set/roles/{_escaped(name)}"
+                f"The set's roles name {key} twice.", pointer=f"/set/roles/{escaped(name)}"
             )
         roles[key] = binding
     return {**changes, "roles": roles}
@@ -367,7 +367,7 @@ def _drop(definition: dict[str, Any], member: str, key: str) -> None:
         del definition[member]
 
 
-def _escaped(token: str) -> str:
+def escaped(token: str) -> str:
     """`token` as one JSON Pointer reference token (RFC 6901)."""
     return token.replace("~", "~0").replace("/", "~1")
 
@@ -376,4 +376,11 @@ def _invalid(detail: str, *, pointer: str) -> ProblemError:
     return ProblemError("request_invalid", detail=detail, pointer=pointer)
 
 
-__all__ = ["SET_MEMBERS", "apply_edit", "changes_shape", "edited_definition", "public_base"]
+__all__ = [
+    "SET_MEMBERS",
+    "apply_edit",
+    "changes_shape",
+    "edited_definition",
+    "escaped",
+    "public_base",
+]

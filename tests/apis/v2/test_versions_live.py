@@ -17,7 +17,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -875,7 +875,11 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
     """What is the latest Gini index of France and of 16 more countries, all but France's being of
     2022?"""
     rig = _rig(store, tmp_path)
-    places = tuple(f"country/{number}" for number in range(16))
+    numbered = tuple(f"country/{number}" for number in range(1, 16))
+    # The graph gives Uganda no name, and the code index does.
+    places = ("country/UGA", *numbered)
+    graph = cast("FakeMintGraphReader", rig.deps.graph)
+    graph._arcs = {**graph._arcs, **{each: {"name": (f"Place {each[8:]}",)} for each in numbered}}
     late = LatestYear(elected=2022, served=2022, newer=("2023", places))
     reads = build.materialise_definition
 
@@ -889,7 +893,8 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
     again = rig.post(body=_rebuild(first["id"])).json()
 
     [caution] = [each for each in first["warnings"] if each["code"] == "date_coverage_partial"]
-    assert "country/4, and 11 more have no figure for 2023" in caution["detail"]
+    assert "Place 4, and 11 more have no figure for 2023" in caution["detail"]
+    assert "Uganda, Place 1" in caution["detail"]
     assert [each["id"] for each in caution["params"]["members"]] == [*places]
     assert caution["params"]["count"] == 16
     assert not schema_errors("VersionFacts", first)

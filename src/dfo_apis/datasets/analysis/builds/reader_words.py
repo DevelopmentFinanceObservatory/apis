@@ -17,7 +17,12 @@ from dfo_data_tools.description.text.steps_text import (
     core_contributions_text,
     without_figures_text,
 )
-from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
+from dfo_data_tools.materialise.vocabulary.named_members import (
+    NAMED,
+    UNNAMED,
+    listed,
+    members_text,
+)
 
 _NAMED_SPANS = 3
 """The most spans of years a sentence names."""
@@ -172,7 +177,8 @@ def leave_out_text(params: Mapping[str, Any], *, period: str, before: bool = Fal
         text += f" {core_contributions_text(named)}"
     if absent := params.get("members_without_figures"):
         named = members_text({"members": absent})
-        text += f" {without_figures_text(named, count=len(absent))}"
+        named_any = any(member["label"] != UNNAMED for member in absent[:NAMED])
+        text += f" {without_figures_text(named, count=len(absent), named=named_any)}"
     if short := params.get("periods_without_figures"):
         text += (
             f" In {_counted(len(short), period)} {'this step' if before else 'the sum'} covers, a "

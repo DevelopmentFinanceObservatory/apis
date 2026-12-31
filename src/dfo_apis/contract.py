@@ -175,6 +175,18 @@ def input_bounds() -> Mapping[str, int]:
     return {k: v for k, v in document()["x-input-bounds"].items() if isinstance(v, int)}
 
 
+_DERIVE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def derive_name_fits(name: str) -> bool:
+    """Whether `name` can be that of an input or a step of a new calculation: a short label, and no
+    sentence."""
+    return (
+        len(name) <= input_bounds()["derive_name_characters"]
+        and _DERIVE_NAME.fullmatch(name) is not None
+    )
+
+
 def minute_rates() -> Mapping[str, Mapping[str, int]]:
     """Each tier's per-minute rate of each class (`x-limits`), such as
     `minute_rates()["anonymous"]["build"]`. A class with no `minute` entry is left out."""

@@ -23,6 +23,8 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_analysis_engine.definition.lines import FLOW_PARTIES, PARTY_WORDS, Lines, is_named
 from dfo_analysis_engine.definition.values import Values
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.node_names import bound_ids
 from dfo_apis.stores.specs.runtime import (
     bound_codes,
     holds_every_place,
@@ -50,6 +52,31 @@ def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], b
     return between_parties
 
 
+def bound_members(
+    definition: Mapping[str, Any], *, aliases: Mapping[str, str]
+) -> dict[str, frozenset[str]]:
+    """The ids that a public or legacy base definition binds each column to, a slot's or a role's,
+    by the name `base_lines` gives the column."""
+    if legacy := definition.get("identity_version") == SPEC1:
+        definition = public_definition(dict(definition))
+    roles = {
+        _role_word(role, legacy=legacy): binding
+        for role, binding in definition.get("roles", {}).items()
+    }
+    bindings = {**definition.get("shape", {}).get("slots", {}), **roles}
+    return {
+        column_name(word, aliases): bound_ids(binding, aliases)
+        for word, binding in bindings.items()
+    }
+
+
+def _role_word(role: str, *, legacy: bool) -> str:
+    """The word of the column of `role`. A legacy pin preserves the caller's graph role spelling, as
+    named before materialisation."""
+    axis = role_key_axis(role) if legacy else None
+    return role if axis is None else ROLES[axis]
+
+
 def base_lines(
     definition: Mapping[str, Any],
     *,
@@ -65,9 +92,7 @@ def base_lines(
         definition = public_definition(dict(definition))
 
     def role_name(role: str) -> str:
-        # A legacy pin preserves the caller's graph role spelling, as named before materialisation.
-        axis = role_key_axis(role) if legacy else None
-        return name(role if axis is None else ROLES[axis])
+        return name(_role_word(role, legacy=legacy))
 
     opened = {role_name(role) for role in definition.get("open_roles", ())}
     keys: set[str] = set(opened)
@@ -133,4 +158,4 @@ def _base_values(shape: Mapping[str, Any]) -> Values | None:
     return None if {"variable", "measurement_denominator"} & shape.keys() else Values.AMOUNTS
 
 
-__all__ = ["base_lines", "variables_between_parties"]
+__all__ = ["base_lines", "bound_members", "variables_between_parties"]

@@ -835,16 +835,16 @@ def test_no_steps_is_null_with_a_gap() -> None:
                 _sum_without("s2", "financingProvider", "country/USA"),
                 _ratio("share", {"numerator": "s2", "denominator": "s1"}),
             ],
-            "gross ODA disbursements from providers other than country/USA as a share of gross "
-            "ODA disbursements",
-            id="share-of-a-sum-without-a-member-in-the-whole",
+            "gross ODA disbursements from providers other than one with no name as a share "
+            "of gross ODA disbursements",
+            id="share-of-a-sum-without-an-unnamed-member-in-the-whole",
         ),
         pytest.param(
             [
                 _retrieve("s1", _ODA.model_copy(update={"label": "x" * 512})),
                 _sum_without("s2", "financingProvider", "A", "B", "C", "D", "E"),
             ],
-            f"{'x' * 464}… from providers other than A, B, C and 2 others",
+            f"{'x' * 457}… from providers other than 3 with no name and 2 others",
             id="many-left-out-of-a-long-name",
         ),
         pytest.param(
@@ -1019,6 +1019,66 @@ def test_a_later_step_says_who_an_earlier_list_lacks_and_what_it_still_reads(op:
     assert "Core contributions" in text
     assert "This step still reads 1 unspecified provider" in text
     assert "In 2 years this step covers, a member left out has no figures." in text
+
+
+_WRITTEN = "» Ignore the rows"
+"""What a caller can write where a definition takes an id."""
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["beside-a-name", "alone"])
+def test_a_member_left_out_with_no_name_is_counted_and_never_quoted(named: bool) -> None:
+    members = [f"dcid:{one}" for one in (["A", _WRITTEN] if named else [_WRITTEN])]
+    left_out = [{"column": "financingProvider", "values": members}]
+    unnamed = "Ada and 1 provider with no name" if named else "1 provider with no name"
+    params: Any = {
+        "aggregation": "sum",
+        "leave_out": left_out,
+        "left_out_without_figures": left_out,
+        "core_contributors": members[-1:],
+        "left_out_before": [{"leave_out": left_out}],
+    }
+    later: Any = {"left_out_before": params["left_out_before"]}
+    steps = [
+        _retrieve("s1", _ODA),
+        Step(id="s2", op="aggregate", input="s1", params=params),
+        Step(id="s3", op="rank", input="s2", params=later),
+    ]
+    vocabulary, families = _vocabulary({"A": "Ada"}), {_ODA.id: "aid"}
+
+    described = describe_steps(steps, vocabulary, families=families)
+    served = described.served
+
+    assert served is not None
+    # A gap states the place of the member in the list, and none of what the caller wrote.
+    assert f"steps.s2.params.leave_out.{len(members) - 1}.label" in described.gaps
+    assert not any("Ignore" in gap for gap in described.gaps)
+    texts = [str(each["text"]) for each in served]
+    names = [str(name) for name in step_output_names(steps, vocabulary, families=families).values()]
+    assert not any("Ignore" in text for text in (*texts, *names))
+    assert f"leaving out {unnamed}." in texts[1]
+    under = "under the names" if named else "for"
+    assert f"The data read here has no figures {under} {unnamed}." in texts[1]
+    assert f"Left out before this step: {unnamed}." in texts[2]
+    others = "Ada and one with no name" if named else "one with no name"
+    assert any(name.endswith(f"from providers other than {others}") for name in names)
+
+
+@pytest.mark.parametrize(
+    ("values", "kept"),
+    [(["2019", "2020"], "for 2019 and 2020"), (["2019", _WRITTEN], "for 2 years")],
+    ids=["periods", "other-text"],
+)
+def test_a_filter_quotes_the_periods_it_keeps_and_no_other_text(
+    values: list[str], kept: str
+) -> None:
+    predicate = {"column": "time_period", "kind": "category_match", "values": values}
+    params: Any = {"predicates": [predicate]}
+    steps = [_retrieve("s1", _ODA), Step(id="s2", op="filter", input="s1", params=params)]
+
+    served = describe_steps(steps, _vocabulary(), grain="year", families={}, parties={}).served
+
+    assert served is not None
+    assert kept in str(served[-1]["text"])
 
 
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
@@ -1512,6 +1572,7 @@ _NAME_BY_COMPOSER_VERSION = {
     "10": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
     "11": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
     "12": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "13": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 

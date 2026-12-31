@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
-from dfo_frame_grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar import STAT_VAR_COLUMN, FrameError, parse_time_period
 from pydantic import MISSING
 
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
@@ -67,10 +67,12 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
     COUNTRY_NOUN,
+    MEMBER_NOUN,
     FlowFamily,
     RoleNoun,
     residual_members_text,
     role_key_axis,
+    unnamed_text,
 )
 
 type _Json = dict[str, Any]
@@ -558,13 +560,19 @@ def led_name(
             axis = role_key_axis(column) if family is not None else None
             noun = vocabulary.roles(family).noun(axis) if axis is not None else None
             joiner = f"{noun.preposition} {noun.plural} other than" if noun else "excluding"
-            led = led.without(_omission(joiner, members, vocabulary))
+            led = led.without(_omission(joiner, members, vocabulary, noun_said=noun is not None))
     return led
 
 
-def _omission(joiner: str, members: Sequence[str], vocabulary: Vocabulary) -> Omission:
+def _omission(
+    joiner: str, members: Sequence[str], vocabulary: Vocabulary, *, noun_said: bool
+) -> Omission:
+    """The words for `members` after `joiner`. With `noun_said` the joiner has the noun they are, so
+    those with no name are "one with no name"."""
+    noun = None if noun_said else MEMBER_NOUN
+
     def words(named: int) -> str:
-        return f"{joiner} {_capped_labels(members, vocabulary, cap=named)}"
+        return f"{joiner} {_capped_labels(members, vocabulary, cap=named, noun=noun)}"
 
     return Omission(words=words, count=len(members))
 
@@ -1419,8 +1427,10 @@ def _notes_before(words: _Words) -> list[str]:
     texts: list[str] = []
     for entry in entries if isinstance(entries, list) else ():
         kept = entry.get("kept", {})
-        members = [one for _, named in _named_by_column(entry, "leave_out") for one in named]
-        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        left_out = _named_by_column(entry, "leave_out")
+        members = [one for _, named in left_out for one in named]
+        noun = _left_out_noun(words, [column for column, _ in left_out])
+        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
         texts.append(
             " ".join(
                 [
@@ -1435,10 +1445,22 @@ def _notes_before(words: _Words) -> list[str]:
 def _left_out_words(words: _Words) -> str | None:
     """The members the step leaves out, as its sentence names them. `None` where it leaves none."""
     members = _members_named(words.step)
-    for member in members:
+    for place, member in enumerate(members):
         if words.vocabulary.label(member) is None:
-            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{member}.label")
-    return _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT) if members else None
+            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{place}.label")
+    if not members:
+        return None
+    noun = _left_out_noun(words, [column for column, _ in _left_out_members(words.step)])
+    return _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
+
+
+def _left_out_noun(words: _Words, columns: Sequence[str | None]) -> RoleNoun:
+    """What the members left out of `columns` are called where they have no name: "provider" for
+    one column of a flow, else "member"."""
+    axis = role_key_axis(columns[0]) if len(columns) == 1 and columns[0] is not None else None
+    if axis is None:
+        return MEMBER_NOUN
+    return words.vocabulary.roles(words.summed_family()).noun(axis)
 
 
 def _members_named(step: Step) -> list[str]:
@@ -1470,17 +1492,28 @@ def _without_figures(step: Step) -> list[tuple[str | None, list[str]]]:
     return [*([(None, names)] if names else []), *_named_by_column(_params(step), param)]
 
 
-def without_figures_text(names: str, *, count: int, noun: str | None = None) -> str:
+def without_figures_text(
+    names: str, *, count: int, noun: str | None = None, named: bool = True
+) -> str:
     """That the data has no figures of the `count` members `names`, each a `noun` where it is said,
-    which is no statement that they gave nothing."""
+    which is no statement that they gave nothing. `named` is whether `names` has a name."""
+    if not named:
+        return f"The data read here has no figures for {names}."
     under = " ".join([*([noun] if noun else []), "name" if count == 1 else "names"])
     return f"The data read here has no figures under the {under} {names}."
 
 
-def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) -> str:
-    """The labels of the first `cap` of `members`, each else its dcid, with the others
-    counted."""
-    names = [vocabulary.label(member) or member for member in members[:cap]]
+def _capped_labels(
+    members: Sequence[str], vocabulary: Vocabulary, *, cap: int, noun: RoleNoun | None
+) -> str:
+    """The labels of the first `cap` of `members`, with those of them that have none and the
+    others counted. A definition can name any text as a member, so the ones with no
+    label are counted as the `noun` they are, `None` where the words before say it (`unnamed_text`),
+    and no id is stated."""
+    labels = [vocabulary.label(member) for member in members[:cap]]
+    names = [label for label in labels if label]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
     if (others := len(members) - cap) > 0:
         names.append(counted(others, "other", "others"))
     return series_text(names)
@@ -1539,7 +1572,8 @@ def _left_out_notes(
     family = words.summed_family()
     notes: list[str] = []
     if contributors := _core_contributors(params):
-        names = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT)
+        noun = _left_out_noun(words, [column for column, _ in left_out])
+        names = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
         notes.append(core_contributions_text(None if len(contributors) == named else names))
     if residuals := kept.get("left_out_residuals"):
         axis = next(iter(axes)) if len(axes) == 1 and family is not None else None
@@ -1568,9 +1602,12 @@ def _left_out_notes(
     # The column is said only where the sum leaves members of several out.
     several = len(left_out) > 1
     for column, members in absent:
-        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        names = _capped_labels(
+            members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=_left_out_noun(words, [column])
+        )
         noun = _column_noun(column, words, family) if several and column is not None else None
-        notes.append(without_figures_text(names, count=len(members), noun=noun))
+        named_any = any(map(words.vocabulary.label, members[:NAMED_LEFT_OUT]))
+        notes.append(without_figures_text(names, count=len(members), noun=noun, named=named_any))
     if short := kept.get("periods_short_of_left_out"):
         notes.append(
             f"In {counted(short, words.period(), words.period(2))} {step} covers, a member left "
@@ -1624,6 +1661,15 @@ def _predicate(predicate: object, *, in_words: bool = False) -> str | None:
     return f"where {column} is {comparison} {operand}"
 
 
+def _is_period(value: object) -> bool:
+    """Whether `value` is a period as a frame writes one. A stored filter can list any text."""
+    try:
+        parse_time_period(str(value))
+    except FrameError:
+        return False
+    return True
+
+
 def _condition(predicate: object, words: _Words) -> str | None:
     """What `predicate` keeps, after the values it keeps them of: "for France and Germany", "for 12
     providers", "from 2015", "above 10". `None` for one with no words."""
@@ -1636,7 +1682,7 @@ def _condition(predicate: object, words: _Words) -> str | None:
     if not isinstance(values, list):
         return f"for {named}" if named and predicate.get("op") == "eq" else named
     period = column in _PERIOD_COLUMNS
-    if period and len(values) <= _NAMED_MEMBERS:
+    if period and len(values) <= _NAMED_MEMBERS and all(_is_period(value) for value in values):
         named = series_text([str(value) for value in values])
     if named is not None:
         return f"for {named}"

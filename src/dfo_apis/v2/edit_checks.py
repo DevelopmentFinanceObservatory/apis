@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -32,16 +33,17 @@ from dfo_apis.search.models.terms.role_kinds import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
+from dfo_apis.stores.specs.node_names import bound_ids, canonical_id, later_names, node_names
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
-from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.edits import edited_definition, escaped
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
-_GRAPH_ERRORS = (GraphReadError, GraphInfraError)
+GRAPH_ERRORS = (GraphReadError, GraphInfraError)
 """What the Datasets graph reader and Search's graph client raise when the graph does not
 answer."""
 
@@ -62,7 +64,7 @@ class EditChecks:
             ProblemError: a retryable `503 service_unavailable` when the graph does not
                 answer.
         """
-        later = _later_names(aliases)
+        later = later_names(aliases)
         wanted = list(
             dict.fromkeys(name for dcid in dcids for name in node_names(dcid, aliases, later))
         )
@@ -70,8 +72,8 @@ class EditChecks:
             return
         try:
             self.types(wanted)
-        except _GRAPH_ERRORS:
-            raise _graph_unavailable() from None
+        except GRAPH_ERRORS:
+            raise graph_unavailable() from None
 
 
 def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
@@ -172,8 +174,8 @@ def checking(
             raise omission.with_traceback(None)
         try:
             return read(dcids)
-        except _GRAPH_ERRORS as error:
-            omitted = _omitted_of(error).intersection(dcids)
+        except GRAPH_ERRORS as error:
+            omitted = omitted_of(error).intersection(dcids)
             if scope.omitted or not omitted:
                 fail(error)
                 raise
@@ -189,7 +191,7 @@ def checking(
             if rest := [dcid for dcid in dcids if dcid not in omitted]:
                 try:
                     read(rest)
-                except _GRAPH_ERRORS as second:
+                except GRAPH_ERRORS as second:
                     fail(second)
             raise
 
@@ -200,7 +202,7 @@ def checking(
         _CHECKS.reset(token)
 
 
-def _omitted_of(error: BaseException) -> frozenset[str]:
+def omitted_of(error: BaseException) -> frozenset[str]:
     """The nodes the graph omitted from the read that raised `error`, read off the typed fault
     the graph client raises its read error from. Empty for a failure of anything else."""
     cause: BaseException | None = error
@@ -316,7 +318,7 @@ def checked_edit(
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
-    check_slot_codes(checks, changes.get("slots"))
+    check_slot_codes(checks, changes.get("slots"), base=base, aliases=rules.aliases)
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
 
     def pointer(member: str) -> str:
@@ -360,6 +362,15 @@ class _BoundRefs:
         ]
 
 
+def is_listed_party(code_index: CodeIndex, name: str) -> bool:
+    """Whether the code index lists the party `name`, or the membership policy has it as a group."""
+    # Imported where used, as `role_kinds` imports it, so a check of no member loads no
+    # resolvekit.
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
+
+
 def _bound_refs(
     code_index: CodeIndex,
     *,
@@ -369,15 +380,11 @@ def _bound_refs(
     kept: object,
 ) -> _BoundRefs:
     """The refs of the bindings `roles` and `facets`, as `check_graph_refs` takes them."""
-    later = _later_names(aliases)
+    later = later_names(aliases)
     held = kept if isinstance(kept, dict) else {}
 
     def listed(name: str) -> bool:
-        # Imported where used, as `role_kinds` imports it, so a check of no member loads no
-        # resolvekit.
-        from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
-        return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
+        return is_listed_party(code_index, name)
 
     def declared(axis: str) -> Callable[[str], bool]:
         return lambda name: axis == "provenance" and _declared_provenance(code_index, name)
@@ -470,8 +477,8 @@ def check_graph_refs(
     read_types = _types_once(checks.types, also=refs.unheld())
     try:
         types = read_types([])
-    except _GRAPH_ERRORS:
-        raise _graph_unavailable() from None
+    except GRAPH_ERRORS:
+        raise graph_unavailable() from None
 
     def resolved(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> str | None:
         if _held_alone(names, held_without_read):
@@ -510,8 +517,8 @@ def check_graph_refs(
             detail=str(written),
             pointer=f"{pointer}/roles/{refused.role}/{index}",
         ) from None
-    except _GRAPH_ERRORS:
-        raise _graph_unavailable() from None
+    except GRAPH_ERRORS:
+        raise graph_unavailable() from None
     for role, entries in refs.members.items():
         for index, (ref, _names, _held) in enumerate(entries):
             if (role, index) in absent:
@@ -540,31 +547,18 @@ def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]
     return len(names) == 1 and held_without_read(names[0])
 
 
-def node_names(
-    ref: str, aliases: Mapping[str, str], later: Mapping[str, Sequence[str]] | None = None
-) -> tuple[str, ...]:
-    """The name set of the node `ref` names under the node `aliases`: its first name, then
-    every later name `aliases` maps to it, sorted. A stored definition holds first names, and
-    after a rename the graph holds a later one. `later` is `aliases` inverted
-    (`_later_names`), passed by a caller that resolves many refs."""
-    first = aliases.get(ref, ref)
-    later = _later_names(aliases) if later is None else later
-    return (first, *later.get(first, ()))
+NODE_ID = re.compile("[!-9;-~]{1,128}")
+"""What a new request can give as the id of a node that the API does not list: at most 128
+characters of printable ASCII, with no space and no colon. A person's own text does not fit it, and
+what a stored definition has is not checked against it."""
 
 
-def _later_names(aliases: Mapping[str, str]) -> dict[str, list[str]]:
-    """Each first name of `aliases`, with the later names that map to it, sorted."""
-    inverted: dict[str, list[str]] = {}
-    for name, first in sorted(aliases.items()):
-        inverted.setdefault(first, []).append(name)
-    return inverted
-
-
-def check_slot_codes(checks: EditChecks, slots: object) -> None:
-    """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
-    is a code system the bound release's code index has. The refusal is where the index has no code of
-    that system by that id. A slot of a property the index has no system for is left to
-    the canonicaliser, which checks every slot against the definition's family.
+def check_slot_codes(
+    checks: EditChecks, slots: object, *, base: Mapping[str, Any], aliases: Mapping[str, str]
+) -> None:
+    """Refuse the first code an edit's `set.slots` binds to a constraint slot that cannot have it
+    (`unknown_codes`). One that the edited definition `base` binds the slot to is accepted. The
+    canonicaliser checks every slot against the definition's family.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
@@ -572,34 +566,48 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
     if not isinstance(slots, dict) or not slots:
         return
     code_index = checks.code_index
-    for prop, binding in slots.items():
-        if prop not in code_index.declarations:
+    held = base.get("shape", {}).get("slots", {})
+    for prop, code in slots.items():
+        # `edits.apply_edit` refuses a binding of another form.
+        if not isinstance(code, str) or canonical_id(code, aliases) in bound_ids(
+            held.get(prop), aliases
+        ):
             continue
-        for code in _slot_codes(binding):
-            row = code_index.code_by_dcid(code)
-            if row is None or row.code_system != prop:
-                raise ProblemError(
-                    "requested_option_unavailable",
-                    detail=(
-                        f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
-                        f"{prop} lists the codes the dataset offers."
-                    ),
-                    pointer=f"/set/slots/{prop}",
-                )
+        if unknown_codes([code], prop, index=code_index):
+            raise ProblemError(
+                "requested_option_unavailable",
+                detail=(
+                    f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
+                    f"{prop} lists the codes the dataset offers."
+                    if prop in code_index.declarations
+                    else f"{prop} takes an id of at most 128 characters of ASCII, with no space "
+                    "and no colon."
+                ),
+                pointer=f"/set/slots/{escaped(prop)}",
+            )
 
 
-def _graph_unavailable() -> ProblemError:
+def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
+    """Those of `codes` that no constraint slot of the property `prop` can newly have. Where `index`
+    has a code system for it, a slot has a code of that system or a value that states none. Where it
+    has no system, a source can write a literal or a node with no type there, so a slot has any id of
+    the form `NODE_ID`."""
+    if (declaration := index.declarations.get(prop)) is None:
+        return [code for code in codes if not NODE_ID.fullmatch(code)]
+    return [
+        code
+        for code in codes
+        if code not in declaration.not_stated
+        and ((row := index.code_by_dcid(code)) is None or row.code_system != prop)
+    ]
+
+
+def graph_unavailable() -> ProblemError:
     return ProblemError(
         "service_unavailable",
         detail="The graph did not answer.",
         retry_after=CAPACITY_RETRY_AFTER_SECONDS,
     )
-
-
-def _slot_codes(binding: object) -> list[str]:
-    """The code an edit's slot binding `binding` names. A binding of another form names none,
-    and `edits.apply_edit` refuses it."""
-    return [binding] if isinstance(binding, str) else []
 
 
 def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
