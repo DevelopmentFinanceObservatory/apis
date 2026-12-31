@@ -50,10 +50,11 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 - `kept_unheld`: its version is kept and servable as for `kept`, and a holder its citers need
   has no live `hold` row on it.
 
-It also repairs `live_unpinned`: a live share slot serves the pair, no v2 version can stand for it
-(a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is not
-pinned. The slot falls back to the figures its card was made with once the
-copy is past `WORKING_TIER_RETENTION`.
+It also repairs `live_unpinned`: a live share slot serves the pair, whose v1 frame is in the
+working bucket alone. A share that stays on its v1 page reads that frame, a kept v2 version or
+not, and falls back to the figures its card was made with once the copy is past
+`WORKING_TIER_RETENTION`. A pair is judged so once its other class is `kept`, `derived_frame` or
+`dataset_unmapped`.
 
 A pair is excluded, by rule, as:
 
@@ -607,6 +608,14 @@ def classify(
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
         gate_class, detail = GateClass.ERROR, failure_text(exc)
+    if named.shown and gate_class in _V1_READ:
+        try:
+            if _shown_unpinned(store, pair, gate_class, snapshots=snapshots, working=working):
+                gate_class = GateClass.LIVE_UNPINNED
+                detail = "a live share shows its v1 frame, and only the working bucket has it"
+        except Exception as exc:
+            logger.exception("judging the shown frame %s@%s raised", spec_id, content_version)
+            gate_class, detail = GateClass.ERROR, failure_text(exc)
     return Judged(spec_id, content_version, gate_class, detail, kept)
 
 
@@ -681,8 +690,6 @@ def _judge(
         _Classed: The class, found before the last step.
     """
     if not spec_id.startswith("spec_"):
-        if _shown_unpinned(store, spec_id, old_id, named, snapshots=snapshots):
-            return *_LIVE_UNPINNED, False
         return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", False
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked", False
@@ -796,11 +803,6 @@ def _judge_read(
     try:
         basis = record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     except PinSkipped as skip:
-        # An empty id map says nothing of what v2 can keep (`baseline_refusals`).
-        if spec_v1_mappings(store) and _shown_unpinned(
-            store, spec_id, old_id, named, snapshots=snapshots
-        ):
-            return _LIVE_UNPINNED
         if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and not named.promised:
             locations = snapshots.read_artifact_locations(spec_id, old_id)
             if _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
@@ -825,31 +827,41 @@ def _judge_read(
     )
 
 
-_LIVE_UNPINNED = (
-    GateClass.LIVE_UNPINNED,
-    "a live share shows its frame, and only the working bucket has it",
-)
+_V1_READ = frozenset({GateClass.KEPT, GateClass.DERIVED_FRAME, GateClass.DATASET_UNMAPPED})
+"""The classes the backfill leaves a pair in while a share on its v1 page can still show it."""
 
 
 def _shown_unpinned(
-    store: DatasetStore, spec_id: str, old_id: str, named: Sources, *, snapshots: SnapshotReader
+    store: DatasetStore,
+    pair: FramePair,
+    gate_class: GateClass,
+    *,
+    snapshots: SnapshotReader,
+    working: NamedReads,
 ) -> bool:
-    """Whether a live share slot can draw the pair's frame and the frame is not pinned. A frame that is withdrawn or has expired is drawn by no slot."""
-    if not named.shown or (revoked_under := revoking_ids(store, spec_id)) is None:
+    """Whether a live share slot can draw the v1 frame of `pair`, which the working bucket alone
+    has. A frame that is withdrawn, has expired or has lost its object is drawn by no slot."""
+    # An empty id map says nothing of what v2 can keep (`baseline_refusals`).
+    if gate_class is GateClass.DATASET_UNMAPPED and not spec_v1_mappings(store):
+        return False
+    spec_id, content_version = pair
+    if (revoked_under := revoking_ids(store, spec_id)) is None:
         return False
     now = datetime.now(UTC)
     try:
         found = read_servable_version(
             snapshots,
             subject_id=spec_id,
-            content_version=old_id,
+            content_version=content_version,
             now=now,
             revoked_under=revoked_under,
         )
     except (SnapshotNotFound, SnapshotInputsUnknown, SnapshotRevoked):
         return False
     frame = servable_frame_location(found.servable, now=now)
-    return frame is not None and frame.tier != Tier.pinned.value
+    return (
+        frame is not None and frame.tier != Tier.pinned.value and working.exists(frame.object_name)
+    )
 
 
 def _aged_out(

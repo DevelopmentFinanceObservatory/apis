@@ -251,6 +251,13 @@ _IN_WORKING = (
 )
 
 
+def _to_working(rig: _Rig) -> None:
+    """Every v1 frame is in the working bucket alone, stored now."""
+    for frame in rig.files.pinned.root.glob("sha256:*"):
+        frame.rename(rig.files.objects.root / frame.name)
+    _sql(f"{_IN_WORKING} now()")
+
+
 def _shown_calculation(store, rig: _Rig) -> tuple[str, str]:
     """A v1 calculation on the rig's first build, with its frame in the working bucket alone."""
     analysis, root = (
@@ -267,25 +274,38 @@ def _shown_calculation(store, rig: _Rig) -> tuple[str, str]:
         *analysis,
         json.dumps({"roots": [{"dataset": {"spec_id": _OLD, "content_version": root[0]}}]}),
     )
-    _sql(f"{_IN_WORKING} now()")
+    _to_working(rig)
     return analysis
 
 
 def _shown_unmapped(store, rig: _Rig) -> tuple[str, str]:
     old, _ = _pin(store, rig, target=_other_dataset(rig), principals=())
     _sql("UPDATE datasets.id_map SET old_id = %s WHERE old_id = %s", _OLD_B, _OLD)
-    _sql(f"{_IN_WORKING} now()")
+    _to_working(rig)
+    return _OLD, old
+
+
+def _shown_mapped(store, rig: _Rig) -> tuple[str, str]:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=())
+    _ai_copy(rig, old)
+    _to_working(rig)
     return _OLD, old
 
 
 @pytest.mark.parametrize(
-    ("record", "after"),
-    [(_shown_calculation, "derived_frame"), (_shown_unmapped, "dataset_unmapped")],
-    ids=["calculation", "unmapped"],
+    ("record", "first", "after"),
+    [
+        (_shown_calculation, "none", "derived_frame"),
+        (_shown_unmapped, "none", "dataset_unmapped"),
+        # A share on its v1 page reads the v1 frame of a pair kept as a v2 version too.
+        (_shown_mapped, "imported", "kept"),
+    ],
+    ids=["calculation", "unmapped", "mapped"],
 )
-def test_a_frame_only_a_live_share_shows_is_pinned(store, tmp_path: Path, record, after):
+def test_a_frame_only_a_live_share_shows_is_pinned(store, tmp_path: Path, record, first, after):
     rig = _rig(store, tmp_path)
     shown = record(store, rig)
+    ai = DirectoryObjects(rig.files.objects.root.parent / "ai")
     pins: list[tuple[str, str]] = []
 
     def pin(pair):
@@ -294,9 +314,9 @@ def test_a_frame_only_a_live_share_shows_is_pinned(store, tmp_path: Path, record
 
     def run(**options):
         references = [CitingReference(shown), CitingReference(shown, shown=True)]
-        return _done(_backfill(store, rig, _empty_ai(tmp_path), inventory=references, **options))
+        return _done(_backfill(store, rig, ai, inventory=references, **options))
 
-    assert run() == [("none", "live_unpinned")]
+    assert run() == [(first, "live_unpinned")]
     assert run(pin_shown=pin, dry_run=True) == [("pinned", "live_unpinned")]
     assert pins == []
     assert run(pin_shown=pin) == [("pinned", after)]
@@ -309,15 +329,20 @@ def test_a_frame_only_a_live_share_shows_is_pinned(store, tmp_path: Path, record
     [
         f"{_IN_WORKING} now() - interval '31 days'",
         "DELETE FROM datasets.id_map",
+        None,
     ],
-    ids=["expired", "id-map-not-loaded"],
+    ids=["expired", "id-map-not-loaded", "object-gone"],
 )
-def test_a_shown_frame_is_not_pinned_once_expired_or_before_the_id_map_is_loaded(
+def test_a_shown_frame_is_not_pinned_once_gone_or_before_the_id_map_is_loaded(
     store, tmp_path: Path, change
 ):
     rig = _rig(store, tmp_path)
     shown = _shown_unmapped(store, rig)
-    _sql(change)
+    if change is None:
+        for frame in rig.files.objects.root.glob("sha256:*"):
+            frame.unlink()
+    else:
+        _sql(change)
 
     backfill = _backfill(
         store,

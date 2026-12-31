@@ -112,9 +112,9 @@ placed again or kept from `ai`'s copy, and the action is refused as `dataset_blo
 source does not correct the frame. `--accept-blocked` takes one such pair by name, once its values
 are compared with the withdrawn ones.
 
-A pair a live share slot serves that no v2 version can stand for (`live_unpinned`) is pinned on
-`/api` alone, without the versions it was computed from, since the slot draws only the frame
-(`presentation.frames.pins.keep_shown`). The action is `pinned`.
+The v1 frame of a pair a live share slot serves is pinned when the working bucket alone has it
+(`live_unpinned`), after any keep of the pair, and without the versions it was computed from
+(`presentation.frames.pins.keep_shown`). The action is `pinned`, or follows the keep's.
 
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
@@ -469,11 +469,6 @@ def backfill_cited_frames(
                     "its version is kept and lost an object, which the backfill does not "
                     "restore; the gate fails it by name"
                 )
-            elif judged.gate_class is GateClass.LIVE_UNPINNED:
-                if pin_shown is not None:
-                    if not dry_run:
-                        pin_shown(pair)
-                    action = Action.PINNED
             elif judged.gate_class in RECOVERABLE:
                 action, detail, placed = keep_stored(pair, named)
                 backfill.holds_placed += placed
@@ -551,6 +546,18 @@ def backfill_cited_frames(
             action, detail = Action.ERROR, failure_text(exc)
         if action is not Action.NONE and not dry_run:
             judged = classify_pair(pair, named)
+        if judged.gate_class is GateClass.LIVE_UNPINNED and pin_shown is not None:
+            try:
+                if not dry_run:
+                    pin_shown(pair)
+                    judged = classify_pair(pair, named)
+                if action is Action.NONE:
+                    action = Action.PINNED
+                else:
+                    detail = f"{detail}; then {Action.PINNED}"
+            except Exception as exc:
+                logger.exception("pinning the shown frame %s@%s raised", *pair)
+                action, detail = Action.ERROR, failure_text(exc)
         backfill.pairs.append(BackfilledPair(judged, action, detail, blocked))
     accepts_blocked.emit_unmatched()
     backfill.refusals = baseline_refusals(store, [pair.judged for pair in backfill.pairs])
