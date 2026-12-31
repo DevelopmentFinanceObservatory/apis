@@ -431,13 +431,13 @@ def _cut_menus(resolution: Resolution) -> frozenset[Menu] | None:
 
 
 def _unsettled(part: Part) -> bool:
-    """Whether `part` stands on the countries fallback one request took: a reading whose
-    scope is `ResolvedScope.unsettled`, or a refusal that is `NoData.search_unfinished`."""
+    """Whether `part` stands on a lost read (`search_unfinished`) or on the countries fallback
+    one request took (`ResolvedScope.unsettled`)."""
     if isinstance(part, NoDataPart):
         spec = part.no_data.flagged_match
         unfinished = part.no_data.search_unfinished
     else:
         spec = part.spec if isinstance(part, DefinitePart) else None
-        unfinished = False
+        unfinished = isinstance(part, DefinitePart) and part.search_unfinished
     scope = spec.resolved.scope if spec is not None else None
     return unfinished or (scope is not None and scope.unsettled)

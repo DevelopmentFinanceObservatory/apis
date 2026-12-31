@@ -181,7 +181,7 @@ async def _read_part_currencies(state: ResolveState) -> RegionResult | None:
     state.var_usage = sum_usage(state.var_usage, usage)
     state.currency_reading = reading
     if reading.unread:
-        note_degraded_read("currencies")
+        note_degraded_read("currencies", unfinished=reading.may_answer_later)
     if raw:
         _drop_currency_words(state, reading)
     if missing := reading.missing():

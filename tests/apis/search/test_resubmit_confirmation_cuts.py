@@ -28,6 +28,8 @@ def test_a_confirmation_its_budget_cuts_is_noted_and_names_no_posted_id(read, ca
         assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
     assert lost.cut == [f"named group {read}"]
     assert not lost.reads
+    # The posted entities bind the figures, whatever names them.
+    assert lost.unfinished == []
     assert not lost.storable
     # The lost read confirmed no id, so no line names the posted one.
     assert caplog.records
@@ -39,4 +41,5 @@ def test_a_members_read_past_its_deadline_degrades_the_description() -> None:
     with recording_degraded_reads() as lost:
         assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
     assert lost.reads == ["named group members"]
+    assert lost.unfinished == []
     assert lost.degraded and not lost.storable

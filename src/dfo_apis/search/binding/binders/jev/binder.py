@@ -164,6 +164,11 @@ class JevFailure(Exception):
         self.kind = kind
         self.call = call
 
+    @property
+    def may_answer_later(self) -> bool:
+        """`errors.may_answer_later`'s answer for this failure."""
+        return self.kind == "connection" or self.reason in {"timeout", "429", "5xx", "breaker_open"}
+
 
 class JevBinder:
     """Elects and binds through Jev, on `ask` (`jev_client.ask`

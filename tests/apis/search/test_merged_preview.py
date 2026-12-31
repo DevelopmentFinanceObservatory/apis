@@ -47,7 +47,7 @@ from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
 )
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
@@ -194,7 +194,9 @@ def _member(name: str, index: int, own: SpecObservations) -> RegionResult:
     )
 
 
-def _merged(*members: RegionResult, reads: ComponentReads | None) -> RegionResult:
+def _merged(
+    *members: RegionResult, reads: ComponentReads | None, lost: DegradedReads | None = None
+) -> RegionResult:
     return same_shape._finalize_merged_region(
         list(members),
         _spec("merged"),
@@ -210,7 +212,21 @@ def _merged(*members: RegionResult, reads: ComponentReads | None) -> RegionResul
         served_filter=None,
         served_members=(),
         served_plans=(),
+        lost=lost,
     )
+
+
+@pytest.mark.parametrize("loser", [None, "member", "merge"])
+def test_a_merge_is_unfinished_where_a_member_or_the_merge_lost_a_read_it_rests_on(loser):
+    kenya, uganda = (_member(name, i, _KEN_OWN) for i, name in enumerate("ku"))
+    uganda = dataclasses.replace(uganda, search_unfinished=loser == "member")
+    noted = ["merged unit currency"] if loser == "merge" else []
+
+    merged = _merged(
+        kenya, uganda, reads=_reads(), lost=DegradedReads(reads=noted, unfinished=noted)
+    )
+
+    assert merged.search_unfinished is (loser is not None)
 
 
 def _preview_of() -> tuple[SpecObservations, list[tuple[str, str | None]]]:

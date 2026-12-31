@@ -230,6 +230,7 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMOutputRefused,
     RoleSignatureError,
+    may_answer_later,
 )
 from dfo_apis.search.scope.axes.basis import entry_measure
 from dfo_apis.search.scope.axes.sector import concept_grouping
@@ -1302,6 +1303,7 @@ _COPIED_FIELDS = frozenset(
         "read_empty",
         "replayed_index",
         "alternates_presence_failure",
+        "alternates_may_answer_later",
         "unevaluated_alternates",
         "taker_stat_vars",
         "sibling_candidates",
@@ -7800,19 +7802,19 @@ async def _derived_house_shapes(
     as its lost, cut and words reads alone where none does (`degraded_reads.carry`)."""
     with recording_degraded_reads(detached=True) as lost:
         derived = await _derive_held_house_shapes(state, pick, rows)
-    if derived is None:
+    if isinstance(derived, Exception):
         # The part answers without the house rule's dataset it could not derive, so no
         # cache stores the answer (`note_degraded_read`), as when a read is lost.
-        note_degraded_read("house dataset derivation")
+        note_degraded_read("house dataset derivation", unfinished=may_answer_later(derived))
         return [], lost
     return derived, lost
 
 
 async def _derive_held_house_shapes(
     state: ResolveState, pick: ShapeDraft, rows: Sequence[StatVarRow]
-) -> list[ShapeDraft] | None:
-    """The shapes of `_derived_house_shapes`, without its record; None when the derivation
-    fails."""
+) -> list[ShapeDraft] | Exception:
+    """The shapes of `_derived_house_shapes`, without its record, or the error the derivation
+    failed with."""
     candidates = [
         DetectedSV(
             dcid=row.dcid,
@@ -7832,7 +7834,7 @@ async def _derive_held_house_shapes(
             [row.dcid for row in rows],
             exc,
         )
-        return None
+        return exc
     index = get_index()
     families = {id(family) for row in rows if (family := index.family_by_dcid.get(row.dcid))}
     derived = [shape for shape in shapes if id(shape_family(shape)) in families]
@@ -8164,6 +8166,7 @@ async def _judge_move(
         try:
             nouls, call = await jev.judge(asked, questions, deadline=state.deadline)
         except JevFailure as exc:
+            cause: Exception = exc
             failure = _MoveJudgement(
                 judge=jev.name,
                 nouls={},
@@ -8183,6 +8186,7 @@ async def _judge_move(
         try:
             answers = await decide(asked, questions, settings=settings(), deadline=state.deadline)
         except DecisionFailure as exc:
+            cause = exc
             failure = _MoveJudgement(
                 judge=model, nouls={}, ms=elapsed_ms(started), error=exc.error, sent=exc.sent
             )
@@ -8202,7 +8206,7 @@ async def _judge_move(
     )
     # The part keeps S without the answers the move asked for, so no cache stores it
     # (`note_degraded_read`).
-    note_degraded_read("house move questions")
+    note_degraded_read("house move questions", unfinished=may_answer_later(cause))
     return failure
 
 

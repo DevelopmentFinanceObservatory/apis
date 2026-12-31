@@ -1739,7 +1739,7 @@ def _assemble_pair_series(
     observations = assemble_per_series(
         reads,
         label_source=graph,
-        on_names_unread=partial(note_lost_read, "preview names"),
+        on_names_unread=partial(note_lost_read, "preview names", beside=True),
         index=get_index(),
         member_constraints=member_constraints,
         target_currency_ref=target_currency_ref,

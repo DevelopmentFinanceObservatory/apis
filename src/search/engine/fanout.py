@@ -23,9 +23,6 @@ from dfo_apis.search.models.request import (
     Operation,
     asked_open_axes,
 )
-from dfo_apis.search.models.terms.vocab import (
-    NoDataReason,
-)
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
 from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
@@ -184,24 +181,23 @@ def _leg_recall_text(part: InterpretedPart) -> str:
     )
 
 
-def _unanswered_leg(
-    part: InterpretedPart, index: int, *, reason: NoDataReason, degraded: bool = False
-) -> RegionResult:
-    """The `no_data` result of `part`'s leg when it has no answer: `timed_out`
-    for one the soft deadline cut short, `variable_not_resolved` for one whose error was
-    swallowed, which `degraded` marks, since it reads as a real miss. It has the part's
+def _unanswered_leg(part: InterpretedPart, index: int, *, failed: bool = False) -> RegionResult:
+    """The `timed_out` result of `part`'s leg when it has no answer: the soft deadline cut it
+    short, or it `failed` with an error that was swallowed, which its sentence says and
+    `degraded` marks. It has the part's
     recall text and operations. Its restatement is the part's (`finished_region`)."""
     return RegionResult(
         variable_text=_leg_recall_text(part),
         status="no_data",
         specs=(),
-        no_data_reason=reason,
+        no_data_reason="timed_out",
         warnings=(),
         timing_by_step={},
         earliest_index=index,
         operations=part.operations,
         separate=part.separate,
-        degraded=degraded,
+        source_unanswered=failed,
+        degraded=failed,
     )
 
 
@@ -363,6 +359,7 @@ async def _run_one_variable(
         return forecast, dataclasses.replace(
             answer,
             degraded=answer.degraded or region.degraded,
+            search_unfinished=answer.search_unfinished or region.search_unfinished,
             llm_usage=sum_usage(region.llm_usage, answer.llm_usage),
         )
 
@@ -378,7 +375,7 @@ async def _run_one_variable(
         # no_data would read as real missing data.
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not policy.degrade_on_error:
             raise
-        region = _unanswered_leg(part, i, reason="variable_not_resolved", degraded=True)
+        region = _unanswered_leg(part, i, failed=True)
     else:
         answered = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
         region = with_dropped_open_roles(
@@ -520,7 +517,7 @@ async def run_parts(
         region
         if isinstance(region, RegionResult)
         else finished_region(
-            _unanswered_leg(part, i, reason="timed_out"),
+            _unanswered_leg(part, i),
             part,
             request=request,
             max_candidates=policy.max_candidates,

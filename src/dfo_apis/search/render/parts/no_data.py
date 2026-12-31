@@ -174,12 +174,9 @@ GENERIC_NO_DATA = "No data is available for this query."
 
 
 def _source_unanswered_phrase(variable_term: str | None) -> str:
-    """The `timed_out` phrase of a part whose search a data source left incomplete."""
-    search = f'the search for "{variable_term}"' if variable_term else "the search"
-    return (
-        f"A data source did not answer in time, so {search} is incomplete. "
-        "Ask the same question again."
-    )
+    """The `timed_out` phrase of a part whose search lost a data source or failed."""
+    search = f'The search for "{variable_term}"' if variable_term else "The search"
+    return f"{search} did not finish. Ask the same question again."
 
 
 # Variable-term templates for the five supported reasons. no_data_phrase

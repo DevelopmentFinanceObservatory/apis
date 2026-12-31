@@ -371,11 +371,9 @@ def _restated(stated: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, 
 
 def _unfinished(p: Mapping[str, Any]) -> bool:
     """Whether the part `p` rests on a search that did not finish and may when the question is
-    asked again, which makes it `partial`. On a no_data part its reason is `timed_out`, the
-    engine says so of a refusal the reader can act on or of one whose place check did not
-    settle (`NoData.search_unfinished`), or a UN read of named variables failed
-    (`un_system_unavailable`). On an answered part the engine says so of an answer its binder
-    doubted, which that search might have replaced (`DefinitePart.search_unfinished`)."""
+    asked again, which makes it `partial`: the engine lost a read behind it
+    (`search_unfinished`), or, on a no_data part, its reason is
+    `timed_out` or a UN read of named variables failed (`un_system_unavailable`)."""
     if p["status"] != "no_data":
         return bool(p.get("search_unfinished"))
     nd = p.get("no_data") or {}

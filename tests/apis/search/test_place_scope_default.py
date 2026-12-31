@@ -1903,5 +1903,7 @@ def test_a_refusal_is_unfinished_only_where_more_places_could_answer_it(reason, 
     stated = stating_lost_reads(refusal, DegradedReads(unsettled={SV}))
 
     assert (stated.degraded, stated.search_unfinished) == (True, marked)
-    # A read lost elsewhere says nothing of the places.
+    # A read lost elsewhere says nothing of the places, but one the refusal rests on does.
     assert not stating_lost_reads(refusal, DegradedReads(reads=["labels"])).search_unfinished
+    lost = DegradedReads(reads=["presence"], unfinished=["presence"])
+    assert stating_lost_reads(refusal, lost).search_unfinished

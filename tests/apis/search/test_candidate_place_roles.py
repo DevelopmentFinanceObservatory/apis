@@ -3372,6 +3372,7 @@ def test_every_pass_result_states_an_unevaluated_alternate_or_nothing(left_uneva
     state = SimpleNamespace(
         unevaluated_alternates={1: "timed_out"} if left_unevaluated else {},
         alternates_presence_failure="timed_out",
+        alternates_may_answer_later=False,
     )
 
     stated = pipeline._stating_unevaluated(refusal, cast(Any, state))
