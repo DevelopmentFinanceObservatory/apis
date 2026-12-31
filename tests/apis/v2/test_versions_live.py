@@ -3242,12 +3242,26 @@ def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monk
     )
 
 
+def test_a_link_checker_reaches_a_cited_version_with_head(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    for path in (f"/v/{cv}", f"/v/{cv}/data"):
+        cited = rig.client.head(path, follow_redirects=False)
+        assert (cited.status_code, cited.content) == (303, b"")
+        assert rig.client.head(cited.headers["location"], follow_redirects=False).status_code in {
+            200,
+            302,
+            303,
+            307,
+        }
+
+
 def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     response = rig.client.post(f"/v2/datasets/{rig.dataset}/versions/{cv}/data")
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.json()["code"] == "method_not_allowed"
 
 

@@ -5,7 +5,7 @@ info:
   description: |-
     The HTTP API for answers, datasets, versions, jobs, nodes, and components.
 
-    Problems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET on the rows URL and on /v2/mcp.
+    Problems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET, HEAD on the rows URL. HEAD on the path of a GET answers its status and headers with no body.
 
     Responses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.
 

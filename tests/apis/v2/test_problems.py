@@ -166,7 +166,7 @@ def test_a_method_the_path_does_not_offer_lists_every_method_it_does() -> None:
     assert response.status_code == 405
     assert response.json()["code"] == "method_not_allowed"
     assert response.json()["action"] == "stop"
-    assert response.headers["allow"] == "GET, POST"
+    assert response.headers["allow"] == "GET, HEAD, POST"
     assert response.headers["cache-control"] == "no-store"
 
 

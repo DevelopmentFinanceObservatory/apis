@@ -274,13 +274,16 @@ def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:
 
 
 def _allowed_methods(request: Request) -> str:
-    """Every method a route recorded by `include_routes` offers on the request's path."""
+    """Every method a route recorded by `include_routes` offers on the request's path, and `HEAD`
+    beside `GET`."""
     methods: set[str] = set()
     for route in getattr(request.app.state, "offered_routes", ()):
         if isinstance(route, Route) and route.methods:
             match, _ = route.matches(request.scope)
             if match is not Match.NONE:
                 methods |= route.methods
+    if "GET" in methods:
+        methods.add("HEAD")
     return ", ".join(sorted(methods))
 
 

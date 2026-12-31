@@ -263,15 +263,23 @@ def test_a_stale_if_none_match_answers_the_body() -> None:
     assert moved.headers["etag"] != etag
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "HEAD"])
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
 @pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
 def test_a_method_route_one_or_two_does_not_offer_is_not_allowed(method: str, path: str) -> None:
     response = _client().request(method, path)
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.headers["cache-control"] == "no-store"
-    if method != "HEAD":
-        assert response.json()["code"] == "method_not_allowed"
+    assert response.json()["code"] == "method_not_allowed"
+
+
+@pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
+def test_head_answers_the_headers_of_the_get_with_no_body(path: str) -> None:
+    client = _client()
+    read, head = client.get(path), client.head(path)
+    assert (head.status_code, head.content) == (200, b"")
+    for name in ("etag", "cache-control", "content-type", "content-length"):
+        assert head.headers[name] == read.headers[name]
 
 
 def test_the_served_release_is_the_release_service_s() -> None:
