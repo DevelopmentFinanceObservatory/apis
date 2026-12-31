@@ -50,13 +50,13 @@ from dfo_apis.datasets.admission.retention_admission import (
 from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
-from dfo_apis.datasets.versions.storage.reference_store import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.presentation.frames import locate
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
+from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,

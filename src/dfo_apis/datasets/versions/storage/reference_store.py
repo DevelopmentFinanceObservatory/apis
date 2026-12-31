@@ -26,6 +26,7 @@ from typing import cast
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import lock_version_links
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,
@@ -40,9 +41,6 @@ PIN_REFERENCE_KIND = "pin"
 # The exports door writes `export`, under the principal `export:<export_id>`, so every deletion
 # keyed on references keeps an export's pinned copy.
 EXPORT_REFERENCE_KIND = "export"
-
-# `admin backfill-cited-frames` writes `live_share` for the frame a live share slot shows.
-LIVE_SHARE_REFERENCE_KIND = "live_share"
 
 # Alerts use this marker when a pinned copy succeeds but its reference write fails. A retry writes
 # the reference without copying again. Keep the marker stable for alert policies.

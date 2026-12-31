@@ -2087,10 +2087,14 @@ def touch_dataset(tx: Transaction, dataset_id: str, *, throttle: timedelta) -> b
 # The version `v` has a `withdrawal` row of its `cv_`.
 _WITHDRAWN = withdrawn_condition("v.id")
 
+# `admin backfill-cited-frames` writes `live_share` for the v1 frame a live share slot shows.
+LIVE_SHARE_REFERENCE_KIND = "live_share"
+
 # A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
 # reference still names: a `pinned_version_map` row maps a v1 pair to the version, and a live
 # `artifact_reference` row of that pair has the digest the pair links under the canonical frame
-# rendering. v1 still serves the pair, so the v2 version stays kept.
+# rendering. v1 still serves the pair, so the v2 version stays kept. A `live_share` row keeps the
+# v1 frame alone: the slot's own `hold` row keeps the v2 version, and nothing ends the row.
 _V1_REFERENCED = (
     "EXISTS (SELECT 1 FROM datasets.pinned_version_map m "
     "JOIN datasets.version_artifact a ON a.subject_id = m.old_dataset "
@@ -2098,7 +2102,7 @@ _V1_REFERENCED = (
     'AND a.rendering = \'{"format": "frame"}\'::jsonb '
     "JOIN datasets.artifact_reference r ON r.subject_id = m.old_dataset "
     "AND r.content_version = m.old_version AND r.artifact_digest = a.artifact_digest "
-    "AND r.removed_at IS NULL "
+    f"AND r.removed_at IS NULL AND r.reference_kind <> '{LIVE_SHARE_REFERENCE_KIND}' "
     "WHERE m.new_version = v.id)"
 )
 

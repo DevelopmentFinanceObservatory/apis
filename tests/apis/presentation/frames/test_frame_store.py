@@ -44,10 +44,7 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.datasets.versions.storage.reference_store import (
-    LIVE_SHARE_REFERENCE_KIND,
-    ReferenceWrite,
-)
+from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import citations as frames_citations
 from dfo_apis.presentation.frames import decode, frame_store, refs
@@ -72,6 +69,7 @@ from dfo_apis.stores.artifacts.errors import (
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
