@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
-from dfo_apis.datasets.frames.withheld import of_sources, refused_rows
+from dfo_apis.datasets.frames.withheld import matching_rows, of_sources, refused_rows
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier, file_location
@@ -101,16 +101,32 @@ def stored_row(
     )
 
 
-def _stored_rows(base: BaseVersion, reads: Mapping[Tier, NamedReads]) -> Iterator[pa.Table]:
-    """The rows of `base` in batches, without its values. A `KeyError` says that it has no file, or
-    that `reads` lacks its tier."""
+def stored_matches(
+    base: BaseVersion,
+    entries: Collection[WithheldRows],
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> Iterator[pa.Table]:
+    """The stored rows of `base` that one of `entries` matches, in batches, each with every column.
+    What the read of its file raises is raised."""
+    for table in _stored_rows(base, reads, values=True):
+        yield matching_rows(table, entries, trace=base.trace, index=index)
+
+
+def _stored_rows(
+    base: BaseVersion, reads: Mapping[Tier, NamedReads], *, values: bool = False
+) -> Iterator[pa.Table]:
+    """The rows of `base` in batches, without its values unless `values`. A `KeyError` says that it
+    has no file, or that `reads` lacks its tier."""
     if base.file is None:
         raise KeyError("parquet")
     tier, name = base.file
     with reads[tier].open_reader(name) as stored:
         file = pq.ParquetFile(stored)
         names = file.schema_arrow.names
-        columns = [STAT_VAR_COLUMN, *frame_entity_columns(names), TIME_PERIOD_COLUMN]
+        compared = [STAT_VAR_COLUMN, *frame_entity_columns(names), TIME_PERIOD_COLUMN]
+        columns = None if values else compared
         for batch in file.iter_batches(columns=columns):
             yield pa.Table.from_batches([batch])
 
@@ -190,4 +206,11 @@ def _mapping(value: object) -> Mapping[str, object]:
     return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else {}
 
 
-__all__ = ["BaseVersion", "bases_under", "refused_input", "stored_row", "v2_base"]
+__all__ = [
+    "BaseVersion",
+    "bases_under",
+    "refused_input",
+    "stored_matches",
+    "stored_row",
+    "v2_base",
+]

@@ -254,8 +254,9 @@ _COMMIT = "a" * 40
 
 
 def leave_rows_uncompared(monkeypatch) -> None:
-    """The search finds no version with a withdrawn row and leaves none unread, for a test whose
-    files hold no frame."""
+    """The rows of a command count as rows of its version, and the search finds no version with one and
+    leaves none unread, for a test whose files hold no frame."""
+    monkeypatch.setattr(takedown_command, "rows_checked", lambda *_, **__: {})
     monkeypatch.setattr(
         takedown_command, "find_matches", lambda *_, **__: Matches(found={}, unread={}, compared=0)
     )

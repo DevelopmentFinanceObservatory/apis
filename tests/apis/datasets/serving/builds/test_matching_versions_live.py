@@ -9,6 +9,7 @@ import json
 import shlex
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import timedelta
 from functools import partial
 
 import pytest
@@ -27,6 +28,7 @@ from dfo_apis.stores.database import (
 )
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from tests.apis.datasets.serving.builds import _support
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     build_deps,
@@ -45,6 +47,7 @@ from tests.apis.datasets.serving.builds.test_dataset_block_live import (
 )
 from tests.apis.datasets.serving.builds.test_takedown_live import (
     _DERIVED,
+    _copy_version,
     _publish,
     buckets,  # noqa: F401 (fixture)
     command,  # noqa: F401 (fixture)
@@ -86,7 +89,15 @@ def build(store, jobs, buckets) -> Callable:
 def take_down(command, buckets, monkeypatch) -> Callable:
     """`command` over the files, with the search `test_takedown_live` leaves out."""
     monkeypatch.setattr(takedown_command, "find_matches", matching_versions.find_matches)
+    monkeypatch.setattr(takedown_command, "rows_checked", matching_versions.rows_checked)
     return partial(command, buckets, rows=_IN_2016)
+
+
+def _accepting(take_down, root: str, **options):
+    """`take_down` with the approval of its rows, which a closed version has no file to compare with."""
+    status, lines = take_down(root, dry_run=True, **options)
+    assert status == 1
+    return take_down(root, accept_unchecked=lines[-1]["approvals"]["unchecked"], **options)
 
 
 def _lines(lines, event: str) -> list[dict]:
@@ -354,6 +365,51 @@ def test_a_replacement_that_has_the_wrong_row_is_refused_before_anything_is_writ
     assert _unfinished(store) == []
 
 
+def _feed_gives(monkeypatch, value: str) -> None:
+    row = _support._csv_row
+    monkeypatch.setattr(_support, "_csv_row", lambda **cells: row(**cells | {"value": value}))
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"), [("2500", True), ("2000.000000001", False)], ids=["corrected", "rounded"]
+)
+def test_a_replacement_is_judged_by_its_values(
+    store, build, take_down, monkeypatch, value, accepted
+):
+    root = build().result_version
+    _feed_gives(monkeypatch, value)
+    better = build(_window(2016, 2016)).result_version
+
+    status, lines = take_down(root, better, dry_run=True)
+    if not accepted:
+        assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
+        return
+    assert (status, lines[-1]["left_public_for_replacement"]) == (4, [better])
+    code = lines[-1]["approvals"]["left_public"]
+    status, lines = take_down(root, better, accept_public=code)
+    assert (status, _closed(store, root, better)) == (0, {root}), lines[-1]
+    # A repeat finds a tombstone in place of the rows, and compares no value again.
+    assert take_down(root, better, rows=(), accept_public=code)[0] == 0
+
+
+def test_a_replacement_whose_values_cannot_be_compared_needs_an_approval_of_its_own(
+    store, build, take_down
+):
+    """The version withdrawn has no figure for the year of the replacement."""
+    root, better = (build(_window(year, year)).result_version for year in (2015, 2016))
+    other = build(_window(2015, 2016)).result_version
+    rows = (named_rows(f"variable={_STAT_VAR}"),)
+    for given in (None, "1-00000000"):
+        status, lines = take_down(root, better, rows=rows, accept_replacement=given)
+        assert (status, _closed(store, root)) == (1, set())
+    code = lines[-1]["approvals"]["replacement"]
+    assert f"--accept-replacement={code}" in lines[-1]["command"]
+    status, lines = take_down(root, better, rows=rows, accept_replacement=code, dry_run=True)
+    assert (status, lines[-1]["left_public_for_replacement"]) == (4, [better])
+    status, lines = take_down(other, better, rows=rows, accept_replacement=code)
+    assert (status, _closed(store, other)) == (1, set()), "the figures are the same"
+
+
 def test_a_repeat_whose_added_row_is_in_the_replacement_is_refused(store, build, take_down):
     root, better = build().result_version, build(_window(2015, 2015)).result_version
     assert take_down(root, better)[0] == 0
@@ -613,7 +669,7 @@ def test_a_v1_version_with_the_rows_of_two_takedowns_waits_for_both_lifts(
     in_2015 = (named_rows(f"variable={_STAT_VAR};periods=2015"),)
     assert take_down(first, rows=in_2015, matches=2)[0] == 0
     assert _closed(store, second) == {second}
-    assert take_down(second)[0] == 0
+    assert _accepting(take_down, second)[0] == 0
 
     name = f"{old}@{_V1}"
     _, line = lift(_dataset_of(first), "--apply", f"--reissue={name}")
@@ -679,7 +735,7 @@ def test_a_lift_leaves_the_block_of_a_derived_version_named_itself(
     assert take_down(root)[0] == 0
     in_2015 = (named_rows(f"variable={_STAT_VAR};periods=2015"),)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(takedown_command, "unmatched", lambda *args, **options: [])
+        patch.setattr(takedown_command, "rows_checked", lambda *args, **options: {})
         take_down(_DERIVED, rows=in_2015)
     with store.transaction() as tx:
         assert set(dataset_blocks.standing(tx)) == {_dataset_of(root), computed}
@@ -929,7 +985,130 @@ def test_a_mistyped_variable_is_refused_when_the_rows_cannot_be_read(
         buckets[Tier.working].delete(name)
     status, lines = take_down(root, rows=(named_rows("variable=Mistyped"),))
     assert (status, "no row of" in lines[-1]["error"]) == (1, True)
-    assert take_down(root)[0] == 0
+
+
+@pytest.mark.parametrize("run", ["first", "again"])
+def test_rows_that_cannot_be_compared_with_the_version_wait_for_an_approval(
+    store, buckets, build, take_down, run
+):
+    """The file is gone, or is a tombstone of the first run. A mistyped place matches nothing, and the
+    run that replaced the right rows with it would end as `purged`."""
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    if run == "first":
+        for name in buckets[Tier.working].names(f"{root}/"):
+            buckets[Tier.working].delete(name)
+        before: set[str | None] = set()
+    else:
+        assert take_down(root)[0] == 4
+        before = {"2016"}
+    options = {"again": run == "again"}
+    mistyped = named_rows(f"variable={_STAT_VAR};nodes=country/KNE;periods=2016")
+
+    for given in (None, "1-00000000"):
+        for dry_run in (True, False):
+            status, lines = take_down(
+                root, rows=(mistyped,), accept_unchecked=given, dry_run=dry_run, **options
+            )
+            [line] = lines
+            assert (status, line["event"]) == (1, "datasets_maintenance_failed")
+            assert f"--accept-unchecked={line['approvals']['unchecked']}" in line["command"]
+            assert ("--dry-run" in line["command"]) == dry_run
+    with store.transaction() as tx:
+        rows = withheld_rows.of_version(tx, root)
+    assert {each.first_period for each in rows} == before
+    assert _closed(store, root) == ({root} if before else set())
+
+    # The code is of these rows alone.
+    wrong_code = line["approvals"]["unchecked"]
+    right = _IN_2016 if run == "first" else (replace(_IN_2016[0], nodes=frozenset()),)
+    status, lines = take_down(root, rows=right, accept_unchecked=wrong_code, **options)
+    code = lines[-1]["approvals"]["unchecked"]
+    assert (status, code != wrong_code) == (1, True)
+    status, lines = take_down(root, rows=right, accept_unchecked=code, **options)
+    [done] = _lines(lines, "version_taken_down")
+    assert (status, len(done["rows_not_checked"]), _found(lines)) == (4, 1, {match})
+    # The rows are in force, so a repeat asks nothing of them.
+    assert "--accept-unchecked" not in lines[-1]["command"]
+    assert take_down(root, rows=right, matches=1)[0] == 0
+
+
+def test_a_search_reads_a_page_at_a_time(store, buckets, build, take_down, monkeypatch):
+    root = build().result_version
+    matches = {
+        build(_window(first, last)).result_version
+        for first, last in ((2016, 2016), (2015, 2016), (2014, 2016))
+    }
+    for name in ("cv_" + "0" * 32, "cv_" + "f" * 32):
+        # Left out by their record, at both ends of the ids.
+        _copy_version(name, of=root, inputs=json.dumps({"x": root}))
+    for first in (1990, 1991, 1992):
+        old = register_definition(build_deps(store), window=_window(first, 2016))
+        if first == 1990:
+            _store_v1(store, buckets[Tier.working], old)
+        else:
+            LiveVersionRecordWriter(store=store).record_version(_v1_record(old, _V1))
+        matches.add(f"{old}@{_V1}")
+    read: list[int] = []
+    fetch_all = v2_versions.TimeLimited.fetch_all
+
+    def counted(self, sql, params=()):
+        rows = fetch_all(self, sql, params)
+        read.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(matching_versions, "PAGE", 2)
+    monkeypatch.setattr(v2_versions.TimeLimited, "fetch_all", counted)
+    status, lines = take_down(root, dry_run=True)
+
+    assert (status, _found(lines) | set(_unread(lines))) == (4, matches)
+    assert max(read) == 2
+
+
+@pytest.mark.parametrize("bound", ["search", "page"])
+def test_a_search_cut_short_is_reported_and_a_repeat_finds_the_rest(
+    store, build, take_down, monkeypatch, bound
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    # The time that publication may wait says nothing of the search.
+    options = {"time_limit": 5000} | ({"search_time_limit": 0} if bound == "search" else {})
+    with monkeypatch.context() as patch:
+        if bound == "page":
+            patch.setattr(matching_versions, "_PAGE_TIME_LIMIT", timedelta(0))
+        status, lines = take_down(root, dry_run=True, **options)
+        assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
+        status, lines = take_down(root, **options)
+    assert (status, lines[-2]["state"], _closed(store, root, match)) == (1, "unfinished", {root})
+    assert "--search-time-limit" in lines[-1]["next"][0]
+    assert _unfinished(store) == [root]
+
+    assert take_down(root, matches=1)[0] == 0
+    assert _closed(store, match) == {match}
+
+
+def test_a_repeat_after_a_lift_names_the_versions_that_could_not_be_read(
+    store, buckets, build, take_down, lift
+):
+    root, unread = build().result_version, build(_window(2016, 2016)).result_version
+    for name in buckets[Tier.working].names(f"{unread}/"):
+        buckets[Tier.working].delete(name)
+    assert take_down(root)[0] == 4
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+
+    for given in (None, "withdraw"):
+        status, lines = take_down(root, rows=(), unread=given)
+        assert (status, set(_unread(lines)), _closed(store, unread)) == (4, {unread}, set())
+        assert "the block is lifted" in lines[-1]["not_done"][0]
+    assert take_down(root, rows=(), unread="leave")[0] == 0
+
+
+def test_an_expired_version_that_a_hold_can_keep_is_searched(store, build, take_down):
+    root, held = build().result_version, build(_window(2016, 2016)).result_version
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", held)
+    with store.transaction() as tx:
+        v2_versions.insert_hold(tx, version_id=held, holder_kind="component", holder_id="cmp_a")
+    assert _found(take_down(root, dry_run=True)[1]) == {held}
+    _sql("UPDATE datasets.hold SET released_at = now()")
+    assert take_down(root, dry_run=True)[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -980,9 +1159,9 @@ def test_a_repeat_with_again_narrows_the_rows(store, build, take_down):
     assert (status, _found(lines)) == (4, {wrong, sound})
     assert any("add --again to --rows" in each for each in lines[-1]["next"])
 
-    status, lines = take_down(root, rows=_IN_2016, again=True, matches=1)
-
-    assert (status, _found(lines)) == (0, {wrong})
+    status, lines = _accepting(take_down, root, rows=_IN_2016, again=True)
+    assert (status, _found(lines)) == (4, {wrong})
+    assert take_down(root, rows=_IN_2016, matches=1)[0] == 0
     assert _closed(store, root, wrong, sound) == {root, wrong}
 
 
@@ -1000,7 +1179,7 @@ def test_a_repeat_adds_rows_and_again_replaces_them(store, build, take_down, mon
         holder.cursor().execute(
             f"SELECT pg_advisory_xact_lock_shared({v2_versions._RETENTION_KEY})"
         )
-        status, lines = take_down(root, rows=(in_2015,), time_limit=1)
+        status, lines = _accepting(take_down, root, rows=(in_2015,), time_limit=1)
     finally:
         holder.rollback()
         holder.close()
@@ -1008,11 +1187,128 @@ def test_a_repeat_adds_rows_and_again_replaces_them(store, build, take_down, mon
     with store.transaction() as tx:
         assert standing(tx) == {"2016"}
 
-    assert take_down(root, rows=(in_2015,))[0] == 0
+    assert _accepting(take_down, root, rows=(in_2015,))[0] == 0
     with store.transaction() as tx:
         assert standing(tx) == {"2015", "2016"}
     assert take_down(root, rows=(in_2015,), again=True)[0] == 0
     with store.transaction() as tx:
         assert standing(tx) == {"2015"}
     assert build(_window(2016, 2016)).status == "succeeded"
-    assert take_down(root, rows=(in_2015, replace(in_2015, first_period="2010")))[0] == 0
+    more = (in_2015, replace(in_2015, first_period="2010"))
+    assert _accepting(take_down, root, rows=more)[0] == 0
+
+
+_IN_2017 = (named_rows(f"variable={_STAT_VAR};nodes=country/KEN;periods=2017"),)
+
+
+def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
+    store, jobs, buckets, build, take_down, lift
+):
+    root = build().result_version
+    of_2017 = register_definition(build_deps(store), window=_window(2017, 2017))
+
+    def build_2017():
+        job = _claimed(jobs, of_2017)
+        return _build(store, jobs, buckets[Tier.working], job, years=(2016, 2017))
+
+    options = {"rows_in_advance": _IN_2017}
+    status, lines = take_down(root, dry_run=True, **options)
+    code = lines[-1]["approvals"]["unchecked"]
+    assert (status, code.startswith("1-")) == (1, True)
+    # Rows that --rows names have to be in the version all the same.
+    refused = take_down(root, rows=(*_IN_2016, *_IN_2017), accept_unchecked=code)
+    assert (refused[0], _closed(store, root)) == (1, set())
+
+    status, lines = take_down(root, accept_unchecked=code, **options)
+    assert (status, lines[-1]["rows_not_checked"][0]["periods"]) == (0, ["2017", "2017"])
+    refused = build_2017()
+    assert refused.problem is not None and refused.problem["code"] == "version_withdrawn"
+    # A repeat keeps them, whether or not it names them.
+    for repeated in (options, {}):
+        assert take_down(root, **repeated)[0] == 0
+    with store.transaction() as tx:
+        assert {each.first_period for each in withheld_rows.standing(tx)} == {"2016", "2017"}
+
+    _, planned = lift(_dataset_of(root))
+    assert {each["periods"][0] for each in planned["rows_allowed"][root]} == {"2016", "2017"}
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+    assert build_2017().status == "succeeded"
+
+
+@pytest.mark.parametrize("options", [{"rows": ()}, {"source_corrected": True}, {"again": True}])
+def test_rows_in_advance_never_stand_alone(store, build, take_down, options):
+    """The search would find none, and the run would end as `purged` with the wrong row public. With
+    a corrected source no row is refused."""
+    root = build().result_version
+    if "again" in options:
+        assert take_down(root)[0] == 0
+        options = options | {"rows": ()}
+    code = takedown_command.approval_of([takedown_command._rows_option(_IN_2017[0])])
+    status, lines = take_down(root, rows_in_advance=_IN_2017, accept_unchecked=code, **options)
+    assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
+    with store.transaction() as tx:
+        rows = withheld_rows.of_version(tx, root)
+    assert {each.first_period for each in rows} == ({"2016"} if "again" in options else set())
+
+
+def test_a_lift_frees_nothing_that_the_operator_has_not_seen(
+    store, jobs, buckets, build, take_down, lift
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    made = _computed_from(store, jobs, buckets, root, _DERIVED, 2001)
+    matches = sorted([match, made])
+    assert take_down(root, matches=1)[0] == 0
+    dataset = _dataset_of(root)
+
+    _, planned = lift(dataset)
+    assert planned["freed"] == matches
+    assert planned["closed_for"] == {match: [f"rows: {root}"], made: [f"made_from: {root}"]}
+    code = planned["approvals"]["frees"]
+    assert f"--frees={code}" in planned["command"] and "--apply" in planned["command"]
+
+    given = [f"--reissue={root}", f"--frees={code}"]
+    for flags in (["--frees=2-00000000"], given):
+        status, refused = lift(dataset, "--apply", *flags)
+        assert (status, refused["event"]) == (1, "datasets_maintenance_failed")
+        assert set(matches) <= {*refused["freed"]}
+        with store.transaction() as tx:
+            assert dataset_blocks.standing(tx) == [dataset]
+            assert takedown_causes.freed_at(tx, [root, *matches]) == {}
+
+    status, lifted = lift(dataset, "--apply", f"--frees={code}")
+    assert (status, lifted["freed"]) == (0, matches)
+
+
+@pytest.mark.parametrize("during", ["copied to v2", "expires"])
+def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
+    store, buckets, build, take_down, monkeypatch, during
+):
+    """Each table is read once, and the version is in one of them whichever is read first."""
+    root = build().result_version
+    first = "cv_" + "0" * 32
+    if during == "expires":
+        first = build(_window(2016, 2016)).result_version
+    old = _bind(store, buckets, first if during == "expires" else None, revoked=False)
+    read: list[str] = []
+
+    def then(name: str, page: Callable) -> Callable:
+        def run(*args):
+            if read and name not in read:
+                if during == "expires":
+                    _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", first)
+                else:
+                    _copy_version(first, of=root)
+                    _sql(
+                        "INSERT INTO datasets.pinned_version_map (old_dataset, old_version, "
+                        "new_version, dataset_id, support) VALUES (%s, %s, %s, %s, 'rows_equal')",
+                        *(old, _V1, first, _dataset_of(root)),
+                    )
+            read.append(name)
+            return page(*args)
+
+        return run
+
+    for name in ("_v1_page", "_v2_page"):
+        monkeypatch.setattr(matching_versions, name, then(name, getattr(matching_versions, name)))
+    _, lines = take_down(root, dry_run=True)
+    assert _found(lines) == {first if during == "expires" else f"{old}@{_V1}"}
