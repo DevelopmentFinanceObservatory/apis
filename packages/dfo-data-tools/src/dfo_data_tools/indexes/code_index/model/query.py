@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from fractions import Fraction
 from types import MappingProxyType
+from typing import Self
 
 from dfo_data_tools.indexes.code_index.model.five_tuples import (
     CANDIDATE_HITS,
@@ -125,6 +126,7 @@ class CodeIndex:
         "listed_by_five_tuple",
         "listed_statvars",
         "measure_classes",
+        "memos",
         "official_exclusions",
         "parties",
         "partly_stated_values",
@@ -228,6 +230,8 @@ class CodeIndex:
         self._implied_by_measure = {
             measure: MappingProxyType(values) for measure, values in implied_by_measure.items()
         }
+        self.memos: dict[object, object] = {}
+        """The values `per_index` keeps for this index, by the function it memoises."""
         self.measure_classes = tuple(measure_classes)
         """The patterns naming each measure class, in declaration order."""
         self.variable_aliases: dict[str, str] = dict(variable_aliases or {})
@@ -520,6 +524,15 @@ class CodeIndex:
         self._value_counts_by_system: Mapping[str, Mapping[str, int]] | None = None
 
     # --- Lookup ---
+
+    def __copy__(self) -> Self:
+        """A copy with no memos, since a caller may change what the memoised values read."""
+        twin = object.__new__(type(self))
+        for name in self.__slots__:
+            if name not in ("__weakref__", "memos"):
+                setattr(twin, name, getattr(self, name))
+        twin.memos = {}
+        return twin
 
     def implied_values_of(self, population_type: str, measured_property: str) -> Mapping[str, str]:
         """Each property mapped to the value the headline indicator of the measure

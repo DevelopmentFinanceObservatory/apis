@@ -11,8 +11,8 @@ names (`dfo_data_tools.indexes.binding.release.bound_served_release`).
 from __future__ import annotations
 
 import threading
-import weakref
 from collections.abc import Callable
+from typing import cast
 
 from dfo_data_tools.indexes.binding.release import current_release, current_views
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -44,19 +44,14 @@ def per_index[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     """Memoise `build` on the code index it is called with, for as long as that index lives.
 
     The index a request reads can change between requests, so a value derived from it is
-    cached per index. Entries are keyed on the index object, as
-    `dfo_data_tools.indexes.code_index.views.members` keys its views, since in-memory indexes share placeholder content
-    hashes, and each entry is dropped when its index is collected. `build` must return a value
-    that does not have its index, or the entry would keep the index alive.
-    """
-    values: dict[int, T] = {}
+    cached per index. The index holds its own values (`CodeIndex.memos`), so a value may
+    reference the index: the two are collected together."""
 
     def cached(index: CodeIndex) -> T:
-        key = id(index)
-        if key not in values:
-            values[key] = build(index)
-            weakref.finalize(index, values.pop, key, None)
-        return values[key]
+        memos = cast("dict[object, T]", index.memos)
+        if cached not in memos:
+            memos[cached] = build(index)
+        return memos[cached]
 
     return cached
 

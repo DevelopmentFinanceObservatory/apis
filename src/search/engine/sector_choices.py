@@ -10,7 +10,6 @@ A posted code, a purpose's full name and a longer phrase ("community justice aid
 the table.
 """
 
-import functools
 import itertools
 import math
 from collections.abc import Collection, Iterable, Sequence
@@ -40,7 +39,11 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     SECTOR_CHOICES,
     SectorChoice,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import (
+    get_index,
+    get_measure_index,
+    per_index,
+)
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.tokens import Token, word_tokens
 
@@ -85,7 +88,7 @@ def _named(words: Sequence[str]) -> list[tuple[int, int, SectorChoice]]:
     return sorted(found, key=lambda name: name[0])
 
 
-@functools.lru_cache(maxsize=4)
+@per_index
 def _flow_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
     rows = [row for dcid in _OFFICIAL_FLOWS if (row := index.code_by_dcid(dcid))]
     return tuple(map(_folded, ["aid", *(t for row in rows for t in (row.label, *row.synonyms))]))

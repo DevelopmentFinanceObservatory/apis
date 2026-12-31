@@ -31,7 +31,7 @@ from dfo_apis.search.reading.words.function_words import (
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from search.engine.entry.currency_words import CurrencyMention, currency_mentions
@@ -81,14 +81,14 @@ class SectorName(NamedTuple):
         return any(len(code) == SECTOR_DIGITS for code in self.codes)
 
 
-@lru_cache(maxsize=64)
-def _record(query: str, index: CodeIndex) -> QuestionWords:
-    return QuestionWords(query, index)
+@per_index
+def _records(index: CodeIndex) -> Callable[[str], QuestionWords]:
+    return lru_cache(maxsize=64)(lambda query: QuestionWords(query, index))
 
 
 def question_words(query: str) -> QuestionWords:
     """The record of `query`, or of another text whose words are read alike, as a measure's."""
-    return _record(query, get_index())
+    return _records(get_index())(query)
 
 
 @dataclass(frozen=True)
@@ -305,13 +305,13 @@ def widest(names: Iterable[SectorName], counts: Callable[[SectorName], bool]) ->
     return sorted(chosen)
 
 
-@lru_cache(maxsize=4)
+@per_index
 def _longest_name(index: CodeIndex) -> int:
     """The words of the longest name of a purpose, past which no run of a question is one."""
     return max((len(name) for name in purpose_names(index)), default=0)
 
 
-@lru_cache(maxsize=4)
+@per_index
 def purpose_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
     """The words of each name of a purpose."""
     return tuple(

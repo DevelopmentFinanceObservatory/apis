@@ -39,11 +39,13 @@ from dfo_apis.v2.graph import explorer_router
 from dfo_apis.v2.problems import install_problem_handlers
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
+from dfo_data_tools.indexes.binding.release import BOUND
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from tests.apis.graph.conftest import FakeGraphNodeReader, FakeUnGraph, wait_until
 from tests.apis.graph.doors.support import make_client
 from tests.apis.graph.schema_fixture import (
@@ -540,6 +542,16 @@ class TestWarmUp:
         assert graph.failed
         assert entries == 0
         assert document.status_code == 200, document.text
+
+    @pytest.mark.unbound_release
+    def test_an_ended_warm_build_keeps_no_release(
+        self, generation, monkeypatch: pytest.MonkeyPatch
+    ):
+        with _live_client(monkeypatch, _graph()) as client:
+            warming = getattr(client.app.state, STARTUP_BUILD_SLOT.name)
+            wait_until(warming.done)
+
+        assert warming.get_context().get(BOUND) is None
 
     def test_a_warm_build_past_its_bound_lands_later(
         self, generation, monkeypatch: pytest.MonkeyPatch
