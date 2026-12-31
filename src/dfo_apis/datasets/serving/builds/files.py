@@ -56,7 +56,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal, cast
 
 import pyarrow as pa
@@ -210,7 +210,7 @@ def served_codes(codes: Iterable[CodeEntry]) -> tuple[CodeEntry, ...]:
         if entry.kind == VARIABLE_KIND:
             bare = entry.code.removeprefix(STAT_VAR_REF_PREFIX)
             label = bare if entry.label == entry.code else entry.label
-            entry = replace(entry, code=bare, label=label)
+            entry = CodeEntry(bare, label, entry.kind)
         served.append(entry)
     return tuple(sorted(served, key=lambda entry: entry.code))
 
