@@ -432,6 +432,7 @@ class _RoleBearingConfirmation:
 def role_plan(
     confirmed_svs: Sequence[str],
     *,
+    family: Sequence[str] = (),
     member_facts: Mapping[str, MemberFacts],
     names: Mapping[RoleAxis, str],
     subject_dcids: Sequence[str],
@@ -442,7 +443,8 @@ def role_plan(
     declared: DeclaredPolicies,
 ) -> ReadPlan:
     """Plan a role answer's preview read (`read_plan.plan_role_read`) over `confirmed_svs`,
-    members the role-class election kept (`elect_admitted_role_class`), at the entities bound on the
+    those of `family`, the members the role-class election kept (`elect_admitted_role_class`),
+    with a point in the years, at the entities bound on the
     shape's anchor axis (`_anchor_axis`) and any bound on the other.
 
     `years` are the ones confirmation used (`read_plan.role_years`). A per-pair plan reads
@@ -503,7 +505,7 @@ def role_plan(
         member_probes=lambda members: member_probes(
             coverage_index, variables=members, bound=bound_roles
         ),
-        roles=PlanRoles(bound=bound_roles, role_names=role_names),
+        roles=PlanRoles(bound=bound_roles, role_names=role_names, family=tuple(family)),
         declared=declared,
         elect=plan_election(coverage_index),
     )
@@ -649,6 +651,7 @@ def _confirm_role_bearing(
             facets_by_sv[sv_dcid] = facets
         plan = role_plan(
             confirmed_svs,
+            family=surviving_svs,
             member_facts=member_facts,
             names=names,
             subject_dcids=subject_dcids,
@@ -671,6 +674,7 @@ def _confirm_role_bearing(
     dateless_plan = (
         role_plan(
             [sv for sv in surviving_svs if sv in held_outside_years],
+            family=surviving_svs,
             member_facts=member_facts,
             names=names,
             subject_dcids=subject_dcids,

@@ -224,6 +224,20 @@ def test_route_tombstones_refuse_overlapping_graph_uses(package_dir: Path) -> No
     )
 
 
+def test_route_tombstones_refuse_a_table_that_lacks_a_mirrored_operation(
+    package_dir: Path,
+) -> None:
+    def change(document: Any) -> None:
+        document["routes"] = [
+            row for row in document["routes"] if row["path"] != "/api/graph/schema/node/{ref+}"
+        ]
+
+    _edit(package_dir / "route-tombstones.json", change)
+    assert [
+        problem for problem in validator.validate() if problem.startswith("route-tombstones.json")
+    ] == ["route-tombstones.json: GET /api/graph/schema/node/{dcid} has no row"]
+
+
 def test_a_second_validation_checks_only_what_changed(
     package_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

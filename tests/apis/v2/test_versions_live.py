@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import html
 import json
 import logging
 import os
@@ -85,6 +86,7 @@ from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, FILE_CLASS, daily_limit
 from dfo_apis.v2.limits.minute import MinuteBuckets
@@ -122,6 +124,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.token_support import ADDRESS, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -2460,8 +2463,16 @@ def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path
             "body": {"rebuild": cv},
         }
 
+    # The citation page says so and links nothing that answers 410.
+    page = rig.client.get(f"/v/{cv}", headers={"Accept": "text/html"})
+    assert page.status_code == 200
+    assert "expired" in page.text and "/data?format=" not in page.text
+    assert html.escape(json.dumps({"rebuild": cv})) in page.text
+
     # Route 8 builds again, and unchanged rows return the same version.
     assert rig.post().status_code == 201
+    page = rig.client.get(f"/v/{cv}", headers={"Accept": "text/html"})
+    assert "expired" not in page.text and "/data?format=csv" in page.text
 
 
 _REPLACEMENT = "cv_" + "1" * 32
@@ -3643,3 +3654,25 @@ def test_counted_dataset_routes_report_the_unspent_address_window_on_a_bad_token
             "0",
         ]
     assert _sql("SELECT count(*) FROM datasets.daily_count") == [(0,)]
+
+
+def test_the_search_and_datasets_groups_take_an_accounts_calls_from_one_bucket(store, tmp_path):
+    from search.engine.deps import SearchDepsCell
+    from tests.apis.v2.support import fake_graph_checks
+
+    rig = _rig(store, tmp_path)
+    account = KeyedAccount(key_id="k", account="website-user", rate_limit=1)
+    app = build_v2_app(
+        [RouteGroup.SEARCH, RouteGroup.DATASETS],
+        datasets=rig.runtime,
+        search_deps=SearchDepsCell(),
+        edit_checks=fake_graph_checks(),
+        api_keys=ApiKeyVerifier((SECRET,), Issuer(account)),
+    )
+    client, headers = TestClient(app), {"X-API-Key": SITE_KEY}
+    path = f"/v2/datasets/{rig.dataset}/versions"
+    built = client.post(path, content="{}", headers={**_JSON, **headers})
+    assert built.status_code in (200, 201), built.text
+    refused = client.get(f"/v2/datasets/{rig.dataset}/options?axis=place", headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited")
+    assert refused.headers["X-RateLimit-Limit"] == "1"

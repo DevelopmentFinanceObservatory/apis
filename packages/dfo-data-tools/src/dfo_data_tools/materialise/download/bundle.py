@@ -310,6 +310,9 @@ class BundleContext:
     export."""
     warnings: tuple[str, ...] = ()
     """What a reader of the figures should know, one sentence or more each, for the README."""
+    get_again: tuple[str, ...] = ()
+    """How to get the data again, one Markdown list item each, for the README. Empty writes the
+    items from `links`, `rebuild_request` and the reproducing call."""
     emit_v2_paths: bool = False
     """Use the v2 source documentation links when the public gateway serves them."""
     data_built_at: datetime | None = None

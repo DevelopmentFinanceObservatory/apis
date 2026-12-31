@@ -5,6 +5,7 @@ Spec's series hold data in (`answer_years`) on plans built directly."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Literal
@@ -21,11 +22,13 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
+    IdentityBindingValue,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
+    answer_recent_parties,
     answer_years,
     converted_headline,
     download_facts,
@@ -734,6 +737,210 @@ def test_a_converted_latest_headline_counts_the_rows_the_download_does(
     )
     assert converted is not None
     assert (converted.year, converted.observations, download.rows) == (2006, 1, 1)
+
+
+_BESIDE = [
+    (_FLOW, "f1", _FRA, [2003, 2004]),
+    (_FLOW, "f1", _DEU, [2003]),
+    (_FLOW, "f1", "DACCountriesTotal", [2002, 2003, 2004]),
+]
+"""Flows to Kenya read for 2004. That year has France alone, and 2003 has Germany beside it.
+2002 has a group's total alone."""
+_OTHER_FLOW = "Amount_OtherFlow"
+
+
+def _beside_plan(
+    years: DateRequest,
+    *,
+    rows: Sequence[tuple],
+    family: Iterable[str],
+    members: Sequence[str] = (_FLOW,),
+    provenance: str | None = _PROVENANCE,
+) -> tuple[ReadPlan, CoverageIndex]:
+    """The plan of `members` to Kenya under `years` over `_BESIDE` and `rows`, whose facet `f2`
+    differs from `f1` in method alone and `f3` in unit alone."""
+    index = build_coverage_index(
+        [(sv, facet_id, donor, _KEN, held) for sv, facet_id, donor, held in (*_BESIDE, *rows)],
+        role_names=dict.fromkeys((_FLOW, _OTHER_FLOW), _FLOW_ROLES),
+        facet_metadata={
+            facet_id: FacetMetadata(
+                provenance_id=provenance,
+                measurement_method=method,
+                unit=unit,
+                observation_period="P1Y",
+            )
+            for facet_id, method, unit in (
+                ("f1", "MethodA", _USD),
+                ("f2", "MethodB", _USD),
+                ("f3", "MethodA", "Euro"),
+            )
+        },
+    )
+    plan = role_plan(
+        members,
+        family=family,
+        member_facts={},
+        names={"destination": "financingRecipient", "origin": "financingProvider"},
+        subject_dcids=[_KEN],
+        origin_dcids=[],
+        bound_roles={"recipient": frozenset({_KEN})},
+        years=role_years(years, index.horizon),
+        coverage_index=index,
+        declared=NO_DECLARED_POLICIES,
+    )
+    return plan, index
+
+
+_ITALY_OUTSIDE = (_OTHER_FLOW, "f2", "country/ITA", [2003])
+_GERMANY_OUTSIDE = (_OTHER_FLOW, "f2", _DEU, [2003])
+
+
+_OWN_CURRENCY = {
+    "unit": IdentityFacetValueRequest.model_validate(
+        {
+            "state": "value",
+            "request": {"currency": {"role": "origin"}, "prices": "current"},
+        }
+    )
+}
+_BESIDE_CATALOGUE = replace(
+    _CONVERSION_CATALOGUE,
+    tables=MappingProxyType(
+        {
+            recipe: replace(
+                tables,
+                rate_years={
+                    "USD": _RATED,
+                    "GBP": _RATED - {2003},
+                    "EUR": _RATED,
+                    "DEM": frozenset({2004}),
+                },
+            )
+            for recipe, tables in _CONVERSION_CATALOGUE.tables.items()
+        }
+    ),
+    national_currencies=MappingProxyType({_FRA: "EUR", _DEU: "DEM"}),
+)
+"""The deflators of `_CONVERSION_CATALOGUE`, no sterling rate in 2003 and marks in 2004 alone."""
+
+
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+@pytest.mark.parametrize(
+    ("other", "facets", "origins"),
+    [
+        pytest.param(_ITALY_OUTSIDE, None, {2004: 1, 2002: 1}, id="lacks-a-party"),
+        pytest.param(_GERMANY_OUTSIDE, None, {2004: 1, 2003: 2, 2002: 1}, id="has-every-party"),
+        pytest.param(
+            (_OTHER_FLOW, "f2", "DACOfficialDonors", [2003]),
+            None,
+            {2004: 1, 2003: 2, 2002: 1},
+            id="lacks-a-group-total",
+        ),
+        pytest.param(
+            (_FLOW, "f2", "country/ITA", [2003]),
+            None,
+            {2004: 1, 2002: 1},
+            id="lacks-a-party-of-an-unelected-facet",
+        ),
+        pytest.param(
+            (_FLOW, "f2", "country/ITA", [2003]),
+            {"measurementMethod": IdentityBindingValue(ref="MethodA")},
+            {2004: 1, 2003: 2, 2002: 1},
+            id="the-party-has-another-method-than-the-one-named",
+        ),
+        pytest.param(
+            (_FLOW, "f3", "country/ITA", [2003]),
+            None,
+            {2004: 1, 2002: 1},
+            id="lacks-a-party-of-another-unit",
+        ),
+        pytest.param(
+            (_FLOW, "f3", "country/ITA", [2003]),
+            {"unit": IdentityBindingValue(ref=_USD)},
+            {2004: 1, 2003: 2, 2002: 1},
+            id="the-party-has-another-unit-than-the-one-named",
+        ),
+        pytest.param(
+            _GERMANY_OUTSIDE,
+            _UNITS["constant-dollars"],
+            {2004: 1, 2003: 1, 2002: 1},
+            id="deflated",
+        ),
+        pytest.param(
+            _GERMANY_OUTSIDE, _unit("GBP", "current"), {2004: 1, 2002: 1}, id="unrated-year"
+        ),
+        # Germany alone has no rate in 2003, and it has no flow in 2004.
+        pytest.param(_GERMANY_OUTSIDE, _OWN_CURRENCY, {2004: 1}, id="unrated-party"),
+    ],
+)
+def test_a_year_beside_a_named_one_is_counted_where_no_party_of_the_dataset_is_missing(
+    search_settings, kind: str, other: tuple, facets, origins: dict[int, int]
+) -> None:
+    """A row of the family's other variable, or of a facet the plan did not elect, counts for
+    nothing, and one of a party the count lacks leaves its year out, unless the question names
+    a method or unit the row does not have. Germany has no deflator
+    in 2003, and a group's total no currency of its own."""
+    search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
+    request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
+    plan, index = _beside_plan(request, rows=[other], family=dict.fromkeys([_FLOW, other[0]]))
+    headline = answer_headline(plan, index, date_request=request)
+    assert headline is not None
+
+    found = answer_recent_parties(
+        plan,
+        index,
+        headline=headline,
+        facets=facets,
+        conversion=counted_conversion(plan, facets, catalogue=_BESIDE_CATALOGUE),
+        catalogue=_BESIDE_CATALOGUE,
+    )
+
+    assert found == {year: {"origin": n, "destination": 1} for year, n in origins.items()}
+
+
+@pytest.mark.parametrize("kind", ["per_pair", "bulk"])
+def test_a_plan_narrowed_to_a_window_counts_no_member_without_a_point_in_it(
+    search_settings, kind: str
+) -> None:
+    """A trailing question's plan keeps the members of the wider read. The other variable
+    ends in 2003, where it alone has Italy, so a plan narrowed to 2004 does not count it."""
+    search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
+    wide = DateRequest(window=TimeWindow(start_year=2002, end_year=2004), latest=False)
+    plan, index = _beside_plan(
+        wide,
+        rows=[(_OTHER_FLOW, "f1", "country/ITA", [2003])],
+        family=[_FLOW, _OTHER_FLOW],
+        members=[_FLOW, _OTHER_FLOW],
+    )
+    settled = TimeWindow(start_year=2004, end_year=2004)
+    plan = plan.windowed(settled)
+    assert _OTHER_FLOW in plan.members
+    headline = answer_headline(plan, index, date_request=DateRequest(window=settled, latest=False))
+    assert headline is not None
+    found = answer_recent_parties(
+        plan, index, headline=headline, facets=None, conversion=None, catalogue=None
+    )
+    assert found is not None and list(found) == [2004, 2002]
+
+
+@pytest.mark.parametrize(
+    ("provenance", "family"),
+    [
+        pytest.param(None, [_FLOW], id="unknown-dataset"),
+        pytest.param(_PROVENANCE, [_FLOW, _OTHER_FLOW], id="variable-without-coverage"),
+    ],
+)
+def test_no_year_beside_a_named_one_is_counted_where_the_rest_of_the_dataset_is_not_known(
+    provenance: str | None, family: list[str]
+) -> None:
+    request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
+    plan, index = _beside_plan(request, rows=[], family=family, provenance=provenance)
+    headline = answer_headline(plan, index, date_request=request)
+    assert headline is not None
+    found = answer_recent_parties(
+        plan, index, headline=headline, facets=None, conversion=None, catalogue=None
+    )
+    assert found is not None and list(found) == [2004]
 
 
 _INVARIANT_YEARS = range(1988, 2024)
