@@ -39,6 +39,10 @@ __all__ = [
 ]
 
 
+type _GroupRead = tuple[str, str, int | None, int | None]
+"""A `(variable, facet_id)` group and the first and last year read of it."""
+
+
 @dataclass(frozen=True, slots=True)
 class PairGroup:
     """One (variable, facet_id)'s rows in a `PairRows`: how many (provider,
@@ -59,7 +63,8 @@ class PairRows:
 
     Sorted `(variable, facet_id)` codes keep groups contiguous. `groups`
     summarises them. Other lookups read one group, found by binary search the first time
-    it is read and kept for as long as these rows are.
+    it is read and kept for as long as these rows are. So are each group's year span, members
+    and row count, which the steps of one answer ask for again.
     """
 
     def __init__(
@@ -79,6 +84,9 @@ class PairRows:
         self._facet_codes = facet_codes
         self._excluding: dict[tuple[Role, frozenset[str]], PairRows] = {}
         self._group_rows: dict[tuple[int, int], slice | None] = {}
+        self._with_data: dict[_GroupRead, int] = {}
+        self._spans: dict[_GroupRead, tuple[int, int] | None] = {}
+        self._members: dict[tuple[_GroupRead, bool], frozenset[str]] = {}
 
     @property
     def num_rows(self) -> int:
@@ -271,10 +279,17 @@ class PairRows:
         inside `[first_year, last_year]` and the lookup's window. Uses the year
         masks without decoding the keys.
         """
-        rows = self._group(variable, facet_id)
-        if rows is None:
-            return 0
-        return int(np.count_nonzero(self._counts(rows, first_year=first_year, last_year=last_year)))
+        read = (variable, facet_id, first_year, last_year)
+        if (found := self._with_data.get(read)) is None:
+            rows = self._group(variable, facet_id)
+            found = self._with_data[read] = (
+                0
+                if rows is None
+                else int(
+                    np.count_nonzero(self._counts(rows, first_year=first_year, last_year=last_year))
+                )
+            )
+        return found
 
     def max_n_obs(
         self,
@@ -303,6 +318,14 @@ class PairRows:
     ) -> tuple[int, int] | None:
         """The earliest and latest years any row of one (variable, facet_id) has data inside
         `[first_year, last_year]` as well as this lookup's window; None with no data."""
+        read = (variable, facet_id, first_year, last_year)
+        if read not in self._spans:
+            self._spans[read] = self._year_span(*read)
+        return self._spans[read]
+
+    def _year_span(
+        self, variable: str, facet_id: str, first_year: int | None, last_year: int | None
+    ) -> tuple[int, int] | None:
         rows = self._group(variable, facet_id)
         if rows is None:
             return None
@@ -335,6 +358,9 @@ class PairRows:
         """The distinct dcids on one role (the provider with `member_is_donor`, else the
         recipient) among one (variable, facet_id)'s rows with an observation inside
         `[first_year, last_year]`, decoding only those distinct codes."""
+        read = ((variable, facet_id, first_year, last_year), member_is_donor)
+        if (found := self._members.get(read)) is not None:
+            return found
         rows = self._group(variable, facet_id)
         if rows is None:
             return frozenset()
@@ -345,7 +371,9 @@ class PairRows:
             if member_is_donor
             else (views.recipients[rows], views.recipient_dictionary)
         )
-        return frozenset(decode_codes(names, np.unique(codes[counts > 0]))) - {ABSENT_ENTITY}
+        found = frozenset(decode_codes(names, np.unique(codes[counts > 0]))) - {ABSENT_ENTITY}
+        self._members[read] = found
+        return found
 
     def head_pairs(
         self,

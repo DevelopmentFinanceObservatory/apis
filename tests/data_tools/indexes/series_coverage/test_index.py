@@ -353,6 +353,33 @@ def test_pair_rows_counts_a_narrower_window_without_dropping_rows(index) -> None
     assert rows.n_obs(variable=V1, facet_id=FACET_ACTUALS, first_year=2021, last_year=2021) == 2
 
 
+def test_pair_rows_reads_each_group_window_and_role_apart(index) -> None:
+    rows = index.pair_rows(variables=[V1, V2])
+    reads = [
+        {
+            "variable": group.variable,
+            "facet_id": group.facet_id,
+            "first_year": first,
+            "last_year": last,
+        }
+        for group in rows.groups()
+        for first, last in ((None, None), (2020, None), (None, 2020), (2021, 2021), (1900, 1901))
+    ]
+
+    def answers(held, read) -> tuple:
+        return (
+            held.year_span(**read),
+            held.rows_with_data(**read),
+            held.members_with_data(**read, member_is_donor=True),
+            held.members_with_data(**read, member_is_donor=False),
+        )
+
+    first_reads = [answers(rows, read) for read in reads]
+    assert first_reads == [answers(index.pair_rows(variables=[V1, V2]), read) for read in reads]
+    assert [answers(rows, read) for read in reads] == first_reads
+    assert len(set(first_reads)) > len(reads) / 2
+
+
 def test_pair_rows_empty_when_nothing_survives(index) -> None:
     rows = index.pair_rows(variables=[V4])
     assert rows.num_rows == 0
