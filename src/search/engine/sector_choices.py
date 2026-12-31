@@ -130,6 +130,12 @@ def named_choices(text: str, qualifiers: Iterable[str] = ()) -> tuple[NamedChoic
     return tuple(found.values())
 
 
+def choice_runs(text: str) -> list[tuple[int, int, SectorChoice]]:
+    """The first word of each name of the table in `text` that means sectors alone, the one after
+    its last, and its row."""
+    return [name for name in _named(_folded(text)) if not name[2].beyond]
+
+
 def name_words(text: str) -> frozenset[str]:
     """The folded words of the table's names in `text`."""
     words = _folded(text)

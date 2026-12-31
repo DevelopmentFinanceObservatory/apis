@@ -77,6 +77,11 @@ def test_an_official_sector_name_is_the_code_or_in_the_measure(row) -> None:
 _CPS = "Conflict, Peace & Security"
 _EDUCATION = "education, level unspecified"
 _THREE_PURPOSES = "basic health care, primary education and basic drinking water supply"
+_FOUR_PURPOSES = (
+    "primary education, basic health care, basic drinking water supply and basic sanitation"
+)
+_WATER_AND_SANITATION = "primary education, basic drinking water supply and sanitation"
+_MISSPELT = "basic health care, primery education and basic drinking water supply"
 
 
 @pytest.mark.parametrize(
@@ -126,6 +131,19 @@ _THREE_PURPOSES = "basic health care, primary education and basic drinking water
             [],
         ),
         ("Primary education aid to Kenya", _part("aid", "112"), "aid", [], ["Primary education"]),
+        # But a sector's name before the measure is read over a purpose's that ends within it, or
+        # that holds the measure too.
+        *(
+            (
+                "Basic drinking water supply and sanitation aid to Kenya",
+                _part("aid", *codes),
+                "water supply and sanitation aid",
+                [],
+                ["Basic drinking"],
+            )
+            for codes in (["140"], [])
+        ),
+        ("Emergency food aid to Kenya", _part("aid", "520"), "food aid", [], ["Emergency"]),
         # A name that stands for a group of codes is in the measure.
         ("Aid to Kenya for health", _part("aid", "120"), "aid for health", [], []),
         # Digits of another number, and an amount, write no code.
@@ -169,13 +187,13 @@ _THREE_PURPOSES = "basic health care, primary education and basic drinking water
             ["120"],
             ["health"],
         ),
-        # Another sector beside the one a code states is a qualifier.
+        # Every sector of a list is asked for, whichever of them the code states.
         (
             "Aid to Kenya for energy and tourism",
             _part("aid", "230"),
-            "aid",
-            ["230"],
-            ["tourism"],
+            "aid for energy and tourism",
+            [],
+            [],
         ),
         # A name stands before the measure or after "for", "in" or "on".
         ("Health aid to Kenya", _part("aid", "998"), "Health aid", [], []),
@@ -204,7 +222,13 @@ _THREE_PURPOSES = "basic health care, primary education and basic drinking water
             [],
             ["rural"],
         ),
-        ("Energy and tourism aid to Kenya", _part("aid", "998"), "tourism aid", [], ["Energy"]),
+        (
+            "Energy and tourism aid to Kenya",
+            _part("aid", "998"),
+            "aid for Energy and tourism",
+            [],
+            [],
+        ),
         (
             "Aid to Kenya for Communications last year",
             _part("aid", "998"),
@@ -315,6 +339,93 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
 
 
 @pytest.mark.parametrize(
+    ("asked", "codes", "measure", "posted", "unapplied"),
+    [
+        *(
+            (
+                _FOUR_PURPOSES,
+                codes,
+                "aid for primary education and basic health care and basic drinking water supply "
+                "and basic sanitation",
+                [],
+                (),
+            )
+            for codes in (["112", "122", "140"], ["140", "122", "112"], ["122"], [])
+        ),
+        # "Sanitation" can mean two sectors, and "primery education" is no name.
+        *(
+            (
+                _WATER_AND_SANITATION,
+                codes,
+                "aid for primary education and basic drinking water supply",
+                [],
+                ("sanitation",),
+            )
+            for codes in (["112", "140"], [])
+        ),
+        *(
+            (
+                _MISSPELT,
+                codes,
+                "aid for basic health care and basic drinking water supply",
+                [],
+                ("primery education",),
+            )
+            for codes in (["122", "112", "140"], ["122", "110", "140"], [])
+        ),
+        # A name of `SECTOR_CHOICES` with one meaning is each of its codes.
+        *(
+            (
+                "basic health care and secondary education",
+                codes,
+                "aid for basic health care",
+                ["113", "11260"],
+                (),
+            )
+            for codes in (["122", "113"], [])
+        ),
+        ("democracy and governance", [], "aid for democracy and governance", [], ()),
+        # A preposition joins no list: the second purpose narrows the first.
+        *(
+            (
+                "basic nutrition in primary education",
+                codes,
+                "aid for basic nutrition",
+                [],
+                ("primary education",),
+            )
+            for codes in (["122", "112"], [])
+        ),
+        *(
+            (
+                f"primary education{joined}basic nutrition",
+                ["112", "122"],
+                "aid for primary education and basic nutrition",
+                [],
+                (),
+            )
+            for joined in (", ", " and ", " & ", " / ", " or ", " as well as ")
+        ),
+        (
+            "primary education and basic nutrition in refugee camps",
+            [],
+            "aid for primary education and basic nutrition",
+            [],
+            ("refugee camps",),
+        ),
+    ],
+)
+def test_a_lone_part_asks_for_the_list_the_query_writes(
+    asked, codes, measure, posted, unapplied
+) -> None:
+    part = _part("aid", *codes, places=("Germany", "Kenya"), time_text="2019")
+    reading = read_parser_query([part], query=f"Aid from Germany to Kenya in 2019 for {asked}")
+    (read,) = reading.parts
+    assert (read.variable_text, read.purpose_codes, read.qualifiers) == (measure, posted, [])
+    assert reading.unapplied == (unapplied,)
+
+
+@pytest.mark.parametrize(
     ("query", "parts", "expected"),
     [
         # A part has the name of its own code, and one that lost none is as the reader read it.
@@ -374,34 +485,39 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
         (
             "Aid to Kenya for secondary education and aid to Uganda for tourism",
             [_part("aid", "113"), _part("aid", "332", places=("Uganda",))],
-            [("aid for education", [], ["secondary"], ()), ("aid", ["332"], [], ())],
+            [("aid", ["113", "11260"], [], ()), ("aid", ["332"], [], ())],
         ),
         (
             "Aid to Kenya for secondary education and aid to Uganda for basic education",
             [_part("aid", "113"), _part("aid", "112", places=("Uganda",))],
-            [("aid for education", [], ["secondary"], ()), ("aid", ["112"], [], ())],
+            [("aid", ["113", "11260"], [], ()), ("aid", ["112"], [], ())],
         ),
         (
             "Aid to Kenya for secondary education and aid to Uganda for forests",
             [_part("disbursements", "113"), _part("aid", "998", places=("Uganda",))],
-            [("disbursements", [], ["secondary education"], ()), ("aid", [], [], ("forests",))],
+            [("disbursements", ["113", "11260"], [], ()), ("aid", [], [], ("forests",))],
         ),
         # A part takes the place of its name that has no other part's words beside it.
         (
             "Aid to Kenya for secondary education and aid to Uganda for education",
             [_part("aid", "113"), _part("aid", "110", places=("Uganda",))],
-            [("aid for education", [], ["secondary"], ()), ("aid", ["110"], [], ())],
+            [("aid", ["113", "11260"], [], ()), ("aid", ["110"], [], ())],
         ),
-        # Words that could be either part's, or that no lost code has, are said.
         (
             "Aid to Kenya for secondary education and aid to Uganda for technical education",
             [_part("aid", "113"), _part("aid", "112", places=("Uganda",))],
-            [("aid", [], [], ("secondary education", "technical education"))] * 2,
+            [("aid", ["113", "11260"], [], ()), ("aid for education", [], ["technical"], ())],
+        ),
+        # Words that could be either part's, or that no lost code has, are said.
+        (
+            "Aid to Kenya for technical education and aid to Uganda for vocational education",
+            [_part("aid", "112"), _part("aid", "112", places=("Uganda",))],
+            [("aid", [], [], ("technical education", "vocational education"))] * 2,
         ),
         (
             "Aid to Kenya for health and education",
             [_part("aid", "998"), _part("aid", "998")],
-            [("aid", [], [], ("health and education",))] * 2,
+            [("aid for health", [], [], ()), ("aid for education", [], [], ())],
         ),
         (
             "Aid to Uganda for tourism and total aid to Kenya",
@@ -423,7 +539,7 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", "230"), _part("aid", "230", places=("Uganda",))],
             [("aid", ["230"], ["rural"], ()), ("aid", ["230"], ["urban"], ())],
         ),
-        # Of as many names as parts that lost a code, each part takes the one in its place.
+        # Of as many purposes in a list as like parts, each part takes the one in its place.
         (
             f"Aid to Kenya for {_THREE_PURPOSES}",
             [_part("aid", "122"), _part("aid", "112"), _part("aid", "14030")],
@@ -442,8 +558,7 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("aid for basic drinking water supply", [], [], ("refugee camps",)),
             ],
         ),
-        # Like parts take the names in their order, whatever that of the codes, and a code that is
-        # none or another of the same group is enough.
+        # Like parts take the names in their order, whatever the codes and their order.
         (
             "Aid to Kenya for primary education and basic nutrition",
             [_part("aid", "122"), _part("aid", "112")],
@@ -458,15 +573,76 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("aid for basic drinking water supply", [], [], ()),
             ],
         ),
-        # Unless the parts differ in more, a code is of no name's group, or the words between two
-        # names say more than that they are listed.
         (
             "Aid to Kenya for primary education and basic nutrition",
             [_part("aid", "112"), _part("aid", "230")],
+            [("aid for primary education", [], [], ()), ("aid for basic nutrition", [], [], ())],
+        ),
+        # A part whose code is a purpose's keeps it, and the other takes what is left.
+        (
+            "Aid to Kenya for basic health care and secondary education",
+            [_part("aid", "113"), _part("aid", "122")],
+            [("aid", ["113", "11260"], [], ()), ("aid for basic health care", [], [], ())],
+        ),
+        # Only the part an unread item stands for does not apply it, and only parts that ask for
+        # aid do not apply the words beside a list.
+        (
+            f"Aid to Kenya for {_MISSPELT}",
+            [_part("aid", "122"), _part("aid", "112"), _part("aid", "140")],
             [
-                ("aid", [], ["primary education and basic nutrition"], ()),
-                ("aid", [], [], ("primary education and basic nutrition",)),
+                ("aid for basic health care", [], [], ()),
+                ("aid", [], [], ("primery education",)),
+                ("aid for basic drinking water supply", [], [], ()),
             ],
+        ),
+        (
+            f"Aid to Kenya for {_WATER_AND_SANITATION}",
+            [_part("aid", "112"), _part("aid", "140")],
+            [
+                ("aid for primary education", [], [], ("sanitation",)),
+                ("aid for basic drinking water supply", [], [], ("sanitation",)),
+            ],
+        ),
+        (
+            "Aid to Kenya for primary education and basic nutrition in refugee camps, and GDP of "
+            "Kenya",
+            [_part("aid", "112"), _part("aid", "122"), _part("GDP")],
+            [
+                ("aid for primary education", [], [], ("refugee camps",)),
+                ("aid for basic nutrition", [], [], ("refugee camps",)),
+                ("GDP", [], [], ()),
+            ],
+        ),
+        # The one part that asks for aid has the whole list.
+        (
+            "Aid to Kenya for primary education and basic nutrition, and GDP of Kenya",
+            [_part("GDP"), _part("aid", "112")],
+            [
+                ("GDP", [], [], ()),
+                ("aid for primary education and basic nutrition", [], [], ()),
+            ],
+        ),
+        # A word before the first may be a place under another name.
+        (
+            "Canadian primary education and basic nutrition aid to Kenya, and GDP of Kenya",
+            [_part("aid", "112", places=("Canada", "Kenya")), _part("GDP")],
+            [
+                ("aid for primary education and basic nutrition", [], [], ()),
+                ("GDP", [], [], ()),
+            ],
+        ),
+        # One whose measure has a purpose of the list does not apply the one it leaves out.
+        (
+            "Aid to Kenya for primary education and basic nutrition, and GDP of Kenya",
+            [_part("aid for primary education"), _part("GDP")],
+            [("aid for primary education", [], [], ("basic nutrition",)), ("GDP", [], [], ())],
+        ),
+        # Nothing says whose a purpose is where the parts differ in more, are more than the
+        # purposes, or the words between two names say more than that they are listed.
+        (
+            "Aid to Kenya for basic nutrition in primary education",
+            [_part("aid", "122"), _part("aid", "112")],
+            [("aid", [], [], ("basic nutrition", "primary education"))] * 2,
         ),
         (
             "Aid to Kenya and Uganda for basic health care and basic nutrition",
@@ -478,11 +654,11 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", "122"), _part("aid", "122")],
             [("aid", [], [], ("basic health care but not basic nutrition",))] * 2,
         ),
-        # Of one whose sector a part reads and one it does not, the second is said.
+        # Of one whose sector a part reads and one it does not, both are asked for.
         (
             "Aid to Kenya for energy and tourism, and GDP of Kenya",
             [_part("aid", "230"), _part("GDP")],
-            [("aid", ["230"], [], ("tourism",)), ("GDP", [], [], ())],
+            [("aid for energy and tourism", [], [], ()), ("GDP", [], [], ())],
         ),
         (
             "Disbursements to Kenya for health and GDP of Kenya",
@@ -691,6 +867,18 @@ def test_the_word_of_a_comparison_made_is_no_qualifier() -> None:
     parts = [_part("aid", "120", qualifiers=["versus", "rural"]), _part("aid", "110")]
     reading = read_parser_query(parts, query="Aid to Kenya for rural 120 versus 110")
     assert [part.qualifiers for part in reading.parts] == [["rural"], []]
+
+
+@pytest.mark.parametrize("codes", [["112", "122"], ["122", "112"], []])
+def test_compared_purposes_have_a_part_each(codes) -> None:
+    query = "Compare aid to Kenya for primary education and secondary education"
+    lone = with_compared_apart(question_words(query), [_part("aid", *codes)], most=5)
+    assert [(part.purpose_codes, part.separate) for part in lone] == [
+        (["11220"], True),
+        (["113", "11260"], True),
+    ]
+    read = read_parser_query([_part("aid", "112"), _part("aid", "113")], query=query).parts
+    assert [part.separate for part in read] == [True, True]
 
 
 def test_a_code_the_question_does_not_write_has_no_part_of_its_own() -> None:

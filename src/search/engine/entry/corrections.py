@@ -139,7 +139,7 @@ def _compared(words: QuestionWords, reading: Reading) -> Reading:
     sectors posted, and the word that compares them is no qualifier and no unclaimed word."""
     posted = reading.posted
     sources = read_sources(words.query, [part.variable_text for part in posted])
-    sectors = compared_sectors(words, posted)
+    sectors = compared_sectors(words, [*posted, *reading.parts])
     unclaimed = unclaimed_stretches(
         words.query,
         claimed=words.claimed([*posted, *reading.parts]),
@@ -147,7 +147,8 @@ def _compared(words: QuestionWords, reading: Reading) -> Reading:
     )
     read = []
     for part, own, marked in zip(reading.parts, posted, sources.separate, strict=True):
-        if marked or not sectors.codes.isdisjoint(own.purpose_codes):
+        named = question_words(part.variable_text).codes
+        if marked or not sectors.codes.isdisjoint({*own.purpose_codes, *named}):
             said = [q for q in part.qualifiers if q.casefold() not in COMPARISON_CONNECTIVES]
             part = part.model_copy(update={"separate": True, "qualifiers": said})
         read.append(part)

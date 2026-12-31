@@ -38,6 +38,7 @@ from search.engine.entry.currency_words import CurrencyMention, currency_mention
 from search.engine.entry.entity_guard import WrittenPlace, written_places
 from search.engine.entry.parsed_fields import PURPOSE_SYSTEM, code_numbers
 from search.engine.purpose_words import purpose_only_words
+from search.engine.sector_choices import choice_runs
 
 # The official flows CRS records by sector: ODA, and other official flows.
 AID_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
@@ -68,13 +69,16 @@ type Run = tuple[int, int]
 
 class SectorName(NamedTuple):
     """The run of a whole purpose name, and the codes it names. Beside the parts, it is `placed`
-    where a sector stands, and `leads` directly before a measure."""
+    where a sector stands, and `leads` directly before a measure. A `choice` is a name of
+    `SECTOR_CHOICES`, which no code has: it names every one of its codes, or none where it can
+    mean several sectors."""
 
     start: int
     end: int
     codes: frozenset[str]
     placed: bool = False
     leads: bool = False
+    choice: bool = False
 
     @property
     def sector(self) -> bool:
@@ -225,6 +229,19 @@ class QuestionWords:
             self.names_outside(self.entity_places(parts)),
             lambda name: not PLAIN_WORDS.issuperset(self.folded[name.start : name.end]),
         )
+
+    @cached_property
+    def choices(self) -> list[SectorName]:
+        """The names of `SECTOR_CHOICES` it writes, in order."""
+        return [
+            SectorName(
+                start,
+                end,
+                frozenset(row.readings[0]) if len(row.readings) == 1 else frozenset(),
+                choice=True,
+            )
+            for start, end, row in choice_runs(self.query)
+        ]
 
     @cached_property
     def codes(self) -> frozenset[str]:
