@@ -160,7 +160,12 @@ _FIGURE_WORDS = RATIO_WORDS | COUNT_WORDS
 # Words that ask for sectors apart: always, and of a list that "or" joins ("more aid for energy or
 # tourism").
 _APART_WORDS = COMPARISON_CONNECTIVES | {"comparison", "difference", "differences", "gap"}
-_WEIGHING_WORDS = frozenset({"more", "less", "higher", "lower", "larger", "bigger", "greater"})
+_WEIGHING_WORDS = frozenset(
+    {
+        "more", "less", "higher", "lower", "larger", "bigger", "greater", "most", "least",
+        "highest", "lowest", "largest", "biggest", "greatest", "smallest",
+    }
+)  # fmt: skip
 
 _YEAR = re.compile(r"(?:19|20)\d\d")
 
@@ -218,7 +223,8 @@ def _with_listed(
     basic nutrition". "Remittances", a synonym of 24050, is a measure of its own. An item in no
     field with a sector's name joins the measure of the last of the parts that are counted
     together, so the search applies it or refuses it by its other words ("primery education").
-    A part says that it does not apply any other item, one of a question that compares, one its
+    A part says that it does not apply any other item, one of a question that compares, one
+    beside several parts that a word no field has may ask for apart (`_PartWords.stray`), one its
     measure has no room for, and the words that it leaves out beside a sector's name ("rural" of
     "rural energy")."""
     read: list[ParsedPart] = [*parts]
@@ -265,7 +271,8 @@ def _with_listed(
         ]
         # A part that two lists fit may be of either: "to Kenya for health and education and to
         # Uganda for health and energy".
-        sure = not compares and not any(
+        apart = len(aid) > 1 and held.stray(items)
+        sure = not (compares or apart) and not any(
             i in other for i in aid for other in fits if other is not listed
         )
         # And of parts that are not counted together, each has the same sectors, or one alone is
@@ -372,9 +379,10 @@ def _elsewhere(
 
 def _with_items(part: ParsedPart, lists: Sequence[Sequence[Run]], words: _PartWords) -> ParsedPart:
     """The only `part`, "aid" with no sector, asking for the items of `lists` in place of the codes
-    that a reader gave for their names, with those that name no sector as its qualifiers. A code that the question
-    writes as a number, or names outside `lists`, stays. So do all of them where they are those of
-    every sector's name in `lists`: `with_sector_words` says what stands beside a name."""
+    that a reader gave for their names, with those that name no sector as its qualifiers. A code
+    that the question writes as a number, or names outside `lists`, stays. So do all of them where
+    they are those of every sector's name in `lists`: `with_sector_words` says what stands beside a
+    name."""
     items = [*chain(*lists)]
     apart = [
         name
@@ -392,7 +400,10 @@ def _with_items(part: ParsedPart, lists: Sequence[Sequence[Run]], words: _PartWo
     if all(words.posted(item, part) for item in items):
         return _with_qualifiers(part, unnamed)
     asked = [item for item in words.lacking(items, [own]) if _names_sector(words.asked(item))]
-    measure = f"{part.variable_text} for {' and '.join(map(words.asked, asked))}"
+    # "Aid for sanitation" asks for a sector already, one with two readings.
+    chosen = name_words(part.variable_text.partition(" for ")[2]) & CHOICE_WORDS
+    join = "and" if chosen else "for"
+    measure = f"{part.variable_text} {join} {' and '.join(map(words.asked, asked))}"
     if not asked or len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
         return part
     own = own.model_copy(update={"variable_text": measure})
@@ -470,6 +481,25 @@ def _measure_sectors(measure: str) -> _Listed:
     )
 
 
+def _in_giver(
+    words: QuestionWords, item: Run, names: Collection[int], places: Sequence[Run]
+) -> bool:
+    """Whether `item` is within a giver's name in capitals that no entity writes whole: "from the
+    Global Fund to Fight AIDS". `names` are where a sector's name starts, so "from the World Bank
+    to Energy" has none."""
+    placed = {at for place in places for at in range(*place)}
+    foreign = item[0] not in names and words.tokens[item[0]].text[:1].isupper()
+    for at in range(item[0] - 1, -1, -1):
+        word, token = words.folded[at], words.tokens[at]
+        if role_axis_for_text(word) == "origin":
+            return foreign
+        if token.text[:1].isupper():
+            foreign |= at not in placed and not _is_place(words, token)
+        elif word not in {"the", "of", "for", "to", "and"}:
+            return False
+    return False
+
+
 def _is_place(words: QuestionWords, token: Token) -> bool:
     """Whether `token` is of a country or region, under any name of it: "French"."""
     return any(place.start <= token.start < place.end for place in words.places)
@@ -493,8 +523,8 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
     An item is a sector's whole name, "agriculture, forestry and fishing", or other words that
     stand together, across "of". A flow, a number, one of `places` and a word that names nothing
     end it. A comma alone does not make other words an item at the end of a list, nor at the start
-    of one before the flow: "bar chart" is none in "aid for health, bar chart". A list of givers is none: "aid
-    from energy companies and education charities"."""
+    of one before the flow: "bar chart" is none in "aid for health, bar chart". A list of givers
+    is none: "aid from energy companies and education charities"."""
     names = [
         name
         for name in widest(words.names_outside(places), lambda name: True)
@@ -546,6 +576,7 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
             w for w in reversed(words.folded[: run[0][0][0]]) if w not in {"the", *_LIST_WORDS}
         )
         giver = role_axis_for_text(next(before, None)) == "origin"
+        giver = giver or _in_giver(words, run[0][0], starts, places)
         if any(named) and not giver:
             listed = (item for item, _ in run[sure[0] : sure[-1] + 1])
             found.append(
@@ -1251,23 +1282,30 @@ class _PartWords:
         nor those before its first that a reader has as a qualifier, that may say whose aid is
         asked (`_of_the_aid`), or that open the question: "summarise energy and tourism aid"."""
         start, end = item
-        if not (names := self._names_in(item)):
+        chosen = name_words(self.text(*item)) & CHOICE_WORDS
+        names = self._names_in(item)
+        if not (names or chosen):
             return item
+        last = names[-1].end if names else start + 1
+        while end > last and fold_word(self.folded[end - 1]) not in chosen:
+            end -= 1
+        if not names:
+            return start, end
         opens = self._leads_aid(item) and PLAIN_WORDS.issuperset(self.folded[:start])
         while start < names[0].start and (
             opens or self.folded[start] in self.qualified or self._of_the_aid(start, item)
         ):
             start += 1
-        return start, names[-1].end if name_words(self.text(*item)).isdisjoint(
-            CHOICE_WORDS
-        ) else end
+        return start, end
 
     def asked(self, item: Run) -> str:
         """The words that ask for the sector of `item` (`_said`), with those that it shares with
         the next ones: "primary education" for "primary" of "primary, secondary and higher
         education"."""
-        text, at = self.text(*self._said(item)), item[1]
-        if _names_sector(text):
+        start, end = self._said(item)
+        text, at = self.text(start, end), item[1]
+        # "Rural" is a sector's name by itself only where "sector" could follow it.
+        if _names_sector(text) and not (end - start == 1 and self.words.short_name(start)):
             return text
         end = self._shared_end(at)
         for start in range(at, end):
@@ -1279,7 +1317,9 @@ class _PartWords:
         """The end of the first sector's name after `at`, where an item ends, that the item may
         share its last words with: one in reach across "and", "or" or a sign of a list. `at`
         itself where none is."""
-        after = next((name for name in sorted(self.written) if name.start >= at), None)
+        after = next(
+            (name for name in widest(self.written, lambda name: True) if name.start >= at), None
+        )
         if after is None or after.start > at + _SHARED_REACH:
             return at
         joined = self.folded[at] in {"and", "or"} or not self.words.between(at).isdisjoint(",/&")
@@ -1334,6 +1374,25 @@ class _PartWords:
             for near in beside
             for inner in rows(near)
             for outer in rows(item)
+        )
+
+    def stray(self, items: Sequence[Run]) -> bool:
+        """Whether a word outside `items`, or after the sector of one, is in no field but a
+        qualifier, so that it can say how the sectors are asked for: "separately". A word that
+        says which aid is asked does not: "net disbursements"."""
+        listed = {at for item in items for at in range(item[0], self._said(item)[1])}
+        known = {word for name in self.words.flows for word in folded_words(name)}
+        known |= CONJUNCTIONS | _LIST_WORDS | _FIGURE_WORDS | {"net", "gross"}
+        which = other_name_words(self.index)
+        return any(
+            (self.unread[at] or word in self.qualified)
+            and at not in listed
+            and word not in known
+            and fold_word(word) not in which
+            and not word.isdigit()
+            and not _is_kind(self.words, at)
+            and not _is_place(self.words, self.tokens[at])
+            for at, word in enumerate(self.folded)
         )
 
     def _leads_aid(self, item: Run) -> bool:

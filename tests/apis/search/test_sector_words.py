@@ -901,6 +901,59 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid for energy"), _part("aid for tourism")],
             [("aid for energy", [], [], ("rural",)), ("aid for tourism", [], [], ())],
         ),
+        # A word after a sector, or the noun two share, is no part of either's name.
+        (
+            "How has aid to Kenya for basic health care and secondary education evolved?",
+            [_part("aid for basic health care")],
+            [("aid for basic health care and secondary education", [], [], ("evolved",))],
+        ),
+        (
+            "Aid to Kenya for energy and sanitation doubled",
+            [_part("aid for energy")],
+            [("aid for energy and sanitation", [], [], ("doubled",))],
+        ),
+        (
+            "Aid to Kenya for rural and urban development",
+            [_part("aid", "43040", "43030")],
+            [("aid for rural development and urban development", [], [], ())],
+        ),
+        (
+            "Aid to Kenya for sanitation and energy",
+            [_part("aid for sanitation")],
+            [("aid for sanitation and energy", [], [], ())],
+        ),
+        # A question that may ask for its sectors apart, or leaves one out, gets no sum of them.
+        *(
+            (query, [_part("aid for energy")], [("aid for energy", [], [], unread)])
+            for query, unread in (
+                ("Does Kenya get the most aid for energy or tourism?", ("tourism",)),
+                ("Aid to Kenya for energy, instead of tourism", ()),
+            )
+        ),
+        (
+            "Aid to Kenya for energy, education and tourism separately",
+            [_part("aid for energy"), _part("aid for tourism")],
+            [
+                ("aid for energy", [], [], ("education",)),
+                ("aid for tourism", [], [], ("separately", "education")),
+            ],
+        ),
+        (
+            "Net ODA disbursements to Kenya for energy, education and tourism",
+            [_part("ODA for energy"), _part("ODA for tourism")],
+            [("ODA for energy", [], [], ()), ("ODA for tourism and education", [], [], ())],
+        ),
+        # The name of a giver goes on after its entity's text.
+        (
+            "Aid to Kenya from the Global Fund to Fight AIDS, Tuberculosis and Malaria",
+            [_part("aid", places=("Global Fund", "Kenya"))],
+            [("aid", [], [], ())],
+        ),
+        (
+            "Aid from World Bank to Energy and Education",
+            [_part("aid", places=("World Bank",))],
+            [("aid for Energy and Education", [], [], ())],
+        ),
     ],
 )
 def test_among_several_parts_a_lost_code_settles_whose_the_words_are(
