@@ -887,6 +887,20 @@ def test_a_derive_over_an_input_that_does_not_exist_is_refused(
     assert problem["pointer"] == pointer
 
 
+@pytest.mark.parametrize("old", ["spec_" + "e" * 32, "ops_" + "e" * 32], ids=["spec", "ops"])
+def test_an_old_id_that_was_not_carried_over_is_refused_as_an_input_and_as_a_base(
+    client: TestClient, store: LiveDatasetStore, old: str
+):
+    with store.transaction() as tx:
+        assert v2.put_held_id(tx, old, v2.HeldId("no_family", "0" * 64))
+
+    derived = client.post("/v2/datasets", json=_derive({"a": old}))
+    edited = client.post("/v2/datasets", json={"base": old, "set": {"window": {"kind": "all"}}})
+
+    assert _problem(derived, 410, "dataset_not_carried_over")["pointer"] == "/derive/inputs/a"
+    _problem(edited, 410, "dataset_not_carried_over")
+
+
 def _age(dataset_id: str) -> None:
     """Make `dataset_id` a definition the daily delete may remove."""
     _sql(

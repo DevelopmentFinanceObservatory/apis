@@ -159,6 +159,7 @@ from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import (
     DatasetMoved,
     KnownDefinition,
+    check_moved,
     dataset_unknown,
     missing_input_code,
     registered_dataset,
@@ -485,15 +486,17 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the id map does
-            not have among them, and `409 identity_quarantined` for a quarantined one.
+            not have among them, `410 dataset_not_carried_over` for one the importer set aside,
+            and `409 identity_quarantined` for a quarantined one.
     """
     with runtime.store.transaction() as tx:
-        if re.fullmatch(_OPS_ID, base_id) and get_id_mapping(tx, base_id) is None:
-            raise dataset_unknown(base_id)
         try:
-            return served_definition(tx, base_id)
+            check_moved(tx, base_id)
         except DatasetMoved as moved:
             return served_definition(tx, moved.new_id)
+        if re.fullmatch(_OPS_ID, base_id):
+            raise dataset_unknown(base_id)
+        return served_definition(tx, base_id)
 
 
 def _base_definition(known: KnownDefinition) -> dict[str, Any]:

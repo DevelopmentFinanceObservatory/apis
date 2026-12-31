@@ -36,7 +36,7 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.component_access import actor_key, component_owner, owner_model
 from dfo_apis.v2.component_render import stored_payload
 from dfo_apis.v2.frame_rows import served_rows
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import check_moved, dataset_unknown
 from dfo_apis.v2.limits.ledger import component_count_keys
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -183,6 +183,7 @@ def _source(
             dataset = mapping.new_id if mapping is not None else dataset
             head = v2_versions.get_head(tx, dataset)
             if head is None or head.dataset.latest_version is None:
+                check_moved(tx, dataset)
                 raise dataset_unknown(dataset)
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
