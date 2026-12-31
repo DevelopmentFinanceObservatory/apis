@@ -9,8 +9,8 @@ memoises its answer per site on the request, so every reader at one site sees on
 
 At the `ROUTE` site (`v2_caller`), a verified API key comes first (`api_keys.presented_key`),
 where this service verifies keys, then a verified website visitor token, then a
-Datasets principal with any grant, then a caller a relay vouches for with
-`x-dfo-caller-principal` in `x-dfo-caller`, then the client address. A vouched Studio
+Datasets principal with any grant that names no other caller, then a caller a relay vouches for
+with `x-dfo-caller-principal` in `x-dfo-caller`, then the client address. A vouched Studio
 conversation counts under the caller it serves, which the harness names in `x-dfo-end-caller`
 (`END_CALLER_HEADER`): the `user:` account or `ip:` visitor the website identified for the
 turn. A conversation that names no end caller counts as an anonymous caller keyed by the
@@ -42,7 +42,7 @@ their components, scopes and, unless the account has raised limits, their counts
 A visitor credential that fails its check answers `401` (`access.verify_bearer`), and so does a key
 the website does not know. A request
 whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` answers `401
-unauthenticated` at a route when no visitor token or Datasets grant precedes it, and with a
+unauthenticated` at a route when no visitor token precedes it, and with a
 guest token when no Datasets grant vouches for the relay. A vouched request whose
 `x-dfo-caller` is missing, repeated or malformed answers `400 request_invalid`, as v1 answers
 it, and so does a conversation whose `x-dfo-end-caller` is repeated or is not a `user:` or
@@ -287,10 +287,9 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
                 if visitor := _verified_visitor(request):
                     return _visitor_caller(request, visitor, inputs)
             case Source.DATASETS_GRANT:
-                # A protected operation already checked the grant. If the relay also
-                # names a caller, verify that proof and charge the visitor below.
-                admitted = getattr(request.state, "principal", None)
-                if admitted is not None and request.headers.getlist(CALLER_PRINCIPAL_HEADER):
+                # A service that relays a request sends the caller it relays for. The proof of
+                # that caller is checked below, and the caller is charged in place of the service.
+                if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
                     continue
                 principal = inputs.principal(request)
                 if principal is not None and principal.grants and principal.label is not None:
@@ -516,9 +515,11 @@ def admit_operation(
 
 def publishes(request: Request, caller: V2Caller, *, principals: Principals) -> bool:
     """Whether `caller` may use the first-party answer options: a first-party token, or a
-    tokenless request with the `publish` grant."""
+    service's request for itself with the `publish` grant. One it relays for a visitor may not."""
     if caller.token:
         return caller.tier is Tier.FIRST_PARTY
+    if caller.credential is not Credential.DATASETS_GRANT:
+        return False
     return Grant.publish in principals.parse(request).grants
 
 

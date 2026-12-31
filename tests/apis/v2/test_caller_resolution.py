@@ -37,6 +37,7 @@ from dfo_apis.v2.callers import (
     Tier,
     address_caller,
     component_caller,
+    publishes,
     v2_caller,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -233,12 +234,12 @@ _EXPECTED: dict[tuple[PrincipalSource, Site], dict[str, tuple[object, ...]]] = {
             Credential.ADDRESS,
         ),
         "datasets-secret-with-relayed-account": (
-            Tier.FIRST_PARTY,
-            "secret-sha256:4745797f17250f37",
+            Tier.SIGNED_IN,
+            "user:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             None,
             False,
             (True, True, False),
-            Credential.DATASETS_GRANT,
+            Credential.RELAYED_ACCOUNT,
         ),
         "datasets-secret-with-named-address": (
             Tier.FIRST_PARTY,
@@ -1366,6 +1367,41 @@ def test_each_credential_resolves_as_it_does_today(tmp_path, monkeypatch, source
     assert _EXPECTED[source, site].keys() == caller_cases.CASES.keys()
     request = _request(case, _minter(tmp_path, monkeypatch))
     assert _outcome(site, request, _PRINCIPALS[source]) == _EXPECTED[source, site][case]
+
+
+@pytest.mark.parametrize("source", list(PrincipalSource))
+@pytest.mark.parametrize(
+    ("relay", "refusal"),
+    [
+        ({"x-dfo-caller-principal": "caller-secret"}, (400, "request_invalid")),
+        (
+            {"x-dfo-caller-principal": "wrong", "x-dfo-caller": ADDRESS},
+            (401, "unauthenticated"),
+        ),
+    ],
+    ids=["no-caller", "wrong-secret"],
+)
+def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(source, relay, refusal):
+    granted = {"x-dfo-principal": "first-party", "x-dfo-service-token": caller_cases.SERVICE_TOKEN}
+    headers = [(name.encode(), value.encode()) for name, value in {**granted, **relay}.items()]
+    request = Request({"type": "http", "headers": headers})
+    assert _outcome(Site.ROUTE, request, _PRINCIPALS[source]) == refusal
+
+
+@pytest.mark.parametrize("source", list(PrincipalSource))
+def test_a_relayed_visitor_has_no_first_party_answer_options(source):
+    granted = {"x-dfo-principal": "first-party", "x-dfo-service-token": caller_cases.SERVICE_TOKEN}
+    relay = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+
+    def publishing(sent: dict[str, str]) -> bool:
+        headers = [(name.encode(), value.encode()) for name, value in sent.items()]
+        request = Request({"type": "http", "headers": headers})
+        principals = _PRINCIPALS[source]
+        caller = v2_caller(request, principals=principals, caller=_SETTINGS)
+        return publishes(request, caller, principals=principals)
+
+    assert publishing(granted)
+    assert not publishing({**granted, **relay})
 
 
 @pytest.mark.parametrize("operation", ["restore", "share"])

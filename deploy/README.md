@@ -1500,6 +1500,19 @@ The runtime container uses `debian:bookworm-slim` with installed CA certificates
 - Updates Cloud Run revisions using `gcloud run services update --image=...` after CI checks pass.
 - Ships migration DDL under `src/dfo_apis/stores/database/migrations/` and `src/dfo_apis/presentation/store/migrations/`; the deploy workflow drives both migration jobs on every deploy (documented in [deploy/postgres.md](postgres.md)).
 
+### Switch on API keys at /v2
+
+By default `/v2` refuses every API key. It checks keys itself once `API_KEY_TAG_SECRETS` and `DFO_API_KEY_ISSUER_URL` are both set on the apis service. Switch them on in this order:
+
+1. Merge and deploy the image that checks keys and counts their calls against the account's limits, with both settings unset.
+2. Deploy the website release that serves `POST /api/internal/api-keys/introspect`, with `API_KEY_INTROSPECTION_ACCOUNTS` naming the apis service's service account and `API_KEY_INTROSPECTION_AUDIENCE` set. The route answers 404 while either is unset.
+3. Check that `API_KEY_INTROSPECTION_AUDIENCE` on the website is exactly the origin that `DFO_API_KEY_ISSUER_URL` will hold: `https://`, the host and no path or trailing slash. The apis service asks for its ID token with that origin as the audience, and the website refuses any other. Check too that `API_KEY_TAG_SECRETS` will hold the secrets the website signs keys with.
+4. Set `API_KEY_TAG_SECRETS` and `DFO_API_KEY_ISSUER_URL` in one revision of the apis service. A revision with only one of them does not start.
+
+The new revision logs `v2_api_key_checks` with `api_key_checks` set to `on` as it starts. Then send one key to a `/v2` route that reads the caller. A 503 `upstream_unavailable` means the website gave no usable answer, and the service's `The API key issuer` warnings give the status or the error. A 401 `invalid_api_key` for a key the website accepts means the secrets differ, or that the website has keys switched off.
+
+To switch key checks off, remove both settings in one revision. `/v2` then refuses every key again.
+
 ### Public v2 links
 
 `DFO_EMIT_V2_PATHS` defaults to false. Enable it after the website serves the v2 Graph and Datasets reads and its documentation reader handles the v2 node response. Set it consistently on the API, worker and any maintenance Job that renders bundles. New source documentation links use the node detail's documentation member. A stored Datasets citation uses v2 version facts only when the exact version is available directly or through a proven pinned alias, and the stored row hashes agree.
