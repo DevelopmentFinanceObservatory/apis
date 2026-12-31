@@ -485,6 +485,7 @@ def test_source_documentation_stores_each_entry_s_documentation_facts(tmp_path: 
         "next_expected_update": "2027-01-02",
         "documents": {"dataNotes": ["- Figures for the latest year are preliminary.\\n"]},
         "partial_periods": {CRS: "2025"},
+        "citations": {},
     }
     assert set(documentation) == {CRS, WDI_DATASET, EUROSTAT_GDP, UN_WHO}
 

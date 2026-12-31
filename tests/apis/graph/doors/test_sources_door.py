@@ -26,6 +26,7 @@ from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
 from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.provenance_doc import (
     DATASET_PROPERTIES,
+    DOCUMENT_PROPERTIES,
     NODE_PROPERTIES,
     ROLLUP_PROPERTIES,
     SOLE_CHILD_PROPERTIES,
@@ -726,7 +727,7 @@ class TestLiveFixtures:
         child_arcs = _wire_arcs(
             "node_world_development_indicators.json",
             "dc/base/WorldDevelopmentIndicators",
-            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
         graph = FakeGraphNodeReader(
             nodes={
@@ -810,7 +811,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance.json",
             "provenance/OECDCreditorReportingSystem",
-            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={"provenance/OECDCreditorReportingSystem": arcs})
         client = make_client(graph=graph)
@@ -834,7 +835,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance_documents.json",
             dcid,
-            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={dcid: arcs})
         client = make_client(graph=graph)

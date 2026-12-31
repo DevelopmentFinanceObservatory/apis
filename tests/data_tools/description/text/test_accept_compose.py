@@ -328,6 +328,7 @@ def checked_card_description(
             words or todays_words(),
             component_id=_COMPONENT_ID,
             revision=_REVISION,
+            retrieved=record.evidence.prepared,
             frame=frame,
             steps=steps,
             inputs=inputs,
@@ -1992,10 +1993,13 @@ def test_a_card_of_v2_links_the_routes_of_v2(record, data):
         todays_words(),
         component_id="cmp_12345678",
         revision=1,
+        retrieved=None,
         marked=(),
     )
     served, legacy = card(card=CardFacts(severity=lambda kind: kind)), card()
 
+    # No date is known for the data of either.
+    assert "retrieved" not in served["cite"] and "cite.retrieved" in served["gaps"]
     # Each caveat of `/v2` has a severity beside its words.
     assert all(caveat.pop("severity") == caveat["kind"] for caveat in served["caveats"])
 
@@ -2091,7 +2095,13 @@ def test_a_card_of_v2_names_a_place_that_fills_no_flow_role_in_words(places, par
 
     def labels(card: CardFacts | None) -> list[str]:
         about = describe_card(
-            record, selection, todays_words(), component_id="cmp_12345678", revision=1, card=card
+            record,
+            selection,
+            todays_words(),
+            retrieved=None,
+            component_id="cmp_12345678",
+            revision=1,
+            card=card,
         )["about"]
         named = [*about["fixed"], *about["drawn"]["dimensions"]]
         return [each["property"]["label"] for each in named]
