@@ -158,7 +158,7 @@ class DefinitionPayload:
     it has taken the definition's plan."""
 
     stored: bool = False
-    """Whether the identity is a stored dataset's, whose id names every year of its window
+    """Whether the identity is a stored dataset's, whose id covers every year of its window
     (`definition_ground.keeps_every_year`), a composite included."""
 
 
