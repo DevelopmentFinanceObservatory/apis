@@ -794,6 +794,43 @@ def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(st
     assert withheld() == []
 
 
+@pytest.mark.parametrize(
+    ("withdrawn", "read", "counted"),
+    [
+        (False, "1 minute", []),
+        (False, "-1 minute", ["spec_x"]),
+        (True, "1 minute", ["spec_x", _DATASET]),
+    ],
+    ids=["built-since", "built-before", "withdrawn"],
+)
+def test_a_dataset_behind_api_is_counted_until_v2_has_a_sound_version(
+    store, withdrawn, read, counted
+):
+    """The deploy check and Search count the same ones, by the `/v2` dataset the id map gives."""
+    with store.transaction() as tx:
+        _withdrawn_head(tx)
+        if not withdrawn:
+            tx.execute("DELETE FROM datasets.withdrawal")
+        _revocation(tx)
+        tx.execute("UPDATE datasets.v2_dataset SET head_read_at = now() + %s::interval", (read,))
+        tx.execute(
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES ('spec_x', %s, 'spec_v1', 'single')",
+            (_DATASET,),
+        )
+
+    named = [
+        each["dataset"]
+        for refusal in verify_compatible(connect=connect_live, other=migrate.migration_manifest())
+        if refusal.code == "withheld_contents_present"
+        for each in refusal.datasets
+    ]
+
+    with store.transaction() as tx:
+        assert sorted(each.id for each in v2.read_withdrawn_datasets(tx)) == sorted(named)
+    assert sorted(named) == sorted(counted)
+
+
 def test_a_count_that_cannot_be_read_stops_the_deploy(store, tmp_path, capsys):
     """The migrator cannot read the blocks, so the check approves nothing and names the read."""
     with store.transaction() as tx:

@@ -30,6 +30,7 @@ from dfo_apis.search.families.dataset_content import (
     withdrawn_names,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.stores.database import api_heads
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
 from dfo_apis.stores.database.version_id import base_version_id
@@ -269,6 +270,8 @@ def test_a_block_behind_api_covers_every_id_its_definition_imports_to(
     assert lift(dataset, "--apply")[0] == 0
     for each in imported:
         assert isinstance(_v2_build(store, jobs, each, _CORRECTED), Published)
+    # No row leads from the dataset to them, so their builds do not end what it withholds.
+    assert _withheld(store) == _under_every_id(_OPEN).keys()
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
 
 
@@ -536,6 +539,130 @@ def test_a_dataset_without_a_head_behind_api_is_withheld_until_a_newer_version(
 
     assert _withheld(store) == _under_every_id(_OPEN).keys()
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+    assert _withheld(store) == set()
+
+
+def _mapped(dataset: str, moved: str) -> None:
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        dataset,
+        moved,
+    )
+
+
+def _stale(dataset: str) -> bool:
+    return _sql(
+        "SELECT stale_at IS NOT NULL FROM datasets.v2_dataset WHERE dataset_id = %s",
+        dataset,
+    ) == [(True,)]
+
+
+@pytest.mark.parametrize("bound", ["directly", "by-the-posted-id"])
+def test_a_build_on_v2_after_the_lift_shows_the_figures_of_a_dataset_behind_api(
+    store, jobs, buckets, command, lift, bound
+):
+    """Version 1 has no build once it is gone, so the `/v2` dataset the id map leads to stands in
+    for its head. A version from before the takedown does not, and neither does one that is
+    withdrawn."""
+    dataset, posted = _posted(store, _OPEN), _posted(store, _OPEN_TWICE)
+    moved = _both_totals(_OPEN)["kept"]
+    if bound == "directly":
+        _mapped(dataset, moved)
+    else:
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            posted,
+            dataset,
+        )
+        _mapped(posted, moved)
+    _recorded(store, dataset)
+    _head(dataset, _V1)
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    every = _under_every_id(_OPEN).keys()
+
+    assert command(buckets, f"{dataset}@{_V1}")[0] == 0
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Refused)
+    assert _withheld(store) == every
+    assert not _stale(moved)
+
+    assert lift(dataset, "--apply")[1]["figures_withheld_by"] == {dataset: "build"}
+    assert _withheld(store) == every
+    assert _stale(moved)
+    # `/v2` gives the withdrawn rows another id, which no takedown closed. A build that finds them
+    # read a source that was not corrected.
+    assert isinstance(_v2_build(store, jobs, moved, _ROWS), Published)
+    assert _withheld(store) == every
+    # The build finds the same sound version as before the takedown, and observes it again.
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
+
+    assert command(buckets, f"{dataset}@{_V1}", again=True)[0] == 0
+    assert _withheld(store) == every
+    assert lift(dataset, "--apply")[1]["figures_withheld_by"] == {dataset: "build"}
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
+
+    command(buckets, _cv(moved, _CORRECTED))
+    assert _withheld(store) == every
+    assert lift(moved, "--apply")[1]["figures_withheld_by"].keys() == {dataset, moved}
+
+
+def test_a_later_takedown_of_another_version_of_a_dataset_behind_api_needs_a_build_after_it(
+    store, jobs, buckets, command, lift
+):
+    """The current version is closed as a match of the one named, and has no block of its own."""
+    dataset, moved = _posted(store, _OPEN), _both_totals(_OPEN)["kept"]
+    _mapped(dataset, moved)
+    _recorded(store, dataset)
+    current = mint_content_version(frame_sha256=_CUT_ROWS)
+    LiveVersionRecordWriter(store=store).record_version(
+        replace(_v1_record(dataset, current), frame_sha256=_CUT_ROWS)
+    )
+    _head(dataset, current)
+    every = _under_every_id(_OPEN).keys()
+
+    command(buckets, f"{dataset}@{_V1}")
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+        "VALUES (%s, %s, now()) ON CONFLICT DO NOTHING",
+        dataset,
+        current,
+    )
+    lift(dataset, "--apply")
+    # The source still gives the rows of the current version, which has the wrong figure too.
+    assert isinstance(_v2_build(store, jobs, moved, _CUT_ROWS), Published)
+    assert _withheld(store) == every
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
+
+    command(buckets, f"{dataset}@{_V1}", again=True)
+    assert _withheld(store) == every
+    lift(dataset, "--apply")
+    assert _withheld(store) == every
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+    assert _withheld(store) == set()
+
+
+@pytest.mark.parametrize("rows", [_ROWS, _CUT_ROWS, _CORRECTED])
+def test_the_database_names_rows_as_version_1_did(rows):
+    named = api_heads.v1_version("%s::text")
+    assert _sql(f"SELECT {named}", rows) == [(mint_content_version(frame_sha256=rows),)]
+
+
+def test_a_takedown_with_the_source_corrected_asks_for_a_build_of_the_v2_dataset(
+    store, jobs, buckets, command
+):
+    dataset, moved = _posted(store, _OPEN), _both_totals(_OPEN)["kept"]
+    _mapped(dataset, moved)
+    _recorded(store, dataset)
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
+
+    status, lines = command(buckets, f"{dataset}@{_V1}", source_corrected=True)
+
+    assert (status, _line(lines, "datasets_version_taken_down")["stale_datasets"]) == (0, [moved])
+    assert _withheld(store) == _under_every_id(_OPEN).keys()
+    assert isinstance(_v2_build(store, jobs, moved, _CORRECTED), Published)
     assert _withheld(store) == set()
 
 

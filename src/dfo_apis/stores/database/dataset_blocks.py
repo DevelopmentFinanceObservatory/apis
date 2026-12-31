@@ -34,6 +34,7 @@ from datetime import datetime
 from typing import Any, Literal, cast
 
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.api_heads import OTHER_IDS
 from dfo_apis.stores.database.store import Transaction
 
 type BlockReason = Literal["version_withdrawn", "version_replaced"]
@@ -200,21 +201,11 @@ def add_names(
     return sorted({cast(str, row["dataset_id"]) for row in rows})
 
 
-# The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
-# `spec_alias` binds it to, since a posted id and its canonical one build the same rows.
-_OTHER_IDS = """
-    SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = {of}
-    UNION ALL SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = {of}
-    UNION ALL SELECT a.served_spec_id FROM datasets.spec_alias a WHERE a.posted_spec_id = {of}
-    UNION ALL SELECT a.posted_spec_id FROM datasets.spec_alias a WHERE a.served_spec_id = {of}
-"""
-
-
 # Every id of each dataset an array names.
 _EACH_ID = (
     "own(named, dataset_id) AS (SELECT id, id FROM unnest(%s::text[]) AS given(id) "
     "UNION SELECT own.named, other.id FROM own CROSS JOIN LATERAL "
-    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id))"
+    f"({OTHER_IDS.format(of='own.dataset_id')}) AS other(id))"
 )
 
 
@@ -231,7 +222,7 @@ def ids_of(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, set[str]]
 
 def blocked_datasets(tx: Transaction, dataset_ids: Sequence[str]) -> frozenset[str]:
     """Those of `dataset_ids` that are blocked, in one statement by index. A dataset is blocked
-    under each of its ids (`_OTHER_IDS`) while one of them is."""
+    under each of its ids (`OTHER_IDS`) while one of them is."""
     if not dataset_ids:
         return frozenset()
     rows = tx.fetch_all(
@@ -258,7 +249,7 @@ _TREE = f"""
                 WHEN 'object' THEN s.definition -> 'identity' -> 'inputs' END
             ) AS i(name, value)
             WHERE s.spec_id = tree.dataset_id
-            UNION ALL {_OTHER_IDS.format(of="tree.dataset_id")}
+            UNION ALL {OTHER_IDS.format(of="tree.dataset_id")}
         ) AS below
         WHERE below.dataset_id IS NOT NULL
     )
