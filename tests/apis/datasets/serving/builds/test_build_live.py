@@ -326,6 +326,9 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         "unit_label",
         "measurementMethod_label",
         "provenance_label",
+        "currency",
+        "price_basis",
+        "base_year",
     ]
     assert columns == [*rows[0], *enrichment]
 
@@ -1497,16 +1500,16 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "23609be7a8952d143794bf39d5f07aa1145e3ed3d8630dfce7e8ade11d1867f0",
-        "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
+        "f96b993d91b921d4cc7d75c4b48599db0de781c71b18da56c06f44e0550c17da",
+        "954b6dfb6c8c9b1ca70465caffd21d9a29fdd0c27d8a0395fe209d25014ab214",
     ),
     "kept": (
-        "9c74c8530c7ce0788d91104085273c7489922b2e397b692c2b794a9f08878a6e",
-        "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
+        "6a6ced3be5cc1730d8345c6fc1eb6a844c17fab91bd8987b616e49af55226240",
+        "1b5787677722fda11092513a40666691180e1e2c525c247e3558ab9279f5b0ca",
     ),
     "left_out": (
-        "851883aac71d55640079030776e1d393f3ae206f184406eed1f9fa8959f7ce59",
-        "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
+        "10476da8498b067de756542cb69d8897cf2c016dcb0347242756926631165aed",
+        "9660fbeac37930feaa93f801410f42583b89d7664ba08d71f2a13a628c96f56c",
     ),
 }
 

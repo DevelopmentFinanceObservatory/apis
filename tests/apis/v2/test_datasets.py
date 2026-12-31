@@ -200,11 +200,14 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
 
     assert (page.to_pylist(), total) == (rows, 4)
     assert named.column_names == header == xlsx_header
-    assert header[-4:] == [
+    assert header[-7:] == [
         "financingRecipient_party_whole",
         "unit_label",
         "measurementMethod_label",
         "provenance_label",
+        "currency",
+        "price_basis",
+        "base_year",
     ]
     escaped = [["'-Kenya" if cell == "-Kenya" else cell for cell in row.values()] for row in rows]
     assert xlsx_rows == escaped
@@ -215,7 +218,12 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
         None,
         "Tonnes of CO2",
     ]
-    assert rows[2]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'
+    assert [row["unit"] for row in rows] == [
+        "USDollar",
+        "CurrencyUSD",
+        "USDollar/Count_Person",
+        "TonnesOfCO2",
+    ]
     assert [row["stat_var"] for row in rows] == ["SV_A", "SV_B", "SV_A", "SV_A"]
     assert [row["stat_var_label"] for row in rows] == ["Aid", None, "Aid", "Aid"]
     assert [row["measurementMethod_label"] for row in rows] == [

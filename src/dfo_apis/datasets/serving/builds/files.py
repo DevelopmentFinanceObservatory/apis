@@ -11,17 +11,19 @@ build reads it back as its input's frame, and the version id is computed from it
 
 The named Parquet (`NAMED_FILE`, stored under the key `data`) and the CSV have the same columns,
 rows and cells, from one writer (`enriched_chunks`): the canonical columns in their order, with
-each `stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any
-`stat_var` in it bare (`served_unit_text`), then `stat_var_label`, the variable's graph name, the
+each `stat_var` cell the bare dcid (`served_ids`), a unit cell as its code (`unit_code`) and a
+column of codes without its `stat_var_` (`breakdowns.file_column`), then `stat_var_label`, the variable's graph name, the
 enrichment columns of every role in column order, and `unit_label`, `measurementMethod_label` and
-`provenance_label`. The files of a version of the rows of a share end with the two amounts of
-each row (`AMOUNT_COLUMNS`), which the canonical Parquet does not have. A role's columns are
+`provenance_label`. The files of a version of the rows of a share then have the two amounts of
+each row (`AMOUNT_COLUMNS`), which the canonical Parquet does not have. Last come `<property>` and
+`<property>_label` for each property that the variables of the rows state (`Breakdowns.added`), and
+the parts of the unit (`MONEY_COLUMNS`). A role's columns are
 `<role>_label`, `<role>_code`, `<role>_code_system`
 (`CODE_SYSTEMS`), for a role on a flow axis `<role>_party_kind`, and the
 columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
 graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
-`<role>_party_whole`, with v1's cells. An empty cell is null in the named Parquet, whose `value`
-and amounts are numbers and every other column text, and the CSV escapes a text a spreadsheet
+`<role>_party_whole`, with v1's cells. An empty cell is null in the named Parquet, whose `value`,
+amounts and `base_year` are numbers and every other column text, and the CSV escapes a text a spreadsheet
 would run as a formula (`formats.sanitize_csv_cell`). Route 11's JSON rows and the xlsx read the named Parquet,
 so every format of a version states the names its build read. Both Parquet files have row groups
 of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page decodes at most two small groups. Every
@@ -31,7 +33,8 @@ The codebook (`codebook`, `codes.json`) is internal: no route serves it. It has 
 rows use with its label and kind, from the same graph read that fills the enrichment
 columns (`bundle_columns.bundle_codes`), and the scan of the frame the bundle documents its
 columns and coverage from (`TableScan.record`), so a bundle reads no graph and no Parquet rows
-and its bytes are a function of the version's row and its recorded files. It describes the
+and its bytes are a function of the version's row and its recorded files. It has the codes of the
+columns the files add and of a converted unit too. It is made from the
 canonical frame, so its variables keep the `dcid:` prefix, and a bundle lists each one by the bare
 dcid its CSV has (`served_codes`).
 
@@ -47,7 +50,6 @@ files as they are.
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import io
 import itertools
@@ -56,22 +58,35 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import UNIT_COLUMN, VALUE_COLUMN, Frame
-from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
+from dfo_frame_grammar.columnar import unit_cells, unit_codes
+from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, unit_words
+from dfo_apis.datasets.render.unit_labels import unit_currency
+from dfo_apis.datasets.serving.builds.breakdowns import (
+    Breakdowns,
+    file_column,
+    read_breakdowns,
+)
+from dfo_apis.datasets.serving.builds.native_units import (
+    NativeBasis,
+    money_parts,
+    unit_code,
+    unit_words,
+)
 from dfo_apis.stores.artifacts.named import NamedObjects, ObjectNameTaken
 from dfo_apis.stores.database.stored_facts import AMOUNT_COLUMNS
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.download.bundle import CodeEntry
 from dfo_data_tools.materialise.download.bundle_columns import (
     VARIABLE_KIND,
@@ -123,6 +138,9 @@ CODE_FIELD = "code"
 CODE_SYSTEM_FIELD = "code_system"
 TYPE_FIELD = "type"
 STAT_VAR_COLUMN = "stat_var"
+MONEY_COLUMNS = ("currency", "price_basis", "base_year")
+"""The parts of the unit of an amount of money (`native_units.money_parts`), which a frame with a
+`unit` column has in its files."""
 NAMED_FACETS = (UNIT_COLUMN, MEASUREMENT_METHOD_COLUMN, PROVENANCE_COLUMN)
 """The facet columns whose nodes the named files name, in the order of their label columns."""
 
@@ -144,13 +162,17 @@ class CsvEnrichment:
     unit's label as the facts' `series` state it, and those of the native sides of a quotient of
     money (`price_basis.quotient_prices`). With no code index a code is a
     node's ISO3 code alone and no party has a kind. `amounts` has the `AMOUNT_COLUMNS` of a share,
-    one row for each row of the frame."""
+    one row for each row of the frame. With `breakdowns`, which the writers of the files read
+    (`read_breakdowns`), the rows have the form of the files. Without, they have that of a
+    component's rows: the unit as `served_unit_text`, and no column for a property or a part of the
+    unit."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
     price_basis: Callable[[object], NativeBasis | None] = lambda _stat_var: None
     quotient_prices: PriceBasis | None = None
     amounts: pa.Table | None = None
+    breakdowns: Breakdowns | None = None
 
 
 NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
@@ -173,7 +195,7 @@ _PREFIXED_STAT_VAR = f'"stat_var":"{STAT_VAR_REF_PREFIX}'
 
 
 def served_unit_text(cell: UnitCell | None) -> str | None:
-    """The text a served file and a JSON row give a `unit` cell: a unit ref as it is, and a
+    """The text a component's row gives a `unit` cell: a unit ref as it is, and a
     converted or composed unit as its JCS (`unit_cell_text`), with the `stat_var` of a composed
     unit's side the bare dcid. The JCS has no whitespace and escapes every quote inside a string,
     so `"stat_var":"dcid:` occurs only where a `stat_var` member starts."""
@@ -187,7 +209,7 @@ def served_unit_text(cell: UnitCell | None) -> str | None:
 def served_ids(table: pa.Table) -> pa.Table:
     """`table` with each `stat_var` cell the bare dcid, as served files and responses state
     a variable. The canonical frame, which the `cv_` hashes, keeps the `dcid:` prefix. A unit
-    cell's own `stat_var` is stripped where the cell becomes text (`served_unit_text`)."""
+    cell's own `stat_var` is stripped where the cell becomes text."""
     if STAT_VAR_COLUMN not in table.column_names:
         return table
     index = table.column_names.index(STAT_VAR_COLUMN)
@@ -257,14 +279,37 @@ def graph_role(role: str) -> str:
     return FLOW_ROLE_COLUMNS[axis]
 
 
-def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
-    """The type the named files give every column of a frame with `columns` and its enrichment
-    columns (`enrichment_requests`), from the canonical frame schema: `value` a number, every other
-    column text. The `AMOUNT_COLUMNS` that end the files of a share are numbers. A slice
-    whose cells are all empty types its columns as every other slice does."""
-    names = [*columns, *(f"{column}_{field}" for column, field in enrichment_requests(columns))]
-    types = {name: "number" if name == VALUE_COLUMN else "string" for name in names}
-    return types | dict.fromkeys(AMOUNT_COLUMNS, "number")
+def file_columns(names: Iterable[str], held: Sequence[str]) -> tuple[str, ...]:
+    """`names`, the columns of enriched rows, as the files name them: each column of codes in `held`
+    and those beside it under the property (`file_column`)."""
+    prefixes = tuple(f"{column}_" for column in held)
+    return tuple(
+        file_column(name) if name in held or name.startswith(prefixes) else name for name in names
+    )
+
+
+def csv_column_types(
+    columns: Sequence[str], *, properties: Sequence[str] = (), held: Sequence[str] = ()
+) -> dict[str, str]:
+    """The type the named files give every column of a frame with `columns`, in file order, where
+    `properties` are its `Breakdowns.added` and `held` its columns of codes: a number for `value` and
+    the amounts, an integer for `base_year` and text for every other. A slice
+    whose cells are all empty types its columns as every other slice does. `AMOUNT_COLUMNS` are
+    listed for every frame, and only the files of a share have them."""
+    enriched = [*columns, *(f"{column}_{field}" for column, field in enrichment_requests(columns))]
+    names = [
+        *file_columns(enriched, held),
+        *AMOUNT_COLUMNS,
+        *_added_columns(properties, money=UNIT_COLUMN in columns),
+    ]
+    numbers = {VALUE_COLUMN: "number", **dict.fromkeys(AMOUNT_COLUMNS, "number")}
+    types = numbers | {"base_year": "integer"}
+    return {name: types.get(name, "string") for name in names}
+
+
+def _added_columns(properties: Iterable[str], *, money: bool) -> tuple[str, ...]:
+    pairs = (name for each in properties for name in (each, f"{each}_{LABEL_FIELD}"))
+    return (*pairs, *(MONEY_COLUMNS if money else ()))
 
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
@@ -273,7 +318,8 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
     role and facet appended (`enrichment_requests`): a role's label, its standard code and its system
     (`standard_code`), its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them, and each facet's label
-    (`_FacetLabels`), then the row's amounts where `enrichment` has them. A
+    (`_FacetLabels`), then the row's amounts where `enrichment` has them, and in the form of the
+    files what the row is broken down by and the parts of its unit. A
     cell the reads do not give is `None`, and so is the label of a variable
     or facet whose only graph name is its id. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
@@ -309,66 +355,108 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                 table=served_ids(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
             )
             table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
-            served = labels.served(table)
-            if enrichment.amounts is not None:
-                amounts = enrichment.amounts.slice(written, len(served.rows))
-                cells = zip(*(column.to_pylist() for column in amounts.columns), strict=True)
-                served = Table(
-                    columns=(*served.columns, *amounts.column_names),
-                    rows=tuple((*row, *pair) for row, pair in zip(served.rows, cells, strict=True)),
-                )
-                written += len(served.rows)
-            yield served
+            amounts = enrichment.amounts
+            if amounts is not None:
+                amounts = amounts.slice(written, len(table.rows))
+                written += len(table.rows)
+            yield labels.served(table, amounts)
+
+
+@dataclass(frozen=True, slots=True)
+class _Unit:
+    """What a row states of its unit: the `text` of its cell, its `label` and its `money`."""
+
+    text: str | None
+    label: str | None
+    money: tuple[object, ...]
 
 
 class _FacetLabels:
-    """The labels of the facet cells (`NAMED_FACETS`) of the slices of one frame, each distinct
-    cell's label built once."""
+    """The rows of one frame with the labels of their facet cells (`NAMED_FACETS`), and in the form
+    of the files where the enrichment has `breakdowns`. What each distinct cell gives is built
+    once."""
 
     def __init__(self, enrichment: CsvEnrichment) -> None:
         self._fields = enrichment.fields
         self._quotient_prices = enrichment.quotient_prices
-        self._price_basis = functools.cache(enrichment.price_basis)
-        # Keyed by the cell's served text, since a converted or composed cell is a mapping.
-        self._unit_labels: dict[tuple[str | None, NativeBasis | None], str | None] = {}
+        self._price_basis = enrichment.price_basis
+        self._breakdowns = enrichment.breakdowns
+        # Keyed by the cell's text, since a converted or composed cell can be a mapping.
+        self._units: dict[tuple[str | None, object], _Unit] = {}
 
-    def served(self, table: Table) -> Table:
+    def served(self, table: Table, amounts: pa.Table | None) -> Table:
         """`table`, a slice with its role columns filled, with the label column of each facet it
-        has appended, each `unit` cell its served text (`served_unit_text`) and each empty cell
-        `None`."""
+        has and its `amounts` appended, and each empty cell `None`."""
+        breakdowns = self._breakdowns
         facets = [column for column in NAMED_FACETS if column in table.columns]
         at = {column: table.columns.index(column) for column in (STAT_VAR_COLUMN, *facets)}
+        held = [
+            (table.columns.index(column), table.columns.index(f"{column}_{LABEL_FIELD}"))
+            for column in (() if breakdowns is None else breakdowns.held)
+        ]
+        pairs = (
+            itertools.repeat(())
+            if amounts is None
+            else zip(*(column.to_pylist() for column in amounts.columns), strict=True)
+        )
         rows: list[tuple[object, ...]] = []
-        for row in table.rows:
+        for row, pair in zip(table.rows, pairs, strict=amounts is not None):
             cells = [None if cell == "" else cell for cell in row]
+            stat_var = cells[at[STAT_VAR_COLUMN]]
+            money: tuple[object, ...] = ()
             for column in facets:
                 cell = cells[at[column]]
                 if column == UNIT_COLUMN:
-                    unit = cast("UnitCell | None", cell)
-                    text = served_unit_text(unit)
-                    cells[at[column]] = text
-                    # The basis is keyed by the frame's own cell, which has the prefix.
-                    basis = self._price_basis(f"{STAT_VAR_REF_PREFIX}{cells[at[STAT_VAR_COLUMN]]}")
-                    if (text, basis) not in self._unit_labels:
-                        self._unit_labels[text, basis] = self._unit_label(unit, basis)
-                    cells.append(self._unit_labels[text, basis])
+                    unit = self._unit(cast("UnitCell | None", cell), stat_var)
+                    cells[at[column]], money = unit.text, unit.money
+                    cells.append(unit.label)
                 else:
                     cells.append(self._name(cell))
+            cells += pair
+            if breakdowns is not None:
+                for code, label in held:
+                    cells[code], cells[label] = breakdowns.held_cell(
+                        cast("str | None", cells[code]), cast("str | None", cells[label])
+                    )
+                cells += breakdowns.of(stat_var)
+                cells += money
             rows.append(tuple(cells))
-        return Table(
-            columns=(*table.columns, *(f"{column}_{LABEL_FIELD}" for column in facets)),
-            rows=tuple(rows),
+        columns = (
+            *table.columns,
+            *(f"{column}_{LABEL_FIELD}" for column in facets),
+            *(() if amounts is None else amounts.column_names),
         )
+        if breakdowns is not None:
+            columns = (
+                *file_columns(columns, breakdowns.held),
+                *_added_columns(breakdowns.added, money=UNIT_COLUMN in facets),
+            )
+        return Table(columns=columns, rows=tuple(rows))
 
     def _name(self, ref: object) -> str | None:
         """The graph name of the node `ref`, `None` for one named only by its id."""
         name = self._fields.get(ref, {}).get(LABEL_FIELD) if isinstance(ref, str) else None
         return None if name == ref else name
 
-    def _unit_label(self, unit: UnitCell | None, basis: NativeBasis | None) -> str | None:
-        """The label of a `unit` cell (`unit_words`)."""
-        words = unit_words(unit, basis, self._name, quotient_prices=self._quotient_prices)
-        return None if words is None else words.label
+    def _unit(self, cell: UnitCell | None, stat_var: object) -> _Unit:
+        text = served_unit_text(cell)
+        if (found := self._units.get((text, stat_var))) is not None:
+            return found
+        # The basis is keyed by the frame's own cell, which has the prefix.
+        basis = self._price_basis(f"{STAT_VAR_REF_PREFIX}{stat_var}")
+        words = unit_words(cell, basis, self._name, quotient_prices=self._quotient_prices)
+        label = None if words is None else words.label
+        unit = (
+            _Unit(text, label, ())
+            if self._breakdowns is None
+            else _Unit(
+                unit_code(cell, basis),
+                label,
+                money_parts(cell, basis, quotient_prices=self._quotient_prices),
+            )
+        )
+        self._units[text, stat_var] = unit
+        return unit
 
 
 @dataclass(frozen=True)
@@ -380,23 +468,61 @@ class Codebook:
     scan: TableScan
 
 
-def codebook(frame_chunks: Iterator[Frame], fields: Mapping[str, Mapping[str, str]]) -> bytes:
+def codebook(frame_chunks: Iterator[Frame], enrichment: CsvEnrichment) -> bytes:
     """The codebook of the frame `frame_chunks` yields, as `codes.json`'s bytes: each code
-    labelled and kinded from `fields`, the graph fields the build read for the named files
+    labelled and kinded from the graph fields the build read for the named files
     (`facts.read_entity_fields`), as `bundle_codes` reads a lookup's, and the scan the bundle
-    documents the frame from. A source code is labelled with itself."""
+    documents the frame from. A source code is labelled with itself, and the code of a property as
+    the files label it."""
+    fields, breakdowns = enrichment.fields, enrichment.breakdowns or Breakdowns()
     scan: TableScan | None = None
+    stat_vars: set[str] = set()
+    units: set[str] = set()
+    composed = False
     for chunk in frame_chunks:
+        columns = file_columns(chunk.columns, breakdowns.held)
+        chunk = Frame(columns=columns, table=chunk.table.rename_columns(list(columns)))
         if scan is None:
             scan = TableScan(
-                role_columns=[column for column in chunk.columns if column not in FIXED_COLUMNS]
+                role_columns=[
+                    column
+                    for column in columns
+                    if column not in FIXED_COLUMNS and column not in (breakdowns.nouns or {})
+                ],
+                axis_kinds=breakdowns.nouns,
             )
         for _ in scan.observe((chunk,)):
             pass
+        cells = chunk.table.column(STAT_VAR_COLUMN).unique().to_pylist()
+        stat_vars |= {cell for cell in cells if cell is not None}
+        if UNIT_COLUMN in columns:
+            found = _unit_codes(chunk.table, enrichment.price_basis)
+            composed = composed or found is None
+            units |= found or set()
     if scan is None:
         scan = TableScan(role_columns=())
+    labels = {
+        code: label
+        for name in map(file_column, breakdowns.held)
+        for code in scan.codes(name)
+        if (label := breakdowns.held_cell(code, fields.get(code, {}).get(LABEL_FIELD))[1])
+    }
+    for at, name in enumerate(breakdowns.added):
+        pairs = {
+            breakdowns.of(ref.removeprefix(STAT_VAR_REF_PREFIX))[2 * at :][:2] for ref in stat_vars
+        }
+        named = {code: label for code, label in pairs if code and label}
+        labels |= named
+        scan.add(name, named)
+    if units and not composed:
+        labels |= {
+            code: currency_noun(money.currency, label=None)
+            for code in units - fields.keys()
+            if (money := unit_currency(code)) is not None
+        }
+        scan.add(UNIT_COLUMN, units)
     codes = bundle_codes(
-        (scan,), known_labels={}, lookup=lambda refs: {ref: fields.get(ref, {}) for ref in refs}
+        (scan,), known_labels=labels, lookup=lambda refs: {ref: fields.get(ref, {}) for ref in refs}
     )
     document = {
         "codes": [
@@ -406,6 +532,23 @@ def codebook(frame_chunks: Iterator[Frame], fields: Mapping[str, Mapping[str, st
         "scan": scan.record(),
     }
     return (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def _unit_codes(
+    table: pa.Table, price_basis: Callable[[object], NativeBasis | None]
+) -> set[str] | None:
+    """The codes the files give the units of `table` (`unit_code`), `None` where one is a quotient,
+    which no list of codes names."""
+    unit = table.column(UNIT_COLUMN)
+    cells = unit_cells(unit, coded := unit_codes(unit))
+    if any(isinstance(cell, ComposedUnit) for cell in cells):
+        return None
+    pairs = pa.table({STAT_VAR_COLUMN: table.column(STAT_VAR_COLUMN), "at": coded.codes})
+    found = {
+        unit_code(cells[pair["at"]], price_basis(pair[STAT_VAR_COLUMN]))
+        for pair in pairs.group_by([STAT_VAR_COLUMN, "at"]).aggregate([]).to_pylist()
+    }
+    return {code for code in found if code}
 
 
 def read_codebook(data: bytes) -> Codebook:
@@ -454,9 +597,11 @@ def _named_chunks(
     first = next(frame_chunks, None)
     if first is None:
         return iter(()), Rendering()
+    found = enrichment.breakdowns or Breakdowns()
+    types = csv_column_types(first.columns, properties=found.added, held=found.held)
     return (
         enriched_chunks(itertools.chain([first], frame_chunks), enrichment),
-        Rendering(column_types=csv_column_types(first.columns)),
+        Rendering(column_types=types),
     )
 
 
@@ -483,7 +628,7 @@ def _write_csv(
 def _write_codes(
     frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
 ) -> WrittenArtifact:
-    data = codebook(frame_chunks, enrichment.fields)
+    data = codebook(frame_chunks, enrichment)
     sink.write(data)
     return WrittenArtifact(
         media_type=MEDIA_TYPES["codes"],
@@ -516,6 +661,12 @@ _WRITERS: Mapping[FileFormat, Callable[[Iterator[Frame], CsvEnrichment, Sink], W
 }
 
 
+def _in_file_form(
+    frame_chunks: Callable[[], Iterator[Frame]], enrichment: CsvEnrichment
+) -> CsvEnrichment:
+    return replace(enrichment, breakdowns=read_breakdowns(frame_chunks(), enrichment.code_index))
+
+
 def encode_version_files(
     frame_chunks: Callable[[], Iterator[Frame]],
     *,
@@ -524,6 +675,7 @@ def encode_version_files(
 ) -> dict[FileFormat, bytes]:
     """The `formats` files of the frame `frame_chunks` yields, in memory, as
     `write_version_files` writes them."""
+    enrichment = _in_file_form(frame_chunks, enrichment)
     encoded: dict[FileFormat, bytes] = {}
     for file_format in formats:
         sink = io.BytesIO()
@@ -580,6 +732,7 @@ def write_version_files(
     # Leaving the pool's block waits for every send, whatever ends the block.
     with ThreadPoolExecutor(max_workers=len(_WRITERS), thread_name_prefix="send-files") as pool:
         with phase("encode_files"):
+            enrichment = _in_file_form(frame_chunks, enrichment)
             for file_format, write in _WRITERS.items():
                 if formats is not None and file_format not in formats:
                     continue
