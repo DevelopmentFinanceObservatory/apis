@@ -288,6 +288,18 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
 }
 
 
+def _answered(reading: Reading) -> tuple[object, ...]:
+    """What `reading` puts in the answer: its parts and what it says beside them. The unclaimed
+    words only inform a later step."""
+    said = (reading.unapplied, reading.unread_sectors, reading.cut)
+    return (
+        [*reading.parts],
+        reading.unread,
+        reading.every_place,
+        *([[*words] for words in each if words] for each in said),
+    )
+
+
 def _run(
     stage: Literal["read", "asked", "normal"], reading: Reading, *, query: str, read: bool = True
 ) -> Reading:
@@ -295,7 +307,7 @@ def _run(
     for step in (step for step in CORRECTIONS[stage] if read or step.posted):
         made = step.run(words, reading)
         made = made if isinstance(made, Reading) else dataclasses.replace(reading, parts=made)
-        if list(made.parts) != list(reading.parts):
+        if _answered(made) != _answered(reading):
             note_corrected(step.name)
         reading = made
     return reading

@@ -16,7 +16,7 @@ from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.entry.corrections import normalise_read, read_parser_query
+from search.engine.entry.corrections import normalise_read, read_parser_query, read_parts
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.parsed_fields import read_qualifiers
 from search.engine.entry.parser_read import _request
@@ -562,6 +562,7 @@ def test_only_sectors_a_question_compares_have_an_answer_each(query, compared) -
     parts = with_compared_apart(question_words(query), [both], most=5)
     codes = [["120"], ["110"]] if compared else [["120", "110"]]
     assert [(p.purpose_codes, p.separate) for p in parts] == [(c, compared) for c in codes]
+    assert [part.purpose_codes for part in read_parts([both], query=query).parts] == codes
 
     apart = [both.model_copy(update={"purpose_codes": [code]}) for code in ("120", "110")]
     reading = read_parser_query(apart, query=query)

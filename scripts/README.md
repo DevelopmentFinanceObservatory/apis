@@ -330,13 +330,13 @@ Needs read access to the project's linked log dataset, `dfo_logs`, whose log sin
 
 ## `correction_rates.sql`
 
-Counts how often each correction of a question's reading fired in the last 30 days, by reader, from the `corrections`, `reader` and `fallback_reason` fields of the `request_metrics` lines. The names are those of `CORRECTIONS` in `src/search/engine/entry/corrections.py`. A correction that real questions don't need is one to delete. `tests/apis/search/test_reader_closure.py` has the counts over the recorded readings.
+Counts how often each correction of a question's reading fired in the last 30 days of `/v2/search/resolve`, by who read the question, from the `corrections`, `reader` and `fallback_reason` fields of the `v2_request` lines. A name is that of a step in `src/search/engine/entry/corrections.py`, of another caller of `correction_tally.note_corrected`, or `fallback: ` and why the parser's reading was not used. A correction of a reader's mistake that no real question needs is one to delete, after a look at its unit tests. That does not hold for `list_caps`, which keeps a part within the limits of a request. `tests/apis/search/test_reader_closure.py` has the counts over the recorded readings.
 
 ```bash
 bq query --project_id="$PROJECT_ID" --use_legacy_sql=false < scripts/correction_rates.sql
 ```
 
-Needs read access to the project's linked log dataset, `dfo_logs`.
+Needs read access to the project's linked log dataset, `dfo_logs`, whose log sink must admit `v2_request`.
 
 ## `warm_resolvekit_cache.py`
 

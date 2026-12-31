@@ -1229,8 +1229,6 @@ async def read_request(
         read = list(parts)
         for i, part in zip(sourced, read_sourced, strict=True):
             read[i] = part
-        if read != parts:
-            note_corrected("parties_in_measure")
         parts = read
         if parts != posted:
             exclusions, scope_intakes = query_reads(inp, parts)

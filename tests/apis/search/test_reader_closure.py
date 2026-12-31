@@ -32,6 +32,8 @@ from dfo_apis.search.runtime.clients.parser_fallback import SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients.parser_service import ParserReply
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeIntake
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from search.engine.entry import parser_read
 from search.engine.entry.correction_tally import tallying_corrections
 from search.engine.entry.corrections import CORRECTIONS, read_parser_query
@@ -53,6 +55,7 @@ from search.engine.entry.parser_parts import parsed_sources_alone
 from search.engine.entry.parser_read import clamped
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from search.engine.region.state import PartExclusions
+from tests.apis.search.scope.test_source_scope import catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.fixtures import PINNED_DATE
 from tests.fixtures.keys import fixture_key
@@ -79,27 +82,36 @@ _GAPS = {
     "by_giver": 3,
 }
 
-# How many recorded questions each correction changes, read by the parser service and by the
-# fallback, of `_QUESTIONS`. A step absent here changes none. Its unit tests hold the question
-# whose answer was silently wrong without it, so it stays until the log of real questions
-# (`corrections` on the `request_metrics` line) shows that nobody asks for it.
+# How many of the recorded questions (`_QUESTIONS`) each correction changes, as read by the parser
+# service and by the fallback. The first four are no mistake of the reader. They restate what it
+# read in the words or fields that the search reads: a rank or a forecast, the question's word for
+# an open side ("donor"), a source that no dataset lists, and a price basis ("real ODA").
 #
-# The four most used correct no mistake of the reader. The contract has no field for what they
-# state: a source that no dataset lists, a rank or a forecast, the question's word for an open
-# side ("donor"), and a price basis said in words.
+# A step absent here changes none of these questions, which are too few to say that nobody needs
+# it. It stays for the question of its unit tests until `scripts/correction_rates.sql` has counted
+# real ones. `list_caps` stays whatever the count, since it keeps a part within a request's limits.
+#
+# These need the resolver, or a query that names sources alone, so only the log counts them.
+_COUNTED_IN_THE_LOG_ALONE = {
+    "sectors_as_places",
+    "party_in_measure",
+    "party_as_countries",
+    "one_source_each",
+}
 _QUESTIONS = {"parser": 502, "fallback": 514}
 _CORRECTED = {
-    "unlisted_sources": (28, 20),
     "derived_operations": (18, 15),
     "sides_asked": (7, 7),
+    "unlisted_sources": (8, 7),
     "price_basis": (3, 2),
     "english_names": (3, 0),
     "compared_parts": (1, 1),
     "currency_qualifier": (1, 0),
-    "sector_words": (0, 1),
+    "sector_words": (1, 3),
 }
-# What the fallback is asked to read again, or the door refuses, of the same questions.
-_REFUSED = {
+# Why a reading of the same questions is not used: the parser's goes to the fallback, and the
+# fallback's is refused.
+_UNUSED = {
     "entity_unsupported": (1, 0),
     "entity_dropped": (1, 0),
     "refused": (0, 1),
@@ -323,7 +335,9 @@ def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
     assert dict(misses) == _GAPS
 
 
-def test_each_correction_is_measured_over_the_recorded_readings() -> None:
+def test_each_correction_is_measured_over_the_recorded_readings(
+    catalogue: CatalogueSnapshot,  # noqa: F811  # the fixture
+) -> None:
     """How often each correction changes a reader's first reading of a question. A count that
     falls to none, with a new reader, is a correction to delete."""
     asked: collections.Counter[str] = collections.Counter()
@@ -335,7 +349,7 @@ def test_each_correction_is_measured_over_the_recorded_readings() -> None:
             continue
         seen.add((reader, query))
         asked[reader] += 1
-        with tallying_corrections() as made:
+        with bound_catalogue(catalogue), tallying_corrections() as made:
             why = _corrected(reader, query, Target.model_validate(target))
         for name in made:
             corrected[name][reader] += 1
@@ -348,9 +362,10 @@ def test_each_correction_is_measured_over_the_recorded_readings() -> None:
     names = [step.name for stage in CORRECTIONS.values() for step in stage]
     assert len(set(names)) == len(names)
     assert _CORRECTED.keys() <= {*names, parser_read.ENGLISH_NAMES}
+    assert _COUNTED_IN_THE_LOG_ALONE.isdisjoint(names)
     assert asked == _QUESTIONS
     assert counts(corrected) == _CORRECTED
-    assert counts(refused) == _REFUSED
+    assert counts(refused) == _UNUSED
 
 
 def _corrected(reader: str, query: str, target: Target) -> str | None:

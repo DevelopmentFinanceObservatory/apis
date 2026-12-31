@@ -1,15 +1,17 @@
--- How often each correction of a question's reading fires, over the last 30 days of searches
--- that a reader read afresh. A correction absent from the result fired for nobody.
+-- How often each correction of a question's reading fired, over the last 30 days of /v2 searches
+-- that read their question or their posted parts afresh. Run in the project's linked Log
+-- Analytics dataset, one environment at a time. A search with posted parts has no reader.
 WITH searches AS (
   SELECT
-    SPLIT(JSON_VALUE(json_payload.search.reader), ':')[SAFE_OFFSET(0)] AS reader,
-    JSON_VALUE(json_payload.search.fallback_reason) AS fallback_reason,
-    JSON_VALUE_ARRAY(json_payload.search.corrections) AS corrections
+    IFNULL(SPLIT(JSON_VALUE(json_payload.reader), ':')[SAFE_OFFSET(0)], 'posted') AS reader,
+    JSON_VALUE(json_payload.fallback_reason) AS fallback_reason,
+    JSON_VALUE_ARRAY(json_payload.corrections) AS corrections
   FROM `dfo_logs._AllLogs`
   WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
-    AND JSON_VALUE(json_payload.event) = 'request_metrics'
-    AND JSON_VALUE(json_payload.search.reader) IS NOT NULL
-    AND JSON_VALUE(json_payload.search.cache_result) IN ('miss', 'inactive')
+    AND JSON_VALUE(json_payload.event) = 'v2_request'
+    AND JSON_VALUE(json_payload.route) = '/v2/search/resolve'
+    AND JSON_VALUE(json_payload.cache) != 'hit layer1'
+    AND json_payload.corrections IS NOT NULL
 ),
 totals AS (SELECT reader, COUNT(*) AS total FROM searches GROUP BY reader)
 SELECT

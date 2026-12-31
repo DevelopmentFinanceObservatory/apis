@@ -1176,7 +1176,8 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
 def test_the_written_nestings_agree_with_the_parents_the_data_publishes(index: CodeIndex):
     """The graph gives a line's parent without the definition that states it, so a line is
     written here for its citation (`NESTINGS`). One that the data has moved must not refuse a sum
-    by its old total. The data gives no parent to the lines left over."""
+    by its old total. The committed index says what the data published when it was recorded. It gives
+    no parent to the lines left over."""
     parents = {row.dcid: row.parent for row in index.codes if row.parent is not None}
     published = [row for row in NESTINGS if row.part in parents]
 

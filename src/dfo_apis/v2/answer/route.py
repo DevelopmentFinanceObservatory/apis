@@ -758,10 +758,16 @@ class _Run:
 
 def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object]:
     """What the answer adds to its request's `v2_request` line (`mount.RequestLine`), read when
-    the response ends: its model use, its response cache outcome, and on a stream the milliseconds
-    to its first part. A run whose client has left goes on after the line is written."""
+    the response ends: its model use, its response cache outcome, who read the question and with
+    what corrections (`ResolveRecord.reading_fields`), and on a stream the milliseconds to its
+    first part. A run whose client has left goes on after the line is written."""
     sent = next((ms for stage, ms in record.stages if stage == "first_part_sent"), None)
-    return {**spend.log_fields(), "cache": record.cache, "first_part_ms": sent}
+    return {
+        **spend.log_fields(),
+        **record.reading_fields(),
+        "cache": record.cache,
+        "first_part_ms": sent,
+    }
 
 
 class OpenStreams:

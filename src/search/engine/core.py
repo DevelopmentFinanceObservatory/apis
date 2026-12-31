@@ -194,6 +194,16 @@ class ResolveRecord:
         """Record that `stage` ended now."""
         self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
 
+    def reading_fields(self) -> dict[str, object]:
+        """Who read the question, why the fallback did, and the corrections of the reading, as
+        the `resolve` and `v2_request` lines have them. None of them holds a word of it."""
+        note = self.reader
+        return {
+            "reader": note.reader if note is not None else None,
+            "fallback_reason": note.fallback_reason if note is not None else None,
+            "corrections": sorted(self.corrections) if self.corrections is not None else None,
+        }
+
     @contextmanager
     def measuring(self) -> Generator[None]:
         """Count on this record the graph and SDMX requests the block sends, measure the
@@ -373,8 +383,8 @@ def _log_resolve(
     `fallback:<model>@<prompt digest>`, `entry.parser_read`), the one its layer-1 key names
     on a layer-1 hit, and `fallback_reason` why the fallback read it (a parser failure kind,
     `no_url` or `refused`), both null on other input kinds and before the read. `corrections`
-    names each correction that changed the reading (`corrections.Step.name`, or
-    `parser_read.ENGLISH_NAMES`), so that a query of the log gives how often real questions need
+    names each correction that changed the reading the search is answered from
+    (`correction_tally`), so that the log gives how often real questions need
     each. It is null when the pipeline never started.
 
     `outcome` is the response's `status` for a resolution and its `kind` otherwise.
@@ -503,13 +513,7 @@ def _log_resolve(
                 "studio_route": (
                     record.studio_route.log_fields() if record.studio_route is not None else None
                 ),
-                "reader": record.reader.reader if record.reader is not None else None,
-                "fallback_reason": (
-                    record.reader.fallback_reason if record.reader is not None else None
-                ),
-                "corrections": sorted(record.corrections)
-                if record.corrections is not None
-                else None,
+                **record.reading_fields(),
                 "error_code": record.error_code,
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
@@ -519,11 +523,6 @@ def _log_resolve(
             }
         ),
     )
-
-
-def _corrections(record: ResolveRecord) -> list[str] | None:
-    """The corrections that changed the question's reading, by name, None for no pipeline."""
-    return sorted(record.corrections) if record.corrections is not None else None
 
 
 def _timed_out(record: ResolveRecord) -> bool | None:
@@ -554,9 +553,6 @@ def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
         timed_out=_timed_out(record),
         degraded=done.degraded_leg if done is not None else None,
         query_hmac=_query_hmac(request.input),
-        reader=record.reader.reader if record.reader is not None else None,
-        fallback_reason=record.reader.fallback_reason if record.reader is not None else None,
-        corrections=_corrections(record),
         model_usage=response.diagnostics.llm_usage if response is not None else None,
     )
 
