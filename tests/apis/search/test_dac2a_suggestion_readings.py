@@ -36,11 +36,11 @@ from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region import (
+    definition_read,
     grounding,
     phase_place_materialise,
     phase_shared,
     reading,
-    resubmit,
 )
 from search.engine.region.result import (
     RegionResult,
@@ -260,7 +260,7 @@ def test_a_discarded_flagged_match_leaves_its_election_s_degraded_read_behind(
         raise RuntimeError("mint failed")
 
     monkeypatch.setattr(phase_shared, "elect_at_read", noting)
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with recording_degraded_reads() as record:
         match = asyncio.run(phase_shared._elected_flagged_match(state))
@@ -284,7 +284,7 @@ def test_a_flagged_match_whose_composite_cannot_be_minted_fails_closed(
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     refused = asyncio.run(phase_shared._elected_flagged_match(state))
 
@@ -336,7 +336,7 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with recording_degraded_reads() as record:
         refused = asyncio.run(refuse(state))

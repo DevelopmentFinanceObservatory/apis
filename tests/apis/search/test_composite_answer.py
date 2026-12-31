@@ -92,9 +92,9 @@ from search.engine.events import (
 )
 from search.engine.region import (
     composite_answer,
+    definition_read,
     phase_answer,
     pipeline,
-    resubmit,
 )
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -955,7 +955,7 @@ def test_a_component_reads_under_its_own_pin_whatever_scope_the_part_read_under(
 def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monkeypatch):
     """The part's source scope narrows the catalogue its binders read, here to a catalogue
     in which the bilateral table holds no 2020 series, and the composite they settle is
-    minted under the request's catalogue (`resubmit.composite_mint`), as its preview reads:
+    minted under the request's catalogue (`definition_read.composite_mint`), as its preview reads:
     the component years the answer states are the years the preview filters by."""
     first, _ = previewed_composite(monkeypatch)
     kept: list[tuple[RegionResult, ResolveState]] = []
@@ -967,13 +967,13 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
 
     monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
     scopes: list[frozenset[str] | None] = []
-    mint = resubmit.composite_mint
+    mint = definition_read.composite_mint
 
     def recording(identity: BaseIdentity, *, coverage: Any, **kwargs: Any) -> Any:
         scopes.append(current_catalogue().scope)
         return mint(identity, coverage=coverage, **kwargs)
 
-    monkeypatch.setattr(resubmit, "composite_mint", recording)
+    monkeypatch.setattr(definition_read, "composite_mint", recording)
     decide = phase_answer._decide_answer_scope
 
     def narrowed_decide(*args: Any, **kwargs: Any) -> Any:
