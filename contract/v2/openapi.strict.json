@@ -1827,9 +1827,23 @@
       "name": "axis",
       "in": "query",
       "required": true,
-      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method, each with the edit that picks it. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
       "schema": {
        "type": "string"
+      }
+     },
+     {
+      "name": "place_scope",
+      "in": "query",
+      "required": false,
+      "description": "Which places axis=place lists. peers lists the places of the same type as the one the dataset names, or every country where it names none. inside lists those one level inside it, such as the states of a country or the countries of a continent. With another axis, and inside on a dataset that names no place, several, or one with no places listed inside it, it answers 400 request_invalid.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "peers",
+        "inside"
+       ],
+       "default": "peers"
       }
      },
      {
@@ -16876,6 +16890,14 @@
      "label": {
       "type": "string"
      },
+     "party_kind": {
+      "type": "string",
+      "enum": [
+       "total",
+       "residual"
+      ],
+      "description": "On a provider or recipient option that is no single party. total is the published sum of other parties, which counts them twice beside any of them. residual is an amount the publisher gives no single party, such as one it leaves unallocated. A kind the client does not know reads as total."
+     },
      "coverage": {
       "$ref": "#/components/schemas/OptionCoverage"
      },
@@ -16894,7 +16916,7 @@
    },
    "OptionEdits": {
     "type": "array",
-    "description": "The changes an option offers, each ready to post to POST /v2/datasets. An edit that POST /v2/datasets refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit POST /v2/datasets may still accept.",
+    "description": "The changes an option offers, each ready to post to POST /v2/datasets. An edit that POST /v2/datasets refuses is left out, such as the one that states the unit the dataset already states. A constraint slot's code with no counted rows offers none, though POST /v2/datasets may still accept its edit.",
     "items": {
      "type": "object",
      "required": [

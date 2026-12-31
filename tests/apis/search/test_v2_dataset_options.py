@@ -56,6 +56,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.options import base_year_items, currency_items
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.wire.problem import Cause
@@ -69,6 +70,8 @@ from tests.apis.search.support._harness import with_member_arcs
 from tests.apis.search.test_options_surface import (
     _LIFE_EXPECTANCY_ARCS,
     _LIFE_EXPECTANCY_SHAPE,
+    _LIFE_EXPECTANCY_SV,
+    _PLACE_OBS,
     _materialise_graph_for,
     _place_graph,
 )
@@ -386,7 +389,16 @@ def test_each_role_class_lists_its_options(rig: Rig):
         {
             "id": "provenance/OECDCreditorReportingSystem",
             "label": "provenance/OECDCreditorReportingSystem",
-            "edits": [],
+            "edits": [
+                {
+                    "label": "provenance/OECDCreditorReportingSystem",
+                    "change": "set",
+                    "edit": {
+                        "base": ANY_DONOR_TO_GUATEMALA.spec_id,
+                        "set": {"facets": {"provenance": "provenance/OECDCreditorReportingSystem"}},
+                    },
+                }
+            ],
         }
     ]
     assert all("rows" in p and "rows_exact" in p for p in purposes)
@@ -482,6 +494,27 @@ def test_a_peer_with_data_only_on_another_facet_is_not_listed(
     assert [p["id"] for p in unbound] == [_DEU, _FRA, _GBR]
 
 
+def test_a_provider_option_that_is_no_single_party_states_its_kind(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    parties = get_index().parties.values()
+    total, residual = (
+        next(row.dcid for row in parties if row.kind_over("origin") == kind)
+        for kind in ("total", "residual")
+    )
+    rows = [
+        *_ROWS,
+        *((_PROJECT_EDUCATION, "crs", party, _GTM, [2020]) for party in (total, residual)),
+    ]
+    patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(_MEMBERS, _ROLE_NAMES))
+    for party in (total, residual):
+        rig.graph._nodes[party] = {"label": party, "type": "Organization"}
+    with rig.v2() as v2:
+        providers = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    kinds = {item["id"]: item.get("party_kind") for item in providers}
+    assert kinds == {_DEU: None, _FRA: None, total: "total", residual: "residual"}
+
+
 def test_an_entity_role_reads_coverage_once_and_describes_nothing(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
@@ -537,21 +570,23 @@ def test_a_lost_graph_read_answers_503_and_a_fault_of_our_own_does_not(
 
 # Life expectancy in Sololá, a department, whose type the options door's peers scope has no
 # peers for.
-SOLOLA_LIFE_EXPECTANCY = stored_definition(
-    {
-        "identity_version": "spec1",
-        "shape": _LIFE_EXPECTANCY_SHAPE,
-        "slots": [],
-        "entities": {"observationAbout": [_SOLOLA]},
-        "requested_window": {"kind": "all"},
-    }
+SOLOLA_LIFE_EXPECTANCY, GUATEMALA_LIFE_EXPECTANCY, EVERY_LIFE_EXPECTANCY = (
+    stored_definition(
+        {
+            "identity_version": "spec1",
+            "shape": _LIFE_EXPECTANCY_SHAPE,
+            "slots": [],
+            "entities": entities,
+            "requested_window": {"kind": "all"},
+        }
+    )
+    for entities in ({"observationAbout": [_SOLOLA]}, {"observationAbout": [_GTM]}, {})
 )
 
 
-def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
-    rig: Rig, caplog: pytest.LogCaptureFixture
-):
-    graph = _place_graph()
+def _serve_life_expectancy(rig: Rig) -> None:
+    seen = _PLACE_OBS[f"{_LIFE_EXPECTANCY_SV}|{_GTM}"]
+    graph = _place_graph(_PLACE_OBS | {f"{_LIFE_EXPECTANCY_SV}|{_SOLOLA}": seen})
     cell = SearchDepsCell()
     cell.set(
         search_deps(
@@ -566,8 +601,38 @@ def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
         ),
         request_scope=nullcontext,
     )
-    rig.cell = cell
-    rig.datasets.stored[SOLOLA_LIFE_EXPECTANCY.spec_id] = SOLOLA_LIFE_EXPECTANCY
+    rig.cell, rig.graph = cell, graph
+    for stored in (SOLOLA_LIFE_EXPECTANCY, GUATEMALA_LIFE_EXPECTANCY, EVERY_LIFE_EXPECTANCY):
+        rig.datasets.stored[stored.spec_id] = stored
+
+
+def test_place_scope_inside_lists_the_places_inside_the_bound_one(rig: Rig):
+    _serve_life_expectancy(rig)
+    with rig.v2() as v2:
+        peers = _page(_options(v2, GUATEMALA_LIFE_EXPECTANCY, "place"))
+        assert peers == _page(_options(v2, GUATEMALA_LIFE_EXPECTANCY, "place", place_scope="peers"))
+        response = _options(v2, GUATEMALA_LIFE_EXPECTANCY, "place", place_scope="inside")
+        refused = [
+            _options(v2, stored, axis, place_scope=scope).json()
+            for stored, axis, scope in (
+                (GUATEMALA_LIFE_EXPECTANCY, "place", "children"),
+                (GUATEMALA_LIFE_EXPECTANCY, "source", "inside"),
+                (SOLOLA_LIFE_EXPECTANCY, "place", "inside"),
+                (EVERY_LIFE_EXPECTANCY, "place", "inside"),
+            )
+        ]
+    assert "country/GTM" in {item["id"] for item in peers}
+    (inside,) = _page(response)
+    assert (inside["id"], edit_of(inside)["set"]) == (_SOLOLA, {"roles": {"place": [_SOLOLA]}})
+    assert {(p["status"], p["code"], p["parameter"]) for p in refused} == {
+        (400, "request_invalid", "place_scope")
+    }
+
+
+def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+):
+    _serve_life_expectancy(rig)
     with caplog.at_level(logging.INFO, logger=options_module.__name__), rig.v2() as v2:
         response = _options(v2, SOLOLA_LIFE_EXPECTANCY, "place")
     assert _page(response) == []
@@ -1159,15 +1224,41 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
         assert "provider" not in picked.get("open_roles", [])
 
 
-def test_a_facet_item_has_no_edit_and_a_slot_item_binds_its_code(rig: Rig):
+def test_a_facet_item_and_a_slot_item_bind_their_value(rig: Rig, monkeypatch: pytest.MonkeyPatch):
     """A constraint-slot item carries the route 5 edit that binds the slot to its code, with
     its rows and parent, and the edit keeps the measure and every other slot; a facet item
-    has no edit form and offers none."""
+    carries the one that binds its axis."""
+    patch_coverage(
+        monkeypatch,
+        _ROWS,
+        role_names=dict.fromkeys(_MEMBERS, _ROLE_NAMES),
+        facet_metadata={
+            "crs": FacetMetadata(
+                provenance_id=index_provenance(_PROJECT_EDUCATION),
+                measurement_method="GrantEquivalent",
+                unit="USDollar",
+            )
+        },
+    )
+    rig.graph._nodes["USDollar"] = {"label": "US dollar", "type": "Currency"}
+    rig.graph._nodes["GrantEquivalent"] = {"label": "Grant equivalent", "type": "Thing"}
     with rig.v2() as v2:
         slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
-        source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
-    assert slot and source
-    assert all(item["edits"] == [] for item in source)
+        facets = {
+            member: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, axis))
+            for axis, member in (
+                ("source", "provenance"),
+                ("unit", "unit"),
+                ("method", "measurement_method"),
+            )
+        }
+    for member, items in facets.items():
+        assert items
+        for item in items:
+            assert edit_of(item) == {
+                "base": ANY_DONOR_TO_GUATEMALA.spec_id,
+                "set": {"facets": {member: item["id"]}},
+            }
     base = base_definition(GERMANY_TO_GUATEMALA)
     assert base is not None
     assert any("parent" in item for item in slot)
