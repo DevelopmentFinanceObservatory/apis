@@ -63,9 +63,9 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._frame_doubles import canonical_frame_digest, partial_frame1_document
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_surface
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
-from tests.apis.datasets._snapshot_doubles import make_client_for_door
+from tests.apis.datasets._snapshot_doubles import make_client_for_surface
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -990,8 +990,8 @@ def test_ceiling_at_exactly_the_configured_row_count_succeeds(deps: _Deps) -> No
 
 
 def _build_client(deps: _Deps):
-    return make_client_for_door(
-        publisher_door(
+    return make_client_for_surface(
+        publisher_surface(
             fake_deps_cell(
                 artifact_store=deps.artifact_store,
                 snapshot_reader=deps.snapshot_reader,
@@ -1081,14 +1081,14 @@ def test_http_missing_version_row_after_write_maps_to_internal_error_500() -> No
     `PublishRecordMissing` on the wire as `internal_error`/500.
     """
     deps = _Deps()
-    door = publisher_door(
+    surface = publisher_surface(
         fake_deps_cell(
             artifact_store=deps.artifact_store,
             snapshot_reader=deps.snapshot_reader,
             version_writer=NullVersionRecordWriter(),
         )
     )
-    client = make_client_for_door(door)
+    client = make_client_for_surface(surface)
     response = client.post(PUBLISH_PATH, json=_publish_body())
     assert response.status_code == 500, response.text
     body = response.json()

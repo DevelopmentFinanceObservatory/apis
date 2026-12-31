@@ -7,9 +7,7 @@ from search.engine.codes import WARNING_CODES
 from search.eval.assertable_warnings import (
     ASSERTABLE_WARNINGS,
     CASE_DOORS,
-    _pairs_not_registered,
     check_cases_assertable_warnings,
-    doors_not_registered,
     warning_violations,
 )
 from search.eval.cases import Case, validate_case
@@ -81,21 +79,6 @@ def test_check_cases_collects_violations_across_the_list():
     assert len(violations) == 2
     assert any("bad-1" in v for v in violations)
     assert any("bad-2" in v for v in violations)
-
-
-def test_every_allowlisted_pair_is_registered_for_that_door():
-    """Every allowlisted code/door pair appears in the pinned registry."""
-    assert doors_not_registered() == []
-
-
-def test_a_code_absent_from_the_registry_is_reported_as_not_registered():
-    pairs = [("totally_made_up_code_xyz", "raw_text")]
-    assert _pairs_not_registered(pairs, {}) == [("totally_made_up_code_xyz", "raw_text")]
-
-
-def test_a_registered_code_with_no_doors_restriction_applies_to_every_door():
-    pairs = [("role_scope_defaulted", "raw_text"), ("role_scope_defaulted", "parsed")]
-    assert _pairs_not_registered(pairs, {"role_scope_defaulted": None}) == []
 
 
 def test_default_not_declared_is_not_assertable_because_completion_never_emits_it():

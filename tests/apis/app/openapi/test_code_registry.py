@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from typing import get_args
-
 import pytest
 from dfo_spec_kit.registry import REGISTRY
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.app import all_surfaces
-from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.contract import code_rules, warning_codes
+from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
-    V1_REGISTRY,
-    V2_ENDPOINT,
     CodeCollision,
     merge_catalogues,
 )
@@ -72,37 +69,18 @@ def client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def _merged_catalogue() -> dict[str, tuple[str, str]]:
-    return merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in all_surfaces()))
-
-
-def test_a_registry_only_no_data_reason_resolves_with_no_title(client: TestClient):
-    """`entity_not_resolved` resolves through the `no_data_reason` channel with null title and detail."""
+def test_an_answer_refusal_resolves_with_no_title(client: TestClient):
+    """`entity_not_resolved` is in no surface's catalogue, so its title and detail are null."""
     resp = client.get("/codes/entity_not_resolved")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["classification"] == "refusal"
-    assert any(mapping["channel"] == "no_data_reason" for mapping in body["mappings"])
-    assert body["title"] is None
-    assert body["detail"] is None
-
-
-def test_a_warning_classified_registry_code_resolves(client: TestClient):
-    resp = client.get("/codes/place_scope_defaulted")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["classification"] == "warning"
-
-
-def test_a_warning_only_v2_sends_resolves_with_its_v2_mapping(client: TestClient):
-    resp = client.get("/codes/years_not_final")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["classification"] == "warning"
-    assert body["definition"]
-    assert body["mappings"] == [
-        {"endpoint": V2_ENDPOINT, "channel": "warning", "doors": None, "http_status": None}
-    ]
+    assert resp.json() == {
+        "code": "entity_not_resolved",
+        "classification": "refusal",
+        "definition": REGISTRY["entity_not_resolved"].definition,
+        "mappings": [{"endpoint": "v2", "channel": "answer_refusal", "http_status": None}],
+        "title": None,
+        "detail": None,
+    }
 
 
 def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
@@ -112,36 +90,33 @@ def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
     assert body["classification"] == "refusal"
     assert body["title"]
     assert body["detail"]
-    assert body["mappings"]
+    assert {"endpoint": "v2", "channel": "problem_details", "http_status": 400} in body["mappings"]
 
 
-@pytest.mark.parametrize(
-    "code", ["this_code_exists_nowhere", "derive_step_invalid"], ids=["unknown", "v2-only"]
-)
-def test_an_unknown_code_is_404_code_not_found(client: TestClient, code: str):
-    """A refusal the registry maps only onto `v2` is unknown to the v1 lookup."""
-    if code in REGISTRY:
-        assert {m.endpoint for m in REGISTRY[code].mappings} == {V2_ENDPOINT}
+@pytest.mark.parametrize("code", ["this_code_exists_nowhere", "unsupported_schema_version"])
+def test_a_code_with_no_registry_entry_is_404_code_not_found(client: TestClient, code: str):
+    """A catalogue's title alone does not make a code resolve."""
     resp = client.get(f"/codes/{code}")
     assert resp.status_code == 404
     assert resp.json()["code"] == "code_not_found"
 
 
-def test_no_merged_catalogue_code_is_absent_from_the_registry():
-    """Every merged platform and surface code has a packaged registry entry."""
-    missing = {code for code in _merged_catalogue() if code not in REGISTRY}
-    assert missing == set()
-
-
-def test_every_no_data_reason_is_a_registry_code():
-    """A part's `no_data.reason` is a registry code, resolvable at /codes/{code}."""
-    assert {reason for reason in get_args(NoDataReason) if reason not in REGISTRY} == set()
-
-
-@pytest.mark.parametrize("code", sorted(V1_REGISTRY.codes))
-def test_every_v1_registry_code_resolves_200(client: TestClient, code: str):
-    """`/codes/{code}` serves the v1 view of the registry, which has the warnings of `/v2` but
-    not its refusals. `/v2` declares both in its own document."""
+@pytest.mark.parametrize("code", sorted(REGISTRY.codes))
+def test_every_registry_code_resolves(client: TestClient, code: str):
     resp = client.get(f"/codes/{code}")
     assert resp.status_code == 200
     assert resp.json()["code"] == code
+
+
+def test_every_code_the_v2_contract_and_the_platform_answer_has_an_entry():
+    """No answer states a code the registry lacks. `/v2` refuses with `code_rules` and warns with
+    `warning_codes`, and the platform answers every request no `/v2` route takes."""
+    platform = {
+        *refusal.STATUS_CODE_MAP.values(),
+        refusal.CLIENT_ERROR_FALLBACK_CODE,
+        refusal.SERVER_ERROR_FALLBACK_CODE,
+        refusal.TIMEOUT_DEFAULT.code,
+        refusal.UNHANDLED_DEFAULT.code,
+        refusal.CODE_NOT_FOUND_DEFAULT.code,
+    }
+    assert (platform | set(code_rules()) | set(warning_codes())) - REGISTRY.codes == set()

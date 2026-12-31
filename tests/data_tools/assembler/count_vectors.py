@@ -42,7 +42,6 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continuation_leads,
 )
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.data_tools.assembler._pipeline_support import computed_record
 from tests.spec_kit_bundle import resolved_catalogue_dir
 from tests.stored_components import create_component
@@ -1069,8 +1068,7 @@ def _outcome(
             release_registry=FakeReleaseRegistry(release=release),
         )
     except AssemblerRefusal as refusal:
-        with bound_registry_endpoint("presentation.write"):
-            spec = classify_components_exception(refusal)
+        spec = classify_components_exception(refusal)
         assert spec is not None
         return {
             "accepted": False,

@@ -5,6 +5,7 @@ any individual door.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -14,13 +15,12 @@ from fastapi.exceptions import RequestValidationError
 from dfo_apis.presentation.wire.codes import CODE_RETRY_MODE, UNCHANGED_RETRY_MODES, retryable_for
 from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
-from dfo_data_tools.platform.wire.codes import RetryMode, registered_status
+from dfo_data_tools.platform.wire.codes import RegisteredLimitName, RetryMode
 from dfo_data_tools.platform.wire.problem import (
     Alternative,
     Cause,
     ProblemIssue,
     ProblemSpec,
-    refused,
 )
 from dfo_data_tools.platform.wire.validation import validation_problem
 
@@ -28,6 +28,7 @@ __all__ = [
     "EXPIRED_FRAME_FIX",
     "binding_invalid_spec",
     "frame_unavailable_spec",
+    "refused",
     "request_validation_spec",
     "retry_after_headers",
     "retry_mode",
@@ -49,11 +50,9 @@ STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
         "allowance_exhausted": "retry_after_delay",
         "write_token_invalid": "do_not_retry",
         "share_not_convertible": "do_not_retry",
-        "share_not_replaceable": "do_not_retry",
         # The create succeeds with every part's version, which a version request gives.
         "version_required": "correct_and_retry",
         "share_id_taken": "do_not_retry",
-        "verify_not_permitted": "do_not_retry",
         # The slot's history lists the frames a read may name, and an expired one never returns.
         "frame_not_served": "do_not_retry",
         "frame_expired": "do_not_retry",
@@ -100,6 +99,72 @@ def with_retry_mode(spec: ProblemSpec) -> ProblemSpec:
     if spec.retry_mode is not None:
         return spec
     return spec._replace(retry_mode=retry_mode(spec, stored_intent=False))
+
+
+SHARE_STATUSES: Mapping[str, int] = MappingProxyType(
+    {
+        "allowance_exhausted": 429,
+        "binding_invalid": 400,
+        "constraint_violation": 400,
+        "edit_conflict": 409,
+        "frame_expired": 410,
+        "frame_not_served": 404,
+        "frame_unavailable": 404,
+        "internal_error": 500,
+        "not_found": 404,
+        "payload_too_large": 413,
+        "release_mismatch": 503,
+        "request_invalid": 400,
+        "resource_exhausted": 400,
+        "schema_invalid": 400,
+        "service_unavailable": 503,
+        "share_id_taken": 409,
+        "share_not_convertible": 409,
+        "version_required": 409,
+        "write_token_invalid": 403,
+        "write_token_required": 403,
+    }
+)
+"""The status of each code a share operation refuses with."""
+
+
+def refused(
+    code: str,
+    *,
+    retryable: bool,
+    detail: str | None = None,
+    pointer: str | None = None,
+    alternatives: list[Alternative] | None = None,
+    truncated: bool = False,
+    issues: list[ProblemIssue] | None = None,
+    cause: Cause | None = None,
+    constraint_id: str | None = None,
+    limit_name: RegisteredLimitName | None = None,
+    headers: Mapping[str, str] | None = None,
+    log: str | None = None,
+    log_level: int = logging.ERROR,
+) -> ProblemSpec:
+    """`code`'s problem at its status in `SHARE_STATUSES`.
+
+    Raises:
+        LookupError: The table names no status for `code`.
+    """
+    return ProblemSpec(
+        status=SHARE_STATUSES[code],
+        code=code,
+        retryable=retryable,
+        detail=detail,
+        pointer=pointer,
+        alternatives=alternatives,
+        truncated=truncated,
+        issues=issues,
+        cause=cause,
+        constraint_id=constraint_id,
+        limit_name=limit_name,
+        headers=headers,
+        log=log,
+        log_level=log_level,
+    )
 
 
 def binding_invalid_spec(exc: BindingInvalid) -> ProblemSpec:
@@ -155,9 +220,8 @@ EXPIRED_FRAME_FIX = (
 
 
 def frame_unavailable_spec(exc: FrameUnavailable) -> ProblemSpec:
-    """The refusal `FRAME_UNAVAILABLE_OUTCOME` gives `exc.reason`, at the bound endpoint's status,
-    with the reason as `cause.code`, so a client tells a frame it can rebuild from one taken
-    down. An expired frame's detail ends with `EXPIRED_FRAME_FIX`."""
+    """The refusal `FRAME_UNAVAILABLE_OUTCOME` gives `exc.reason`, with the reason as
+    `cause.code`, so a client tells a frame it can rebuild from one taken down. An expired frame's detail ends with `EXPIRED_FRAME_FIX`."""
     code, retryable, _ = FRAME_UNAVAILABLE_OUTCOME[exc.reason]
     detail = f"{exc.detail}; {EXPIRED_FRAME_FIX}" if exc.reason == "expired" else exc.detail
     return refused(
@@ -179,10 +243,8 @@ def retry_after_headers(seconds: float) -> dict[str, str]:
 
 
 def request_validation_spec(exc: BaseException) -> ProblemSpec | None:
-    """Return the platform validation spec at the registry's status, or `None` for other
-    exceptions. Malformed requests inherit `retryable=False`.
-    """
+    """Return the platform validation spec, or `None` for other exceptions. Malformed requests
+    inherit `retryable=False`."""
     if not isinstance(exc, RequestValidationError):
         return None
-    spec = validation_problem(exc)
-    return spec._replace(status=registered_status(spec.code))
+    return validation_problem(exc)
