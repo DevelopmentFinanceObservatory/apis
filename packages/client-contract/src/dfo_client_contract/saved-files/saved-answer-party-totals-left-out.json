@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "saved-answer-party-totals-left-out",
-  "description": "A dataset fetched from the answer of search-warning-top5 with party totals left out: its question, fetch time and the totals its manifest's trace names, with a dfo.* key and an Arrow key no reader names, which readers ignore.",
+  "description": "A dataset fetched from an answer with party totals left out: its question, fetch time and the totals its manifest's trace names, with a dfo.* key and an Arrow key no reader names, which readers ignore.",
   "metadata": {
     "dfo.format_version": "1",
     "dfo.sentence": "Net disbursements to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",

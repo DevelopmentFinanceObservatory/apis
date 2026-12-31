@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-party-totals-both",
   "description": "A ref whose rendering marks the cut with both spellings, party_totals false and without_party_totals true, which agree.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

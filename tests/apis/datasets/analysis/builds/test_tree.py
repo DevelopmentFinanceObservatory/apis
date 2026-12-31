@@ -824,8 +824,8 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
 
 
 _RECORDED = (
-    Path(__file__).resolve().parents[5]
-    / "contract/client/scenarios/answer-several-readings-folded.parquet"
+    Path(__file__).resolve().parents[4]
+    / "fixtures/recorded_answers/answer-several-readings-folded.parquet"
 )
 _LEFT_OUT = Lines(
     keys=frozenset(), columns=frozenset({"provider", "recipient"}), codes=_SECTOR, base=True

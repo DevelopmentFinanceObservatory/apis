@@ -373,6 +373,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1041_daily_count_call.sql"): RollbackApproval(
         "c054cf0f9de894e4d0b9bcc706f9abde757c5bd629d700b842b82964c2e2871a"
     ),
+    # A check that every version states the digest of its rows. The prior image writes the digest
+    # with each version and keeps it in every later write, and it reads the same rows.
+    (_BOOKKEEPING_TABLE, "1043_v2_version_rows_digest_required.sql"): RollbackApproval(
+        "d060af5385aded9df2a564897e480f8eca4b87ad6039ec9ca6c5540d57ee931e"
+    ),
     # A new table the prior image never names. Its takedowns write no row, and its `recover` does not
     # name the unfinished searches there, which stay for the next image.
     (_BOOKKEEPING_TABLE, "1044_v2_takedown_search.sql"): RollbackApproval(

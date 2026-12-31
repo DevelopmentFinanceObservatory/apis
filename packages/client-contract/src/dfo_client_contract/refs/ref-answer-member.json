@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-answer-member",
-  "description": "A member built from an answer names the part it answers, the member of answer-definite-fetch.",
-  "scenario": "answer-definite-fetch",
+  "description": "A member built from an answer names the part it answers.",
   "ref": {
     "format_version": 1,
     "members": [

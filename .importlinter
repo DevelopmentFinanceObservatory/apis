@@ -280,7 +280,7 @@ layers =
     client
     reads
     transport
-    read_policy | request_facets
+    request_facets
     wire
     errors | presence | read_tally | visible_arcs
 
