@@ -52,8 +52,8 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 
 It also repairs `live_unpinned`: a live share slot serves the pair, no v2 version can stand for it
 (a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is not
-pinned. The slot falls back to the figures its card was made with once
-`WORKING_TIER_RETENTION` has passed and no `/api` check stores the frame again.
+pinned. The slot falls back to the figures its card was made with once the
+copy is past `WORKING_TIER_RETENTION`.
 
 A pair is excluded, by rule, as:
 
@@ -259,8 +259,7 @@ type AcceptEntry = tuple[str, str, str]
 class CitingReference(NamedTuple):
     """A live reference: the pair it draws and the holder of its own `hold` row, the card's
     `component` holder for a card head and the slot's holder (`share_holds.slot_holder`) for a
-    live share slot. `None` names no holder. `shown` says that a live share slot with no holder of
-    its own serves the pair."""
+    live share slot. `None` names no holder. `shown` says that a live share slot serves the pair."""
 
     pair: FramePair
     holder: Holder | None = None

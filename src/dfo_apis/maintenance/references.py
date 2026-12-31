@@ -631,7 +631,7 @@ def reference_citers(
       only while the slot pass keeps the slot (`share_holds.slot_pass_keeps` over the card's
       frame, the predicate `slot_pass.settle_slot` keeps by); otherwise a settle ends every
       `hold` row of that holder, so the reference names no holder and needs
-      `CITED_FRAMES_HOLDER`. It is then `CitingReference.shown`.
+      `CITED_FRAMES_HOLDER`. Either way it is `CitingReference.shown`.
     - A slot whose served frame is not the frame its card revision records also cites the
       recorded frame, under the card's `component` holder: a read draws it `stale` when the
       served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
@@ -658,11 +658,8 @@ def reference_citers(
             else (slot.checked.spec_id, slot.checked.content_version)
         )
         kept = slot_pass_keeps(datasets, dataset_id=slot.spec_id, version_id=slot.content_version)
-        citers[
-            CitingReference(served, slot_holder(slot.share_id, slot.slot))
-            if kept
-            else CitingReference(served, shown=True)
-        ] = None
+        holder = slot_holder(slot.share_id, slot.slot) if kept else None
+        citers[CitingReference(served, holder, shown=True)] = None
         if served != recorded:
             component = Holder(kind="component", id=slot.component_id)
             citers[CitingReference(recorded, component)] = None

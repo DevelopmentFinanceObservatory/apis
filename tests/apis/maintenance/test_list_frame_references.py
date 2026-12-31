@@ -672,7 +672,7 @@ def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
 
     assert references.reference_citers(presentation, stores.store) == [
         CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_a")),
-        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1))
+        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1), shown=True)
         if kept
         else CitingReference(_REFRESHED, shown=True),
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
