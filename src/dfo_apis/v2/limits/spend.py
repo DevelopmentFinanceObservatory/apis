@@ -243,8 +243,8 @@ class RequestSpend:
             ProblemError: `model_unavailable` when the price table has no row for `model`, its
                 row bills output per token and the client does not send a cap, or the answer has
                 closed.
-            SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused this
-                reservation, or the admission it waited for.
+            SpendExhausted, CallerSpendExhausted, CountExhausted, LedgerUnavailable: the ledger
+                refused this reservation, or the admission it waited for.
             CancelledError: the call was cancelled. A ledger reservation the thread wrote is
                 left to the answer, or, for a service call, settled to nothing.
 
@@ -347,7 +347,8 @@ class RequestSpend:
         """Write a ledger reservation of `amount`, counting the pending parts with it.
 
         Raises:
-            SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused it.
+            SpendExhausted, CallerSpendExhausted, CountExhausted, LedgerUnavailable: the ledger
+                refused it.
             CancelledError: the call was cancelled while the reservation was written.
         """
         parts, self.pending_parts = self.pending_parts, 0
@@ -373,7 +374,12 @@ class RequestSpend:
     async def _ledger_reserve(self, amount: int, parts: int, *, admitting: bool) -> Reservation:
         writing = asyncio.ensure_future(
             asyncio.to_thread(
-                self._ledger.reserve, self.caller, amount, parts=parts, spent=not self._answer
+                self._ledger.reserve,
+                self.caller,
+                amount,
+                parts=parts,
+                spent=not self._answer,
+                held_micros=sum(held.amount_micros for held in self._reservations),
             )
         )
         try:

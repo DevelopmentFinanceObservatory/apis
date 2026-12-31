@@ -689,7 +689,13 @@ class _SpendLedger:
         self.events = events
 
     def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        spent: bool = False,
+        **_: object,
     ) -> Reservation:
         self.events.append(("reserve", max_cost_micros))
         return Reservation(
@@ -764,7 +770,13 @@ def test_a_retry_across_utc_midnight_reserves_in_the_day_it_is_sent(jev: _Jev) -
 
     class DayLedger:
         def reserve(
-            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+            self,
+            caller: V2Caller,
+            max_cost_micros: int,
+            *,
+            parts: int = 0,
+            spent: bool = False,
+            **_: object,
         ):
             day = clock[0].date()
             events.append(("reserve", day, max_cost_micros))
@@ -803,7 +815,13 @@ def test_a_refused_retry_is_not_sent_and_raises_the_refusal(jev: _Jev) -> None:
 
     class RefusesRetries(_SpendLedger):
         def reserve(
-            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+            self,
+            caller: V2Caller,
+            max_cost_micros: int,
+            *,
+            parts: int = 0,
+            spent: bool = False,
+            **_: object,
         ):
             if self.events:
                 raise refusal

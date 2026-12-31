@@ -1457,6 +1457,16 @@ These bounds are settled. Over 14 days, the checks of 2,430 `/v2` search request
 
 One call went uncounted. The time includes the wait for a connection and each further try, so it can pass the bound of one statement.
 
+### Model spend
+
+`DFO_SPEND_CEILING_USD` (US$10) is the most `/v2` spends on models in a UTC day. Anonymous callers share 40% of it, at most a sixth of that in a clock hour. Signed-in callers and our own services share the rest.
+
+One caller spends at most `DFO_SPEND_CALLER_FRACTION` of its share in a day. At the default of a tenth that is US$0.40 for an anonymous caller and US$0.60 for an account. A caller at its cap gets `429 allowance_exhausted` until 00:00 UTC, while cached answers and every other caller's questions are served. The first question of a day is answered whatever it costs, if the share has room.
+
+- A caller is the visitor's address, or the account with all its API keys. People behind one address share one cap, and so do the users of a hosted client that calls from its provider's addresses. Callers whose address cannot be read share one cap too.
+- Our own services have no cap when they act for nobody they name. A request the website, the assistant or Studio relays counts under the visitor or account it names. A Studio conversation that names neither counts as a caller of its own.
+- To change the cap, set the variable on `SERVICE_APIS`, which a new revision reads when it starts. `1` removes it. Keep it below a sixth, or one anonymous caller can spend the hour of all of them.
+
 ### What the load test has to settle
 
 Traffic this low says nothing of these three settings, which `infra` holds. The load test has to give each a value:

@@ -141,6 +141,11 @@ class SpendSettings(BaseSettings):
     `DFO_SPEND_CEILING_USD` is the owner's ceiling for one UTC day. Anonymous callers share
     `DFO_SPEND_ANONYMOUS_SHARE` of it, and spend at most `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`
     of that share in one clock hour. Signed-in and first-party callers share the rest.
+
+    One anonymous or signed-in caller spends at most `DFO_SPEND_CALLER_FRACTION` of its share
+    in a day, and 1 sets no such cap (`ledger.SpendLedger.reserve`). While the fraction is below
+    `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`, a caller's day is less than the anonymous hour, so
+    the cap also keeps one caller from emptying the hour.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_SPEND_", extra="ignore")
@@ -148,6 +153,7 @@ class SpendSettings(BaseSettings):
     ceiling_usd: Decimal = Field(default=Decimal(10), ge=0)
     anonymous_share: Decimal = Field(default=Decimal("0.4"), ge=0, le=1)
     anonymous_hourly_fraction: Decimal = Field(default=Decimal(1) / Decimal(6), gt=0, le=1)
+    caller_fraction: Decimal = Field(default=Decimal("0.1"), gt=0, le=1)
 
     @property
     def ceiling_micros(self) -> int:

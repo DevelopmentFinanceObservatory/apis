@@ -1,6 +1,7 @@
-"""Route 4 with the anonymous share spent, end to end: the caller's tier from its headers
-(`callers.v2_caller`) reaches the ledger through the request's spend scope, so an anonymous
-question is refused while a signed-in question and a cache hit are answered."""
+"""Route 4 with the anonymous share, or an anonymous caller's part of it, spent, end to end:
+the caller's tier from its headers (`callers.v2_caller`) reaches the ledger through the
+request's spend scope, so an anonymous question is refused while a signed-in question and a
+cache hit are answered."""
 
 from __future__ import annotations
 
@@ -14,7 +15,14 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.limits.ledger import Reservation, Share, SpendExhausted, Window
+from dfo_apis.v2.limits.ledger import (
+    CallerSpendExhausted,
+    Reservation,
+    Share,
+    SpendExhausted,
+    Window,
+)
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
@@ -37,23 +45,22 @@ _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:"
 
 
 class SpentAnonymousShare:
-    """A `SpendLedger` double whose anonymous share is spent: it refuses every anonymous
-    caller's reservation and grants every other caller's."""
+    """A `SpendLedger` double that refuses every anonymous caller's reservation with `refusal`
+    and grants every other caller's."""
 
-    def __init__(self) -> None:
+    def __init__(self, refusal: ProblemError) -> None:
+        self.refusal = refusal
         self.granted: list[V2Caller] = []
         self.refused: list[V2Caller] = []
 
     def reserve(self, caller: V2Caller, max_cost_micros: int, **_: object) -> Reservation:
         if caller.anonymous:
             self.refused.append(caller)
-            raise SpendExhausted(
-                share=Share.ANONYMOUS,
-                hourly=False,
-                window=Window(limit=1, used=1, reset_seconds=60),
-            )
+            raise self.refusal
         self.granted.append(caller)
-        return Reservation(share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=1)
+        return Reservation(
+            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+        )
 
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         pass
@@ -65,11 +72,26 @@ class SpentAnonymousShare:
         pass
 
 
-def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
+_SPENT = Window(limit=1, used=1, reset_seconds=60)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [
+        (
+            SpendExhausted(share=Share.ANONYMOUS, hourly=False, window=_SPENT),
+            503,
+            "model_unavailable",
+        ),
+        (CallerSpendExhausted(window=_SPENT, in_flight=False), 429, "allowance_exhausted"),
+    ],
+    ids=["share", "caller"],
+)
+def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(refusal, status, code):
     """A signed-in question is answered and stored in the response cache; the same question asked
     anonymously is a cache hit and is answered; another anonymous question needs the model
-    and is refused `503 model_unavailable`."""
-    ledger = SpentAnonymousShare()
+    and is refused."""
+    ledger = SpentAnonymousShare(refusal)
     cache = ResponseCache()
     services = AnswerServices(
         callers=AnswerCallers(
@@ -99,7 +121,6 @@ def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
     assert cache.stats().entries
     assert hit.status == 200
     assert hit.json()["parts"] == signed_in.json()["parts"]
-    assert miss.status == 503
-    assert miss.json()["code"] == "model_unavailable"
+    assert (miss.status, miss.json()["code"], miss.json()["retry_after"]) == (status, code, 60)
     assert ledger.refused
     assert all(caller.anonymous for caller in ledger.refused)
