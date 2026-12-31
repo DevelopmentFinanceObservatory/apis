@@ -105,18 +105,19 @@ in this order:
    (`datasets.execution.v2_jobs.step_refused_problem`).
 8. Members (`_check_members`). The ids that a `leave_out` names and that a `filter` keeps with
    `in`. A code is one that a slot of a definition can have (`edit_checks.unknown_codes`): one of
-   its column's code system in the code index, and any id where the index has no system for the
-   column. A provider, recipient or place is one that the index or the membership policy lists, or
-   a node of the bound release's graph. One that is not known answers `422
-   derive_step_invalid` with cause `left_out_member_absent` at a `leave_out`, the answer of a build
-   where no name of the step has a row, and at a `filter` what route 5 answers a definition that
-   binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
-   other. One graph read asks for all, at most `derive_graph_members` of them, else `400
-   request_invalid`, and an id that it answers empty is read again alone before it counts as
-   unknown, until one does (`_not_in_graph`). A graph that refuses to read the ids says nothing of
-   any one of them: `400 request_invalid`. One that does not answer: `503 service_unavailable`. A
-   period that a `filter` keeps with `in` is a period, and a `filter` on `value` has no `in`, else
-   `400 request_invalid`.
+   its column's code system in the code index, and any of the form `edit_checks.NODE_ID` where the
+   index has no system for the column. A provider, recipient or place is one that the index or the
+   membership policy lists, or a node of the bound release's graph. One that is not known answers
+   `422 derive_step_invalid` with cause `left_out_member_absent` at a `leave_out`, the answer of a
+   build where no name of the step has a row, and at a `filter` what route 5 answers a definition
+   that binds one: `422 requested_option_unavailable` for a code and `422 invalid_role_ref` for any
+   other. The members that no list has, those of a column with no code system among them, are at
+   most `derive_graph_members`, else `400 request_invalid`. One graph read asks for the providers,
+   recipients and places among them, and an id that it answers empty is read again alone before it
+   counts as unknown, until one does (`_not_in_graph`). A graph that refuses to read the ids says
+   nothing of any one of them: `400 request_invalid`. One that does not answer: `503
+   service_unavailable`. A period that a `filter` keeps with `in` is a period, and a `filter` on
+   `value` has no `in`, else `400 request_invalid`.
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -181,6 +182,7 @@ from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.edit_checks import (
     GRAPH_ERRORS,
+    NODE_ID,
     graph_unavailable,
     is_listed_party,
     omitted_of,
@@ -208,8 +210,6 @@ _CV_ID = r"^cv_[0-9a-f]{32}$"
 _FIXED = frozenset({"dataset", "version"})
 _DERIVE = frozenset({"inputs", "steps"})
 _DCID = "dcid:"
-_NODE_ID = re.compile(r"[!-~]+")
-"""What an id of a graph node can be: ASCII with no space."""
 _READ_ALONE = 16
 """The most ids read alone at once, as many as the graph client sends together."""
 _NAMED_CODES = 3
@@ -1071,12 +1071,23 @@ def _check_members(
         deps = runtime.definition_deps()
         index = deps.code_index
         unlisted: list[_Stated] = []
+        most = input_bounds()["derive_graph_members"]
+        counted: set[str] = set()
         for at, verb, word, values in stated:
             ids = [value.removeprefix(_DCID) for value in values]
             if word in PARTY_WORDS:
-                unlisted.append((at, verb, word, _not_listed(ids, index=index)))
+                ids = _not_listed(ids, index=index)
+                unlisted.append((at, verb, word, ids))
             elif unknown := unknown_codes(ids, word, index=index):
                 raise _code_unknown(unknown, word, verb=verb, index=index, pointer=at)
+            if word in PARTY_WORDS or word not in index.declarations:
+                counted.update(ids)
+            if len(counted) > most:
+                raise _invalid(
+                    f"The steps name more than {most} members that the API does not list. Name "
+                    "fewer.",
+                    pointer=at,
+                )
         absent = _not_in_graph(
             deps.graph,
             unlisted,
@@ -1150,21 +1161,15 @@ def _not_in_graph(
     it are not looked for. An id that no node can have is refused with no read.
 
     Raises:
-        ProblemError: `400 request_invalid` at the step whose members pass `derive_graph_members`,
-            and at `pointer`, the steps, where the graph refuses to read the ids together. A
-            retryable `503 service_unavailable` when the graph does not answer.
+        ProblemError: `400 request_invalid` at `pointer`, the steps, where the graph refuses to read
+            the ids together. A retryable `503 service_unavailable` when the graph does not answer.
     """
     aliases = enabled_rules().aliases
-    most = input_bounds()["derive_graph_members"]
-    names: dict[str, list[str]] = {}
-    for at, _, _, ids in stated:
-        names |= {ref: list(filter(_NODE_ID.fullmatch, node_names(ref, aliases))) for ref in ids}
-        if len(names) > most:
-            raise _invalid(
-                f"The steps name more than {most} members that are no provider or recipient the "
-                "API lists. Name fewer.",
-                pointer=at,
-            )
+    names = {
+        ref: list(filter(NODE_ID.fullmatch, node_names(ref, aliases)))
+        for _, _, _, ids in stated
+        for ref in ids
+    }
     if impossible := {ref for ref, known in names.items() if not known}:
         return impossible
     if not names:

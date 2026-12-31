@@ -67,9 +67,11 @@ _IGNORABLE = (
 hold text that a person does not see."""
 
 _SELECTORS = "\u180b-\u180d\u180f\ufe00-\ufe0f"
-_WRITTEN_WITH = f"\u061c\u200c-\u200f{_SELECTORS}"
-"""Those of `_IGNORABLE` that scripts and emoji are written with: the joiners, the plain marks of
-direction, and the variation selectors."""
+_JOINING = f"\u034f\u115f\u1160\u180e\u200c\u200d{_SELECTORS}"
+_WRITTEN_WITH = f"\u061c\u200e\u200f{_JOINING}"
+"""Those of `_IGNORABLE` that scripts and emoji are written with: the plain marks of direction, and
+as `_JOINING` the joiners, the combining grapheme joiner, the fillers of Hangul letters, the
+Mongolian vowel separator and the variation selectors."""
 
 _DROPPED = re.compile("[\u00ad\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
 """The soft hyphen, the zero-width space and the byte order mark, the embeddings, overrides and
@@ -80,11 +82,9 @@ _FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\
 """The emoji flag of a part of a country, such as Scotland: a black flag, then the letters and digits
 of its code as tags, which end in a cancel tag."""
 
-_UNSEEN = re.compile(
-    f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_WRITTEN_WITH}]{{3}}"
-)
+_UNSEEN = re.compile(f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_JOINING}]{{3}}")
 """A character of `_IGNORABLE` that no text is written with, two selectors in a row, or three of
-`_WRITTEN_WITH` in a row. An emoji can have two, a selector and a joiner."""
+`_JOINING` in a row. An emoji can have two, a selector and a joiner."""
 
 _VISIBLE = re.compile(rf"[^\s{_IGNORABLE}]")
 

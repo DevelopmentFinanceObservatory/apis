@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -34,7 +35,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
 from dfo_apis.stores.specs.node_names import later_names, node_names
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
-from dfo_apis.stores.specs.v2 import IdentityRules, is_bare_dcid
+from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.problems import ProblemError
@@ -546,10 +547,16 @@ def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]
     return len(names) == 1 and held_without_read(names[0])
 
 
+NODE_ID = re.compile("[!-9;-~]{1,128}")
+"""What a new request can give as the id of a node that the API does not list: at most 128
+characters of printable ASCII, with no space and no colon. A person's own text does not fit it, and
+what a stored definition has is not checked against it."""
+
+
 def check_slot_codes(checks: EditChecks, slots: object) -> None:
     """Refuse the first code an edit's `set.slots` binds to a constraint slot that cannot have it
-    (`unknown_codes`). A slot of a property the index has no system for is left to the
-    canonicaliser, which checks every slot against the definition's family.
+    (`unknown_codes`). The canonicaliser checks every slot against the definition's
+    family.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
@@ -558,14 +565,15 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
         return
     code_index = checks.code_index
     for prop, binding in slots.items():
-        if prop not in code_index.declarations:
-            continue
         for code in unknown_codes(_slot_codes(binding), prop, index=code_index):
             raise ProblemError(
                 "requested_option_unavailable",
                 detail=(
                     f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
                     f"{prop} lists the codes the dataset offers."
+                    if prop in code_index.declarations
+                    else f"{prop} takes an id of at most 128 characters of ASCII, with no space "
+                    "and no colon."
                 ),
                 pointer=f"/set/slots/{prop}",
             )
@@ -574,10 +582,10 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
 def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
     """Those of `codes` that no constraint slot of the property `prop` can have. Where `index` has a
     code system for it, a slot has a code of that system or a value that states none. Where it has
-    no system, a source can write a literal or a node with no type there, so a slot has any id that
-    a definition can bind."""
+    no system, a source can write a literal or a node with no type there, so a slot has any id of
+    the form `NODE_ID`."""
     if (declaration := index.declarations.get(prop)) is None:
-        return [code for code in codes if not is_bare_dcid(code)]
+        return [code for code in codes if not NODE_ID.fullmatch(code)]
     return [
         code
         for code in codes

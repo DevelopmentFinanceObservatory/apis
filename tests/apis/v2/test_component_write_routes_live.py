@@ -692,7 +692,9 @@ def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_sh
     original = {
         "kind": "note",
         "title": f"«Afrique\u00a0» \u200f\u05e9\u05dc\u05d5\u05dd\u200e \u061c {_SCOTLAND}",
-        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u2764\ufe0f\u200d\U0001f525 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}",
+        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u2764\ufe0f\u200d\U0001f525 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}"
+        # Emoji before marks of direction, Mongolian, Hebrew with a grapheme joiner, and old Hangul.
+        " \u2764\ufe0f\u200f\u200e\u061c \u182c\u180e\u1820 \u05d0\u05b8\u034f\u05b4 \u115f\u1160\u11a8",
     }
     created = client.post(_PATH, json=original, headers=owner)
     assert created.status_code == 201, created.text
@@ -709,10 +711,10 @@ def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_sh
         ("\u2060", "U+2060"),
         ("\u2062", "U+2062"),
         ("\u3164", "U+3164"),
-        ("\u034f", "U+034F"),
         ("\uffa0", "U+FFA0"),
         ("\U000e0fff", "U+E0FFF"),
         ("\u200c\u200d\u200c", "U+200C"),
+        ("\u034f\u115f\u180e", "U+180E"),
         ("\u2028", "U+2028"),
         ("\u2029", "U+2029"),
     ):

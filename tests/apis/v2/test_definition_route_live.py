@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
@@ -1304,31 +1304,50 @@ def test_known_members_are_accepted_with_one_graph_read_for_those_no_list_has(me
     assert members.graph.asked == [["aGroup", "country/XKX_NEW"]]
 
 
-def test_a_member_of_a_column_with_no_code_system_is_any_id_that_a_slot_can_have(
+def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
     members: _Members, store: LiveDatasetStore
 ):
     # No input here has such a column, so the check reads the steps by themselves.
     deps = dataclasses.replace(build_deps(store), graph=members.graph)
+    checks = EditChecks(code_index=deps.code_index, types=lambda _: {})
     runtime: Any = SimpleNamespace(
         request_scope=nullcontext,
         definition_deps=lambda: deps,
         settings=SimpleNamespace(definition_timeout_seconds=30.0),
     )
+
+    def refused(check: Callable[[], None]) -> str:
+        with pytest.raises(ProblemError) as problem:
+            check()
+        return problem.value.code
+
     # A literal, and a node that no graph read here knows.
-    for code in ("2.5", "Untyped"):
-        check_slot_codes(
-            EditChecks(code_index=deps.code_index, types=lambda _: {}), {"extra": code}
-        )
+    for code in ("2.5", "Untyped", "a" * 128):
+        check_slot_codes(checks, {"extra": code})
         for step in (_keeps("extra", code), _leaves_out("extra", code)):
             check_members(runtime, [step], pointer="/derive")
 
-    for step, code in (
-        (_keeps("extra", _FREE), "requested_option_unavailable"),
-        (_leaves_out("extra", _FREE), "derive_step_invalid"),
-    ):
-        with pytest.raises(ProblemError) as refused:
-            check_members(runtime, [step], pointer="/derive")
-        assert refused.value.code == code
+    unavailable = "requested_option_unavailable"
+    for text in (_FREE, "said_by_a_caller_\u00e9", "a" * 129, "a:b"):
+        assert refused(lambda text=text: check_slot_codes(checks, {"extra": text})) == unavailable
+        for step, code in (
+            (_keeps("extra", text), unavailable),
+            (_leaves_out("extra", text), "derive_step_invalid"),
+        ):
+            assert (
+                refused(lambda step=step: check_members(runtime, [step], pointer="/derive")) == code
+            )
+
+    most = input_bounds()["derive_graph_members"]
+    ids = [f"N{number}" for number in range(most)]
+    check_members(runtime, [_keeps("extra", *ids)], pointer="/derive")
+    with pytest.raises(ProblemError) as over:
+        steps = [_keeps("extra", *ids), _leaves_out("provider", "country/XKX_NEW")]
+        check_members(runtime, steps, pointer="/derive")
+    assert (over.value.code, over.value.pointer) == (
+        "request_invalid",
+        "/derive/steps/1/leave_out",
+    )
     assert members.graph.asked == []
 
 
