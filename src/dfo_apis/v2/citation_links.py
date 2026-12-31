@@ -2,8 +2,8 @@
 
 - `GET /v/{cv}` answers a request whose `Accept` prefers `text/html` (`prefers_html`) with the
   version's landing page (`landing_page`), which for an expired version gives the expiry date and
-  the request that rebuilds it in place of its links, and any other request `303` to the version under
-  its dataset (`/v2/datasets/{id}/versions/{cv}`).
+  the request that rebuilds it in place of its links, and any other request `303` to the version
+  under its dataset (`/v2/datasets/{id}/versions/{cv}`).
 - `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
 
 A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
