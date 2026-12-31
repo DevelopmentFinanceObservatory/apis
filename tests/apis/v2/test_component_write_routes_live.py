@@ -5411,12 +5411,13 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
         assert removed.json()["source"]["dataset"] == stored
 
 
+@pytest.mark.parametrize("unread", ["retry", "replay"])
 @pytest.mark.parametrize("operation", ["create", "edit"])
 def test_a_retried_write_links_a_dataset_that_was_not_carried_over_at_its_version(
-    store, presentation, tmp_path, monkeypatch, operation
+    store, presentation, tmp_path, monkeypatch, operation, unread
 ):
     """A retry can commit what the first request left pending. One of a stored write answers as
-    stored where the datasets store does not say that the dataset was set aside."""
+    stored, and settles, where the datasets store does not say that the dataset was set aside."""
     from dfo_apis.datasets.serving.builds import component_retention
     from dfo_apis.stores.database.errors import PoolTimeoutError
     from dfo_apis.v2 import component_writes
@@ -5442,16 +5443,25 @@ def test_a_retried_write_links_a_dataset_that_was_not_carried_over_at_its_versio
     with monkeypatch.context() as pending:
         pending.setattr(component_retention, "reserve", fails)
         assert send().status_code == 503
-    committed = send()
-    with monkeypatch.context() as unread:
-        unread.setattr(component_writes, "set_aside_datasets", fails)
-        replayed = send()
 
+    def send_where(failing):
+        with monkeypatch.context() as datasets:
+            if failing:
+                datasets.setattr(component_writes, "set_aside_datasets", fails)
+            return send()
+
+    committed = send_where(unread == "retry")
+    with presentation.transaction() as tx:
+        states = tx.fetch_all("SELECT DISTINCT state FROM presentation.component_write")
+    replayed = send_where(unread == "replay")
+
+    assert [row["state"] for row in states] == ["settled"]
     assert (committed.status_code, replayed.status_code) == (
         201 if operation == "create" else 200,
         200,
     )
     dataset = f"/v2/datasets/{rig.dataset}"
-    assert committed.json()["source"]["dataset"]["href"] == f"{dataset}/versions/{version}"
-    assert replayed.json()["source"]["dataset"]["href"] == dataset
+    links = [each.json()["source"]["dataset"]["href"] for each in (committed, replayed)]
+    linked = f"{dataset}/versions/{version}"
+    assert links == ([dataset, linked] if unread == "retry" else [linked, dataset])
     assert replayed.headers["etag"] == committed.headers["etag"]

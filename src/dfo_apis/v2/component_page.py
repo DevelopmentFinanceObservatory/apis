@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any
 
 from dfo_apis.presentation.components.selection import counted_row
@@ -246,13 +247,13 @@ class Drawing:
     """The body of a component and its cache tags. `problems` has, by place, the problem of each
     item that stays an id. `live` has those bodies, of the component and its items, that follow the
     current state of their component. `set_aside` has the datasets of the drawn sources that the
-    importer set aside, and `elsewhere` the drawn versions of another dataset than their source's."""
+    importer set aside, and `drawn_datasets` the dataset of each version drawn."""
 
     body: dict[str, Any]
     tags: list[str]
     live: list[dict[str, Any]]
     set_aside: set[str] = field(default_factory=set)
-    elsewhere: set[str] = field(default_factory=set)
+    drawn_datasets: dict[str, str] = field(default_factory=dict)
     problems: dict[int, ProblemError] = field(default_factory=dict)
 
 
@@ -313,25 +314,17 @@ def draw_component(
         for card, each in zip(cards, (own, *others), strict=True)
         if isinstance(each, Drawn)
     ]
-    # A card mapped from v1 can draw a version of another dataset than its source names.
-    elsewhere = {
-        version.version_id
-        for card, version in drawings
-        if version is not None and version.dataset_id != card.dataset
-    }
-    set_aside = {
-        version.dataset_id
-        for _, version in drawings
-        if version is not None and version.set_aside and version.version_id not in elsewhere
-    }
-    # A card with no version of its source's dataset, such as an older revision read by itself, is
-    # linked at the version that its revision records.
+    versions = [version for _, version in drawings if version is not None]
+    set_aside = {version.dataset_id for version in versions if version.set_aside}
+    # A card can have no version of its source's dataset: an older revision read by itself draws
+    # none, and one mapped from v1 can draw another dataset's. The version that its revision
+    # records is then linked.
     set_aside |= set_aside_datasets(
         runtime.store,
         {
             card.dataset
             for card, version in drawings
-            if (version is None or version.version_id in elsewhere)
+            if (version is None or version.dataset_id != card.dataset)
             and card.component.drawn_version is not None
         },
     )
@@ -341,7 +334,11 @@ def draw_component(
     if version := draw(body, cards[0], own):
         tags.append(version)
     drawing = Drawing(
-        body, tags, live=[] if frozen_revision else [body], set_aside=set_aside, elsewhere=elsewhere
+        body,
+        tags,
+        live=[] if frozen_revision else [body],
+        set_aside=set_aside,
+        drawn_datasets={version.version_id: version.dataset_id for version in versions},
     )
     if not expand or selected.kind != "page":
         return drawing
@@ -393,13 +390,16 @@ def json_within_bound(response: Mapping[str, Any]) -> bytes | None:
     return raw if len(encoded(counted)) <= ROW_ENVELOPE_BYTES else None
 
 
-def _source_version(body: Mapping[str, Any], elsewhere: Collection[str]) -> str | None:
+def _source_version(body: Mapping[str, Any], drawn_datasets: Mapping[str, str]) -> str | None:
     """The version of its source's dataset that the component of `body` shows: the one its source
-    fixes, else the one it draws unless `elsewhere` has it, else the one its revision was made on."""
+    fixes, else the one it draws unless `drawn_datasets` has it under another dataset, else the one
+    its revision was made on."""
+    dataset = body["source"]["dataset"]
     if (fixed := body["source"].get("version")) is not None:
         return fixed
-    if (drawn := body.get("drawn_on")) is not None and drawn["version"] not in elsewhere:
-        return drawn["version"]
+    drawn = (body.get("drawn_on") or {}).get("version")
+    if drawn is not None and drawn_datasets.get(drawn, dataset) == dataset:
+        return drawn
     return next(
         (
             entry.get("version")
@@ -415,21 +415,21 @@ def response_body(
     *,
     chart: bool = False,
     set_aside: Collection[str] = (),
-    elsewhere: Collection[str] = (),
+    drawn_datasets: Mapping[str, str] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """`body` and its expanded items in their response form: `source.dataset` as a dataset
     reference (`versions.dataset_ref`), and without the drawn chart unless `chart`, since only
     the first-party drawing serves it. A source of one of the datasets `set_aside`
-    (`known.set_aside_datasets`) is linked at the version the component shows of it, which is
-    none of `elsewhere` (`Drawing.elsewhere`)."""
+    (`known.set_aside_datasets`) is linked at the version the component shows of it
+    (`_source_version`), told by the `Drawing.drawn_datasets` of its drawing."""
     source = body.get("source")
     if isinstance(source, dict) and isinstance(source.get("dataset"), str):
-        stored = _source_version(body, elsewhere) if source["dataset"] in set_aside else None
+        stored = _source_version(body, drawn_datasets) if source["dataset"] in set_aside else None
         body["source"] = {**source, "dataset": dataset_ref(source["dataset"], stored=stored)}
     payload = body.get("payload")
     if not chart and isinstance(payload, dict):
         payload.pop("chart", None)
     for item in body.get("items", ()):
         if isinstance(item, dict):
-            response_body(item, chart=chart, set_aside=set_aside, elsewhere=elsewhere)
+            response_body(item, chart=chart, set_aside=set_aside, drawn_datasets=drawn_datasets)
     return body

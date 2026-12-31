@@ -47,6 +47,7 @@ from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, SubjectIn
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
@@ -349,13 +350,21 @@ def _store_answer(
 ) -> None:
     """Put `answer` to the committed `after` in `stored`. `set_aside` has the datasets read before
     the write, or is `None` for a request that an earlier call sent, which reads them here. The
-    answer is stored before that read, so where the read fails `_answer_write` returns it, with the
-    source linked as if its dataset were not set aside."""
+    answer is stored before that read and stands where the read fails, with the source linked as if
+    its dataset were not set aside. The failure stays here, since the write settles after this."""
     stored.response = answer(set_aside or ())
-    if set_aside is None:
-        stored.response = answer(
-            set_aside_datasets(runtime.store, {_source_dataset(after.revision)})
+    if set_aside is not None:
+        return
+    try:
+        found = set_aside_datasets(runtime.store, {_source_dataset(after.revision)})
+    except STORE_FAILURES:
+        logger.warning(
+            "component_write_answered_without_set_aside component_digest=%s",
+            key_digest("component", after.revision.id),
+            exc_info=True,
         )
+        return
+    stored.response = answer(found)
 
 
 def _if_match(request: Request) -> str:
