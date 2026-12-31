@@ -216,10 +216,25 @@ _EDUCATION = "education, level unspecified"
             ["110", "230"],
             [],
         ),
+        (
+            "How did aid to Kenya for health and education change?",
+            _part("aid", "110", "120"),
+            "aid for health",
+            ["110"],
+            ["change"],
+        ),
+        # Items share the noun at the end of the last.
+        (
+            "Aid to Kenya for primary and secondary education",
+            _part("aid", "11220", "11320"),
+            "aid for primary education and secondary education",
+            [],
+            [],
+        ),
         # Who gives, and a party with a sector's name, are no list of sectors.
         ("Aid from WTO and WFP to Kenya", _part("aid"), "aid", [], []),
         (
-            "Aid from energy companies and education charities to Kenya",
+            "Aid from the energy companies and education charities to Kenya",
             _part("aid"),
             "aid",
             [],
@@ -396,6 +411,12 @@ _EDUCATION = "education, level unspecified"
                     "Aid to Kenya for education and multisector education & training",
                     "aid for multisector education & training",
                     "aid for multisector education & training and education",
+                ),
+                # "Programme" is a word of a sector's name.
+                (
+                    "Aid to Kenya for household food security programmes and budget support",
+                    "aid for household food security programmes",
+                    "aid for household food security programmes and budget support",
                 ),
                 # "Information" is the first word of a sector's name.
                 (
@@ -636,6 +657,20 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("electricity consumption", [], [], ()),
             ],
         ),
+        # Each place keeps its own sector.
+        (
+            "Health and education aid to Kenya and Ghana respectively",
+            [
+                _part(measure).model_copy(update={"entities": [ParsedEntity(text=place)]})
+                for measure, place in (("health aid", "Kenya"), ("education aid", "Ghana"))
+            ],
+            [("health aid", [], [], ()), ("education aid", [], [], ())],
+        ),
+        (
+            "How did aid to Kenya for health and education change?",
+            [_part("aid for health")],
+            [("aid for health and education", [], [], ("change",))],
+        ),
         # Each flow has the sectors of the list, and a share of one is no other sector.
         (
             "ODA commitments and disbursements for health and education to Kenya",
@@ -672,10 +707,28 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                     "aid for energy",
                     "aid for energy and higher education and tourism",
                 ),
+                # A sector that one beside it narrows is not asked for whole.
+                *(
+                    (f"Aid to Kenya {rest}", *["aid for primary education"] * 2)
+                    for rest in (
+                        "for education, specifically primary education",
+                        "in the education sector, primary education only",
+                    )
+                ),
                 (
-                    "Aid to Kenya for education, especially primary education",
-                    "aid for education",
-                    "aid for education and primary education",
+                    "Aid to Kenya for primary education and secondary education",
+                    "aid for primary education",
+                    "aid for primary education and secondary education",
+                ),
+                (
+                    "Aid to Kenya for primary and secondary education",
+                    "aid for primary education",
+                    "aid for primary education and secondary education",
+                ),
+                (
+                    "Humanitarian aid and health aid to Kenya",
+                    "health aid",
+                    "health and Humanitarian aid",
                 ),
                 (
                     "Aid to Kenya for the agricultural sector and the energy sector",

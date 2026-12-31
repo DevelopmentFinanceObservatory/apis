@@ -143,8 +143,7 @@ _LIST_WORDS = frozenset(
 # group is the word that says another item follows, which a comma alone does not.
 _SECTOR_JOINS = re.compile(
     r"(?=\s*[,;/&]|\s+(?:and|or|plus|as\s+well)\b)"
-    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?"
-    rf"(?:(?:for|the|{'|'.join(sorted(_LIST_WORDS))})\s+)*",
+    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the)\s+)*",
     re.IGNORECASE,
 )
 
@@ -231,15 +230,15 @@ def _with_listed(
         return [part], [left]
     measures = [_measure_sectors(part.variable_text) for part in parts]
     names = widest(held.written, lambda name: True)
-    fits = _lists_of_parts(words, lists, measures, names)
+    fits = _lists_of_parts(held, lists, measures, names)
     for items, listed in zip(lists, fits, strict=True):
         aid = [i for i in listed if _asks_for_aid(parts[i])]
         if not aid:
             continue
+        lacks = held.lacking(items, parts) if len(items) > 1 else []
         for i in aid:
-            missing[i] += chain(*(held.beside_read(item, parts[i]) for item in items))
-        if len(items) == 1:
-            continue
+            beside = (held.beside_read(item, parts[i]) for item in items if item not in lacks)
+            missing[i] += chain(*beside)
         flow, (start, end) = read[aid[0]].variable_text, measures[aid[0]].span
         spans = {i: measures[i].span for i in aid}
         for i in listed:
@@ -256,24 +255,34 @@ def _with_listed(
         sure = not compares and not any(
             i in other for i in aid for other in fits if other is not listed
         )
-        for group in _counted_together(read, spans):
-            lacks = held.lacking(items, [*(read[i] for i in group), *others])
-            left = [(words.text(*item), words.text(*held.said(item))) for item in lacks]
-            named = [said for _, said in left if (_is_sector if others else _names_sector)(said)]
-            unnamed = [
-                text
-                for text, said in left
-                if said not in named and (not others or _names_sector(text))
-            ]
-            measure, (_, end) = read[group[-1]].variable_text, spans[group[-1]]
-            measure = " and ".join([measure[:end], *named]) + measure[end:]
-            if named and sure and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
-                read[group[-1]] = read[group[-1]].model_copy(update={"variable_text": measure})
+        left = [item for item in lacks if not held.narrowed(item, items, lacks)]
+        named, unnamed = [], []
+        for item in left:
+            text, asked = words.text(*item), held.asked(item)
+            after = held.after_said(item)
+            if _is_sector(asked) and held.ends(item) if others else _names_sector(asked):
+                named.append(asked)
+                unnamed += after
+            elif not others or _names_sector(text):
+                unnamed.append(text)
+        for group in _counted_together(read, spans) if named else ():
+            last = group[-1]
+            measure = _with_sectors(read[last].variable_text, spans[last][1], named)
+            if sure and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
+                read[last] = read[last].model_copy(update={"variable_text": measure})
             else:
                 unnamed += [text for text in named if text not in unnamed]
-            for i in group:
-                missing[i] += unnamed
+        for i in aid:
+            missing[i] += unnamed
     return read, [[text[:PARSED_MAX_OPERATION_PHRASE_CHARS] for text in own] for own in missing]
+
+
+def _with_sectors(measure: str, end: int, sectors: Iterable[str]) -> str:
+    """`measure` with `sectors` after the character `end` of its own list. "Aid" at the end of a
+    sector's name, as in "humanitarian aid", is that of the measure where it follows."""
+    listed, rest = " and ".join([measure[:end], *sectors]), measure[end:]
+    flow, after = listed.rsplit(" ", 1)[-1], rest.split()[:1]
+    return listed + (rest.lstrip()[len(flow) :] if after == [flow.lower()] else rest)
 
 
 def _compares(words: QuestionWords, lists: Sequence[Sequence[Run]]) -> bool:
@@ -288,7 +297,7 @@ def _compares(words: QuestionWords, lists: Sequence[Sequence[Run]]) -> bool:
 
 
 def _lists_of_parts(
-    words: QuestionWords,
+    held: _PartWords,
     lists: Sequence[Sequence[Run]],
     measures: Sequence[_Listed],
     names: Sequence[SectorName],
@@ -296,12 +305,13 @@ def _lists_of_parts(
     """For each of `lists` the positions of the `measures` (`_measure_sectors`) whose sectors are
     all in it. One with just the sectors of another list is of that one alone, where a measure is
     left for this one."""
+    words = held.words
     folded = [{tuple(words.folded[slice(*item)]) for item in items} for items in lists]
     found = []
     for items, own in zip(lists, folded, strict=True):
-        texts = [words.text(*item) for item in items]
+        texts = [*(words.text(*item) for item in items), *map(held.asked, items)]
         apart = _elsewhere(words, items, names)
-        written = {fold_word(word) for item in own for word in item}
+        written = {fold_word(word) for text in texts for word in folded_words(text)}
         fits = [
             i
             for i, measure in enumerate(measures)
@@ -335,7 +345,7 @@ def _with_items(
     """The only `part`, "aid" with no sector, asking for the items of `lists` in place of the codes
     that a reader gave for their names, and the items that name no sector. A code that the question
     writes as a number, or names outside `lists`, stays. So do all of them where they are those of
-    every sector's name in `lists` and no other word there asks for less ("rural energy")."""
+    every sector's name in `lists`: `with_sector_words` says what stands beside a name."""
     items = [*chain(*lists)]
     apart = [
         name
@@ -348,17 +358,16 @@ def _with_items(
         if words.writes(code) or any(code in name.codes for name in apart)
     ]
     own = part.model_copy(update={"purpose_codes": codes})
-    left = [words.text(*item) for item in words.lacking(items, [part])]
-    unnamed = [text for text in left if not _names_sector(text)]
-    if left == unnamed and all(words.only_names(item) for item in items):
+    left = words.lacking(items, [part])
+    unnamed = [words.text(*item) for item in left if not _names_sector(words.asked(item))]
+    if all(words.posted(item, part) for item in items):
         return part, unnamed
-    asked = [item for item in words.lacking(items, [own]) if _names_sector(words.text(*item))]
-    said = [words.text(*words.said(item)) for item in asked]
-    measure = f"{part.variable_text} for {' and '.join(said)}"
+    asked = [item for item in words.lacking(items, [own]) if _names_sector(words.asked(item))]
+    measure = f"{part.variable_text} for {' and '.join(map(words.asked, asked))}"
     if not asked or len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
         return part, []
     own = own.model_copy(update={"variable_text": measure})
-    beside = chain(*map(words.before_said, asked))
+    beside = chain(*((*words.before_said(item), *words.after_said(item)) for item in asked))
     return _with_qualifiers(own, [*beside]), unnamed
 
 
@@ -384,7 +393,7 @@ def _counted_together(parts: Sequence[ParsedPart], among: Mapping[int, Run]) -> 
     sets: dict[tuple[str, frozenset[str]], list[int]] = {}
     for i, (start, end) in among.items():
         measure = parts[i].variable_text
-        flow = {*folded_words(f"{measure[:start]} {measure[end:]}")} - FUNCTION_WORDS
+        flow = {*folded_words(f"{measure[:start]} {measure[end:]}")} - FUNCTION_WORDS or {"aid"}
         rest = parts[i].model_copy(update={"variable_text": "-"}).model_dump_json()
         sets.setdefault((rest, frozenset(flow)), []).append(i)
     return [*sets.values()]
@@ -493,10 +502,15 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
             for at, (_, linked) in enumerate(run)
             if named[at] or linked or follows[at] or (at == 0 and after_flow)
         ]
-        giver = words.folded[: run[0][0][0]][-1:] == ["from"]
+        before = (
+            w for w in reversed(words.folded[: run[0][0][0]]) if w not in {"the", *_LIST_WORDS}
+        )
+        giver = role_axis_for_text(next(before, None)) == "origin"
         if any(named) and not giver:
             listed = (item for item, _ in run[sure[0] : sure[-1] + 1])
-            found.append([own for item in listed if (own := _without_kinds(words, item, starts))])
+            found.append(
+                [own for item in listed if (own := _without_kinds(words, item, starts | inside))]
+            )
     return found
 
 
@@ -518,13 +532,17 @@ def _before_codes(words: QuestionWords, named: Collection[int]) -> set[int]:
     return found
 
 
-def _without_kinds(words: QuestionWords, item: Run, starts: Collection[int]) -> Run | None:
+def _without_kinds(words: QuestionWords, item: Run, named: Collection[int]) -> Run | None:
     """`item` without the words after it, and before it, that say what kind of thing its name is of
-    (`_KIND_WORDS`), but for one that starts a name: "health" of "health projects"."""
+    (`_KIND_WORDS`), but for those of a sector's name (`named`): "health" of "health projects"."""
     start, end = item
-    while start < end and words.folded[end - 1] in _KIND_WORDS:
+
+    def kind(at: int) -> bool:
+        return start < end and words.folded[at] in _KIND_WORDS and at not in named
+
+    while kind(end - 1):
         end -= 1
-    while start < end and words.folded[start] in _KIND_WORDS and start not in starts:
+    while kind(start):
         start += 1
     return (start, end) if start < end else None
 
@@ -1095,6 +1113,7 @@ class _PartWords:
         self.text = words.text
         self.entities = [folded_words(e.text) for part in parts for e in part.entities or ()]
         self.places = words.entity_places(parts)
+        self.qualified = {w for part in parts for q in part.qualifiers for w in folded_words(q)}
         self.written = words.names_outside(self.places)
         self.claimed = {word for text in words.claimed(parts) for word in folded_words(text)}
         self.unread = self._unclaimed(parts)
@@ -1151,7 +1170,7 @@ class _PartWords:
         sector's name whose code none names or posts, or else an unclaimed word. A name in an item
         that a field writes is that item's: "aid for secondary education" has no "primery
         education"."""
-        texts = [self.text(*item) for item in items]
+        texts = [self.text(*i) if self._names_in(i) else self.asked(i) for i in items]
         posted = {code for part in parts for code in part.purpose_codes}
         # "&" as "and", as `texts` have it.
         rest = [" ".join(t.replace("&", " and ").split()) for t in self.words.claimed(parts)]
@@ -1164,9 +1183,10 @@ class _PartWords:
         read = posted.union(*(question_words(field).codes for field in rest))
 
         def lacks(start: int, end: int) -> bool:
-            names = widest(self.written, lambda name: start <= name.start and name.end <= end)
+            names = self._names_in((start, end))
             if not names:
-                return any(self.unread[start:end])
+                own = question_words(self.asked((start, end))).codes
+                return read.isdisjoint(own) if own else any(self.unread[start:end])
             return any(read.isdisjoint(name.codes) for name in names)
 
         return [
@@ -1175,27 +1195,92 @@ class _PartWords:
             if text not in whole and lacks(*item)
         ]
 
-    def said(self, item: Run) -> Run:
-        """The words of `item` that ask for its sector, "rural energy": not those before its first
-        name that may say whose aid is asked (`_of_the_aid`), nor "sector" after its last."""
-        start, end = item
-        names = widest(self.written, lambda name: start <= name.start and name.end <= end)
-        while names and start < names[0].start and self._of_the_aid(start, item):
-            start += 1
-        while names and end > names[-1].end and _is_kind(self.words, end - 1):
-            end -= 1
-        return start, end
+    def _names_in(self, item: Run) -> list[SectorName]:
+        """The sectors' names in `item`, the longest of those that share a word."""
+        return widest(self.written, lambda name: item[0] <= name.start and name.end <= item[1])
 
-    def only_names(self, item: Run) -> bool:
-        """Whether purposes' names are all that `item` says (`said`), or it has none."""
-        text = self.text(*self.said(item))
-        return not _names_sector(text) or (_is_sector(text) and not name_words(text) & CHOICE_WORDS)
+    def _said(self, item: Run) -> Run:
+        """The words of `item` that ask for its sector, "rural energy": none after its last name,
+        nor those before its first that a reader has as a qualifier or that may say whose aid is
+        asked (`_of_the_aid`)."""
+        start, end = item
+        if not (names := self._names_in(item)):
+            return item
+        while start < names[0].start and (
+            self.folded[start] in self.qualified or self._of_the_aid(start, item)
+        ):
+            start += 1
+        return start, names[-1].end if name_words(self.text(*item)).isdisjoint(
+            CHOICE_WORDS
+        ) else end
+
+    def asked(self, item: Run) -> str:
+        """The words that ask for the sector of `item` (`_said`), with those that it shares with
+        the next one: "primary education" for "primary" of "primary and secondary education"."""
+        text = self.text(*self._said(item))
+        at = item[1]
+        if _names_sector(text) or self.folded[at : at + 1] not in (["and"], ["or"]):
+            return text
+        after = next((name for name in sorted(self.written) if name.start > at), None)
+        if after is None or after.start > at + 3:
+            return text
+        for start in range(at + 1, after.end):
+            if _is_sector(whole := f"{text} {self.text(start, after.end)}"):
+                return whole
+        return text
+
+    def posted(self, item: Run, part: ParsedPart) -> bool:
+        """Whether `part` has the code of each sector that `item` names whole. An item without one
+        has none to post."""
+        if not _names_sector(self.asked(item)):
+            return True
+        names, chosen = self._names_in(item), name_words(self.text(*item)) & CHOICE_WORDS
+        return (
+            bool(names)
+            and not chosen
+            and all(not name.codes.isdisjoint(part.purpose_codes) for name in names)
+        )
 
     def before_said(self, item: Run) -> list[str]:
-        """The words of `item` before those that ask for its sector (`said`), unless one may be a
-        place."""
-        start, at = item[0], self.said(item)[0]
-        return [self.text(start, at)] if start < at and self.places_written else []
+        """The words of `item` before those that ask for its sector (`_said`) that no field has,
+        unless one may be a place."""
+        start, end = item[0], self._said(item)[0]
+        while start < end and not self.unread[start]:
+            start += 1
+        return [self.text(start, end)] if start < end and self.places_written else []
+
+    def after_said(self, item: Run) -> list[str]:
+        """The words of `item` after those that ask for its sector (`_said`) that no field has:
+        "combined" of "health and education combined"."""
+        start, end = self._said(item)[1], item[1]
+        while start < end and (_is_kind(self.words, start) or not self.unread[start]):
+            start += 1
+        return [self.text(start, end)] if start < end else []
+
+    def ends(self, item: Run) -> bool:
+        """Whether no word but one for a kind of thing stands in `item` after those that ask for
+        its sector: one does in "energy consumption"."""
+        return all(_is_kind(self.words, at) for at in range(self._said(item)[1], item[1]))
+
+    def narrowed(self, item: Run, items: Sequence[Run], lacks: Collection[Run]) -> bool:
+        """Whether `items` are this `item` and one within its sector that a field has, not in
+        `lacks`, with a comma alone between: "the education sector, primary education only"."""
+        if len(items) != 2 or "," not in self.words.between(items[1][0]):
+            return False
+        beside = [near for near in items if near not in lacks and items[0][1] == items[1][0]]
+        within = self.index.code_within
+
+        def rows(run: Run) -> list[CodeRow]:
+            codes = {code for name in self._names_in(run) for code in name.codes}
+            found = (self.index.code_by_code(PURPOSE_SYSTEM, code) for code in codes)
+            return [row for row in found if row is not None]
+
+        return any(
+            within(inner.dcid, outer.dcid)
+            for near in beside
+            for inner in rows(near)
+            for outer in rows(item)
+        )
 
     def _leads_aid(self, item: Run) -> bool:
         """Whether no flow stands before `item`: "foreign health" of "foreign health aid"."""
