@@ -6,7 +6,9 @@ in this order:
 1. Bounds. A derive has at most `derive_inputs` inputs and `derive_steps` steps
    (`x-input-bounds`), else `400 request_invalid` at `/derive/inputs` or `/derive/steps`. An
    input is a dataset id, `spec_` or an old `ops_` id, or `{dataset, version}`, else `400
-   request_invalid` at the input.
+   request_invalid` at the input. The name of an input or a step has letters, digits, spaces and
+   `_`, `.` or `-` alone, at most `derive_name_characters` of them (`_check_names`), else `400
+   request_invalid` at the inputs or at the step's `as`.
 2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
    (`datasets.served_definition`). An old id the id map has is replaced by its identity
    version 2 id, an unknown id answers `404 dataset_unknown`, an `ops_` id the map does not have among
@@ -102,6 +104,10 @@ in this order:
    or a rank across parties one of which may include another, since a party's kind is read by
    dataset and year. The build fails with that refusal
    (`datasets.execution.v2_jobs.step_refused_problem`).
+8. Members (`_check_members`). An `aggregate` whose `leave_out` names a provider, recipient or
+   place that neither the bound release nor its graph has a name for: `422 derive_step_invalid`
+   with cause `left_out_member_absent`. A `filter` that keeps a list of periods, one of which is
+   no period: `400 request_invalid`. A graph that does not answer: `503 service_unavailable`.
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
@@ -112,7 +118,7 @@ later names.
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
 definition as written, with no input replaced, since its bytes must hash to its id. A restore
 of the bytes the registry holds under its id runs the input and depth checks alone
-(`check_held_inputs`). An old id
+(`check_held_inputs`), so it keeps whatever names and members it was stored with. An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
 owns the fixed version. A `share` by `by` must state its `match`, and a `compare` that matches
 every key column of both sides under one name no `by`.
@@ -126,6 +132,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from dfo_frame_grammar import FrameError, parse_time_period
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
@@ -139,11 +146,13 @@ from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, StepRefused, check_steps
+from dfo_apis.datasets.execution.definition import sdmx_deadline
 from dfo_apis.datasets.execution.step_refusals import (
     ratio_detail,
     ratio_wholes_detail,
     ratio_years_detail,
 )
+from dfo_apis.datasets.serving.builds.facts import read_build_fields
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -159,6 +168,12 @@ from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.datasets import between_parties, stored_definition
+from dfo_apis.v2.edit_checks import (
+    GRAPH_ERRORS,
+    graph_unavailable,
+    is_listed_party,
+    node_names,
+)
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -171,6 +186,9 @@ _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _CV_ID = r"^cv_[0-9a-f]{32}$"
 _FIXED = frozenset({"dataset", "version"})
 _DERIVE = frozenset({"inputs", "steps"})
+_NAME = re.compile(r"[A-Za-z0-9 _.-]+")
+_NODE_ID = re.compile(r"[!-~]+")
+"""What an id of a graph node can be: ASCII with no space."""
 _NAMED_CODES = 3
 """The most codes a refusal names."""
 
@@ -287,6 +305,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     """
     pointer = "/derive"
     inputs, steps = _checked_form(derive, pointer=pointer)
+    _check_names(inputs, steps, pointer=pointer)
     tree = _tree(runtime)
     with runtime.store.transaction() as tx:
         resolved = {
@@ -297,6 +316,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     _, canonical = _canonical(definition, pointer=pointer)
     document = json.loads(canonical)
     _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=False)
+    _check_members(runtime, document["steps"], pointer=pointer)
     dataset_id, canonical = _canonical(document, pointer=pointer)
     _promote(runtime, tree)
     return dataset_id, canonical
@@ -313,6 +333,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     pointer = "/definition"
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
+    _check_names(inputs, steps, pointer=pointer)
     tree = _restored_inputs(runtime, inputs, pointer=pointer)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
@@ -320,6 +341,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
         return
     document = json.loads(canonical)
     _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
+    _check_members(runtime, document["steps"], pointer=pointer)
     _promote(runtime, tree)
 
 
@@ -377,6 +399,28 @@ def _checked_form(derive: object, *, pointer: str) -> tuple[dict[str, Any], list
         if not isinstance(step, dict):
             raise _invalid("A step is a JSON object.", pointer=f"{pointer}/steps/{index}")
     return inputs, steps
+
+
+def _check_names(
+    inputs: Mapping[str, Any], steps: Sequence[Mapping[str, Any]], *, pointer: str
+) -> None:
+    """Refuse a name of an input or a step that is more than a short label. Every reader of the
+    definition gets its names back, a language model among them."""
+    most = input_bounds()["derive_name_characters"]
+    rule = (
+        f"A name of an input or a step has at most {most} characters, each a letter from a to z, a "
+        "digit, a space, or one of _ . -"
+    )
+
+    def fits(name: str) -> bool:
+        return len(name) <= most and _NAME.fullmatch(name) is not None
+
+    if not all(map(fits, inputs)):
+        raise _invalid(rule, pointer=f"{pointer}/inputs")
+    for index, step in enumerate(steps):
+        name = step.get("as")
+        if isinstance(name, str) and not fits(name):
+            raise _invalid(rule, pointer=f"{pointer}/steps/{index}/as")
 
 
 def _input_form(value: object) -> bool:
@@ -960,6 +1004,83 @@ def _check_left_out(
             ),
             pointer=pointer,
         )
+
+
+def _check_members(
+    runtime: DatasetsRuntime, steps: Sequence[Mapping[str, Any]], *, pointer: str
+) -> None:
+    """Refuse a party or a place to leave out that has no name, and a period to keep that is none.
+    The definition and the texts of its versions would else state whatever a caller wrote there."""
+    parties: list[tuple[str, str, list[str]]] = []
+    for index, step in enumerate(steps):
+        at = f"{pointer}/steps/{index}"
+        where = step.get("where", {})
+        if where.get("column") == PERIOD and not all(map(_is_period, where.get("in", ()))):
+            raise _invalid(
+                "A period is YYYY, YYYY-MM or YYYY-MM-DD, or two of them joined by /.",
+                pointer=f"{at}/where/in",
+            )
+        parties += (
+            (f"{at}/leave_out", entry["column"], entry["values"])
+            for entry in step.get("leave_out", ())
+            if entry["column"] in PARTY_WORDS
+        )
+    named = _named_parties(runtime, {ref for _, _, refs in parties for ref in refs})
+    for at, word, refs in parties:
+        if unknown := [ref for ref in refs if ref not in named]:
+            raise ProblemError(
+                "derive_step_invalid",
+                cause=RefusalCode.LEFT_OUT_MEMBER_ABSENT.value,
+                detail=(
+                    f"No {word} has the id {', '.join(unknown[:_NAMED_CODES])}. A leave_out names a "
+                    f"{word} by its id, such as country/KEN."
+                ),
+                pointer=at,
+            )
+
+
+def _is_period(value: str) -> bool:
+    try:
+        parse_time_period(value)
+    except FrameError:
+        return False
+    return True
+
+
+def _named_parties(runtime: DatasetsRuntime, refs: Collection[str]) -> set[str]:
+    """Those of `refs`, parties or places, that the bound release lists or its graph has a name
+    for, under any name of the node (`node_names`).
+
+    Raises:
+        ProblemError: a retryable `503 service_unavailable` when the graph does not answer.
+    """
+    if not refs:
+        return set()
+    aliases = enabled_rules().aliases
+    with runtime.request_scope():
+        deps = runtime.definition_deps()
+        names = {ref: node_names(ref, aliases) for ref in refs}
+        named = {
+            ref
+            for ref, known in names.items()
+            if any(is_listed_party(deps.code_index, name) for name in known)
+        }
+        asked = sorted(
+            name for ref in names.keys() - named for name in names[ref] if _NODE_ID.fullmatch(name)
+        )
+        try:
+            fields = read_build_fields(
+                deps.enrichment,
+                asked,
+                deadline=sdmx_deadline(runtime.settings.definition_timeout_seconds),
+            )
+        except GRAPH_ERRORS:
+            raise graph_unavailable() from None
+    return named | {
+        ref
+        for ref, known in names.items()
+        if any(fields.get(name, {}).get("label") for name in known)
+    }
 
 
 def _check_level(column: str, level: int, source: Lines, *, index: CodeIndex, pointer: str) -> None:

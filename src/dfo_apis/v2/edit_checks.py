@@ -41,7 +41,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, Grap
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
-_GRAPH_ERRORS = (GraphReadError, GraphInfraError)
+GRAPH_ERRORS = (GraphReadError, GraphInfraError)
 """What the Datasets graph reader and Search's graph client raise when the graph does not
 answer."""
 
@@ -70,8 +70,8 @@ class EditChecks:
             return
         try:
             self.types(wanted)
-        except _GRAPH_ERRORS:
-            raise _graph_unavailable() from None
+        except GRAPH_ERRORS:
+            raise graph_unavailable() from None
 
 
 def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
@@ -172,7 +172,7 @@ def checking(
             raise omission.with_traceback(None)
         try:
             return read(dcids)
-        except _GRAPH_ERRORS as error:
+        except GRAPH_ERRORS as error:
             omitted = _omitted_of(error).intersection(dcids)
             if scope.omitted or not omitted:
                 fail(error)
@@ -189,7 +189,7 @@ def checking(
             if rest := [dcid for dcid in dcids if dcid not in omitted]:
                 try:
                     read(rest)
-                except _GRAPH_ERRORS as second:
+                except GRAPH_ERRORS as second:
                     fail(second)
             raise
 
@@ -360,6 +360,15 @@ class _BoundRefs:
         ]
 
 
+def is_listed_party(code_index: CodeIndex, name: str) -> bool:
+    """Whether the code index lists the party `name`, or the membership policy has it as a group."""
+    # Imported where used, as `role_kinds` imports it, so a check of no member loads no
+    # resolvekit.
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
+
+
 def _bound_refs(
     code_index: CodeIndex,
     *,
@@ -373,11 +382,7 @@ def _bound_refs(
     held = kept if isinstance(kept, dict) else {}
 
     def listed(name: str) -> bool:
-        # Imported where used, as `role_kinds` imports it, so a check of no member loads no
-        # resolvekit.
-        from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
-        return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
+        return is_listed_party(code_index, name)
 
     def declared(axis: str) -> Callable[[str], bool]:
         return lambda name: axis == "provenance" and _declared_provenance(code_index, name)
@@ -470,8 +475,8 @@ def check_graph_refs(
     read_types = _types_once(checks.types, also=refs.unheld())
     try:
         types = read_types([])
-    except _GRAPH_ERRORS:
-        raise _graph_unavailable() from None
+    except GRAPH_ERRORS:
+        raise graph_unavailable() from None
 
     def resolved(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> str | None:
         if _held_alone(names, held_without_read):
@@ -510,8 +515,8 @@ def check_graph_refs(
             detail=str(written),
             pointer=f"{pointer}/roles/{refused.role}/{index}",
         ) from None
-    except _GRAPH_ERRORS:
-        raise _graph_unavailable() from None
+    except GRAPH_ERRORS:
+        raise graph_unavailable() from None
     for role, entries in refs.members.items():
         for index, (ref, _names, _held) in enumerate(entries):
             if (role, index) in absent:
@@ -588,7 +593,7 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
                 )
 
 
-def _graph_unavailable() -> ProblemError:
+def graph_unavailable() -> ProblemError:
     return ProblemError(
         "service_unavailable",
         detail="The graph did not answer.",

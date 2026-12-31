@@ -24,7 +24,7 @@
   "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold."
  },
  "x-input-bounds": {
-  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
+  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each. derive_name_characters is the longest name an input or a step of a new calculation can have. A name has the letters a to z in either case, digits, spaces, and the characters _ . and - alone. A component title, text or note has no control character, no character that sets the direction of text (U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069) and no tag character (U+E0000 to U+E007F).",
   "question_characters": 2000,
   "parts": 6,
   "page_items": 24,
@@ -34,6 +34,7 @@
   "derive_steps": 20,
   "derive_depth": 3,
   "derive_nodes": 64,
+  "derive_name_characters": 64,
   "json_depth": 32,
   "body_kib": 64
  },
@@ -16574,11 +16575,15 @@
      "steps"
     ],
     "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.",
-    "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
+    "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree. The name of an input, and the as of a step, match ^[A-Za-z0-9 _.-]{1,64}$. A restore of a definition the API holds keeps the names it has. A provider, recipient or place in a leave_out is one the API has a name for, else 422 derive_step_invalid with cause left_out_member_absent, and a period in a filter's in is written as the period column writes it.",
     "properties": {
      "inputs": {
       "type": "object",
       "maxProperties": 8,
+      "propertyNames": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9 _.-]{1,64}$"
+      },
       "additionalProperties": {
        "oneOf": [
         {

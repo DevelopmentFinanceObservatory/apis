@@ -123,6 +123,8 @@ def client(
         mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=Store())
     )
     monkeypatch.setattr(mount, "api_key_verifier", lambda: ApiKeyVerifier((SECRET,), issuer))
+    # A test before this one can leave a ledger over its own database, which is gone.
+    monkeypatch.setattr(spend, "_live", None)
     monkeypatch.setattr(spend, "shared_pool", lambda: rig.store.connections)
     monkeypatch.setattr(spend, "close_shared_pool", lambda: None)
     with TestClient(

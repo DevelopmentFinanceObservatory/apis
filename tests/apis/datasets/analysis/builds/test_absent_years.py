@@ -197,7 +197,7 @@ def _evaluated(
     warnings = warnings_of(
         years_lacking(evaluation, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
-        fields={},
+        fields={_AGO: {"label": _AGO}},
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)

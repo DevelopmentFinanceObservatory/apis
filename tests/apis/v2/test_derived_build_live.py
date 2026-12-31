@@ -943,6 +943,8 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
 ):
     """It takes the two series together in two steps, and was stored before a build said so."""
     _, farming = _recipients(rig, {"country/KEN": 1000})
+    graph = cast("FakeMintGraphReader", rig.deps.graph)
+    graph._arcs = {**graph._arcs, "country/VEN": {"name": ("Venezuela",)}}
     assert _build(rig, farming).status_code == 201
     with rig.store.transaction() as tx:
         stated = json.loads(read_stored_definitions(tx, [farming])[1][farming].identity_bytes)
@@ -1014,7 +1016,7 @@ def test_a_stored_calculation_gains_one_caution_of_a_base_year_that_cannot_be_ch
     assert (job.status, job.result_version) == ("succeeded", stored), job.problem
     [caution] = of_base_year(stored)
     assert (caution["code"], caution["severity"]) == ("amounts_overlap", "warn")
-    assert "country/VEN" in caution["detail"] and "params" not in caution
+    assert "for Venezuela" in caution["detail"] and "params" not in caution
     assert _facts_of(stored)["build"]["check"] == {"rules": SHARED_AMOUNTS_RULES}
 
     kept = {"as": "kept", "op": "filter", "input": "both"}

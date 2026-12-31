@@ -684,7 +684,7 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
 
 
-def test_notes_accept_multilingual_text_but_refuse_control_characters(
+def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_show(
     store, presentation, tmp_path, monkeypatch
 ):
     owner = install_signer(tmp_path, monkeypatch)()
@@ -694,15 +694,19 @@ def test_notes_accept_multilingual_text_but_refuse_control_characters(
     assert created.status_code == 201, created.text
     assert {key: created.json()[key] for key in original} == original
     path, etag = created.headers["location"], created.headers["etag"]
-    for denied in (
-        client.post(_PATH, json={"kind": "note", "text": "Invalid\x1b"}, headers=owner),
-        _patch(client, path, {"text": "Invalid\x1b"}, owner, etag=etag),
-    ):
-        assert (denied.status_code, denied.json()["code"], denied.json()["pointer"]) == (
-            400,
-            "request_invalid",
-            "/text",
-        )
+    # A control character, a tag, a mark of direction, an override and an isolate.
+    for unseen in ("\x1b", "\U000e0041", "\u200f", "\u202e", "\u2066"):
+        for member in ("title", "text"):
+            body = {member: f"Invalid{unseen}"}
+            for denied in (
+                client.post(_PATH, json={"kind": "note", **body}, headers=owner),
+                _patch(client, path, body, owner, etag=etag),
+            ):
+                assert (denied.status_code, denied.json()["code"], denied.json()["pointer"]) == (
+                    400,
+                    "request_invalid",
+                    f"/{member}",
+                )
 
 
 def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two_requests(

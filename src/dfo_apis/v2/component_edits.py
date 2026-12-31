@@ -58,16 +58,27 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
     return payload
 
 
+_UNSEEN = frozenset(
+    map(chr, (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+) | frozenset(map(chr, range(0xE0000, 0xE0080)))
+"""The characters that set the direction of text, and the tags. A page shows none of them, and they
+make what a program reads differ from what a person sees."""
+
+
 def check_text(body: Mapping[str, Any]) -> None:
+    """Refuse a title, text or note with a control character, a lone surrogate or one of
+    `_UNSEEN`. A zero-width joiner stands, since emoji and several scripts are written with it."""
     for key in ("title", "text", "note"):
         value = body.get(key)
         multiline = "" if key == "title" else "\t\r\n"
         if isinstance(value, str) and any(
-            char not in multiline and unicodedata.category(char) in {"Cc", "Cs"} for char in value
+            char not in multiline
+            and (char in _UNSEEN or unicodedata.category(char) in {"Cc", "Cs"})
+            for char in value
         ):
             raise ProblemError(
                 "request_invalid",
-                detail="Use text without control characters here.",
+                detail="Use text without control, direction or tag characters here.",
                 pointer=f"/{key}",
             )
 
