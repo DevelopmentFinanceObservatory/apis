@@ -68,6 +68,7 @@ async def _source_names(
         "withheld source labels",
         budget_s=settings().fail_open_read_budget_s,
         about={"withheld": withheld},
+        beside=True,
     ) as bound:
         read_bound = _earlier(bound, deadline)
         read = partial(provenance_labels, withheld, graph, deadline=read_bound)
@@ -119,6 +120,7 @@ async def with_withheld_warning(
         "withheld re-read",
         budget_s=settings().fail_open_read_budget_s,
         about={"variables": variables, "places": places},
+        beside=True,
     ) as scope_bound:
         read_bound = _earlier(scope_bound, bound)
         read = partial(graph.withheld_provenances, variables, places, deadline=read_bound)

@@ -103,7 +103,7 @@ def provenance_labels(
     nothing names is absent."""
     names, lost = provenance_names(graph, dcids, catalogue=current_catalogue(), deadline=deadline)
     if lost is not None:
-        note_lost_read("provenance names", lost)
+        note_lost_read("provenance names", lost, beside=True)
     return names
 
 

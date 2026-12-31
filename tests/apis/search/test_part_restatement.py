@@ -239,7 +239,7 @@ class TestEntityRefs:
             pointer_prefixes=["/input/parts/0"],
         )
         (leg,) = request.parts
-        region = finished_region(_unanswered_leg(leg, 0, reason="timed_out"), leg, request=request)
+        region = finished_region(_unanswered_leg(leg, 0), leg, request=request)
         part = _assemble(region).parts[0]
         assert part.restatement is not None
         assert part.entity_refs == [

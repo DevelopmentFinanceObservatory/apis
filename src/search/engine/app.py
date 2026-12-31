@@ -673,7 +673,8 @@ async def _open_search_deps(
 def _note_breadth_fallback() -> None:
     """Note a tie the whole-variable breadth would have decided, left to the unit's name
     because the breadth was not read, so the resolution's region is marked degraded and its
-    answer is not cached (`dfo_data_tools.materialise.facets.candidates.bound_variable_breadth`'s `on_fallback`)."""
+    answer is not cached (`dfo_data_tools.materialise.facets.candidates.bound_variable_breadth`'s `on_fallback`). The
+    fallback does not say why the breadth was not read, so the answer is not `unfinished`."""
     note_degraded_read("whole-variable breadth")
 
 

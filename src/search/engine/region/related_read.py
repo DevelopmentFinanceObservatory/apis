@@ -266,7 +266,7 @@ async def with_related(spec: Spec, read: RelatedRead | None) -> Spec:
         return spec
     related = await read.task
     if isinstance(related, LostRelated):
-        note_lost_read("related measures", related.exc, cut=related.cut)
+        note_lost_read("related measures", related.exc, cut=related.cut, beside=True)
         return spec
     return stating_related(spec, related)
 
@@ -318,7 +318,7 @@ def joined_related(pending: PendingRelated | None) -> Related | None:
         _log_unavailable(pending.stat_var, exc)
         related = LostRelated(exc, cut=pending.budget.ran_out(exc))
     if isinstance(related, LostRelated):
-        note_lost_read("related measures", related.exc, cut=related.cut)
+        note_lost_read("related measures", related.exc, cut=related.cut, beside=True)
         return None
     return related
 

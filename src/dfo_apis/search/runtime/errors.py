@@ -355,8 +355,13 @@ def may_answer_later(exc: BaseException) -> bool:
     while link is not None:
         if isinstance(link, (*READ_DEADLINE_ERRORS, httpx.RequestError, SdmxTransportError)):
             return True
+        # A Jev failure's cause is not in its chain, so it says so itself.
+        if isinstance(stated := getattr(link, "may_answer_later", None), bool):
+            return stated
         # A Gemini error has its HTTP status as `code`.
         status = getattr(link, "upstream_status", None) or getattr(link, "code", None)
+        if isinstance(link, httpx.HTTPStatusError):
+            status = link.response.status_code
         if isinstance(status, int):
             return status == 429 or status >= 500
         link = link.__cause__

@@ -728,7 +728,7 @@ def test_a_definite_answer_carries_its_related_group_and_measures():
 
 class _FailingSubjects(FakeGraph):
     def node_subjects_many(self, *args, **kwargs) -> dict[str, SubjectsPage]:
-        raise GraphInfraError("the reverse read failed")
+        raise GraphInfraError("the reverse read failed", upstream_status=503)
 
 
 class _HeldSubjects(FakeGraph):
@@ -757,7 +757,7 @@ class _BrokenSubjects(FakeGraph):
 def test_a_resubmit_whose_related_read_failed_is_degraded(graph_type, degraded: bool):
     """The resubmit door joins its related read as it finalises (`joined_related`); a failed
     read leaves the Spec without related measures and marks the region degraded, so no cache
-    stores it."""
+    stores it. The figures are whole, so the search is not unfinished."""
     nodes, obs = _pakistan_nodes()
     measure = next(m for m in _pakistan_measures() if m.stat_var.ref == _CAB)
 
@@ -766,6 +766,7 @@ def test_a_resubmit_whose_related_read_failed_is_degraded(graph_type, degraded: 
     [spec] = region.specs
     assert (spec.resolved.related_group is None) is degraded
     assert region.degraded is degraded
+    assert not region.search_unfinished
 
 
 @pytest.mark.related_read_threads
