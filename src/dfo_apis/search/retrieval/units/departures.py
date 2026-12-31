@@ -610,11 +610,16 @@ def members_left_out(spec: Spec, role: str, group: str | None) -> tuple[tuple[st
     return excluded, not total.sums_members and published(total)
 
 
-def without_request_words(fact: DepartureFact) -> DepartureFact:
+def without_request_words(fact: DepartureFact, *, unasked: bool = False) -> DepartureFact:
     """`fact` as a part states it on a door that has no words of the request (a resubmit):
     `asked` is `None`, and a measure value it names (`measure_not_applied`) moves to
     `values`, so its text still names what the answer left out. `member_unavailable` asks
-    for the Spec's members, which no request words name, and stands."""
+    for the Spec's members, which no request words name, and stands. Of a stored dataset
+    described, `unasked`, no request named anything, its members included."""
+    if unasked:
+        fact = dataclasses.replace(fact, unasked=True)
+        if fact.code == "member_unavailable":
+            return dataclasses.replace(fact, asked=None)
     if fact.asked is None or fact.code == "member_unavailable":
         return fact
     values = (fact.asked,) if fact.code == "measure_not_applied" else fact.values
