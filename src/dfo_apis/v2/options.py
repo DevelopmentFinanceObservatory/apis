@@ -680,16 +680,19 @@ async def entity_listing(
 
 
 async def _entity_roles(identity: BaseIdentity, *, deps: SearchDeps) -> list[str]:
-    """The entity roles the dataset of `identity` takes. One is left out where the options door
-    refuses it as undeclared (`option_target_invalid`). Each is asked on its own, since asking
-    for a role can elect other variables than the dataset's."""
+    """The entity roles the dataset of `identity` takes, those the options door accepts. One
+    whose read fails stays in the list, so an outage does not turn the refusal of another axis
+    into a retry. Each is asked on its own, since asking for a role can elect other variables
+    than the dataset's."""
 
     async def taken(role: str) -> bool:
         request = OptionsRequest(identity=identity, **{"for": OptionsFor(role=ENGINE_ROLES[role])})
         try:
             await role_target(request, deps)
-        except EngineInputError as exc:
-            return not _lists_roles(exc)
+        except EngineInputError:
+            return False
+        except (EngineInfraError, TimeoutError):
+            return True
         return True
 
     roles = list(ENGINE_ROLES)
