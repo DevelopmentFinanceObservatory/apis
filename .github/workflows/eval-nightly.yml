@@ -33,7 +33,7 @@ name: Eval nightly
 # service, its v2 routes or the reader's records grant is missing before the
 # first question, and it fails the job whether or not alerting is on.
 #
-# Every request to the service carries a Cloud Run ID token the eval reader
+# Every request to the service carries a Cloud Run ID token its own account
 # account mints and refreshes for the run (search.eval.apis_auth). Its reads of
 # dataset members also carry the token in x-dfo-service-token for the service,
 # whose DATASETS_PRINCIPAL_ACCOUNTS gives that account the records grant alone.
@@ -120,14 +120,16 @@ jobs:
       # this account. The checks also read the graph service, which admits only
       # callers holding roles/run.invoker. For each *.run.app host,
       # dfo_data_tools.platform.cloud_run_auth mints an ID token from this step's workload
-      # identity credentials as the eval reader, which holds
+      # identity credentials as the nightly's own account, which holds
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
       # before it expires.
-      - name: Authenticate to Google Cloud as the eval reader
+      # The account is not the one pull requests use, because it can also read dataset
+      # members (the `records` grant). Only this workflow on `dev` can use it.
+      - name: Authenticate to Google Cloud as the nightly's account
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
-          service_account: ${{ secrets.EVAL_WIF_SA }}
+          service_account: ${{ secrets.EVAL_NIGHTLY_WIF_SA }}
 
       # Every event restores it: a dispatch never skips, but carries the last judged
       # ids forward where it cannot pin what the service serves.
