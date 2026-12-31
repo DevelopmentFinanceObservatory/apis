@@ -13,9 +13,9 @@ makes and the route 5 edit ready to post. `set` makes the option what the datase
 
 - `provider`, `recipient` and `place` list the entities on that role axis
   (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options door
-  lists for the dataset's identity (`search.engine.role_options.role_options`). For a bound role they are
-  the bound entity's peers. For an open role they are every entity on the axis, with its
-  coverage over the dataset's window and no parent. A flow-axis option counts only the facets
+  lists for the dataset's identity (`search.engine.role_options.role_options`). For a bound role
+  they are the bound entity's peers, or with `place_scope=inside` the places one level inside a
+  bound place. For an open role they are every entity on the axis, with its coverage over the dataset's window and no parent. A flow-axis option counts only the facets
   the dataset's unit and method bindings admit, the facets its edits read. An item offers the
   edit that binds the role to it alone, and one that adds it to the role's members or removes
   it. It offers none while its coverage is unknown. The page has `clear`, the edit that leaves
@@ -23,7 +23,7 @@ makes and the route 5 edit ready to post. `set` makes the option what the datase
   (`described.described_identity`) and run the options door's coverage once. A definition that
   states a unit is described beside it, since the engine can refuse one no entity can serve.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
-  method.
+  method, each with the edit that binds it.
 - `currency` lists the currencies the part's unit conversion converts to
   (`ResolvedSpec.unit_conversion`). `base_year` with `currency` lists the base years a
   constant-price request in that currency converts at, with the edit that states it as the
@@ -52,10 +52,12 @@ detail listing the axes it takes. An entity role whose options the options door 
 that refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
 none. `currency` with any axis but `base_year`, `base_year` without `currency`, and a currency that
 the part does not convert to answer `400 request_invalid` with `parameter` `currency`.
+`place_scope` with any axis but `place` answers it with `parameter` `place_scope`, as does
+`place_scope=inside` on a dataset that does not name one place.
 
 A page has at most `page_size` items. `page_token` names the next page of the same dataset,
-axis and currency. A token issued for another answers `400 request_invalid` with `parameter`
-`page_token`. The token is compared with the dataset once its id is resolved, so a token appended
+axis, currency and place scope. A token issued for another answers `400 request_invalid` with
+`parameter` `page_token`. The token is compared with the dataset once its id is resolved, so a token appended
 to an id that moved answers `308`. A page is in the `short` cache class with an `ETag` and
 `partial` false. A page is `partial`, and `no-store`, when a read behind the part or behind an
 entity role's options was cut, which marks every page of the listing. It is also `partial` and
@@ -93,7 +95,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 
@@ -159,8 +161,13 @@ from search.engine.withheld_figures import (
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
 
+type PlaceScope = Literal["peers", "inside"]
+
 FACET_ROLES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
 """Each facet role and the engine's facet axis it lists."""
+
+_FACET_MEMBERS = {"source": "provenance", "unit": "unit", "method": "measurement_method"}
+"""Each facet role and the axis of a definition's `facets` its options bind."""
 
 CONVERSION_ROLES = ("currency", "base_year")
 """The roles that list the part's unit conversion: its currencies, and one currency's base
@@ -171,6 +178,13 @@ RESERVED_ROLES = (*ENGINE_ROLES, *FACET_ROLES, *CONVERSION_ROLES)
 UNANCHORED_PEERS = frozenset({"unsupported_peers_anchor_type", "mixed_peers_anchor_types"})
 """The options door's refusals of a bound place whose type its peers scope has no peers for:
 a type other than `Country` and `Continent`, or several places of different types."""
+
+_NOTHING_INSIDE = {
+    "children_anchor_required": "place_scope=inside needs a dataset of one place. This one names none.",
+    "children_anchor_ambiguous": "place_scope=inside needs a dataset of one place. This one names several.",
+    "unsupported_children_anchor_type": "The graph lists no places inside this dataset's place.",
+}
+"""The detail of each refusal of the options door to list the places inside the bound place."""
 
 logger = logging.getLogger(__name__)
 
@@ -212,11 +226,19 @@ def options_router(
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
         currency: Annotated[str | None, Query()] = None,
+        place_scope: Annotated[PlaceScope | None, Query()] = None,
     ) -> Response:
         admitted = await admission.admit(request, READ_HEAVY_CLASS)
         role = axis
         _check_currency(role, currency)
-        token = None if page_token is None else _page_token(page_token, role, currency)
+        if place_scope is not None and role != "place":
+            raise ProblemError(
+                "request_invalid",
+                detail="place_scope goes with axis=place only.",
+                parameter="place_scope",
+            )
+        inside = place_scope == "inside"
+        token = None if page_token is None else _page_token(page_token, role, currency, inside)
         deadline = time.monotonic() + settings().request_timeout_s
         try:
             async with bound_search_deps(search) as deps, until_deadline(deadline):
@@ -225,7 +247,13 @@ def options_router(
                 if datasets is not None:
                     datasets.begin()
                 listing = await _role_listing(
-                    dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
+                    dataset_id,
+                    role,
+                    currency=currency,
+                    inside=inside,
+                    deps=deps,
+                    store=store(),
+                    parts=parts,
                 )
                 # The read answers 308 for an id that is not canonical, so the token is
                 # compared with the canonical id here.
@@ -280,6 +308,7 @@ def options_router(
             token = encode_page_token(
                 {"d": dataset_id, "r": role, "o": offset + page_size}
                 | ({"c": currency} if currency else {})
+                | ({"i": True} if inside else {})
             )
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
@@ -390,6 +419,7 @@ async def _role_listing(
     role: str,
     *,
     currency: str | None,
+    inside: bool,
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts,
@@ -425,7 +455,7 @@ async def _role_listing(
 
             definition = found.definition or {}
             if "unit" not in definition and "unit" not in definition.get("facets", {}):
-                listing = await entity_listing(found, role, deps=deps, slots=slots)
+                listing = await entity_listing(found, role, inside=inside, deps=deps, slots=slots)
                 return replace(listing, described=without_menus)
             # The listing reads the identity alone, and the engine refuses a unit it cannot
             # serve only once it reads the rows.
@@ -433,7 +463,7 @@ async def _role_listing(
                 described_part(
                     dataset_id, coverage=False, menus=False, deps=deps, store=store, parts=parts
                 ),
-                entity_listing(found, role, deps=deps, slots=slots),
+                entity_listing(found, role, inside=inside, deps=deps, slots=slots),
                 return_exceptions=True,
             )
             if refused := _unit_refusal(described, definition.get("unit")):
@@ -578,14 +608,17 @@ def _check_currency(role: str, currency: str | None) -> None:
         )
 
 
-def _page_token(page_token: str, role: str, currency: str | None) -> Mapping[str, Any]:
-    """The decoded `page_token`, refusing one that is not a token this route issued for `role`
-    and `currency`. Its dataset is compared once the path's id is resolved (`_offset`)."""
+def _page_token(
+    page_token: str, role: str, currency: str | None, inside: bool
+) -> Mapping[str, Any]:
+    """The decoded `page_token`, refusing one that is not a token this route issued for `role`,
+    `currency` and `inside`. Its dataset is compared once the path's id is resolved (`_offset`)."""
     decoded = decode_page_token(page_token)
     if (
         not isinstance(decoded, dict)
         or decoded.get("r") != role
         or decoded.get("c") != currency
+        or decoded.get("i", False) is not inside
         or not isinstance(offset := decoded.get("o"), int)
         or offset < 0
     ):
@@ -604,7 +637,8 @@ def _offset(token: Mapping[str, Any], dataset_id: str) -> int:
 def _token_refused() -> ProblemError:
     return ProblemError(
         "request_invalid",
-        detail="The page_token is not one this route issued for this dataset, axis and currency.",
+        detail="The page_token is not one this route issued for this dataset, axis, currency "
+        "and place_scope.",
         parameter="page_token",
     )
 
@@ -613,6 +647,7 @@ async def entity_listing(
     described: DescribedIdentity,
     role: str,
     *,
+    inside: bool = False,
     deps: SearchDeps,
     slots: Callable[[], Awaitable[set[str]]],
 ) -> RoleListing:
@@ -625,19 +660,21 @@ async def entity_listing(
     Every item has the edits that pick it and that add it to the role's members or remove it
     (`_entity_edits`). An option whose coverage is unknown is listed with no edit, since it may
     have no data. A place the door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists
-    none, as a cut listing, since the role is one the dataset takes. `slots` gives the property
+    none, as a cut listing, since the role is one the dataset takes. `inside` lists the places one
+    level inside the bound place in place of its peers. `slots` gives the property
     ids of the dataset's constraint slots, read only for the refusal that lists the roles the
     dataset takes.
 
     Raises:
         ProblemError: `request_invalid` with `parameter` `axis` when the dataset's variables
-            do not take a `role`, listing the roles they take, and the options door's refusal
-            otherwise.
+            do not take a `role`, listing the roles they take, with `parameter` `place_scope`
+            where `inside` has no one place to list inside (`_NOTHING_INSIDE`), and the options
+            door's refusal otherwise.
     """
     request = OptionsRequest(
         identity=described.identity,
         include_coverage=True,
-        **{"for": OptionsFor(role=ENGINE_ROLES[role])},
+        **{"for": OptionsFor(role=ENGINE_ROLES[role], scope="children" if inside else None)},
     )
     base = described.definition
 
@@ -656,6 +693,10 @@ async def entity_listing(
                 len(described.identity.entities.get(ENGINE_ROLES[role], [])),
             )
             return RoleListing(options=[], cut=True, decorate=lambda _shown: [], clear=clear)
+        if exc.code in _NOTHING_INSIDE:
+            raise ProblemError(
+                "request_invalid", detail=_NOTHING_INSIDE[exc.code], parameter="place_scope"
+            ) from exc
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
 
     def decorate(shown: Sequence[SlotOption]) -> list[dict[str, Any]]:
@@ -777,8 +818,9 @@ def role_listing(
     A constraint-slot item counted with rows has the edit that binds the slot to its code
     (`_slot_edits`), also when the page leaves those rows out, and one left uncounted has none,
     since it may have no data. The rows are left out where the part's place check did not
-    settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item
-    has no edit form in route 5, so its `edits` are empty. A `currency` item and a `base_year`
+    settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item has
+    the edit that binds its axis to it alone (`_facet_edits`), which its menu lists beside the
+    definition's other facets only where some observation has both. A `currency` item and a `base_year`
     item of `currency` have the edits that state their unit (`currency_items`,
     `base_year_items`).
 
@@ -819,7 +861,7 @@ def role_listing(
         return RoleListing(
             options=_named(options),
             cut=False,
-            decorate=lambda shown: [_item(o, [], with_counts=False) for o in shown],
+            decorate=lambda shown: _facet_items(base_id, base, role, shown),
         )
     assert resolved is not None  # a part with slots is definite
     settled = resolved.scope is None or not resolved.scope.unsettled
@@ -1058,6 +1100,24 @@ def _slot_edits(
     return [] if edit is None else [_offer(ref.label, edit)]
 
 
+def _facet_items(
+    base_id: str, base: Mapping[str, Any] | None, role: str, shown: Sequence[SlotOption]
+) -> list[dict[str, Any]]:
+    """The items of the facet options `shown`, each with the edit of `base_id` that binds the
+    facet role `role` to it alone (`edits.facet_edit`). None has one with no `base`."""
+    refs = [ref for o in shown if (ref := o.value.ref) is not None]
+    if base is not None:
+        edit_checks.prime([ref.ref for ref in refs], aliases=runtime.runtime_rules().aliases)
+    items = []
+    for option, ref in zip(shown, refs, strict=True):
+        edit = (
+            None if base is None else edits.facet_edit(base_id, base, _FACET_MEMBERS[role], ref.ref)
+        )
+        offers = [] if edit is None else [_offer(ref.label, edit)]
+        items.append(_item(option, offers, with_counts=False))
+    return items
+
+
 def _entity_edits(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> list[dict[str, Any]]:
@@ -1095,6 +1155,8 @@ def _item(option: SlotOption, offers: list[dict[str, Any]], *, with_counts: bool
     window = option.coverage.window if option.coverage is not None else None
     if (years := _years(window)) is not None:
         item["coverage"] = years
+    if option.party_kind in ("total", "residual"):
+        item["party_kind"] = option.party_kind
     if with_counts:
         if option.served_rows is not None:
             item["rows"] = option.served_rows

@@ -62,8 +62,8 @@ name: Deploy
 # every deploy runs both rather than trying to detect whether any is needed.
 # The datasets maintenance job is pointed at the new image after both
 # migrations (and on v2 after the probe) and left to its Scheduler, and runs `settle` once the apis
-# service has moved, then `rewrite-warnings`, `backfill-warnings` and
-# `backfill-descriptions` (see those steps).
+# service has moved, then `rewrite-warnings`, `backfill-warnings`,
+# `check-families` and `backfill-descriptions` (see those steps).
 # The deploy stages the new revision with no traffic, probes that revision by
 # name at its tagged URL, and moves traffic to it by name, so its background
 # builds finish before readers arrive and, in production and v2, a revision that
@@ -1290,6 +1290,23 @@ jobs:
             --wait \
             --args=backfill-warnings
 
+      # A source the graph adds is in no family of the image's identity
+      # taxonomy, and an answer pinned to it is refused until
+      # `scripts/identity_taxonomy.py` extends the taxonomy. The new image is
+      # no worse than the one it replaces, so a failure here lets the steps
+      # after it run, and the last step fails the run.
+      - name: Check every source has a family
+        id: check_families
+        if: steps.decide.outputs.deploy == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          gcloud run jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=check-families
+
       # A version row holds a description record from the image that writes
       # records onward. `datasets-maintenance backfill-descriptions` writes one,
       # with basis `backfill`, for every version row holding none: those made
@@ -1370,7 +1387,7 @@ jobs:
           fi
           echo "Revision $serving serves all traffic as the latest revision and runs the released image."
 
-      # The scheduled jobs' update and the two warning steps continue on error,
+      # The scheduled jobs' update, the two warning steps and the family check continue on error,
       # so a failure in any of them still runs the description backfill, whose
       # records depend on series statistics that leave the working tier, makes
       # traffic follow the latest revision and checks the released image. This
@@ -1388,6 +1405,7 @@ jobs:
         env:
           REWRITE_WARNINGS: ${{ steps.rewrite_warnings.outcome }}
           BACKFILL_WARNINGS: ${{ steps.backfill_warnings.outcome }}
+          CHECK_FAMILIES: ${{ steps.check_families.outcome }}
           SCHEDULED_JOB: ${{ steps.scheduled_job.outcome }}
         run: |
           set -euo pipefail
@@ -1402,6 +1420,10 @@ jobs:
           fi
           if [ "$BACKFILL_WARNINGS" = failure ]; then
             echo "::error::The 'Backfill warning counts' step failed. Its log names the maintenance job execution and why it failed."
+            failed=1
+          fi
+          if [ "$CHECK_FAMILIES" = failure ]; then
+            echo "::error::The 'Check every source has a family' step failed. The datasets_families_checked line of its execution names the sources no answer can be pinned to; extend the taxonomy with scripts/identity_taxonomy.py."
             failed=1
           fi
           exit "$failed"

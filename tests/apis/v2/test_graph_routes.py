@@ -31,6 +31,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.graph.conftest import FakeGraphNodeReader
@@ -60,12 +61,14 @@ _CODES_PATH = "/internal/graph/codes"
 _CRS_SYSTEM = "CRSPurposeCodeEnum"
 _FIRST_PARTY = {"x-dfo-principal": _SECRET}
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
+_CRS_DATASET = "dataset/CreditorReportingSystem"
 _UN_PROPERTY = "unCode"
 _UNADMITTED_DATASET = "dc/d/WorldBank_InternationalDebtStatistics"
 _EXCLUDED = "dc/base/WorldBank_IDS"
 _KENYA = {
     "id": "country/KEN",
     "kind": "place",
+    "place_type": "country",
     "label": "Kenya",
     "origin": "base",
     "description": "A country in East Africa.",
@@ -121,10 +124,19 @@ def graph_client(
     snapshot = origin_snapshot(tmp_path)
     rows = dict(snapshot.tables.provenances)
     rows[EUROSTAT_GDP] = replace(rows[EUROSTAT_GDP], source=rows[CRS].source)
+    rows[CRS] = replace(rows[CRS], dataset=DatasetRef(ref=_CRS_DATASET, label="CRS"))
     snapshot = replace(
         snapshot,
         manifest=replace(snapshot.manifest, build_id="v2-graph-fixture"),
-        tables=replace(snapshot.tables, provenances=rows),
+        tables=replace(
+            snapshot.tables,
+            provenances=rows,
+            **{
+                table: {_CRS_DATASET if ref == CRS else ref: row for ref, row in keyed.items()}
+                for table in ("dataset_facts", "source_documentation")
+                for keyed in [getattr(snapshot.tables, table)]
+            },
+        ),
     )
     source = snapshot.provenance(WDI)
     assert source is not None
@@ -161,6 +173,7 @@ def graph_client(
             GDP: {"typeOf": ("StatisticalVariable",), "name": ("GDP",)},
             CRS_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Official aid",)},
             _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
+            _CRS_DATASET: {"typeOf": ("Dataset",), "name": ("CRS",)},
             _UNADMITTED_DATASET: {
                 "typeOf": ("Dataset",),
                 "name": ("International Debt Statistics",),
@@ -471,6 +484,9 @@ def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
             {"name": "Unheard of location", "status": "not_held"},
         ],
     }
+    places = client.get(_PATH, params={"kind": "place", "page_size": 500}).json()["items"]
+    types = {place["id"]: place["place_type"] for place in places}
+    assert (types["africa"], types["EasternAfrica"]) == ("continent", "subregion")
     page = client.get(_PATH, params={"kind": "group", "page_size": 1})
     assert page.status_code == 200, page.text
     first = page.json()
@@ -489,6 +505,17 @@ def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
         invalid = client.get(_PATH, params={"kind": kind, "page_token": bad})
         assert invalid.status_code == 400
         assert invalid.json()["parameter"] == "page_token"
+
+
+def test_a_name_with_no_match_suggests_the_nodes_the_graph_has(graph_client) -> None:
+    client, _, _ = graph_client
+    held, unheld, unknown = client.get(_PATH, params={"name": ["Keny", "Lagos", "zzqqxv"]}).json()[
+        "items"
+    ]
+    assert held["near_matches"] == [_KENYA]
+    # The resolver suggests Laos, which this graph has no node for.
+    assert unheld == {"name": "Lagos", "status": "not_held"}
+    assert unknown == {"name": "zzqqxv", "status": "not_held"}
 
 
 def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -> None:
@@ -592,7 +619,7 @@ def test_graph_parquet_is_signed_from_the_same_table_and_deduplicated(graph_clie
     rows = {row["stat_var"]: row for row in table.to_pylist()}
     assert {GDP, CRS_VARIABLE} <= rows.keys()
     assert WDI_DATASET in rows[GDP]["datasets"]
-    assert CRS in rows[CRS_VARIABLE]["datasets"]
+    assert _CRS_DATASET in rows[CRS_VARIABLE]["datasets"]
     second = client.get(_PATH, params=params, follow_redirects=False)
     assert second.headers["Location"] == first.headers["Location"]
     assert len(store.objects) == 1
@@ -677,10 +704,18 @@ def test_publisher_listing_and_detail_merge_the_same_cross_origin_datasets(graph
             if not token:
                 break
         assert len(found) == 1
-        assert {entry["ref"] for entry in found[0]["catalogue"]["datasets"]} == {CRS, EUROSTAT_GDP}
+        assert {entry["ref"] for entry in found[0]["catalogue"]["datasets"]} == {
+            _CRS_DATASET,
+            EUROSTAT_GDP,
+        }
+        for entry in found[0]["catalogue"]["datasets"]:
+            origin = {_CRS_DATASET: "dfo", EUROSTAT_GDP: "base"}[entry["ref"]]
+            assert [entry["origin"], *(p["origin"] for p in entry["provenances"])] == [origin] * 2
     detail = client.get(f"{_PATH}/detail", params={"id": _OECD}).json()
     assert detail["documentation"] == found[0]["catalogue"]
     assert detail["origin"] == found[0]["origin"] == "dfo"
+    batch = client.get(_PATH, params={"id": [_CRS_DATASET, _UNADMITTED_DATASET]}).json()["items"]
+    assert [item["origin"] for item in batch] == ["dfo", "base"]
 
 
 def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -> None:

@@ -98,6 +98,47 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "amounts_overlap",
+      "classification": "warning",
+      "definition": "The figure counts the same amounts twice, or may do so, because the series it adds up, averages or takes away include the same amounts, for example where one series is part of another or one donor passes on money that another gave it, or because it adds amounts stated at one date over several years. It also marks a share whose whole may lack its part, and a figure for which one of these, or the base year of its constant prices, could not be checked.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -218,6 +259,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -255,6 +311,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -322,6 +393,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -345,6 +431,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -703,6 +804,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1049,6 +1165,32 @@
       "lifecycle": "active"
     },
     {
+      "code": "combinations_missing",
+      "classification": "warning",
+      "definition": "A ranking, or an aggregate such as a total or a mean, was calculated although under half of the combinations it reads have a value, such as the pairs of donor and recipient in each year.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "compare_no_key_matched",
       "classification": "refusal",
       "definition": "No member of a compare step's data side pairs with a member of its other side through the step's on mapping, so there is nothing to compare.",
@@ -1368,6 +1510,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1465,6 +1622,32 @@
       "lifecycle": "active"
     },
     {
+      "code": "currency_not_yet_shared",
+      "classification": "warning",
+      "definition": "The figure combines or compares places in one currency for years before one of them used it. The publisher converted those years at one fixed rate, so they do not compare the places correctly.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "currency_unmapped_omitted",
       "classification": "warning",
       "definition": "A conversion into each entity's own currency left out the rows of the entities that no single currency names through nationalCurrencyOf, and the warning names those entities. It applies when at least one row of the request converts; a request with no convertible row refuses instead.",
@@ -1508,6 +1691,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1585,6 +1783,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1862,6 +2075,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1910,6 +2138,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -1986,6 +2229,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2186,6 +2444,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2362,6 +2635,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2403,6 +2691,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2436,6 +2739,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2836,6 +3154,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -2858,6 +3191,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -3077,6 +3425,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -3275,6 +3638,47 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "figures_differ_from_source",
+      "classification": "warning",
+      "definition": "Some of the figures served are known to differ from their publisher's own by more than 3 per cent. The warning names the places and years.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -3647,6 +4051,32 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "group_total_differs",
+      "classification": "warning",
+      "definition": "The answer reads a group as its members, and their sum can differ from the total the publisher gives for the group.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -4405,6 +4835,32 @@
       "lifecycle": "active"
     },
     {
+      "code": "leave_out_notes",
+      "classification": "warning",
+      "definition": "A sum leaves out the members its definition names, and leaving them out takes less from it than a reader may expect. Some of them have no figure in the data or in some periods, or their core contributions stay in the figures of the multilateral organisations the sum still adds.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "left_out_group_without_members",
       "classification": "refusal",
       "definition": "A sum is asked to leave out a group whose members are not known, or a name with no row that may be one.",
@@ -4513,6 +4969,58 @@
       "lifecycle": "active"
     },
     {
+      "code": "loose_match",
+      "classification": "warning",
+      "definition": "The measure the answer reads is a weak match for the words of the question, so it may not be the measure asked for. The warning names the measure.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "measures_mixed",
+      "classification": "warning",
+      "definition": "Some values of a calculation rest on years of more than one measure, or may do so, because a dataset it reads joins several measures end to end. Such a value can reflect the change of measure.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "member_not_resolvable",
       "classification": "refusal",
       "definition": "A StatVar did not resolve to exactly one registered shape.",
@@ -4612,6 +5120,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -4641,6 +5164,32 @@
         }
       ],
       "lifecycle": "retired"
+    },
+    {
+      "code": "members_left_out",
+      "classification": "warning",
+      "definition": "Members of a group, or members or rows of what a calculation reads, are left out of the figures. The warning names them or counts the rows, and for a calculation states why.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
     },
     {
       "code": "members_not_held",
@@ -4722,6 +5271,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -5302,6 +5866,58 @@
       "lifecycle": "active"
     },
     {
+      "code": "not_kept",
+      "classification": "warning",
+      "definition": "The data the component shows is not kept permanently and may stop being served. The warning gives the date it is kept until where one is set.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "not_refreshed",
+      "classification": "warning",
+      "definition": "The version served is the newest one stored, but its dataset, or a dataset it reads, has not been updated with newer data.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "observation_attributes_in_notes",
       "classification": "warning",
       "definition": "Per-observation qualifications a source flags on published rows ride the bundle README and descriptor metadata instead of frame columns.",
@@ -5466,6 +6082,21 @@
             "dataset_resubmit"
           ],
           "channel": "done_event_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -5751,6 +6382,21 @@
             "dataset_resubmit"
           ],
           "channel": "observations_omission_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -5792,6 +6438,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -6133,6 +6794,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -6614,6 +7290,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -6681,6 +7372,21 @@
             "GET /api/datasets/derived/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -6774,6 +7480,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -6950,6 +7671,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -7593,6 +8329,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -7641,6 +8392,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8212,6 +8978,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8253,6 +9034,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8299,6 +9095,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8424,6 +9235,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8562,6 +9388,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -8773,6 +9614,32 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "saved_edit_stale",
+      "classification": "warning",
+      "definition": "A saved search held an edit to this part. Saved edits are not applied, so the part is answered as the question states it.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10066,6 +10933,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10089,6 +10971,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10694,6 +11591,32 @@
       "lifecycle": "active"
     },
     {
+      "code": "splices_components",
+      "classification": "warning",
+      "definition": "The series joins several component series end to end, each serving its own years, so a change where one follows another can come from the change of component.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "standard_probe_places_clamped",
       "classification": "warning",
       "definition": "The flattened set of place probes a multi-place query expands into exceeded the overall cap, independent of any per-region child-place clamp.",
@@ -10798,6 +11721,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10821,6 +11759,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10946,6 +11899,32 @@
       "lifecycle": "active"
     },
     {
+      "code": "sums_components",
+      "classification": "warning",
+      "definition": "The series is the sum of several component series.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "time_text_not_parsed",
       "classification": "warning",
       "definition": "A free-form time phrase in a parsed-door request did not match any recognised date grammar, so it is treated as dateless instead of being refused.",
@@ -10962,6 +11941,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -10984,6 +11978,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -11372,6 +12381,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -11458,6 +12482,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -11522,6 +12561,21 @@
             "GET /api/datasets/{id}/{content_version}"
           ],
           "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -11552,6 +12606,32 @@
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "unit_per_series",
+      "classification": "warning",
+      "definition": "The series of the answer do not all share one unit, source or method, so their figures may not compare directly.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12103,6 +13183,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12125,6 +13220,21 @@
             "parsed"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12377,6 +13487,21 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12427,6 +13552,21 @@
             "dataset_resubmit"
           ],
           "channel": "observations_omission_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12475,6 +13615,21 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"
@@ -12537,6 +13692,32 @@
           ],
           "channel": "problem_details",
           "http_status": 403
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "years_not_final",
+      "classification": "warning",
+      "definition": "The figures include years that a source has reported only in part, or that it projects. The warning lists those years.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "POST /internal/search/restore",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "warning"
         }
       ],
       "lifecycle": "active"

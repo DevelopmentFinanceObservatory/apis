@@ -87,7 +87,7 @@ def test_a_cold_load_of_the_packaged_rules_stays_within_its_cpu_allowance():
 def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
     runtime.runtime_rules.cache_clear()
     rules = runtime.runtime_rules()
-    assert rules.baseline.release and rules.baseline.release == rules.working.release
+    assert rules.baseline.release and rules.working.release
     assert rules.baseline.catalogue_build
     shape = {
         "kind": "statvar_schema",

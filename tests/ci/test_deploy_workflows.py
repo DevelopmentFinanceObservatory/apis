@@ -206,7 +206,7 @@ def test_every_name_comes_from_the_environment_variables():
     # Only one of the two maintenance updates runs per deployment. The compatibility check's
     # updates and executions run in deploy_compatibility.sh, and the artefact checks and the
     # search catalogue build in cloud_run_job.sh.
-    # Eleven job update sites, ten job executions, two service updates, two reads of the apis
+    # Eleven job update sites, eleven job executions, two service updates, two reads of the apis
     # service and four traffic updates.
     assert Counter(targets) == {
         **{
@@ -214,7 +214,7 @@ def test_every_name_comes_from_the_environment_variables():
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 6,
+                "JOB_DATASETS_MAINTENANCE": 7,
                 "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -655,6 +655,7 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
     settle = "Settle rows the previous image wrote"
     rewrite = "Rewrite warnings in an old format"
     warnings = "Backfill warning counts"
+    families = "Check every source has a family"
     backfill = "Backfill description records"
     executions = [
         step.get("name")
@@ -662,10 +663,11 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
         if 'jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}"' in step.get("run", "")
     ]
 
-    assert executions == [settle, rewrite, warnings, backfill]
+    assert executions == [settle, rewrite, warnings, families, backfill]
     assert "--args=settle" in _named(settle)["run"]
     assert "--args=rewrite-warnings" in _named(rewrite)["run"]
     assert "--args=backfill-warnings" in _named(warnings)["run"]
+    assert "--args=check-families" in _named(families)["run"]
     assert "--args=backfill-descriptions" in _named(backfill)["run"]
     for name in executions:
         assert "--wait" in _named(name)["run"]
@@ -682,6 +684,7 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
                 "Settle rows the previous image wrote",
                 "Rewrite warnings in an old format",
                 "Backfill warning counts",
+                "Check every source has a family",
                 "Backfill description records",
             ],
         ),
@@ -736,7 +739,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-18:] == [
+    assert names[-19:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
@@ -749,6 +752,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
+        "Check every source has a family",
         "Backfill description records",
         "Follow the latest revision again",
         "Check the released image serves",
@@ -922,22 +926,24 @@ _SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
 @pytest.mark.parametrize(
-    ("scheduled", "rewrite", "backfill", "named"),
+    ("scheduled", "rewrite", "backfill", "families", "named"),
     [
-        ("success", "success", "success", []),
-        ("success", "failure", "success", ["Rewrite warnings in an old format"]),
-        ("success", "success", "failure", ["Backfill warning counts"]),
+        ("success", "success", "success", "success", []),
+        ("success", "failure", "success", "success", ["Rewrite warnings in an old format"]),
+        ("success", "success", "failure", "success", ["Backfill warning counts"]),
         (
             "success",
             "failure",
             "failure",
+            "success",
             ["Rewrite warnings in an old format", "Backfill warning counts"],
         ),
-        ("failure", "success", "success", [_SCHEDULED_JOB]),
+        ("failure", "success", "success", "success", [_SCHEDULED_JOB]),
+        ("success", "success", "success", "failure", ["Check every source has a family"]),
     ],
 )
 def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
-    scheduled: str, rewrite: str, backfill: str, named: list[str]
+    scheduled: str, rewrite: str, backfill: str, families: str, named: list[str]
 ):
     """A warning step that fails leaves the description backfill, the follow step and the
     release check to run, and the step after the release check fails the run naming it. The
@@ -948,7 +954,9 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
     assert backfill_step["name"] == "Backfill warning counts"
     scheduled_step = _step("scheduled_job")
     assert scheduled_step["name"] == _SCHEDULED_JOB
-    for step in (scheduled_step, rewrite_step, backfill_step):
+    families_step = _step("check_families")
+    assert families_step["name"] == "Check every source has a family"
+    for step in (scheduled_step, rewrite_step, backfill_step, families_step):
         assert step["continue-on-error"] is True
     names = [step.get("name") for step in _steps()]
     last = _named("Fail on a failed warning step")
@@ -956,6 +964,7 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
     assert last["env"] == {
         "REWRITE_WARNINGS": "${{ steps.rewrite_warnings.outcome }}",
         "BACKFILL_WARNINGS": "${{ steps.backfill_warnings.outcome }}",
+        "CHECK_FAMILIES": "${{ steps.check_families.outcome }}",
         "SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}",
     }
 
@@ -966,6 +975,7 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
             "SCHEDULED_JOB": scheduled,
             "REWRITE_WARNINGS": rewrite,
             "BACKFILL_WARNINGS": backfill,
+            "CHECK_FAMILIES": families,
         },
         capture_output=True,
         text=True,
@@ -1079,7 +1089,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 38
+    assert len(later) == 39
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:

@@ -22,7 +22,7 @@ x-request-checks:
   content-type: Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.
   origin: A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
-  cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows If-None-Match. POST /v2/search/resolve and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
+  cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows Prefer, If-None-Match and traceparent. POST /v2/search/resolve and the writes answer only the first-party allow-list. A preflight for a version request allows Prefer, and one for a component write Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
   credentials: On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
@@ -632,8 +632,13 @@ paths:
         - name: axis
           in: query
           required: true
-          description: The axis to list. provider, recipient and place are the roles of the dataset and list the part's entity options, so provider lists the donors. It is another axis than the provider of AlternativeScope.axis, whose options count bilateral and multilateral aid. The three come with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base. An identity version 1 dataset whose shape names a variable has no axis to choose on and answers 422 pinned_variable.
+          description: The axis to list. provider, recipient and place are the roles of the dataset and list the part's entity options, so provider lists the donors. It is another axis than the provider of AlternativeScope.axis, whose options count bilateral and multilateral aid. The three come with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method, each with the edit that picks it. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base. An identity version 1 dataset whose shape names a variable has no axis to choose on and answers 422 pinned_variable.
           schema: { type: string }
+        - name: place_scope
+          in: query
+          required: false
+          description: Which places axis=place lists. peers lists the places of the same type as the one the dataset names, or every country where it names none. inside lists those one level inside it, such as the states of a country or the countries of a continent. With another axis, and inside on a dataset that names no place, several, or one with no places listed inside it, it answers 400 request_invalid.
+          schema: { type: string, enum: [peers, inside], default: peers }
         - name: currency
           in: query
           required: false
@@ -1049,7 +1054,7 @@ paths:
                   value:
                     mode: batch
                     items:
-                      - { id: country/KEN, kind: place, label: Kenya, origin: base }
+                      - { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
                       - { id: unknown, status: not_held }
                 name:
                   value:
@@ -1057,13 +1062,13 @@ paths:
                     items:
                       - name: Kenya
                         status: found
-                        node: { id: country/KEN, kind: place, label: Kenya, origin: base }
+                        node: { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
                 browse:
                   value:
                     mode: browse
                     kind: place
                     items:
-                      - { id: geoId/002, kind: place, label: Africa, origin: base, count: 54 }
+                      - { id: geoId/002, kind: place, place_type: continent, label: Africa, origin: base, count: 54 }
         "302":
           description: The complete indicator table as Parquet. The signed destination expires after five minutes.
           x-cache-class: no-store
@@ -1119,7 +1124,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NodeDetail" }
-              example: { id: country/KEN, kind: place, label: Kenya, origin: base }
+              example: { id: country/KEN, kind: place, place_type: country, label: Kenya, origin: base }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -8064,6 +8069,11 @@ components:
         kind: { const: entity }
         id: { type: string }
         label: { type: string }
+        party_kind:
+          description: "On a provider or recipient option that is no single party. total is the published sum of other parties, which counts them twice beside any of them. residual is an amount the publisher gives no single party, such as one it leaves unallocated. A kind the client does not know reads as total."
+          anyOf:
+            - { type: string, enum: [total, residual] }
+            - { type: string }
         coverage: { $ref: "#/components/schemas/OptionCoverage" }
         rows: { type: integer, minimum: 0 }
         rows_exact: { type: boolean }
@@ -8071,7 +8081,7 @@ components:
 
     OptionEdits:
       type: array
-      description: The changes an option offers, each ready to post to POST /v2/datasets. An edit that POST /v2/datasets refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit POST /v2/datasets may still accept.
+      description: The changes an option offers, each ready to post to POST /v2/datasets. An edit that POST /v2/datasets refuses is left out, such as the one that states the unit the dataset already states. A constraint slot's code with no counted rows offers none, though POST /v2/datasets may still accept its edit.
       items:
         type: object
         required: [label, change, edit]
@@ -8701,9 +8711,40 @@ components:
       type: string
       enum: [place, group, organisation, indicator, source, code, class, property]
 
+    PlaceType:
+      description: What kind of place the node is, on every node of kind place and no other. other is any other place, such as a state of a country, the world or an income group. A type the client does not know reads as other.
+      anyOf:
+        - { type: string, enum: [country, continent, subregion, continental_union, other] }
+        - { type: string }
+
     NodeOrigin:
+      description: The Data Commons that serves the node. A publisher served by several names the first of them, dfo before base, and each of its datasets and provenances names its own.
       type: string
       enum: [base, dfo, un_system]
+
+    PublisherDataset:
+      description: A dataset of a publisher, as its catalogue entry lists it. One with no Dataset node has its provenance's id and label.
+      type: object
+      required: [ref, label, origin, provenances]
+      properties:
+        ref: { $ref: "#/components/schemas/NodeId" }
+        label: { type: string }
+        origin: { $ref: "#/components/schemas/NodeOrigin" }
+        provenances:
+          type: array
+          items:
+            type: object
+            required: [ref, label, origin]
+            properties:
+              ref: { $ref: "#/components/schemas/NodeId" }
+              label: { type: string }
+              origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: [string, "null"] }
+        licence_type: { type: [string, "null"] }
+        license_type: { type: [string, "null"], deprecated: true, description: The same value as licence_type. }
+        update_cadence: { type: [string, "null"] }
+        years_covered: { type: [string, "null"] }
+        source_url: { type: [string, "null"] }
 
     Node:
       type: object
@@ -8711,6 +8752,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/NodeId" }
         kind: { $ref: "#/components/schemas/NodeKind" }
+        place_type: { $ref: "#/components/schemas/PlaceType" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
@@ -8750,6 +8792,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/NodeId" }
         kind: { $ref: "#/components/schemas/NodeKind" }
+        place_type: { $ref: "#/components/schemas/PlaceType" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
@@ -8761,7 +8804,7 @@ components:
               properties:
                 source: { type: object }
                 data_commons: { type: object }
-                datasets: { type: array, items: { type: object } }
+                datasets: { type: array, items: { $ref: "#/components/schemas/PublisherDataset" } }
                 exclusions: { type: array, items: { type: object } }
             - type: object
               required: [details, licence, scope_and_units, methodology, data_notes, usage, transformation_log, version_history, gaps, document_errors]
@@ -8931,6 +8974,12 @@ components:
                   name: { type: string }
                   status: { const: not_held }
                   node: { $ref: "#/components/schemas/Node" }
+                  near_matches:
+                    type: array
+                    description: Nodes with a similar name. Omitted when there is none.
+                    minItems: 1
+                    maxItems: 5
+                    items: { $ref: "#/components/schemas/Node" }
 
     NodePage:
       type: object
@@ -8946,6 +8995,7 @@ components:
             properties:
               id: { $ref: "#/components/schemas/NodeId" }
               kind: { $ref: "#/components/schemas/NodeKind" }
+              place_type: { $ref: "#/components/schemas/PlaceType" }
               label: { type: string }
               origin: { $ref: "#/components/schemas/NodeOrigin" }
               count: { type: integer, minimum: 0, description: The number of entries under a browse root. }
@@ -8956,7 +9006,7 @@ components:
                 properties:
                   source: { type: object }
                   data_commons: { type: object }
-                  datasets: { type: array, items: { type: object } }
+                  datasets: { type: array, items: { $ref: "#/components/schemas/PublisherDataset" } }
                   exclusions: { type: array, items: { type: object } }
         next_page_token: { type: string }
 
