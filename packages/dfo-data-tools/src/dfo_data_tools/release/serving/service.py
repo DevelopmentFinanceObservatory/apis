@@ -599,6 +599,7 @@ class ReleaseService:
         self._serve_callbacks: tuple[Callable[[Release], None], ...] = ()
         # Written and read under the load lock.
         self._refused: _Refusal | None = None
+        self._swapped = False
         # `snapshot()` reads this reference lock-free. The GIL makes its assignment atomic.
         pointer, activation = _read_pointer(uri)
         loaded = self._load(release_id=pointer.release_id)
@@ -850,6 +851,12 @@ class ReleaseService:
 
     def _run_recheck(self, future: concurrent.futures.Future[None]) -> None:
         try:
+            if self._swapped:
+                # A request in flight at the swap held the replaced release through the
+                # refreeze, which froze any cycle in it.
+                self._swapped = False
+                refreeze_heap()
+                return_freed_memory()
             self._swap_if_moved()
             refreeze_if_due()
         finally:
@@ -929,6 +936,7 @@ class ReleaseService:
                 # collectable.
                 refreeze_heap()
                 return_freed_memory()
+                self._swapped = True
                 log_event(
                     logger,
                     logging.INFO,
