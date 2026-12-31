@@ -77,9 +77,9 @@ def group_patterns(
 ) -> list[SchemaPattern]:
     """Group `rows`, sorted by dcid, by shape, constraint names and observation properties.
 
-    `unresolved_denominators` names the rows whose denominator the graph cannot resolve, which get
-    patterns of their own. `None` means every denominator is resolved, as in the code index, and
-    leaves the field out of the body.
+    `unresolved_denominators` names the rows whose denominator the graph cannot resolve. Those
+    rows get separate patterns. `None` means every denominator is resolved, as in the code index,
+    and leaves the field out of the body.
     """
     members: dict[_PatternKey, list[str]] = defaultdict(list)
     for row in rows:

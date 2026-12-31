@@ -279,7 +279,7 @@ def _is_dcid(value: ConstraintValue) -> bool:
 
 def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | None:
     """`value` when a node decides it, `None` for a literal or a value under a document node that is
-    no Property, whose own finding covers it."""
+    no Property, which has a finding already."""
     if not isinstance(value, str) or not _is_dcid(value):
         return None
     nodes = unread.lookup.nodes
@@ -289,7 +289,7 @@ def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | Non
 
 
 def _is_un_series(dcid: str, catalogue: Catalogue) -> bool:
-    """A UN StatVar's population type is its agency's `SERIES` node, which is no `Class`."""
+    """A UN `StatVar`'s population type is its agency's `SERIES` node, which is no `Class`."""
     return is_un_dcid(dcid) and (
         bool(catalogue.un_series_members(dcid))
         or catalogue.un_excluded_series_name(dcid) is not None

@@ -43,7 +43,7 @@ The default is to write none. Names, types and tests say what the code does, and
 - A new document needs a reader and a moment they would open it: a package README, the API guide, or a runbook for an operation that will happen again. Delete the runbook of a one-off operation once it has run everywhere.
 - The API's behaviour is stated in `contract/v2/openapi.yaml` and its tests. Do not restate it in prose.
 
-**Some text is behaviour, so change it as you would code**: prompts, `Field` descriptions, the docstrings of pydantic models, enums and typed dicts, the module docstrings a script prints as its help, and everything in `contract/`. The origin catalogue and graph release jobs hash their own source, so an edit to a comment in those modules starts a full build.
+**Some text is behaviour, so change it as you would code**: prompts, `Field` descriptions, the docstrings of pydantic models, enums and typed dicts, the module docstrings a script prints as its help, and everything in `contract/`. The origin catalogue and graph release jobs hash their source files, so an edit to a comment in those modules starts a full build.
 
 ## Add a package or route
 

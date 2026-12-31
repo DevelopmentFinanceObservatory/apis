@@ -179,7 +179,7 @@ def _named_refs(usage: ProvenanceUsage) -> Iterable[str | None]:
 
 
 def _term_label(catalogue: CatalogueSnapshot, ref: str, arc_names: Iterable[str]) -> str | None:
-    """The label a node read gives `ref`: from its own `name` arcs, else `arc_label`, else
+    """The label a node read gives `ref`: from its `name` arcs, else `arc_label`, else
     `arc_names`. `arc_label` answers the dcid for a node with no name, which is no label here."""
     variable = catalogue.un_variable(ref)
     own = variable.arcs if variable is not None else catalogue.held_arcs(ref)

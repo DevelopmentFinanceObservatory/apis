@@ -1,6 +1,6 @@
 """Build the deployment's schema document and terms list from live graph reads.
 
-The document holds every term DFO declares and every node a `StatVar` row of the code index names,
+The document has every term DFO declares and every node a `StatVar` row of the code index names,
 closed over their types, ancestors and schema arcs, with the instances and subclasses of each value
 list (`_instances`).
 
@@ -184,7 +184,7 @@ def schema_term(dcid: str, term: ListedTerm, *, declared_by: DeclaredBy | None) 
 
 def provenance_origin(provenance: str, catalogue: Catalogue) -> OriginId:
     """The origin the catalogue's table gives `provenance`, else the one its prefix gives. The table
-    lists no ontology provenance, such as `provenance/DFOOntology`, so those go by prefix."""
+    does not list ontology provenances, such as `provenance/DFOOntology`, so those go by prefix."""
     if (row := catalogue.provenance(provenance)) is not None:
         return row.data_commons.id
     if provenance.startswith(_BASE_PREFIX):
