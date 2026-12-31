@@ -1019,7 +1019,8 @@ def read_source_citations(
     read, and a second for the licence nodes and the `isPartOf` parents of unlisted
     Provenances.
 
-    `documented` adds each unlisted dcid's `read_provenance_doc` document, read with
+    `documented` adds the `read_provenance_doc` document of each dcid that is unlisted, or whose
+    entry has no documentation, read with
     `catalogue`, `deadline` and `coverage_facts_of`, one dcid after another
     (`_read_citation_documentation`). The citation itself stands whatever that read finds.
     """
@@ -1032,31 +1033,17 @@ def read_source_citations(
     for dcid in unique:
         row = rows.get(dcid)
         if row is not None:
-            citations[dcid] = _catalogued_citation(
+            citation = _catalogued_citation(
                 row,
                 catalogue=catalogue,
                 documented=documented,
                 coverage_facts_of=coverage_facts_of,
             )
+        elif (unlisted := read.get(dcid)) is None:
             continue
-        citation = read.get(dcid)
-        if citation is None:
-            continue
-        if (origin := dataset_origin(dcid, catalogue=catalogue)) is not None:
-            citation = replace(citation, source=origin[0], data_commons=origin[1])
-        unlicensed = (citation.licence, citation.licence_type, citation.licence_url) == (
-            None,
-            None,
-            None,
-        )
-        if unlicensed and (licence := row_licence(dcid, catalogue=catalogue)) is not None:
-            citation = replace(
-                citation,
-                licence=licence.label,
-                licence_type=licence.type,
-                licence_url=licence.url,
-            )
-        if documented:
+        else:
+            citation = _with_shared_origin(unlisted, catalogue=catalogue)
+        if documented and citation.documentation is None:
             documentation, failed = _read_citation_documentation(
                 graph,
                 dcid,
@@ -1069,6 +1056,23 @@ def read_source_citations(
             )
         citations[dcid] = citation
     return citations
+
+
+def _with_shared_origin(citation: SourceCitation, *, catalogue: Catalogue) -> SourceCitation:
+    """The citation of an unlisted dcid with the source, Data Commons and, where its node states
+    none, the licence that the rows of a declared dataset share."""
+    if (origin := dataset_origin(citation.dcid, catalogue=catalogue)) is not None:
+        citation = replace(citation, source=origin[0], data_commons=origin[1])
+    if (citation.licence, citation.licence_type, citation.licence_url) != (None, None, None):
+        return citation
+    if (licence := row_licence(citation.dcid, catalogue=catalogue)) is None:
+        return citation
+    return replace(
+        citation,
+        licence=licence.label,
+        licence_type=licence.type,
+        licence_url=licence.url,
+    )
 
 
 def _catalogued_citation(

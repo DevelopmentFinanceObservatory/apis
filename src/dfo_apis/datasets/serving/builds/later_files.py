@@ -293,9 +293,11 @@ def _without_illegal(text: str) -> str:
 
 
 def _citation(facts: Mapping[str, object]) -> list[Mapping[str, str]]:
-    """The entries of the citation of `facts`, one for each source."""
+    """The entries of the citation of `facts`, one for each source. Two sources can have one name."""
     entries = cast("Sequence[Mapping[str, str]]", facts.get("citation") or ())
-    return list({entry.get("ref", entry["source"]): entry for entry in entries}.values())
+    return list(
+        {entry.get("ref", (entry["source"], entry.get("url"))): entry for entry in entries}.values()
+    )
 
 
 def _sources(

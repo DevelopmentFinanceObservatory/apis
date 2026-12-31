@@ -464,7 +464,7 @@ class TestCatalogued:
         ],
         ids=["outside-its-dataset-s-children", "untyped-orphan", "un-row"],
     )
-    def test_a_listed_provenance_its_entry_does_not_document_is_cited_without_documentation(
+    def test_a_listed_provenance_that_nothing_documents_is_cited_without_documentation(
         self, row, documentation
     ):
         graph = FakeGraphReader(arcs={})
@@ -477,7 +477,22 @@ class TestCatalogued:
         ).values()
 
         assert (citation.documentation, citation.documentation_read_failed) == (None, False)
-        assert graph.node_arcs_many_calls == []
+
+    def test_the_graph_documents_a_listed_provenance_that_its_entry_does_not(self):
+        listed = restrictive_catalogue(provenances=[provenance_row(_OECD_CRS, BASE)])
+
+        read, unlisted = (
+            read_source_citations(
+                FakeGraphReader(arcs=_DOCUMENTED_ORPHAN),
+                [_OECD_CRS],
+                catalogue=catalogue,
+                documented=True,
+            )[_OECD_CRS].documentation
+            for catalogue in (listed, _UNLISTED)
+        )
+
+        assert read is not None and unlisted is not None
+        assert read.methodology == unlisted.methodology
 
 
 class _DocumentationFailingGraph(FakeGraphReader):

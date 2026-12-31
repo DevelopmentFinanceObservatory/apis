@@ -84,13 +84,14 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
 
 def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
     """Each entry of what `base` cites, after whether its manifest has the source's documentation.
-    An entry from before citations had a ref gets the one that the manifest records."""
+    The two list the same sources in one order (`facts.citation_facts`), so an entry from before
+    citations had a ref gets the one that the manifest records."""
+    entries = cast("_Stated", base.facts["citation"])
     manifest = cast("Mapping[str, Any]", base.manifest or {})
-    recorded = {
-        source["label"]: source for source in manifest.get("citation", {}).get("sources", ())
-    }
-    for entry in cast("_Stated", base.facts["citation"]):
-        source = recorded.get(entry["source"], {})
+    recorded = manifest.get("citation", {}).get("sources", ())
+    if len(recorded) != len(entries):
+        recorded = [{}] * len(entries)
+    for entry, source in zip(entries, recorded, strict=True):
         ref = {"ref": source["ref"]} if source else {}
         yield source.get("documentation") is not None, {**ref, **entry}
 

@@ -76,11 +76,15 @@ def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_rea
     ref = "provenance/CRS"
 
     def read(version_id, entry, *, days, documentation=None):
-        source = {"ref": ref, "label": entry["source"], "documentation": documentation}
+        # The second source has the first one's name, and its documentation.
+        sources = [
+            {"ref": ref, "documentation": documentation},
+            {"ref": "provenance/bank", "documentation": {}},
+        ]
         return replace(
-            _base(version_id, _AID, citation=[entry, _BANK]),
+            _base(version_id, _AID, citation=[entry, {"source": entry["source"]}]),
             built_at=_AT + timedelta(days=days),
-            manifest={"citation": {"sources": [source]}},
+            manifest={"citation": {"sources": sources}},
         )
 
     older, newer = (
@@ -96,7 +100,7 @@ def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_rea
             read(_CV_BARE, _OECD | {"ref": ref}, days=20),
         )
     )
-    assert (crs, bank) == (newer, _BANK)
+    assert (crs, bank["ref"]) == (newer, "provenance/bank")
 
 
 @pytest.mark.parametrize(
