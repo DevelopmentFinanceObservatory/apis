@@ -103,7 +103,7 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
-from dfo_apis.v2.citation_links import landing_page
+from dfo_apis.v2.citation_links import CitedVersion, landing_page
 from dfo_apis.v2.component_render import (
     Card,
     attach_drawing,
@@ -6777,7 +6777,7 @@ def test_a_calculation_is_as_old_as_the_oldest_data_under_it(rig, monkeypatch, s
     sources = _drawn(rig, second["id"])["sources"]
     assert sources and {source["retrieved"] for source in sources} == {at.date().isoformat()}
     assert f"from data of {wire_time(at)}" in landing_page(
-        stored, data_built_at=at, site="https://s"
+        CitedVersion(version=stored, data_built_at=at, expired=False), site="https://s"
     )
     [(job, submitted)] = _sql(
         "SELECT id, submission_count FROM datasets.operation WHERE kind = 'bundle' AND dataset = %s",
