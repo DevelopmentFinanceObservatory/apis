@@ -1432,7 +1432,9 @@ def test_the_old_shares_check_passes_only_a_listing_held_here_in_full(
     assert "oldOneAb" not in str(refused.value)
 
 
+@pytest.mark.live
 @pytest.mark.usefixtures("live_database")
+@pg
 def test_owner_export_advances_the_current_mapping_without_replacing_its_revision(
     presentation, store, copies
 ):

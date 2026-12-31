@@ -97,6 +97,11 @@ COMMANDS: dict[str, Run | str] = {
         exits=1, because="the graph refuses the names of the kept version, which has none"
     ),
     "admin map-components": Run("--drain", idle="no card or share is saved"),
+    "admin check-old-shares": Run(
+        "gs://working/old-shares.json",
+        exits=1,
+        because="no share is saved, so the listed one is missing",
+    ),
     "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run(
@@ -239,6 +244,9 @@ def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
     snapshot, report = _rehearsal()
     for name, data in (("snapshot.json", snapshot), ("report.json", report)):
         client.bucket("working").blob(name).upload_from_string(data)
+    client.bucket("working").blob("old-shares.json").upload_from_string(
+        b'{"neverWas": "2026-09-01T10:00:00Z"}'
+    )
     return client, {
         "tmp": str(tmp_path),
         "now": now,
