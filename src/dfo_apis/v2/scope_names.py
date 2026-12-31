@@ -1,7 +1,7 @@
 """The names `/v2` gives scope axes and their options.
 
-Search's `provider` axis, whose options say which of a donor's streams of aid count, is
-`flow_scope` here, because a dataset's donor is its `provider` role. Every other name is the same.
+Search's `provider` axis, whose options say which streams of aid count, is `flow_scope` here,
+because `provider` is a role of a dataset. Every other name is the same.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def engine_option(option_id: str) -> str:
 
 
 def public_params(params: Mapping[str, Any], *members: str) -> dict[str, Any]:
-    """`params` with the axis or option id each of `members` holds under its public name."""
+    """`params` with the axis or option id each of `members` gives under its public name."""
     return {
         name: public_option(value) if name in members and isinstance(value, str) else value
         for name, value in params.items()
