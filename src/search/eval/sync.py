@@ -497,7 +497,7 @@ def nightly_markdown(
     tier: Tier = FULL_TIER,
 ) -> str:
     """The nightly summary: unmarked failures, infrastructure losses and the checks
-    the eval could not verify, check by check, then where the run went and the tokens it used.
+    the eval could not verify, check by check, then where the run went and the posts it made.
 
     Args:
         states: The nightly's judged cases.
