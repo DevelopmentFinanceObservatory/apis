@@ -228,7 +228,6 @@ def test_a_reask_states_its_dates_in_the_time_words_that_read_the_same(dates, ti
         ("Up to 2015", 2015),
         ("to 2015", 2015),
         ("through 2015", 2015),
-        ("by 2015", 2015),
         ("before 2016", 2015),
         ("prior to 2016", 2015),
         ("jusqu'à 2015", 2015),

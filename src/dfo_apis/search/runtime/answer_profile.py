@@ -43,9 +43,6 @@ class AnswerProfile:
     unread_base_warned: bool = False
     """A posted `quantity.base` the part's words do not ground, so that no base is read from
     it (`phase_rank_bind._names_base`), carries a `query_qualifier_dropped` warning."""
-    by_year_ends_window: bool = False
-    """A question's "by 2015" asks for the years to 2015 (`corrections._years_to_a_bound`),
-    where a reader gives the one year."""
     describes: bool = False
     """The run describes a stored dataset, so its departures say of nothing that it was asked
     for (`departures.without_request_words`)."""
@@ -64,7 +61,6 @@ V2 = AnswerProfile(
     party_totals_left_out=True,
     unshown_left_out=True,
     base_years_settled=True,
-    by_year_ends_window=True,
     counts_recent_parties=True,
 )
 """The profile `/v2` resolves a question or parts under."""

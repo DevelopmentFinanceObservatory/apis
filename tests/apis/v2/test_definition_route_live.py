@@ -47,6 +47,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -282,12 +283,18 @@ def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient
 
 def test_party_totals_of_a_variable_speak_of_the_parties_it_does_not_name(client: TestClient):
     between = get_index().statvars[0].dcid
+    by_provider = next(
+        each.dcid
+        for each in get_index().statvars
+        if set(map(role_key_axis, each.observation_properties)) == {"origin"}
+    )
     kenya = {"recipient": ["country/KEN"]}
     left_out = {}
     for name, variable, roles in (
         ("flow", between, {}),
         ("one-party", between, kenya),
         ("two-parties", between, {**kenya, "provider": ["country/FRA"]}),
+        ("only-party", by_provider, {"provider": ["country/FRA"]}),
         ("places", "Test_AtPlaces", {}),
         ("a-place", "Test_AtPlaces", {"place": ["country/KEN"]}),
     ):
@@ -306,6 +313,7 @@ def test_party_totals_of_a_variable_speak_of_the_parties_it_does_not_name(client
         "flow": "left_out",
         "one-party": "left_out",
         "two-parties": None,
+        "only-party": None,
         "places": None,
         "a-place": None,
     }

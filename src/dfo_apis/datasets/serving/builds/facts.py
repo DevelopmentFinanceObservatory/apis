@@ -65,7 +65,7 @@ from dfo_apis.datasets.serving.builds.dataset_sentence import (
     dataset_sentence,
     plain_title,
 )
-from dfo_apis.datasets.serving.builds.left_out_series import LISTED, SeriesLeftOut, counted
+from dfo_apis.datasets.serving.builds.left_out_series import NONE_LEFT_OUT, LeftOut
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     divided_by,
@@ -700,7 +700,7 @@ def coverage_facts(
     series: int,
     judged: bool,
     span: tuple[str, str] | None,
-    left_out: Sequence[SeriesLeftOut] = (),
+    left_out: LeftOut = NONE_LEFT_OUT,
 ) -> dict[str, object]:
     """The version's `coverage`. `places` counts the first role on no origin axis, so a
     flow's recipients and a subject's places, and is absent where the rows have no such role,
@@ -726,8 +726,8 @@ def coverage_facts(
         "rows": coverage.rows,
     }
     held = [stated_run(run) for run in runs]
-    if (missing := counted(left_out)) is not None:
-        held.append(stated_missing(**asdict(missing)))
+    if left_out.counted is not None:
+        held.append(stated_missing(**asdict(left_out.counted)))
     if held:
         facts["held_back"] = held
     if runs:
@@ -793,11 +793,11 @@ def trace_facts(
 
 
 def resolved_period_facts(
-    dependencies: Dependencies, *, fields: EntityFields, left_out: Sequence[SeriesLeftOut] = ()
+    dependencies: Dependencies, *, fields: EntityFields, left_out: LeftOut = NONE_LEFT_OUT
 ) -> dict[str, object] | None:
     """What a `latest` read resolved: the period it served, by the rule `latest`, the variables that
-    served nothing, and the first `LISTED` series that the others `left_out`. `None` for every other window, and when the variables
-    served no one period."""
+    served nothing, and the series listed of those the others `left_out`. `None` for every other
+    window, and when the variables served no one period."""
     served = {
         stat_var: year.served_period or (str(year.served) if year.served is not None else None)
         for stat_var, year in dependencies.latest_years
@@ -820,8 +820,7 @@ def resolved_period_facts(
                     "label": ", ".join(_label(fields, ref) for ref in series.refs),
                     "last_year": series.last_year,
                 }
-                for series in left_out[:LISTED]
-                if series.variable not in unserved
+                for series in left_out.listed
             ),
         ],
     }
@@ -1006,7 +1005,7 @@ def version_facts(
     members_left_out: Mapping[str, Sequence[str]] = MappingProxyType({}),
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
-    left_out: Sequence[SeriesLeftOut] = (),
+    left_out: LeftOut = NONE_LEFT_OUT,
 ) -> dict[str, object]:
     """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
     `dataset`, `built_at` and `trace`, which route 10 renders from the version row.

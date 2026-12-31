@@ -113,11 +113,7 @@ from dfo_apis.datasets.serving.builds.group_members import (
     members_left_out_cautions,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
-from dfo_apis.datasets.serving.builds.left_out_series import (
-    LISTED,
-    SeriesLeftOut,
-    series_left_out,
-)
+from dfo_apis.datasets.serving.builds.left_out_series import LeftOut, series_left_out
 from dfo_apis.datasets.serving.builds.price_basis import native_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -589,7 +585,7 @@ def _build_version(
                 *lacking,
                 *definition_refs(definition),
                 *(ref for refs in lacks.values() for ref in refs),
-                *(ref for series in lacking_year[:LISTED] for ref in series.refs),
+                *(ref for series in lacking_year.listed for ref in series.refs),
             ],
             deadline=deps.deadline,
         )
@@ -845,7 +841,7 @@ def _resolved_periods(
     dependencies: Dependencies,
     *,
     fields: Mapping[str, Mapping[str, str]],
-    left_out: Sequence[SeriesLeftOut],
+    left_out: LeftOut,
 ) -> dict[str, object] | None:
     """The `resolved_periods` of a base version: what each `latest` read resolved (`latest_years`, which
     `under_recorded_periods` reads), and what a reader gets of them (`resolved_period_facts`).

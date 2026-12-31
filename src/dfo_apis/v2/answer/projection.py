@@ -2191,8 +2191,11 @@ def _prime_switches(
 def _asked_span(
     res: Mapping[str, Any], base: Mapping[str, Any] | None
 ) -> tuple[int | None, int | None]:
-    """The first and last year a part asks for: those its range states, else those it serves."""
+    """The first and last year a part asks for: those its range states, else those it serves. A
+    latest window has no first year, since a source with a newer year serves it as well."""
     window, served = (base or {}).get("window") or {}, _coverage(res) or {}
+    if window.get("kind") == "latest":
+        return None, served.get("to")
     asked = window if window.get("kind") == "range" else {}
     return asked.get("from") or served.get("from"), asked.get("to") or served.get("to")
 

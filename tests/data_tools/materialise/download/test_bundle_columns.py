@@ -224,3 +224,35 @@ def test_a_party_roles_kind_column_reads_its_role_and_what_its_parties_read(
     assert party_words in doc.description
     assert f"other {plural}' figures" in doc.description
     assert "party" not in doc.description
+
+
+@pytest.mark.parametrize(
+    ("suffix", "sector", "unnamed"),
+    [
+        ("", "The sector of the variable, as a code.", "A property of the variable, as a code."),
+        (
+            "_label",
+            "The sector of the variable, in words.",
+            "The property of the variable, in words.",
+        ),
+        (
+            "_code",
+            "The code the publisher or ISO 3166 gives the sector.",
+            "The code the publisher or ISO 3166 gives the property.",
+        ),
+        ("_code_system", "The list the published code of the sector is in", "The list the"),
+    ],
+)
+def test_an_axis_column_named_after_the_variable_says_what_it_holds(suffix, sector, unnamed):
+    names = [f"stat_var_crsPurpose{suffix}", f"stat_var_otherAxis{suffix}"]
+    table = Table(columns=("stat_var", *names), rows=(("dcid:A", "x", "x"),))
+    scan = TableScan(role_columns=())
+    list(scan.observe((table,)))
+
+    docs = {
+        doc.name: doc.description
+        for doc in column_docs(scan, code_system_names={"crsPurpose": "sector"})
+    }
+
+    assert docs[names[0]].startswith(sector)
+    assert docs[names[1]].startswith(unnamed)

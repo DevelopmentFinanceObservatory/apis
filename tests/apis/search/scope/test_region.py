@@ -228,8 +228,8 @@ def test_a_stored_definition_names_its_region_by_its_members():
         ("EuropeanUnion", 0, EntityGroup(ref="EuropeanUnion", label="European Union")),
         ("groups/BRICS", 0, EntityGroup(group_id="groups/BRICS", label="BRICS")),
         ("GroupOfSeven", 1, None),
-        # Three places are named one by one.
-        ("Polynesia", 0, None),
+        # A few places are named one by one.
+        ("groups/OECD.DAC.Region.NorthernAmerica", 0, None),
     ],
 )
 def test_a_stored_definition_names_the_group_its_places_are(ref, without, group) -> None:

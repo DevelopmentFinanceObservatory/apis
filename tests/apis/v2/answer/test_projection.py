@@ -1736,6 +1736,8 @@ def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
         ({"kind": "all"}, (1960, 2023), [[1960, 2023]]),
         ({"kind": "all"}, (1960, 2024), None),
         ({"kind": "range", "from": 2000}, (1990, 2024), None),
+        ({"kind": "latest"}, (2025, 2025), None),
+        ({"kind": "latest"}, (2023, 2023), [[2023, 2023]]),
         ({"kind": "range", "from": 1950, "to": 2010}, (1960, 2010), [[1960, 2010]]),
     ],
 )

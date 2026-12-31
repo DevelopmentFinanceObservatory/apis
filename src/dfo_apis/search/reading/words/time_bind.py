@@ -369,7 +369,7 @@ def fold_accents(text: str) -> str:
 # before it.
 _END_ALONE_RE = re.compile(
     r"^(?:(?P<before>before|prior\s+to|avant|antes\s+de)"
-    r"|(?:up\s+)?(?:to|until)|till|through|by|hasta|jusqu'(?:en|a))"
+    r"|(?:up\s+)?(?:to|until)|till|through|hasta|jusqu'(?:en|a))"
     r"\s+(?P<year>(?:1[1-9]|20)\d{2})$"
 )
 

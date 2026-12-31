@@ -137,6 +137,8 @@ _ROLE_DESCRIPTIONS: Mapping[str, str] = {
     "entity": "An entity the value refers to.",
 }
 
+_LABEL_SUFFIX = "_label"
+
 _CODE_COLUMNS: Mapping[str, tuple[str, str]] = {
     "_code_system": (
         "code list",
@@ -146,6 +148,11 @@ _CODE_COLUMNS: Mapping[str, tuple[str, str]] = {
     "_code": ("published code", "The code the publisher or ISO 3166 gives the {noun}."),
 }
 """The columns with a standard code of a node, by suffix, the longer one first."""
+
+_AXIS_COLUMNS: Mapping[str, tuple[str, str]] = {
+    _LABEL_SUFFIX: ("name", "The {noun} of the variable, in words."),
+    **_CODE_COLUMNS,
+}
 
 _ENRICHMENT_COLUMNS: Mapping[str, tuple[str, str]] = {
     **{suffix.removeprefix("_"): meaning for suffix, meaning in _CODE_COLUMNS.items()},
@@ -191,8 +198,6 @@ _KIND_PARTY: Mapping[str, str] = {
     "money it reports",
     "destination": "`country or organisation` for a country, territory or organisation",
 }
-
-_LABEL_SUFFIX = "_label"
 
 _MIDDLE_DOT = "\u00b7"
 
@@ -447,17 +452,15 @@ def _column_meaning(
         return column_title(column), "The observed value."
     if column in _FIXED_COLUMNS:
         return _FIXED_COLUMNS[column]
-    if (plain := code_system_names.get(column)) is not None:
+    axis = column.removeprefix(f"{STAT_VAR_COLUMN}_")
+    unnamed = "property" if axis != column else None
+    if (plain := code_system_names.get(axis)) is not None:
         return plain.capitalize(), f"The {plain} of the variable, as a code."
-    if (plain := code_system_names.get(column.removesuffix(_LABEL_SUFFIX))) is not None:
-        return f"{plain.capitalize()} name", f"The {plain} of the variable, in words."
-    for suffix, (title, description) in _CODE_COLUMNS.items():
-        if (plain := code_system_names.get(column.removesuffix(suffix))) is not None:
+    for suffix, (title, description) in _AXIS_COLUMNS.items():
+        plain = code_system_names.get(axis.removesuffix(suffix), unnamed)
+        if axis.endswith(suffix) and plain is not None:
             return f"{plain.capitalize()} {title}", description.format(noun=plain)
-    if column.startswith(f"{STAT_VAR_COLUMN}_"):
-        plain = code_system_names.get(column.removeprefix(f"{STAT_VAR_COLUMN}_"))
-        if plain is not None:
-            return plain.capitalize(), f"The {plain} of the variable, as a code."
+    if unnamed is not None:
         return "Variable property", "A property of the variable, as a code."
     for role in role_columns:
         if column == f"{role}{KIND_SUFFIX}" and (axis := role_key_axis(role)) is not None:

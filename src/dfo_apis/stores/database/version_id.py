@@ -27,11 +27,10 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import cast
 
 from dfo_spec_kit.identity import canonicalize, mint_spec_id
 
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import unstated_party_axes
 
 IDENTITY_VERSION = "cv3"
 
@@ -80,24 +79,13 @@ def derived_version_id(
     return _version_id(document)
 
 
-def leaves_party_unstated(definition: Mapping[str, object]) -> bool:
-    """Whether the public base `definition` names a statistical variable and not both of its
-    parties. It can open neither, so its `party_totals` speaks of those it leaves unstated. One
-    that names no role can be of a variable observed at places, which only the code index tells."""
-    if "variable" not in cast("Mapping[str, object]", definition["shape"]):
-        return False
-    roles = cast("Mapping[str, object]", definition.get("roles") or {})
-    bound = {role_key_axis(role) for role in roles} - {None}
-    return not roles or len(bound) == 1
-
-
 def party_totals(definition: bytes) -> str | None:
     """`kept` or `left_out`, what the canonical `definition` does with the totals of the parties it
     opens or, where it names a variable, leaves unstated. `None` where it has no such party."""
     document = json.loads(definition or b"{}")
     if (stated := document.get("party_totals")) is not None:
         return stated
-    return "kept" if "shape" in document and leaves_party_unstated(document) else None
+    return "kept" if "shape" in document and unstated_party_axes(document) else None
 
 
 def other_party_totals(definition: bytes) -> str | None:

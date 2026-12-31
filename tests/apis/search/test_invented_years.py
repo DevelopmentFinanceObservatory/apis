@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.entry.parser_read import _request
 
@@ -99,22 +98,3 @@ def test_a_year_the_question_does_not_give_is_left_out(query, parts) -> None:
 def test_a_year_the_question_may_give_stays(query, date) -> None:
     ((kept,),) = _dates(query, [_aid(dates=[date])])
     assert kept == (date["kind"], int(date["start"]) if "start" in date else None)
-
-
-@pytest.mark.parametrize(
-    ("query", "year", "bound"),
-    [
-        ("GDP of Kenya by 2015", "2015", True),
-        ("GDP of Kenya in 2015", "2015", False),
-        # The question also names the year itself.
-        ("GDP of Kenya in 2015 and what it came to by 2015", "2015", False),
-        # A forecast's target.
-        ("GDP of Kenya by 2090", "2090", False),
-    ],
-)
-def test_a_past_year_after_by_is_the_last_of_an_open_range(query, year, bound) -> None:
-    parts = [_gdp(dates=[{"kind": "point", "start": year}])]
-    with answering(V2):
-        ((read,),) = _dates(query, parts)
-    assert read == (("range", None) if bound else ("point", int(year)))
-    assert _dates(query, parts) == [[("point", int(year))]]

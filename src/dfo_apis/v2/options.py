@@ -182,7 +182,7 @@ a type other than `Country` and `Continent`, or several places of different type
 _NOTHING_INSIDE = {
     "children_anchor_required": "place_scope=inside needs a dataset of one place. This one names none.",
     "children_anchor_ambiguous": "place_scope=inside needs a dataset of one place. This one names several.",
-    "unsupported_children_anchor_type": "The graph lists no places inside this dataset's place.",
+    "unsupported_children_anchor_type": "place_scope=inside needs a place of a type with places inside it.",
 }
 """The detail of each refusal of the options door to list the places inside the bound place."""
 
