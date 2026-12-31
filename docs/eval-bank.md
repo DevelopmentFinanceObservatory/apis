@@ -243,7 +243,7 @@ passed replay and its archive and digest have been reviewed.
 
 ## Step 1 measurement window
 
-Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision. Each run reports latency and swaps. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. The query counts the questions whose log line carries `search.answered`. A question whose caller left before the result, and one refused before Search or for capacity, carries none and is not counted, so compare these counts with the client replay log.
+Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests on each revision. Run the query once per revision. Each run of it reports latency and swaps. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. The query counts the questions whose log line carries `search.answered`. A question whose caller left before the result, and one refused before Search or for capacity, carries none and is not counted, so compare these counts with the client replay log.
 
 ```sh
 bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \
@@ -253,4 +253,4 @@ bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \
   --parameter="revision:STRING:$REVISION" < scripts/step_one_weekly.sql
 ```
 
-A missing release event is inconclusive. Confirm that at least one API process spans the controlled mixer change and observe its release swaps before assessing invalidation.
+A missing release event is inconclusive. Confirm that at least one API process spans the controlled mixer change and observe its release swaps.

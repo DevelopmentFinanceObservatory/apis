@@ -37,8 +37,8 @@ document validates against its schema, then what the schemas cannot express:
   retryable exactly when the proxy row is, and the code's `actions.json`
   action raises the class the proxy row's status gives. The warning codes are those the client rules issue:
   `ref_digest_changed`, `name_deprecated`,
-  `route_deprecated`, `server_warning`, one `key_<reason>` per key-format
-  reason, and each warning the series-left-out rule's vectors name.
+  `route_deprecated`, `server_warning`, and one `key_<reason>` per key-format
+  reason.
 - `route-tombstones.json` holds patterns of its groups that no two rows share
   on one method, and each recovery request names a local `/v2` request the
   path's parameters fill and, in an apis checkout, an operation of the
@@ -65,13 +65,12 @@ document validates against its schema, then what the schemas cannot express:
 - Each rule file under `rules/` validates against `rules.schema.json`, names
   the rule its file name names, and names each vector once, each
   reading-order vector's `columns` and `rows` are what `presented_rows`
-  gives, each file-selector vector's `query` is what `selector_query`
   gives, each output-digest vector's document holds its frame's rows, each
   operation's variable read as the name its `variables` give it, and
   its digest hashes that document, each minted name hashes its name
   document and each name it or a name document holds has one, and each
   growth vector's window starts before it ends. A missing or unreadable
-  `rules/reading-order.json` or `rules/file-selector.json` is a problem.
+  `rules/reading-order.json` is a problem.
 
 It does not import `dfo_client_contract`, whose tests replay the rule vectors.
 """
@@ -109,9 +108,6 @@ _ACTION_CHANNELS = {"problem_details", "answer_refusal"}
 _REFUSALS_WITHOUT_GAP = {
     "catalogue_question",
     "description_unavailable",
-    "no_member_asserts_bound_properties",
-    "no_member_has_data_at_place",
-    "only_alternate_has_data",
     "out_of_scope",
     "requires_analysis",
 }
@@ -465,9 +461,8 @@ def _check_warning_codes(
     rules_schema: Mapping[str, Any],
 ) -> list[str]:
     """As `_check_other_codes`, and the codes are those a client's rules
-    issue: `ref_digest_changed`, `name_deprecated`, each header warning, one `key_<reason>`
-    warning per key-format reason, and each warning the series-left-out
-    rule issues."""
+    issue: `ref_digest_changed`, `name_deprecated`, each header warning, and one `key_<reason>`
+    warning per key-format reason."""
     codes = [row["code"] for row in document["codes"]]
     problems = _check_other_codes("warning-codes.json", codes, taken)
     wanted = {
@@ -476,7 +471,6 @@ def _check_warning_codes(
         ROUTE_DEPRECATED,
         SERVER_WARNING,
         *(f"key_{r}" for r in key_format_reasons(rules_schema)),
-        *series_left_out_warnings(rules_schema),
     }
     problems.extend(
         f"warning-codes.json: no row for {code!r}, a warning a client issues"
@@ -493,13 +487,6 @@ def key_format_reasons(rules_schema: Mapping[str, Any]) -> list[str]:
     """The reasons the key-format rule warns with."""
     vectors = rules_schema["$defs"]["key_format"]["properties"]["vectors"]
     return vectors["items"]["properties"]["reason"]["enum"]
-
-
-def series_left_out_warnings(rules_schema: Mapping[str, Any]) -> set[str]:
-    """The warnings the series-left-out rule issues, or raises under strict."""
-    vectors = rules_schema["$defs"]["series_left_out"]["properties"]["vectors"]
-    members = vectors["items"]["properties"]
-    return {*members["warnings"]["items"]["enum"], *members["raises"]["enum"]}
 
 
 # The class of every error the key-lookup rule raises.
@@ -1069,31 +1056,6 @@ def load_reading_columns(package_dir: Path) -> list[list[str]] | None:
     ):
         return reading
     return None
-
-
-def load_selector_keys(package_dir: Path) -> list[str] | None:
-    """The query keys `rules/file-selector.json` lists, or None when the file
-    does not hold them, which the validator reports."""
-    try:
-        keys = _load(package_dir / "rules" / "file-selector.json")["query_keys"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    if isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys):
-        return keys
-    return None
-
-
-def selector_query(rendering: Mapping[str, Any], keys: Sequence[str]) -> str:
-    """The file selector's query for `rendering`, as the file-selector rule
-    builds it: each of `keys` the rendering holds, in that order."""
-    return "&".join(f"{key}={_query_value(rendering[key])}" for key in keys if key in rendering)
-
-
-def _query_value(value: Any) -> str:
-    """A query value, a boolean written `true` or `false`."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
 
 
 # --- refs -------------------------------------------------------------------
@@ -1780,12 +1742,6 @@ def _check_rules(validator: jsonschema.Draft202012Validator) -> list[str]:
                         f"{label}: vector {vector['name']!r} orders its columns or "
                         f"rows otherwise than presented_rows"
                     )
-        if document["rule"] == "file-selector":
-            problems.extend(
-                f"{label}: vector {vector['name']!r} gives a query other than selector_query's"
-                for vector in document["vectors"]
-                if selector_query(vector["rendering"], document["query_keys"]) != vector["query"]
-            )
     return problems
 
 
@@ -1867,10 +1823,6 @@ def validate() -> list[str]:
         problems.append(
             "rules/reading-order.json: missing or unreadable, or holds no "
             "reading_columns list of column-name lists"
-        )
-    if load_selector_keys(PACKAGE_DIR) is None:
-        problems.append(
-            "rules/file-selector.json: missing or unreadable, or holds no query_keys list of names"
         )
     problems.extend(_check_refs(validators["dataset-ref.schema.json"]))
     problems.extend(_check_saved_files(validators["saved-file.schema.json"]))

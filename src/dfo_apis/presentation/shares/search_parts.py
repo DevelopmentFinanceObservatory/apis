@@ -4,9 +4,7 @@ payload.
 A create naming `answer` (`models.SearchAnswerBody`) names every part's identity version 2
 dataset, its question and, for a snapshot, the `cv_` the caller drew the part from as `version`.
 `read_answer` checks the answer before any read: a snapshot part without `version` refuses 409
-`version_required` (`VersionRequired`), naming the version request
-(`POST /v2/datasets/{id}/versions`), and so does every `frame_unavailable` refusal of a version
-here. It then reads, in one transaction, every distinct dataset's
+`version_required` (`VersionRequired`). It then reads, in one transaction, every distinct dataset's
 stored definition (`datasets.spec_registry`) and:
 
 - for a snapshot, every named version's `datasets.v2_version` row. A version that is not a
@@ -67,16 +65,10 @@ __all__ = [
     "VersionRequired",
     "answer_payload",
     "read_answer",
-    "version_request",
 ]
 
 # The `identity_version` a v2 answer's share payload states (the website's `VERSION_SHARE`).
 _VERSION_SHARE = 2
-
-
-def version_request(dataset_id: str) -> str:
-    """The request that builds a version of `dataset_id` (route 8)."""
-    return f"POST /v2/datasets/{dataset_id}/versions"
 
 
 class DatasetNotCarriedOver(Exception):
@@ -91,13 +83,12 @@ class VersionRequired(Exception):
     """A snapshot part names no `version`. Maps to 409 `version_required` at the part's
     `version`."""
 
-    def __init__(self, *, index: int, dataset_id: str) -> None:
+    def __init__(self, *, index: int) -> None:
         super().__init__(
             f"a snapshot keeps the version each part was drawn from, and part {index} names "
-            f"none; send its cv_ as version, or request one with {version_request(dataset_id)}"
+            "none; send its cv_ as version"
         )
         self.index = index
-        self.dataset_id = dataset_id
 
 
 @dataclass(frozen=True)
@@ -145,22 +136,19 @@ def _servable(
     if v2_versions.get_withdrawal(tx, version.version_id) is not None:
         return None, FrameUnavailable(
             reason="revoked",
-            detail=f"{ref} was taken down; request a new version with "
-            f"{version_request(version.dataset_id)}",
+            detail=f"{ref} was taken down",
         )
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
         return None, FrameUnavailable(
             reason="expired",
-            detail=f"{ref} expired; request a new version with "
-            f"{version_request(version.dataset_id)}",
+            detail=f"{ref} expired",
         )
     csv = version.files.get("csv")
     if csv is None:
         # A share cannot open a version without its CSV. The remedy is an expired one's.
         return None, FrameUnavailable(
             reason="expired",
-            detail=f"{ref} has no CSV; request a new version with "
-            f"{version_request(version.dataset_id)}",
+            detail=f"{ref} has no CSV",
         )
     part = PartVersion(
         dataset_id=version.dataset_id,
@@ -219,7 +207,7 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
     if not live:
         for index, part in enumerate(answer.parts):
             if part.version is None:
-                raise VersionRequired(index=index, dataset_id=part.dataset)
+                raise VersionRequired(index=index)
     datasets = list(dict.fromkeys(part.dataset for part in answer.parts))
     with store.transaction() as tx:
         quarantined, found = read_stored_definitions(tx, datasets)
@@ -231,8 +219,7 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
         if missing:
             raise FrameUnavailable(
                 reason="unknown",
-                detail=f"dataset {missing[0]!r} is not registered; "
-                f"request a version with {version_request(missing[0])}",
+                detail=f"dataset {missing[0]!r} is not registered",
             )
         if live:
             # The share keeps no version of a live part, a named one included (`answer_payload`).

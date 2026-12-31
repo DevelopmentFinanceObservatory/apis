@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shlex
 import threading
 import time
 import zipfile
@@ -22,6 +23,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 import pyarrow as pa
@@ -1640,7 +1642,28 @@ def test_a_worker_builds_and_bundles_version_2_datasets(rig):
         stored = v2_versions.get_version(tx, version)
     tier, name = file_location(stored, "bundle")
     with rig.runtime.files.open(tier, name) as stream, zipfile.ZipFile(stream) as archive:
-        assert "datapackage.json" in archive.namelist()
+        readme = archive.read("README.md").decode()
+    sent = [shlex.split(line) for line in re.findall(r"`(curl [^`]+/v2?/[^`]+)`", readme)]
+    answers = []
+    for _, *options, url in sent:
+        path = urlsplit(url).path
+        if "-d" in options:
+            name, _, value = options[options.index("-H") + 1].partition(": ")
+            body = options[options.index("-d") + 1]
+            answers.append(
+                rig.client.post(
+                    path,
+                    content=body,
+                    headers={name: value},
+                    follow_redirects="-L" in options,
+                )
+            )
+        else:
+            answers.append(rig.client.get(path, follow_redirects="-L" in options))
+    assert [answer.status_code // 100 for answer in answers] == [2, 2, 2]
+    exact, _rebuilt, latest = answers
+    assert exact.json()["id"] == version
+    assert latest.json()["id"] == _latest(rig, derived)
     for dataset in (base, derived):
         assert not _stale(rig, dataset)
 

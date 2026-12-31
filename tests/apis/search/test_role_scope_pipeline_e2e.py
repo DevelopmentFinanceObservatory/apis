@@ -835,7 +835,7 @@ def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_s
     """The role-bearing aid part leaves the origin unbound and so meets "from all donors";
     the subject-only GDP part has no donors to meet it with, and notes them. The request-wide warning goes,
     as any part's admission clears it, but each part's `breakdown_not_applied` departure reads
-    its own region's admission (`RegionResult.unapplied_qualifier_warnings`)."""
+    its own region's admission."""
     rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID])
     patch_coverage(monkeypatch, rows, role_names=role_names)
     graph = FakeGraph(

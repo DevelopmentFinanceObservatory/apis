@@ -34,7 +34,7 @@ from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _GRAPH = FakeMintGraphReader()
 _CONTENT_VERSION = "sha256:" + "0" * 64
@@ -65,7 +65,6 @@ def _render(
         spec={"spec_id": "pivot-streaming-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version=_CONTENT_VERSION,
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -75,7 +74,6 @@ def _render(
         pivot_max_output_cells=pivot_max_output_cells,
         groupby_fold_max_rows=2_000_000,
         output_profile=output_profile,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)
@@ -302,7 +300,6 @@ def _render_groupby_pivot(chunks: Callable[[], Iterator[Frame]]):
         spec={"spec_id": "groupby-pivot-streaming-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version=_CONTENT_VERSION,
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -311,7 +308,6 @@ def _render_groupby_pivot(chunks: Callable[[], Iterator[Frame]]):
         resolved_stat_var_refs=_GROUPBY_RESOLVED_REFS,
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)
@@ -381,9 +377,7 @@ def test_a_render_given_a_code_index_and_no_facts_stamp_refuses_at_entry() -> No
             spec={"spec_id": "no-stamp"},
             provenance_refs=[],
             citations={},
-            reproducing_call=None,
             content_version="cv",
-            prepared_at=PREPARED_AT,
             site=SITE,
             artifact_store=FakeArtifactStore(),
             entity_columns=(),

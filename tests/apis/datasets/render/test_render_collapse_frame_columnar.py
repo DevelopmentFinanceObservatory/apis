@@ -34,7 +34,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 
 def _purpose(code: str, parent: str | None) -> CodeRow:
@@ -219,7 +219,6 @@ def _render(
         spec={"spec_id": "spec_columnar"},
         provenance_refs=list(provenance_refs),
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=_ENTITY_COLUMNS,
@@ -229,7 +228,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
         frame_rows=frame.num_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)

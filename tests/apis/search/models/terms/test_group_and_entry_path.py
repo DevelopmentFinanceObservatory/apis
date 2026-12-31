@@ -9,7 +9,6 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.vocab import EntryPath, Ordering
-from search.engine.codes import WARNING_CODES
 
 _AFRICA = {"ref": "africa", "label": "Africa", "entity_type": "Continent"}
 
@@ -45,7 +44,3 @@ def test_entry_path_is_the_three_served_doors():
 
 def test_a_candidates_set_has_one_ordering():
     assert set(get_args(Ordering)) == {"intent_rank"}
-
-
-def test_part_restated_is_registered():
-    assert "part_restated" in WARNING_CODES

@@ -470,8 +470,7 @@ def unit_heading_phrase(
     nothing, while a murder rate named "per capita" and served per 100,000 people adds
     "per 100,000 people". An authored noun never names a unit, so it is not inspected.
     Before facets resolve (``facets`` None) the unit is unknown, so the phrase is empty:
-    "per capita" waits for a unit that is no per cent or rate, and the final sentence adds
-    to the streamed one without contradicting it. A variable-level unit selection
+    "per capita" waits for a unit that is no per cent or rate. A variable-level unit selection
     (``per_series``) reads per head when every unit does (`_per_head`), and its unit has no
     other class.
     A ratio whose dataset declares whose total it divides by (`_ratio_base_owner`) names

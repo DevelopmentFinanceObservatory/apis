@@ -5371,14 +5371,94 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
 
     assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
     assert fixed.status_code == 201, fixed.text
+    stored = {
+        "id": rig.dataset,
+        "href": f"/v2/datasets/{rig.dataset}/versions/{version}",
+    }
+    assert fixed.json()["source"]["dataset"] == stored
+    for address in (fixed.headers["location"], f"{_PATH}/{live}"):
+        assert client.get(address).json()["source"]["dataset"] == stored
 
-    item = {"from": live, "revision": 1, "title": "Aid to Kenya"}
+    shown = client.get(f"{_PATH}/{live}", headers=headers)
+    titled = client.patch(
+        f"{_PATH}/{live}",
+        json={"title": "Aid"},
+        headers=headers
+        | {"If-Match": shown.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    )
+    assert titled.status_code == 200, titled.text
+    older = client.get(f"{_PATH}/{live}?revision=1").json()
+    assert "drawn_on" not in older
+    listed = client.get(f"{_PATH}?owner=me", headers=headers).json()["items"]
+    assert len(listed) == 2
+    for answer in (titled.json(), older, *listed):
+        assert answer["source"]["dataset"] == stored
+
+    item = {"from": live, "revision": 2, "title": "Aid to Kenya"}
     page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
     assert page.status_code == 201, page.text
     [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
     assert copy["id"] != live
-    assert (copy["title"], copy["source"]["dataset"]["id"], copy["source"].get("version")) == (
-        "Aid to Kenya",
-        rig.dataset,
-        None,
+    assert (copy["title"], copy["source"]) == ("Aid to Kenya", {"dataset": stored})
+
+    removal = headers | {"If-Match": titled.headers["etag"]}
+    for _ in range(2):
+        removed = client.delete(f"{_PATH}/{live}", headers=removal)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["source"]["dataset"] == stored
+
+
+@pytest.mark.parametrize("unread", ["retry", "replay"])
+@pytest.mark.parametrize("operation", ["create", "edit"])
+def test_a_retried_write_links_a_dataset_that_was_not_carried_over_at_its_version(
+    store, presentation, tmp_path, monkeypatch, operation, unread
+):
+    """A retry can commit what the first request left pending. One of a stored write answers as
+    stored, and settles, where the datasets store does not say that the dataset was set aside."""
+    from dfo_apis.datasets.serving.builds import component_retention
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    keyed = owner | {"Idempotency-Key": "a" * 16}
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    def send():
+        if operation == "create":
+            return client.post(_PATH, json=table | {"title": "Aid"}, headers=keyed)
+        path, etag = created.headers["location"], created.headers["etag"]
+        return _patch(client, path, {"title": "Aid"}, owner, etag=etag)
+
+    def fails(*_args, **_kwargs):
+        raise PoolTimeoutError("no connection")
+
+    with monkeypatch.context() as pending:
+        pending.setattr(component_retention, "reserve", fails)
+        assert send().status_code == 503
+
+    def send_where(failing):
+        with monkeypatch.context() as datasets:
+            if failing:
+                datasets.setattr(component_writes, "set_aside_datasets", fails)
+            return send()
+
+    committed = send_where(unread == "retry")
+    with presentation.transaction() as tx:
+        states = tx.fetch_all("SELECT DISTINCT state FROM presentation.component_write")
+    replayed = send_where(unread == "replay")
+
+    assert [row["state"] for row in states] == ["settled"]
+    assert (committed.status_code, replayed.status_code) == (
+        201 if operation == "create" else 200,
+        200,
     )
+    dataset = f"/v2/datasets/{rig.dataset}"
+    links = [each.json()["source"]["dataset"]["href"] for each in (committed, replayed)]
+    linked = f"{dataset}/versions/{version}"
+    assert links == ([dataset, linked] if unread == "retry" else [linked, dataset])
+    assert replayed.headers["etag"] == committed.headers["etag"]

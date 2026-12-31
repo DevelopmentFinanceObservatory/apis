@@ -2,7 +2,8 @@
 
 `GET /v2/jobs/{id}` reads the job row (`LiveJobStore.get`) and answers it as the contract's
 `Job`: its status (`pending` is `queued`, `done` is `succeeded`), `done`, true once the job
-ended, its dataset as a reference (`versions.dataset_ref`), progress, a succeeded job's
+ended, its dataset as a reference (`versions.dataset_ref`), about the version it published or, for
+a rebuild that has published none, the version it rebuilds, progress, a succeeded job's
 `result` (`job_result`) and a failed job's `problem`. The problem is
 the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its detail,
 pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
@@ -60,12 +61,14 @@ from dfo_apis.v2.access import single_authorization
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     dataset_ref,
     later_files,
     rebuild_changes,
+    version_dataset_ref,
     version_files,
     version_href,
     wire_time,
@@ -118,8 +121,10 @@ def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str
     return error_body(stored_problem(stored, job_id=job_id))
 
 
-def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
-    """A succeeded job's `result`: `kind` `version`, the version it published with its
+def job_result(
+    runtime: DatasetsRuntime, job: Job
+) -> tuple[dict[str, Any], v2_versions.AnsweredVersion | None]:
+    """A succeeded job's `result` and its version's row: `kind` `version`, the version it published with its
     `files` as routes 8 and 10 state them (`versions.version_files`), empty when the row is
     gone, and for a rebuild that returned another `cv_`, what changed."""
     assert job.result_version is not None
@@ -130,14 +135,14 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
         "files": {},
     }
     with runtime.store.transaction() as tx:
-        built = v2_versions.get_version(tx, job.result_version)
+        built = v2_versions.get_answered_version(tx, job.result_version)
         if built is None:
-            return result
+            return result, None
         result["files"] = version_files(built, later=later_files(tx, built))
         if job.mode.startswith(REBUILD_PREFIX):
             requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
             result.update(rebuild_changes(tx, requested, built=built))
-    return result
+    return result, built
 
 
 def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[str, Any]:
@@ -153,8 +158,12 @@ def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[
         "created_at": wire_time(job.created_at),
     }
     if job.status == "succeeded" and job.result_version is not None:
-        body["result"] = job_result(runtime, job)
-    elif job.status == "failed":
+        body["result"], built = job_result(runtime, job)
+        if built is not None:
+            body["dataset"] = version_dataset_ref(built)
+    elif job.mode.startswith(REBUILD_PREFIX) and set_aside_datasets(runtime.store, [job.dataset]):
+        body["dataset"] = dataset_ref(job.dataset, stored=job.mode.removeprefix(REBUILD_PREFIX))
+    if job.status == "failed":
         body["problem"] = job_problem(problem_for(job, caller), job_id=job.id)
     return body
 

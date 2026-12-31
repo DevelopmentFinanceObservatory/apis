@@ -47,6 +47,7 @@ from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, SubjectIn
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
@@ -82,6 +83,7 @@ from dfo_apis.v2.component_edits import (
 from dfo_apis.v2.component_page import response_body, revision_body
 from dfo_apis.v2.component_render import encoded
 from dfo_apis.v2.components import component_href, run_read
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import (
     WRITE_CLASS,
@@ -311,15 +313,18 @@ async def _answer_write(write: Callable[..., None], **kwargs: Any) -> Response:
         return answer
 
 
-def _state_answer(stored: StoredComponent, *, window: Window, status: int = 200) -> Response:
-    """The component as stored, with the validator the next write sends as `If-Match`."""
+def _state_answer(
+    stored: StoredComponent, *, set_aside: Collection[str], window: Window, status: int = 200
+) -> Response:
+    """The component as stored, with the validator the next write sends as `If-Match`.
+    `set_aside` is as `response_body` takes it."""
     component = stored.revision
     body = revision_body(stored, private=not component.public)
     body.pop("history", None)
     if component.withdrawn_at is not None:
         body["withdrawn"] = True
     return Response(
-        encoded(response_body(body)),
+        encoded(response_body(body, set_aside=set_aside)),
         status_code=status,
         media_type="application/json",
         headers={
@@ -329,6 +334,37 @@ def _state_answer(stored: StoredComponent, *, window: Window, status: int = 200)
             **window.headers(),
         },
     )
+
+
+def _source_dataset(component: ComponentRevision) -> str | None:
+    return (component.editing_state.get("source") or {}).get("dataset")
+
+
+def _store_answer(
+    stored: StoredAnswer,
+    after: StoredComponent,
+    *,
+    runtime: DatasetsRuntime,
+    set_aside: Collection[str] | None,
+    answer: Callable[[Collection[str]], Response],
+) -> None:
+    """Put `answer` to the committed `after` in `stored`. `set_aside` has the datasets read before
+    the write, or is `None` for a request that an earlier call sent, which reads them here. The
+    answer is stored before that read and stands where the read fails, with the source linked as if
+    its dataset were not set aside. The failure stays here, since the write settles after this."""
+    stored.response = answer(set_aside or ())
+    if set_aside is not None:
+        return
+    try:
+        found = set_aside_datasets(runtime.store, {_source_dataset(after.revision)})
+    except STORE_FAILURES:
+        logger.warning(
+            "component_write_answered_without_set_aside component_digest=%s",
+            key_digest("component", after.revision.id),
+            exc_info=True,
+        )
+        return
+    stored.response = answer(found)
 
 
 def _if_match(request: Request) -> str:
@@ -411,11 +447,18 @@ def _create_or_replay(
         body.pop("listed")
     body_hash = request_key(body)
 
+    set_aside: set[str] | None = None
+
     def committed(written: WriteResult, after: StoredComponent) -> None:
         check_visible(after.revision, caller)
-        response = _state_answer(after, window=window, status=200 if written.replayed else 201)
-        response.headers["Location"] = component_href(written.component_id)
-        stored.response = response
+
+        def linked(aside: Collection[str]) -> Response:
+            status = 200 if written.replayed else 201
+            response = _state_answer(after, set_aside=aside, window=window, status=status)
+            response.headers["Location"] = component_href(written.component_id)
+            return response
+
+        _store_answer(stored, after, runtime=runtime, set_aside=set_aside, answer=linked)
 
     with _write_errors(runtime, stored):
         previous = replay_component_write(
@@ -444,6 +487,7 @@ def _create_or_replay(
             update["component_id"] = mint_v2_component_id()
         if saved := {member.version for member in members if member.version is not None}:
             update["versions"] = tuple(sorted(saved))
+        set_aside = set_aside_datasets(runtime.store, {root.source_dataset})
     with _write_errors(runtime, stored, items=items):
         write_components(
             presentation=presentation,
@@ -472,13 +516,20 @@ def _change(
     """Store `edits` of `component` under the `If-Match` value `match`. Where an earlier call
     stored the request that `key` names, confirm that request. An edit is confirmed only while the
     state it stored still stands."""
+    set_aside: set[str] | None = None
 
     def committed(written: WriteResult, after: StoredComponent) -> None:
         if written.replayed and not withdraws:
             check_visible(after.revision, caller)
             if after.revision.state_seq != written.state_seq:
                 raise _conflict(after.revision)
-        stored.response = _state_answer(after, window=window)
+        _store_answer(
+            stored,
+            after,
+            runtime=runtime,
+            set_aside=set_aside,
+            answer=lambda aside: _state_answer(after, set_aside=aside, window=window),
+        )
 
     try:
         with _write_errors(runtime, stored):
@@ -499,6 +550,10 @@ def _change(
                 raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
             _check_state(component, match)
             batch = edits()
+            # A withdrawal names no source, and its answer shows the component's.
+            set_aside = set_aside_datasets(
+                runtime.store, {batch[-1].source_dataset, _source_dataset(component)}
+            )
         # The component's own edit is the last of its batch.
         with _write_errors(runtime, stored, items=batch[-1].items):
             write_components(

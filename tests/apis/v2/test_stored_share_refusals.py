@@ -1,10 +1,16 @@
 """The status each refusal of a stored share operation answers under
 `/internal/presentation/shares`."""
 
+from contextlib import nullcontext
+from unittest.mock import Mock
+
 import pytest
 
+from dfo_apis.contract import document
 from dfo_apis.presentation.shares import operations as shares
-from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
+from dfo_apis.presentation.wire.refusals import SHARE_STATUSES
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.stored_shares import _operation
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
     BindingInvalid,
@@ -14,6 +20,7 @@ from dfo_data_tools.assembler.core.errors import (
     SchemaInvalid,
 )
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
+from tests.apis.presentation.wire.test_share_statuses import REFUSALS
 from tests.apis.v2.test_components_routes import _FIRST_PARTY, Store, _client
 
 _FRAME_STATUS = {
@@ -49,6 +56,32 @@ def test_a_frame_that_cannot_be_read_answers_why(
     assert status == _FRAME_STATUS.get(reason, 404), body
 
 
+@pytest.mark.parametrize("reason", ["digest_mismatch", "io", "recipe_unreadable"])
+def test_a_damaged_stored_frame_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str
+) -> None:
+    _answer(monkeypatch, FrameUnavailable(reason=reason, detail="object a1"))
+
+    [record] = [r for r in caplog.records if r.name == "dfo_apis.v2.stored_shares"]
+    assert reason in record.getMessage() and "object a1" in record.getMessage()
+
+
+def test_the_contract_lists_every_cause_a_share_refusal_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shares, "SHARES_DEPS_SLOT", lambda _request: None)
+    runtime = Mock(request_scope=nullcontext)
+    sent = set()
+    for refusal, _, _ in REFUSALS:
+        with pytest.raises(ProblemError) as refused, _operation(Mock(), runtime):
+            raise refusal
+        sent.add(refused.value.cause)
+
+    assert {code for _, _, code in REFUSALS} == set(SHARE_STATUSES)
+    listed = document()["components"]["schemas"]["StoredShareCause"]["enum"]
+    assert sent - {None} == set(listed)
+
+
 def test_withdrawn_data_in_a_new_share_names_the_cards(monkeypatch: pytest.MonkeyPatch) -> None:
     status, body = _answer(monkeypatch, shares.ShareDataWithdrawn({0: "w1"}, elsewhere=False))
 
@@ -82,7 +115,7 @@ def test_a_card_of_another_release_answers_a_retry(monkeypatch: pytest.MonkeyPat
 def test_a_stored_chart_this_release_cannot_draw_names_the_refusal(
     monkeypatch: pytest.MonkeyPatch, refusal: AssemblerRefusal
 ) -> None:
-    status, body = _answer(monkeypatch, StoredIntentRefused(refusal))
+    status, body = _answer(monkeypatch, refusal)
 
     assert (status, body["code"]) == (400, "request_invalid")
     assert body.get("cause"), body

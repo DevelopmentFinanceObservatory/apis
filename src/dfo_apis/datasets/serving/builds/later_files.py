@@ -217,12 +217,14 @@ def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
 @dataclass(frozen=True)
 class BundleInputs:
     """What a bundle reads beside the version's files: its stored definition, the public
-    site origin its links start with, and when the version's data were built, `None` where that is
-    not known (`v2_versions.data_built_at`)."""
+    site origin its links start with, when the version's data were built, `None` where that is
+    not known (`v2_versions.data_built_at`), and whether the importer set its dataset aside
+    (`v2_versions.AnsweredVersion`), which leaves it no later version to link."""
 
     definition: StoredDefinition
     site_url: str
     data_built_at: datetime | None
+    set_aside: bool
 
 
 def parquet_rows(parquet: BinaryIO) -> int:
@@ -426,7 +428,9 @@ def write_bundle(
                 site_url=site,
                 links=BundleLinks(
                     version=cite_as(version.version_id, site=site),
-                    latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
+                    latest=None
+                    if inputs.set_aside
+                    else f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
                 ),
                 warnings=tuple(
                     str(warning["detail"]) for warning in reader_warnings(version.facts)

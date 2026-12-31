@@ -286,16 +286,6 @@ def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call
     }
 
 
-def test_site_link_appears_only_when_given_and_becomes_the_cff_url():
-    site_link = f"{_SITE}/data?spec={_SPEC_ID}&v={_CONTENT_VERSION}"
-    files = _standalone(
-        links=BundleLinks(version=f"{_SITE}/v", latest=f"{_SITE}/l", site=site_link)
-    )
-    assert _descriptor(files)["dfo"]["links"]["site"] == site_link
-    assert yaml.safe_load(files["CITATION.cff"])["url"] == site_link
-    assert "site" not in _descriptor(_standalone())["dfo"]["links"]
-
-
 def test_absent_reproducing_call_is_omitted():
     assert "reproducing_call" not in _descriptor(_standalone(reproducing_call=None))["dfo"]
 

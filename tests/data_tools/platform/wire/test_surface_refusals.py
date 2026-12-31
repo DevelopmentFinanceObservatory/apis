@@ -1,5 +1,4 @@
-"""A refusal a surface's route raises renders at the code registry's status, is logged once, and
-passes through the surface's `finish`."""
+"""A refusal a surface's route raises renders at the code registry's status and is logged once."""
 
 from __future__ import annotations
 
@@ -39,13 +38,7 @@ def _admit(request: Request) -> ProblemSpec | None:
     return _logged() if request.url.path == "/api/t/admitted" else None
 
 
-def _keep(spec: ProblemSpec) -> ProblemSpec:
-    return spec
-
-
 def _client(
-    *,
-    finish: Callable[[ProblemSpec], ProblemSpec] = _keep,
     classify: Callable[[BaseException], ProblemSpec | None] = classify_refusal,
 ) -> TestClient:
     router = APIRouter()
@@ -75,7 +68,6 @@ def _client(
         classify=classify,
         exception_types=(_Invalid, _ServerFault),
         middleware=(_admit,),
-        finish=finish,
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)
 
@@ -148,48 +140,3 @@ def test_a_server_fault_is_logged_once_on_the_request_path_with_its_traceback(
         args,
     )
     assert record.exc_info is not None and record.exc_info[0] is raised
-
-
-def _finished(spec: ProblemSpec) -> ProblemSpec:
-    return spec._replace(detail="finished")
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        pytest.param("/api/t/invalid", id="classified"),
-        pytest.param("/api/t/admitted", id="admission"),
-        pytest.param("/api/t/boom", id="platform-default"),
-        pytest.param("/api/t/nowhere", id="routing-404"),
-    ],
-)
-def test_finish_runs_on_every_refusal_the_surface_answers(path: str) -> None:
-    """`finish` decides a member for each refusal, the platform's default included."""
-    assert _client(finish=_finished).get(path).json()["detail"] == "finished"
-
-
-def test_finish_runs_on_the_platforms_answer_to_an_unregistered_code() -> None:
-    """A surface code its catalogue lacks renders the platform's `internal_error`, which
-    `finish` decides too."""
-
-    def classify(exc: BaseException) -> ProblemSpec | None:
-        return ProblemSpec(status=500, code="no_such_code", retryable=False)
-
-    body = _client(classify=classify, finish=_finished).get("/api/t/invalid").json()
-
-    assert (body["code"], body["detail"]) == ("internal_error", "finished")
-
-
-def _finish_raises(spec: ProblemSpec) -> ProblemSpec:
-    raise KeyError(spec.code)
-
-
-def test_a_finish_that_raises_renders_the_refusal_as_classified(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.ERROR):
-        response = _client(finish=_finish_raises).get("/api/t/invalid")
-
-    assert (response.status_code, response.json()["code"]) == (422, _SURFACE_CODE)
-    assert "retry_mode" not in response.json()
-    assert any("finish() raised" in record.getMessage() for record in caplog.records)

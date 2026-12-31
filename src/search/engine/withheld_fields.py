@@ -128,7 +128,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "organisation_read_as_party": True,
     "organisation_read_as_source": True,
     "origin_catalogue_stale": True,
-    "part_restated": True,
     "place_constraint_seam_off": True,
     "place_scope_defaulted": True,
     "query_qualifier_dropped": True,

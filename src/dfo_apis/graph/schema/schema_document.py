@@ -1,74 +1,11 @@
-"""Build the deployment's schema document and the terms list from live graph reads.
+"""Build the deployment's schema document and terms list from live graph reads.
 
-`build_schema` reads `Class <-typeOf` and `Property <-typeOf` once each, and every subject is a
-term. The document's seed is every term DFO declares plus every node a `StatVar` row of the code
-index names. `node_all_arc_targets_many` reads every outgoing property of each node with the
-provenances that declare each value, and the closure reads the nodes not yet read that DFO's
-terms name in `subClassOf`, `subPropertyOf`, `domainIncludes` or `rangeIncludes`, the `typeOf`
-targets of every node read that is neither a Class nor a Property, and the `subClassOf` and
-`subPropertyOf` parents, so the class of every value is present and every ancestor is too. One
-`node_arc_subjects` listing per DFO-declared Class reads its instances, and the instances of
-each that is a value list join the document with the same closure over their types and
-ancestors. Each DFO value list's descendants are read too: the `<-subClassOf` subjects of
-each DFO value list are listed, then those of the subclasses a listing finds as soon as that
-listing lands, until no new class appears. Every subclass found joins the document with the
-same closure. `node_arc_subjects_many` lists the classes that become ready together in
-listings of at most 12 classes, each class listed once.
+The document has every term DFO declares and every node a `StatVar` row of the code index names,
+closed over their types, ancestors and schema arcs, with the instances and subclasses of each value
+list (`_instances`).
 
-A range class is a class the `rangeIncludes` of a DFO-declared Property names. A DFO range is a
-value list, so its descendants are listed and join as above. A base range's descendants are
-listed the same way, and they join the document with the same closure only when the listings
-cover its whole closure, none is truncated and it has at most `RANGE_CLOSURE_CAP`
-descendants. A base range past the cap does not list any more once the classes found pass it and adds
-none of its listed classes. Each class is listed once, whichever closures it is in.
-`Schema.closed_ranges` records the range classes whose whole descendant tree the document
-includes.
-
-The reads run as a pipeline, at most `BUILD_CONCURRENCY` at once: the index-named nodes are read
-while the term listings run, each node read of at most 12 dcids is expanded the moment it lands,
-every DFO Class's instances are listed as soon as the terms are known, a value list's instances and
-subclasses are listed and read once the nodes read make it one, and a base range's descendants
-are listed once a DFO term naming it is read. The nodes read and the closed ranges follow from
-the graph alone, so the order the answers arrive in changes nothing in the document. Each node
-read probes every empty answer: it reads each empty dcid again alone, and a dcid empty after
-that is absent from the document. The node reads are uncached, since no other
-caller reads every property of these nodes. A read that fails ends the build with its error at
-once, while the reads already in flight finish on their threads and land nowhere. One
-log line per build gives each phase's read count and when its first read started and last read
-ended: the term listings, the seed, each closure level, the instance listings, the
-instances, the subclass listings, the subclasses, the range listings and the range classes.
-
-Each node's values and provenances come from that one read of the node. The ten properties
-`SchemaNode` names are its named members, and every other property the read answers is in
-`other_properties`, each target a node reference or a literal, less any literal past
-`OTHER_LITERAL_MAX_CHARS` and the values past the first `OTHER_VALUES_MAX` of a property, which
-one warning per build counts. Its provenances are
-those its `typeOf` targets include, and `declared_by` follows from them by the origin each
-belongs to: the origin catalogue's provenance table names it where it lists the provenance, and
-the id's prefix decides otherwise, `dc/base/` for base Data Commons, `undata/` for the UN
-origin and any other for DFO. The table lists the data provenances the catalogue admits and none
-of the ontology's, such as `provenance/DFOOntology`, so those take the prefix rule. A node
-declared by any DFO provenance is `"dfo"`, one whose provenances are all base is `"base"`, and
-any other is `"un_system"`. A node with no `typeOf` arc, or whose `typeOf` targets include no
-provenance, is served with none and `declared_by` null. A term's provenances come from its listing entries by the same rule. One warning per
-build counts the terms served with none and the nodes with a `typeOf` target that includes none,
-and names the first ten of each. A build whose document has no node DFO declares refuses with
-`SchemaNoDfoDeclarationError`.
-
-A value list is a Class whose instances the document lists. A DFO-declared Class is one when
-its `subClassOf` chain reaches `Enumeration`, or when it or an ancestor is a DFO-declared Class
-that the `rangeIncludes` of a DFO-declared Property names, so a DFO subclass of a DFO range
-lists too. A base Class is one only when its chain reaches `Enumeration`, so neither
-`Enumeration` itself nor a base range such as `Thing` or `Country` is. A DFO list covers itself
-and every descendant its `<-subClassOf` listings find. It has the subjects of the `<-typeOf`
-listings of the DFO-declared classes it covers and the nodes `StatVar` rows use typed by a base
-one. It is `complete` when it covers no base class and every listing, of instances or of
-subclasses, read every subject. A base list contains
-the nodes `StatVar` rows use typed by it or any subclass and is always `complete: false`. A list
-that has no node and is not complete is left out.
-
-Every node, instance and list of values is sorted, so two builds from the same graph serialise
-to the same bytes.
+Every list is sorted and the order the reads land in changes nothing (`_Reads`), so two builds of
+one graph serialise to the same bytes.
 """
 
 from __future__ import annotations
@@ -116,43 +53,28 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 logger = logging.getLogger(__name__)
 
 TERM_LISTING_CAP: Final[int] = 20_000
-"""The most subjects one `<-typeOf` listing of `Class` or `Property` reads. A listing that
-reaches it raises `SchemaListingTruncatedError`."""
+"""The most subjects read of `Class` or `Property`. Reaching it fails the build."""
 
 INSTANCE_LISTING_CAP: Final[int] = 5_000
-"""The most subjects one `<-typeOf` listing of a DFO-declared Class reads. A value list whose
-class or subclass has more is served with the subjects read and `complete: false`."""
+"""The most instances read per DFO Class. A list past it has `complete: false`."""
 
 OTHER_LITERAL_MAX_CHARS: Final[int] = 2_000
-"""The longest literal `other_properties` holds. A longer one, such as a geometry, is left out."""
+"""A longer literal, such as a geometry, is left out."""
 
 OTHER_VALUES_MAX: Final[int] = 100
-"""The most values `other_properties` holds for one property: the first of them sorted."""
 
 BUILD_CONCURRENCY: Final[int] = 24
-"""The most reads one build runs at once. Each node read is one request, or one at a time when
-the mixer answers a continuation, and each listing is one, so the build has at most this many
-requests in flight beside the confirmation probes, which the process-wide pool of 16 probe
-threads bounds (`dfo_data_tools.datacommons.graph.reads.node_arcs._PROBES`)."""
 
 NODE_READ_CHUNK: Final[int] = 12
-"""The most dcids one node read names: `dfo_data_tools.datacommons.graph.client.GraphClient`'s default `->*` chunk, so each
-read is one request. A chunk of 12 schema nodes carries 65 to 124 arc values, well inside the
-mixer's page of about 500."""
+"""`GraphClient`'s default `->*` chunk, so each node read is one request."""
 
 RANGE_CLOSURE_CAP: Final[int] = 500
-"""The most descendant classes a base range class's closure joins the document with. A base
-range with more adds none of its listed classes, its listings stop once the classes found pass
-the cap, and it is no closed range. On the dev graph `Organization` has 176 descendants, `Class`,
-`Number`, `Text`, `Country` and `Provenance` 0 to 2 each, and `Thing` 1,957."""
+"""A base range with more descendants joins none of them and is not closed. It keeps out `Thing`,
+with about 2,000 on dev, where every other range has under 200."""
 
 SUBCLASS_LISTING_CAP: Final[int] = 1_000
-"""The most `<-subClassOf` subjects a listing reads for one class, in a `node_arc_subjects_many`
-request of at most `NODE_READ_CHUNK` classes. A value list covering a class with more is served
-with the subclasses read and `complete: false`, and no range covering it is closed.
-
-A build lists each class in the descendant closures of the DFO value lists and the base
-ranges once, and the build's deadline bounds how many it lists."""
+"""The most subclasses read per class. A value list or range that covers a class past it is
+incomplete."""
 
 _TERM_LISTINGS: Final[str] = "term listings"
 _SEED: Final[str] = "seed"
@@ -187,8 +109,7 @@ NODE_PROPERTIES: Final[tuple[str, ...]] = (
     "rangeIncludes",
     "classificationCode",
 )
-"""The properties a `SchemaNode` holds in fields of its own. Every other is in
-`other_properties`."""
+"""The properties `SchemaNode` has fields for. Every other is in `other_properties`."""
 
 type _Arcs = dict[str, tuple[str, ...]]
 type _OtherProperties = dict[str, list[SchemaNodeReference | SchemaLiteral]]
@@ -200,8 +121,7 @@ class SchemaListingTruncatedError(GraphReadError):
 
 
 class SchemaNoDfoDeclarationError(GraphReadError):
-    """No node of the built document is declared by DFO, so the graph named no DFO provenance
-    for any of them and the check would judge no range or domain."""
+    """No node of the document is declared by DFO, so a check would judge no range or domain."""
 
     def __init__(self, node_count: int) -> None:
         super().__init__(
@@ -212,18 +132,12 @@ class SchemaNoDfoDeclarationError(GraphReadError):
 
 @dataclass(frozen=True)
 class Schema:
-    """The schema document and the terms list from one build, with what the build read that
-    neither body serves: the nodes whose read answered a `typeOf` target (`unresolved_types`),
-    a `subClassOf` target (`unresolved_parents`), a `rangeIncludes` target
-    (`unresolved_ranges`) or a `domainIncludes` target (`unresolved_domains`) the graph cannot
-    resolve, the ids the graph answered with no node and no unresolved target (`absent`), and
-    the range classes whose whole descendant tree the document has (`closed_ranges`).
+    """A build's document and terms, with what the check needs and neither body serves.
 
-    A range class is a class the `rangeIncludes` of a DFO-declared Property names. It is closed
-    when the build listed the `<-subClassOf` subjects of it and of every descendant, no listing
-    was truncated, and the document has it and every descendant: a DFO range by the
-    descendant listing of its value list, a base range by its listings within
-    `RANGE_CLOSURE_CAP`. A value typed by no class of a closed range's tree is outside it."""
+    Each `unresolved_*` names the nodes with a target of that arc the graph cannot resolve. `absent`
+    has the ids the graph answered with nothing. `closed_ranges` has the range classes whose whole
+    descendant tree is in the document, so a type outside the document is not in their range.
+    """
 
     document: SchemaDocument
     terms: SchemaTerms
@@ -237,8 +151,7 @@ class Schema:
 
 @dataclass
 class ListedTerm:
-    """One subject of the `Class` and `Property` listings, with the names, kinds and
-    provenances of its entries."""
+    """One subject of the `Class` and `Property` listings, merged over its entries."""
 
     names: set[str] = field(default_factory=set)
     kinds: set[TermKind] = field(default_factory=set)
@@ -248,9 +161,7 @@ class ListedTerm:
 def fold_listings(
     listings: Iterable[tuple[TermKind, Iterable[ArcSubject]]],
 ) -> dict[str, ListedTerm]:
-    """Fold `listings`, pairs of a kind and the `<-typeOf` subjects of that kind, into one
-    `ListedTerm` per subject, with every name and provenance its entries include and every kind
-    that lists it."""
+    """One `ListedTerm` per subject of `listings`, pairs of a kind and its subjects."""
     listed: dict[str, ListedTerm] = {}
     for kind, subjects in listings:
         for subject in subjects:
@@ -262,7 +173,6 @@ def fold_listings(
 
 
 def schema_term(dcid: str, term: ListedTerm, *, declared_by: DeclaredBy | None) -> SchemaTerm:
-    """`dcid` as a `SchemaTerm` of the terms list, labelled by `dfo_data_tools.datacommons.graph.wire.arcs.display_name`."""
     return SchemaTerm(
         ref=dcid,
         label=display_name(term.names, dcid),
@@ -273,9 +183,8 @@ def schema_term(dcid: str, term: ListedTerm, *, declared_by: DeclaredBy | None) 
 
 
 def provenance_origin(provenance: str, catalogue: Catalogue) -> OriginId:
-    """The origin `provenance` belongs to: the one `catalogue`'s provenance table names, else
-    `"base"` for an id under `dc/base/`, `"un_system"` for one under `undata/` and `"dfo"` for
-    any other."""
+    """The origin the catalogue's table gives `provenance`, else the one its prefix gives. The table
+    does not list ontology provenances, such as `provenance/DFOOntology`, so those go by prefix."""
     if (row := catalogue.provenance(provenance)) is not None:
         return row.data_commons.id
     if provenance.startswith(_BASE_PREFIX):
@@ -286,12 +195,8 @@ def provenance_origin(provenance: str, catalogue: Catalogue) -> OriginId:
 
 
 def declared_by(provenances: Collection[str], *, catalogue: Catalogue) -> DeclaredBy:
-    """`"dfo"` when any declaring provenance is DFO's, `"base"` when every one is base Data
-    Commons', `"un_system"` otherwise, each by `provenance_origin`.
-
-    Raises:
-        ValueError: `provenances` is empty, which names no origin.
-    """
+    """`"dfo"` when any provenance is DFO's, `"base"` when all are base Data Commons', else
+    `"un_system"`. Raises `ValueError` when there is none."""
     if not provenances:
         raise ValueError("a term with no declaring provenance has no origin")
     origins = {provenance_origin(provenance, catalogue) for provenance in provenances}
@@ -310,20 +215,11 @@ def build_schema(
     generation: str | None,
     deadline: float,
 ) -> Schema:
-    """Build the schema document and the terms list.
+    """Build the document and the terms list by `deadline`, a monotonic time.
 
-    Args:
-        reader: the graph reads.
-        code_index: the bound code index, whose `StatVar` rows name nodes the document has.
-        catalogue: the origin catalogue whose provenance table identifies the origin of the
-            provenances it lists.
-        generation: the graph generation token both bodies include, `None` where it is unknown.
-        deadline: the absolute monotonic deadline passed to every read.
-
-    Raises:
-        SchemaListingTruncatedError: a `Class` or `Property` listing reached its cap.
-        SchemaNoDfoDeclarationError: no node of the document is declared by DFO.
-        GraphReadError: a read failed.
+    Raises `GraphReadError` for the first failed read, a truncated term listing
+    (`SchemaListingTruncatedError`) or a document DFO declares nothing in
+    (`SchemaNoDfoDeclarationError`).
     """
     started = time.monotonic()
     index_named = _index_named(code_index)
@@ -400,7 +296,6 @@ def build_schema(
 
 
 def _index_named(code_index: CodeIndex) -> set[str]:
-    """Every node a `StatVar` row names in its five fields, constraints or observation roles."""
     named: set[str] = set()
     for row in (*code_index.statvars, *code_index.listed_statvars):
         named.update(value for name in SHAPE_FIELDS if (value := getattr(row, name)))
@@ -429,42 +324,12 @@ class _PhaseTiming:
 
 
 class _Reads:
-    """The build's graph reads, each started as soon as what it depends on has landed, at most
-    `BUILD_CONCURRENCY` at once on `executor`.
+    """The build's reads, each started as soon as what it depends on has landed.
 
-    The `Class` and `Property` listings and the reads of the index-named nodes start together.
-    Once both listings land, the DFO terms are read and every DFO Class's instances are listed.
-    Each node read is expanded as it lands: its `subClassOf` and `subPropertyOf` parents, the
-    `typeOf` targets of a node that is no listed term, and the four schema arcs of a DFO term
-    are read next, unless already read or under way. A node read that lands before the listings
-    is expanded when they land. A DFO Class's instances are read, and expanded the same way, once
-    its listing has landed and the nodes read make it a value list (`lists_in_full`), a test
-    run again after every landing. Once a DFO Class is a value list, its `<-subClassOf`
-    subjects are listed; each subject is read and expanded the same way, and its
-    `<-subClassOf` subjects listed, until no new class appears. The classes whose listing a
-    landing makes due are listed together by `node_arc_subjects_many`, at most
-    `NODE_READ_CHUNK` a request, and a class whose coverage is not `"complete"` counts as a
-    truncated listing. Each base range class, one the
-    `rangeIncludes` of a DFO term names that DFO does not declare, has its descendants listed
-    the same way, each listing as soon as the classes found so far are known, but its classes
-    are read only once its whole closure is listed: when no listing in it was truncated and it
-    has at most `RANGE_CLOSURE_CAP` descendants, every class in it is read and expanded the
-    same way. Once a listing is truncated or the classes found pass the cap, the range omits all more and reads none of them. Each class is listed once, whichever closures it is in,
-    and each node is read once, in reads of at most `NODE_READ_CHUNK` dcids; the reads end
-    when none is left to start.
-
-    The successor rule depends only on a node's read and the listings, `lists_in_full`
-    only grows as nodes land, and a subclass listing's subjects depend only on the class
-    listed, whichever request lists it with which others. A base range's classes join only
-    when its whole closure is known, and whether it
-    is known within the cap follows from the graph alone: a closure within the cap with no
-    truncated listing is listed in full whatever the order, and any other passes the cap or
-    meets a truncated listing before it is. The listings of a range past the cap that land
-    before it stops depend on the order, and they read no node. So every rule that reads a
-    node only adds reads as answers land, and the build stops at the one set they all close
-    over: the nodes read and `closed_ranges` are the same whatever order the answers arrive
-    in. The first read that raises cancels the reads not yet started and its error propagates
-    at once, with no wait for the reads in flight.
+    The nodes read and `closed_ranges` must not depend on the order reads land in. They do not,
+    because what a node read leads to depends only on that read and the term listings,
+    `lists_in_full` only ever turns true, and a base range's classes are read only once its whole
+    closure is listed.
     """
 
     def __init__(
@@ -484,53 +349,40 @@ class _Reads:
         self.dfo_terms: set[str] = set()
         self.arcs: dict[str, _Arcs] = {}
         self.others: dict[str, _OtherProperties] = {}
-        # The values left out of `others`, by node and property.
         self.left_out: dict[tuple[str, str], int] = {}
-        # Each node's provenances, read with its arcs.
         self.provenances: dict[str, frozenset[str]] = {}
         self.absent: set[str] = set()
-        # The nodes whose `typeOf`, `subClassOf`, `rangeIncludes` or `domainIncludes` had a
-        # target the graph cannot resolve, by property.
+        # The nodes with a target the graph cannot resolve, by property.
         self.unresolved: dict[str, set[str]] = {
             prop: set() for prop in (_TYPE_OF, _SUB_CLASS_OF, _RANGE_INCLUDES, _DOMAIN_INCLUDES)
         }
         self.unsourced: set[str] = set()
-        # Each DFO Class's `<-typeOf` subjects, and whether the listing read every one.
+        # Each class's subjects, and whether the listing read every one.
         self.instance_pages: dict[str, tuple[tuple[ArcSubject, ...], bool]] = {}
         self._instances_read: set[str] = set()
-        # Each listed class's `<-subClassOf` subjects, and whether the listing read every one.
         self.subclass_pages: dict[str, tuple[tuple[str, ...], bool]] = {}
         self._subclasses_listed: set[str] = set()
-        # The DFO value lists and every descendant their listings found, whose subclasses the
-        # build reads.
+        # The DFO value lists and every descendant found.
         self._dfo_closure: set[str] = set()
-        # Every class the `rangeIncludes` of a DFO term read names.
         self.ranges: set[str] = set()
-        # The base ranges whose listing is over, and those of them whose closure joined.
+        # The base ranges whose listing is over, and those whose closure joined the document.
         self._ranges_settled: set[str] = set()
         self._ranges_joined: set[str] = set()
         self._ranges_changed = False
         self._submitted: set[str] = set()
         self._unexpanded: list[tuple[set[str], str]] = []
-        # Each read under way, whose answer is the landing the build runs on its thread.
+        # Each answers with the landing to run on the build's thread.
         self._pending: set[Future[_Landing]] = set()
         self._phases: dict[str, _PhaseTiming] = {}
         self._phases_lock = threading.Lock()
 
     @property
     def listed(self) -> dict[str, ListedTerm]:
-        """Every listed term, once both listings have landed."""
         if self._listed is None:
             raise RuntimeError("the term listings have not landed")
         return self._listed
 
     def run(self, index_named: Collection[str]) -> None:
-        """Start the listings and the index-named reads, and land every read until none is left.
-
-        Raises:
-            SchemaListingTruncatedError: a `Class` or `Property` listing reached its cap.
-            GraphReadError: a read failed.
-        """
         for kind in (_CLASS, _PROPERTY):
             self._list(kind, cap=TERM_LISTING_CAP, phase=_TERM_LISTINGS)
         self._read_nodes(index_named, phase=_SEED)
@@ -548,9 +400,6 @@ class _Reads:
             raise
 
     def log_timings(self, *, started: float, read_at: float, ended: float) -> None:
-        """Log how long each phase's reads took, by when its first read started and its last
-        ended, in milliseconds from the start of the build."""
-
         def ms(at: float) -> int:
             return round((at - started) * 1_000)
 
@@ -593,8 +442,6 @@ class _Reads:
             self._pending.add(self._executor.submit(read))
 
     def _list_subclasses(self, dcids: Iterable[str], *, phase: str) -> None:
-        """List the `<-subClassOf` subjects of each of `dcids` not yet listed, in listings of
-        at most `NODE_READ_CHUNK` classes."""
         fresh = sorted(set(dcids) - self._subclasses_listed)
         self._subclasses_listed.update(fresh)
         for start in range(0, len(fresh), NODE_READ_CHUNK):
@@ -635,8 +482,6 @@ class _Reads:
         *,
         dcids: tuple[str, ...],
     ) -> None:
-        """Keep each class's subclasses, read in full when its coverage is `"complete"`, and
-        read and join to the DFO closure the subclasses of each class in it."""
         found: set[str] = set()
         for dcid in dcids:
             subjects, coverage = pages[dcid]
@@ -668,16 +513,9 @@ class _Reads:
         self._unexpanded.clear()
 
     def _land_nodes(self, entries: _NodeEntries, *, dcids: tuple[str, ...], phase: str) -> None:
-        """Keep each node's arcs, other properties and provenances, or mark it absent: the read
-        confirms every empty answer alone, so an answer of none is the graph's answer for the
-        dcid read alone. A node's provenances are those its `typeOf` targets include, and a node
-        with a target that includes none joins `unsourced`. A node's arcs keep each distinct
-        target text once, in first-occurrence order, where a node reference and a literal share
-        it. A target the graph cannot resolve (`UNRESOLVED_NODE`) is served nowhere: it marks
-        the node in `unresolved` under its property when that is `typeOf`, `subClassOf`,
-        `rangeIncludes` or `domainIncludes`. A
-        node answered with nothing is `absent`. One answered only with unresolved targets is
-        of unknown existence."""
+        """Keep what the read answered. A dcid answered with nothing is `absent`: the read confirms
+        each empty answer alone. One answered only with unresolved targets may exist, so it is
+        neither kept nor `absent`."""
         held: set[str] = set()
         for dcid in dcids:
             read = entries.get(dcid)
@@ -716,9 +554,8 @@ class _Reads:
         self._read_nodes(successors, phase=_next_phase(phase))
 
     def lists_in_full(self, dcid: str) -> bool:
-        """Whether DFO Class `dcid` is a value list read in full, over the nodes read: its
-        `subClassOf` chain reaches `Enumeration`, or it or an ancestor is a DFO Class the
-        `rangeIncludes` of a DFO term names."""
+        """Whether DFO Class `dcid` is a value list, over the nodes read: it descends from
+        `Enumeration`, or it or an ancestor is a DFO Class that a DFO property ranges on."""
         if _reaches_enumeration(dcid, self.arcs):
             return True
         return any(
@@ -727,9 +564,7 @@ class _Reads:
         )
 
     def _join_dfo_closure(self, dcids: Iterable[str]) -> None:
-        """Add `dcids` to the DFO value lists' descendant closure: list the subclasses of those
-        whose listing has not landed, together, and read and add those of each whose listing
-        has."""
+        """Add `dcids` and their descendants to the value lists' closure, listing those not listed."""
         unlisted: set[str] = set()
         found: set[str] = set()
         stack = list(dcids)
@@ -747,8 +582,8 @@ class _Reads:
         self._list_subclasses(unlisted, phase=_SUBCLASS_LISTINGS)
 
     def _closure(self, dcid: str) -> tuple[set[str], set[str], bool]:
-        """`dcid` and every descendant the landed `<-subClassOf` listings found, those of them
-        whose listing has not landed, and whether any landed listing in it was truncated."""
+        """`dcid` and its descendants, those of them not listed yet, and whether a listing was
+        truncated."""
         members: set[str] = set()
         unlisted: set[str] = set()
         truncated = False
@@ -767,10 +602,8 @@ class _Reads:
         return members, unlisted, truncated
 
     def _list_base_ranges(self) -> None:
-        """Advance each base range not yet settled: settle it unjoined once a listing in its
-        closure is truncated or its descendants pass `RANGE_CLOSURE_CAP`, settle it and read
-        every class of its closure once every one is listed, and otherwise list each class of
-        it whose subclasses are not listed, every range's together."""
+        """Settle each base range: read its closure once all of it is listed, or drop it once a
+        listing is truncated or it passes `RANGE_CLOSURE_CAP`."""
         if not self._ranges_changed:
             return
         self._ranges_changed = False
@@ -788,9 +621,7 @@ class _Reads:
         self._list_subclasses(to_list, phase=_RANGE_LISTINGS)
 
     def closed_ranges(self) -> frozenset[str]:
-        """The range classes whose whole descendant closure the build listed with no truncated
-        listing, and whose every class the document has: each DFO range in the value lists'
-        closure, and each base range whose closure joined the document."""
+        """The range classes whose every descendant was listed and is in the document."""
         closed: set[str] = set()
         for dcid in self.ranges:
             if dcid not in self._dfo_closure and dcid not in self._ranges_joined:
@@ -801,8 +632,7 @@ class _Reads:
         return frozenset(closed)
 
     def _read_value_lists(self) -> None:
-        """Join each DFO Class read that is now a value list read in full to the descendant
-        closure, and read the instances of each whose instance listing has landed."""
+        """Any landing can make a Class a value list, so this runs after each one."""
         self._join_dfo_closure(
             dcid
             for dcid in self.dfo_terms - self._dfo_closure
@@ -819,8 +649,7 @@ class _Reads:
 def resolved_entry(
     entry: Mapping[str, Sequence[ArcTarget]] | None,
 ) -> dict[str, tuple[ArcTarget, ...]] | None:
-    """`entry` less every `UNRESOLVED_NODE` target and every property left with none, `None`
-    when none is left."""
+    """`entry` without its `UNRESOLVED_NODE` targets, or `None` when nothing is left."""
     if entry is None:
         return None
     resolved = {
@@ -832,8 +661,7 @@ def resolved_entry(
 
 
 def _next_phase(phase: str) -> str:
-    """The phase a read's successors are timed under: the seed's are level 2, a level's the
-    next level's, and the instances', the subclasses' and the range classes' respective phases."""
+    """The phase the reads that follow from `phase` are timed under."""
     if phase in (_INSTANCES, _SUBCLASSES, _RANGE_CLASSES):
         return phase
     if phase == _SEED:
@@ -842,7 +670,6 @@ def _next_phase(phase: str) -> str:
 
 
 def _named(arcs: Mapping[str, _Arcs], dcids: Iterable[str], properties: Iterable[str]) -> set[str]:
-    """The values of `properties` for `dcids`, over the dcids read."""
     properties = tuple(properties)
     return {
         value for dcid in dcids if dcid in arcs for prop in properties for value in arcs[dcid][prop]
@@ -852,14 +679,13 @@ def _named(arcs: Mapping[str, _Arcs], dcids: Iterable[str], properties: Iterable
 def _next_level(
     arcs: Mapping[str, _Arcs], read: Collection[str], listed: Collection[str]
 ) -> set[str]:
-    """The nodes the closure reads after `read`: their `subClassOf` and `subPropertyOf`
-    parents, and the `typeOf` targets of those that are neither a Class nor a Property."""
+    """The parents of each node of `read`, and the types of those that are no listed term."""
     values = [dcid for dcid in read if dcid not in listed]
     return _named(arcs, read, _ANCESTOR_ARCS) | _named(arcs, values, (_TYPE_OF,))
 
 
 def _ancestry(dcid: str, arcs: Mapping[str, _Arcs]) -> set[str]:
-    """`dcid` and every `subClassOf` ancestor of it over the nodes read."""
+    """`dcid` and its `subClassOf` ancestors among the nodes read."""
     seen: set[str] = set()
     stack = [dcid]
     while stack:
@@ -873,21 +699,16 @@ def _ancestry(dcid: str, arcs: Mapping[str, _Arcs]) -> set[str]:
 
 
 def _reaches_enumeration(dcid: str, arcs: Mapping[str, _Arcs]) -> bool:
-    """Whether `dcid`'s `subClassOf` chain, over the nodes read, reaches `Enumeration`."""
     return _ENUMERATION in _ancestry(dcid, arcs) - {dcid}
 
 
 def _instances(reads: _Reads, index_named: Collection[str]) -> dict[str, SchemaInstances]:
-    """Each value list's instances, by class.
+    """Each value list's instances, by class: the DFO Classes `lists_in_full` names and every base
+    Class that descends from `Enumeration`.
 
-    The value lists are the DFO Classes `_Reads.lists_in_full` names, and every base Class whose
-    chain reaches `Enumeration`. A DFO list covers itself, each read class whose ancestry
-    reaches it, and each descendant whose `<-subClassOf` listing was found, and records, for each
-    class it covers, the subjects of a DFO Class's listing and the index-named nodes typed by
-    any other class. A base list has the index-named nodes typed by it or any read subclass.
-    A list is `complete` when it is DFO, every class it covers is a listed DFO Class whose
-    listing read every subject, and every class it covers has a subclass listing that read
-    every subject. A list with no node that is not complete is left out.
+    A DFO list has the graph's instances of it and its descendants, and is `complete` when all of
+    those are DFO Classes read in full. A base list has only the nodes `StatVar` rows use, so it is
+    never `complete`. An empty list that is not complete is left out.
     """
     arcs, listed = reads.arcs, reads.listed
     classes = [dcid for dcid in sorted(arcs) if dcid in listed and _CLASS in listed[dcid].kinds]
@@ -925,7 +746,6 @@ def _instances(reads: _Reads, index_named: Collection[str]) -> dict[str, SchemaI
 
 
 def _descendants(dcid: str, subclass_pages: Mapping[str, tuple[tuple[str, ...], bool]]) -> set[str]:
-    """`dcid` and every class the `<-subClassOf` listings found below it."""
     seen: set[str] = set()
     stack = [dcid]
     while stack:
@@ -939,10 +759,8 @@ def _descendants(dcid: str, subclass_pages: Mapping[str, tuple[tuple[str, ...], 
 def node_other_properties(
     dcid: str, entry: Mapping[str, Sequence[ArcTarget]], left_out: dict[tuple[str, str], int]
 ) -> _OtherProperties:
-    """Every property of `entry` outside `NODE_PROPERTIES`, each target a node reference or a
-    literal, properties and targets sorted. A literal past `OTHER_LITERAL_MAX_CHARS` and the
-    values past the first `OTHER_VALUES_MAX` are left out and counted in `left_out` under
-    `(dcid, property)`, and a property left with no value is left out."""
+    """The properties of `entry` outside `NODE_PROPERTIES`. Values the two caps leave out are
+    counted in `left_out` under `(dcid, property)`."""
     others: _OtherProperties = {}
     for prop, targets in sorted(entry.items()):
         if prop in NODE_PROPERTIES:
@@ -975,8 +793,6 @@ def schema_node(
     instances: SchemaInstances | None,
     catalogue: Catalogue,
 ) -> SchemaNode:
-    """The `SchemaNode` of `dcid` from its `NODE_PROPERTIES` values `arcs`, every value sorted,
-    with `declared_by` from `provenances`, null when there is none."""
     return SchemaNode(
         ref=dcid,
         label=display_name(arcs["name"], dcid),

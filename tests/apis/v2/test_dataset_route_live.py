@@ -381,7 +381,8 @@ def test_a_registered_old_id_that_was_not_carried_over_answers_410(store, tmp_pa
 def test_a_version_stored_under_an_old_id_that_was_not_carried_over_is_served(
     store, tmp_path: Path
 ):
-    """The version and its rows answer as before, and a new version is refused."""
+    """The version and its rows answer as before, with the version's own address in place of the
+    dataset's, and a new version is refused."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     dataset = f"/v2/datasets/{rig.dataset}"
@@ -394,7 +395,10 @@ def test_a_version_stored_under_an_old_id_that_was_not_carried_over_is_served(
     drawing = _refresh_client(rig).get(f"{_DRAWING}/{rig.dataset}/versions/cv_{'0' * 32}/drawing")
 
     assert [response.status_code for response in after] == [200, 200]
-    assert [response.content for response in after] == before
+    body = json.loads(before[0])
+    assert body["dataset"]["href"] == dataset
+    assert after[0].json() == body | {"dataset": {"id": rig.dataset, "href": stored[0]}}
+    assert after[1].content == before[1]
     assert [(r.status_code, r.json()["code"]) for r in (build, drawing)] == [
         (410, "dataset_not_carried_over")
     ] * 2

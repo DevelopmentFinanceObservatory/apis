@@ -5,6 +5,7 @@ a snapshot or deletion. Creation uses the caller's existing limit and the
 website's token for idempotent retries, including a retry during rollback.
 """
 
+import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import replace
@@ -35,6 +36,9 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.platform.wire.caller import CallerUnresolved
+from dfo_data_tools.platform.wire.problem import log_problem
+
+logger = logging.getLogger(__name__)
 
 _COLLECTION = "/internal/presentation/shares"
 _SHARE = _COLLECTION + "/{share_id}"
@@ -82,6 +86,7 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         failure = shares.classify_shares_exception(exc)
         if failure is None:
             raise
+        log_problem(failure, exc, logger=logger, context="Stored share refused")
         code = failure.code
         if failure.cause and failure.cause.code == "revoked":
             code = "version_withdrawn"

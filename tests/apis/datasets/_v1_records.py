@@ -22,7 +22,6 @@ from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.frames.output_options import derive_output_options
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
-from dfo_apis.datasets.frames.query_options import encode_query_options
 from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.models.manifest import ArtifactEntryModel, Manifest, WarningModel
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
@@ -41,9 +40,7 @@ from dfo_apis.datasets.render.reshape import DerivedVersion, FrameMode
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.frame_rendering import (
-    RenderCitations,
     linked_rendering,
-    render_citations,
     rendered_from_frame,
 )
 from dfo_apis.datasets.serving.reads.serve import labelled_profile
@@ -517,20 +514,18 @@ def _render_frame(
     deps: DefinitionDeps,
     coverage_index: CoverageIndex,
     plan: StoredRenderPlan,
-    citations: RenderCitations,
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None = None,
 ) -> _PendingArtifact | PendingDerived | None:
     """Render a missing request format on a head hit from the stored frame `read` returns, and
     store it to `artifact_store`, the caller's `deferred` view of the store, returning what
     recording it takes, which has no frame, or `None` when `read` returns none. The caller
-    has a ledger reservation from before the read to after this returns, read `citations`
-    before it (`render_citations`), and writes the inventory rows the stores owe and records
+    has a ledger reservation from before the read to after this returns, and writes the inventory rows the stores owe and records
     the rendering once the reservation has ended (`_link_head_hit_artifact`,
     `record_head_hit_derived`). The frame is bound here alone, so it is freed when this
     returns.
 
-    Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
+    Use the same provenance, definition, and resolved-member population as
     fresh rendering. The full population keeps `groupby` completeness checks consistent,
     including zero-row members. `plan` is what `plan_stored_render` read from the stored
     version: a pivot reads its stored output profile, a groupby compares its collapse with the
@@ -549,8 +544,7 @@ def _render_frame(
     linked under the base version. A party-totals cut is cut from the stored frame, a frame1
     document's included. Render errors propagate to the shared classifier.
 
-    A bundle cites the stored citation with its empty fields filled by a live read
-    (`render_citations`). A render whose graph metadata reads failed is linked as incomplete
+    A render whose graph metadata reads failed is linked as incomplete
     (`incomplete_artifact`).
     """
     # The callers read no frame of a version its frame does not serve.
@@ -558,7 +552,7 @@ def _render_frame(
     frame = read()
     if frame is None:
         return None
-    rendered, documentation_complete = rendered_from_frame(
+    rendered = rendered_from_frame(
         subject_id=subject_id,
         content_version=content_version,
         options=options,
@@ -569,7 +563,6 @@ def _render_frame(
         plan=plan,
         artifact_store=artifact_store,
         recorded_cut=recorded_cut,
-        citations=citations,
     )
     artifact, reshape_warnings, derived = (
         rendered.artifact,
@@ -583,11 +576,11 @@ def _render_frame(
             subject_id,
             content_version,
             derived.content_version,
-            encode_query_options(options),
+            options,
         )
         return None
     rendered_content_version = derived.content_version if derived is not None else content_version
-    if not (documentation_complete and rendered.labels_complete):
+    if not rendered.labels_complete:
         artifact = incomplete_artifact(
             artifact,
             subject_id=subject_id,
@@ -595,7 +588,7 @@ def _render_frame(
             refs=provenance_refs_of(
                 cast("list[dict[str, object]]", manifest.trace.get("facets", []))
             ),
-            documentation_complete=documentation_complete,
+            documentation_complete=True,
             labels_complete=rendered.labels_complete,
         )
     if derived is not None:
@@ -658,7 +651,7 @@ def _render_read_frame(
 ) -> Manifest | None:
     """Render `options` of the version `manifest` describes from the frame `read` returns, and
     record the rendering, or return `None` when `read` returns none or the render falls back
-    (`_render_frame`). A bundle's citations are read first (`render_citations`). One ledger
+    (`_render_frame`). One ledger
     reservation of `charge` covers work from the read to the end of the render's store writes, and
     only `_render_frame` binds the frame, so it is freed before the reservation is given
     back. The render stores through a `deferred` view of the artefact store, so its writes
@@ -669,7 +662,6 @@ def _render_read_frame(
     read but the render's label reads and on no record write. A full ledger raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`)."""
-    cited = render_citations(manifest, options=options, deps=deps, coverage_index=coverage_index)
     batch = InventoryBatch()
     with bounded_materialise_slot(
         deps.materialise_ledger,
@@ -686,7 +678,6 @@ def _render_read_frame(
             deps=deps,
             coverage_index=coverage_index,
             plan=plan,
-            citations=cited,
             artifact_store=deps.artifact_store.deferred(batch),
             recorded_cut=recorded_cut,
         )

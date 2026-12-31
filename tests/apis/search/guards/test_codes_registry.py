@@ -47,18 +47,7 @@ def _search_rel_path(path: pathlib.Path) -> str:
 
 # Every unresolved `code=` shape either sweep below finds is a hard failure
 # (see test_every_warning_code_kwarg_resolves_statically and
-# test_every_refusal_code_kwarg_resolves_statically); no site currently needs
-# an exact (file, expression) exemption from the warning sweep, except a
-# warning restated from what an entry echoed, whose code was minted, and
-# registered, at its original site.
-_WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
-    {
-        # Restates a reading warning a part's `asked` carried
-        # (`asked.restated_warnings`, `restated_response_warnings`); its code is a
-        # `ReadingWarningCode` literal, each minted elsewhere in src/search.
-        ("engine/asked.py", "item.code"),
-    }
-)
+# test_every_refusal_code_kwarg_resolves_statically). No warning site needs an exemption.
 
 # Every `EngineInputError(code=<non-literal expression>)` site the refusal
 # sweep cannot resolve to a string, but that mints no new code: a rewritten
@@ -70,24 +59,12 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
 # scope cannot see).
 _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
     {
-        # Re-wraps an EngineInputError this module already built, onto a
-        # renamed pointer; the code travels unchanged.
-        ("engine/facet_refusals.py", "refusal.code"),
         # Carries the code fixed in NonCurrencyUnitError's/
         # RecipeNotDeclaredError's/RateCoverageGapError's own __init__
         # (dfo_data_tools.materialise.rates.recipes, outside src/search).
         ("engine/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
         ("engine/region/definition_ground.py", "exc.code"),
-        # Rewrites a caught EngineInputError's pointer onto the nested
-        # identity contract; the code travels unchanged.
-        ("engine/region/definition_read.py", "exc.code"),
-        # Raises the code `scope.compile` fixed on the refusal, one of the two
-        # `RefusalCode` literals, both registered in `engine.codes`.
-        ("dfo_apis/search/scope/build.py", "refusal.code"),
-        # Raises the code `derive_whole` fixed on a `WholeRefusal`, a `RefusalCode`
-        # literal registered in `engine.codes`.
-        ("scope/whole.py", "refusal.code"),
     }
 )
 
@@ -395,8 +372,6 @@ def _sweep_minted_warning_codes() -> tuple[frozenset[str], tuple[str, ...]]:
                 resolved.add(all_constants[value.id])
                 continue
             expr = ast.unparse(value)
-            if (rel_path, expr) in _WARNING_KNOWN_PASSTHROUGHS:
-                continue
             failures.append(
                 f"{location}: code={expr!r} did not resolve to a string literal "
                 "or a known module-level constant"
@@ -418,6 +393,7 @@ def _sweep_minted_refusal_codes() -> tuple[frozenset[str], tuple[str, ...]]:
 
     resolved: set[str] = set()
     failures: list[str] = []
+    unused = set(_REFUSAL_KNOWN_PASSTHROUGHS)
     for path, tree in trees.items():
         rel_path = _search_rel_path(path)
         bindings = _engine_input_error_import_bindings(tree)
@@ -453,12 +429,14 @@ def _sweep_minted_refusal_codes() -> tuple[frozenset[str], tuple[str, ...]]:
                 continue
             expr = ast.unparse(value)
             if (rel_path, expr) in _REFUSAL_KNOWN_PASSTHROUGHS:
+                unused.discard((rel_path, expr))
                 continue
             failures.append(
                 f"{location}: code={expr!r} did not resolve to a string literal, "
                 "a known module-level constant, or a documented passthrough"
             )
 
+    failures.extend(f"{path}: no code={expr!r} is left to exempt" for path, expr in sorted(unused))
     return frozenset(resolved), tuple(failures)
 
 

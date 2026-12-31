@@ -264,7 +264,7 @@ class ReproducingCall:
     path: str
     """The request path. The bundle prefixes `BundleContext.site_url` to form its `url`."""
     options: Mapping[str, object] = field(default_factory=dict)
-    """The request's query options."""
+    """The request's JSON body for a `POST`, else its query options."""
     method: str = "GET"
     """The HTTP verb."""
 
@@ -277,10 +277,8 @@ class BundleLinks:
     """This exact version's address on the site, or a card's. Written as the package `id`. `None` for a card that no public route serves, whose
     bundle names no address of its own."""
     latest: str | None = None
-    """The latest data for the same definition, `None` for a card export."""
-    site: str | None = None
-    """The website page for this version, `None` while the site route is not live and for a
-    definition the website cannot open."""
+    """The address of the dataset's versions, which answers `POST {}` with the latest one. `None`
+    for a card export and for a dataset that has no later version."""
 
 
 @dataclass(frozen=True)
@@ -305,9 +303,6 @@ class BundleContext:
     """The public website origin, without a trailing slash."""
     links: BundleLinks
     """Absolute URLs for this version."""
-    rebuild_request: Mapping[str, object] | None = None
-    """The dataset's definition and render options as a request that builds it again, `None` for
-    a card export."""
     warnings: tuple[str, ...] = ()
     """What a reader of the figures should know, one sentence or more each, for the README."""
     data_built_at: datetime | None = None
@@ -488,8 +483,6 @@ def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) ->
         links["version"] = context.links.version
     if context.links.latest is not None:
         links["latest"] = context.links.latest
-    if context.links.site is not None:
-        links["site"] = context.links.site
     documentation = {
         source.ref: site_path(context, source_documentation_path(source.ref))
         for source in _distinct_sources(members)

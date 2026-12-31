@@ -20,7 +20,7 @@
     },
     {
       "code": "catalogue_question",
-      "action": "ask_data_question"
+      "action": "fix_request"
     },
     {
       "code": "code_not_found",
@@ -69,7 +69,7 @@
     },
     {
       "code": "description_unavailable",
-      "action": "ask_data_question"
+      "action": "stop"
     },
     {
       "code": "edit_changes_shape",
@@ -167,11 +167,13 @@
     },
     {
       "code": "no_member_asserts_bound_properties",
-      "action": "ask_data_question"
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
     },
     {
       "code": "no_member_has_data_at_place",
-      "action": "ask_data_question"
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
     },
     {
       "code": "no_observations",
@@ -184,7 +186,8 @@
     },
     {
       "code": "only_alternate_has_data",
-      "action": "ask_data_question"
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
     },
     {
       "code": "open_role_unavailable",
@@ -192,7 +195,7 @@
     },
     {
       "code": "out_of_scope",
-      "action": "ask_data_question"
+      "action": "stop"
     },
     {
       "code": "payload_too_large",

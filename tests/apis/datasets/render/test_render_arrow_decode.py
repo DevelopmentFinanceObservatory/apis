@@ -26,7 +26,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 from tests.apis.datasets.frames.test_move_facts import _FRAME_FILE, _STAMP, _statvar
 
 
@@ -224,7 +224,6 @@ def _render_frame_file(fmt: str):
         spec={"spec_id": "spec_arrow_decode"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -233,7 +232,6 @@ def _render_frame_file(fmt: str):
         resolved_stat_var_refs=("dcid:SV_A", "dcid:SV_B", "dcid:SV_C"),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
         partial_years=frozenset(),
     )

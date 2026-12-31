@@ -62,7 +62,6 @@ DROPPED: Mapping[str, str] = {
     "option_coverage_timed_out": _OPTIONS,
     "organisation_read_as_party": NOT_EMITTED,
     "organisation_read_as_source": NOT_EMITTED,
-    "part_restated": NOT_EMITTED,
     "place_constraint_seam_off": "The part's names state the role each entity is read on.",
     "redundant_binding_dropped": NOT_EMITTED,
     "skills_index_incomplete": _GUIDES,

@@ -1,13 +1,4 @@
-"""Wire model for one node's view of the graph: the node and its schema neighbours.
-
-`SchemaNodeView` has `generation`, the graph generation token the view was read from, null
-where it is unknown; `centre`, the node as a full `SchemaNode`; `nodes`, its neighbours, each a
-`SchemaNode` with its `label`, its `types` and the arcs that tie it to the centre, to the
-centre's `subClassOf` chain or to the classes below the centre, sorted by `ref`, with the
-provenances and origin of the arcs read from it; and `capped`, each listing the view cut, as a
-`CappedListing` naming the node listed and the property, sorted. `{generation, nodes}` has the shape of a
-`SchemaDocument`. `dfo_apis.graph.schema.node_view.build_node_view` builds it.
-"""
+"""Wire model for one node's view. `{generation, nodes}` has the shape of a `SchemaDocument`."""
 
 from __future__ import annotations
 
