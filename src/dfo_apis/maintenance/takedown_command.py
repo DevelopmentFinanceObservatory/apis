@@ -94,12 +94,11 @@ from dfo_apis.stores.database import (
     ops_proofs,
     takedown_causes,
     v2_versions,
-    withheld_rows,
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.takedown_causes import Cause, pair_name
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -278,40 +277,6 @@ def _figures_fields(figures: FiguresWithheld) -> dict[str, object]:
     }
 
 
-def rows_allowed(
-    tx: Transaction, lifted: Collection[DatasetBlock], left: Collection[str]
-) -> dict[str, list[dict[str, object]]]:
-    """The named rows that every build may read again once the blocks `lifted` have ended, by the
-    version they are named for, which is none of `left` (`rows_left`)."""
-    return {
-        version: stated_rows(rows)
-        for version in sorted({each.version_id for each in lifted} - set(left))
-        if (rows := withheld_rows.of_version(tx, version))
-    }
-
-
-def rows_left(tx: Transaction, lifted: Collection[DatasetBlock]) -> dict[str, dict[str, object]]:
-    """The named rows that no build may read once the blocks `lifted` have ended, by the version
-    they are named for: its `rows`, and `blocked`, the datasets whose block for that version
-    stands."""
-    left: dict[str, dict[str, object]] = {}
-    ended = {(each.dataset_id, each.version_id) for each in lifted}
-    for version in sorted({each.version_id for each in lifted}):
-        if not (rows := withheld_rows.of_version(tx, version)):
-            continue
-        standing = tx.fetch_all(
-            "SELECT dataset_id FROM datasets.dataset_block "
-            "WHERE version_id = %s AND lifted_at IS NULL ORDER BY dataset_id",
-            (version,),
-        )
-        blocked = [
-            each["dataset_id"] for each in standing if (each["dataset_id"], version) not in ended
-        ]
-        if blocked:
-            left[version] = {"rows": stated_rows(rows), "blocked": blocked}
-    return left
-
-
 def lift_block_command(
     *,
     dataset: str,
@@ -327,9 +292,9 @@ def lift_block_command(
     it and when, and `next_build`, what the served release says of a build now
     (`takedown.NextBuild`). `still_refused_by` names a block on a dataset it is derived from.
     A lift frees every version that the takedown closed for its rows, but for those with the same
-    rows, so `apply` needs `frees`, the code of all the ids in `freed` and `issued_again`
-    (`approval_of`). The dry run has it in `command`. When the lift would free others, it writes
-    nothing, names them on its `datasets_maintenance_failed` line and exits 1.
+    rows, so `apply` needs `frees`, the code of all that is in `freed`, `issued_again` and
+    `rows_allowed` (`_frees`). The dry run has it in `command`. When the lift would free something
+    else, it writes nothing, names all of it on its `datasets_maintenance_failed` line and exits 1.
     `freed` lists the ids that a build may issue again, those `reissue` names among them,
     `closed_for` why each of them was closed until this lift, and
     `issued_again` the v1 versions of `reissue` that are served again, and
@@ -337,7 +302,7 @@ def lift_block_command(
     closed and why. `blocked_by` has each freed id that no build may issue yet, with the datasets
     whose block refuses it. `rows_allowed` has the source rows, those refused in advance among them,
     that builds may read again. `rows_still_withheld` has the source rows withdrawn with a
-    version of these blocks and that another block of it keeps in force (`rows_left`).
+    version of these blocks and that another block of it keeps in force.
     `figures_withheld_by` names every dataset of the same content that keeps
     Search from showing the numbers, listed by the operator or not, with what each waits for
     (`v2_versions.WithheldUntil`), `figures_of_other_sources` those of them whose block is for
@@ -387,10 +352,6 @@ def lift_block_command(
                 reissue=reissue,
                 confirm=confirm,
             )
-        with store.transaction() as tx:
-            blocks = (*lifted.blocks, *lifted.derived)
-            rows = rows_left(tx, blocks)
-            allowed = rows_allowed(tx, blocks, rows)
     except (NotBlocked, NotClosed, _FreesOthers) as exc:
         if isinstance(exc, NotBlocked):
             fields |= _figures_fields(exc.figures)
@@ -418,6 +379,11 @@ def lift_block_command(
         }
 
     refused = lifted.still_refused_by
+    left = {
+        version: {"rows": stated_rows(its.rows), "blocked": its.blocked}
+        for version, its in lifted.rows.items()
+        if its.blocked
+    }
     made_again = {
         each for each, how in lifted.next_build.items() if how == "same_withdrawn_version"
     }
@@ -427,7 +393,7 @@ def lift_block_command(
         if refused is not None
         or lifted.blocked_by
         or lifted.unfinished_searches
-        or rows
+        or left
         or made_again - set(lifted.freed)
         else "INFO",
         dataset=dataset,
@@ -441,8 +407,7 @@ def lift_block_command(
         **_freed_fields(lifted),
         **({} if apply else {"command": command(lifted)}),
         blocked_by=lifted.blocked_by,
-        rows_allowed=allowed,
-        rows_still_withheld=rows,
+        rows_still_withheld=left,
         search_unfinished=list(lifted.unfinished_searches),
         **(
             {
@@ -471,18 +436,26 @@ class _FreesOthers(ValueError):
 
     def __init__(self, lifted: LiftedBlock) -> None:
         super().__init__(
-            "nothing was written: this lift frees other versions than --frees approves. Read "
-            "`freed` and `issued_again`, since the next build that finds the same rows makes each "
-            "of `freed` public again, and `issued_again` is public at once. If the source is right "
-            "for all of them, run `command`"
+            "nothing was written: this lift frees other versions or rows than --frees approves. "
+            "Read `freed`, `issued_again` and `rows_allowed`, since the next build that finds the "
+            "same rows makes each of `freed` public again, `issued_again` is public at once, and "
+            "any build may read `rows_allowed`. If the source is right for all of them, run `command`"
         )
         self.lifted = lifted
 
 
 def _frees(lifted: LiftedBlock) -> str | None:
-    """The code of what `lifted` lets be public again, `None` when that is nothing."""
-    ids = [*lifted.freed, *lifted.issued_again]
-    return approval_of(ids) if ids else None
+    """The code of the versions and the source rows that `lifted` lets be public again, `None` when
+    there are none."""
+    names = [*lifted.freed, *lifted.issued_again]
+    for version, rows in _rows_allowed(lifted).items():
+        names += [f"{version} {_rows_option(each)}" for each in rows]
+    return approval_of(names) if names else None
+
+
+def _rows_allowed(lifted: LiftedBlock) -> dict[str, Set[WithheldRows]]:
+    """The named rows that builds may read again after `lifted`, by the version they are named for."""
+    return {version: its.rows for version, its in lifted.rows.items() if not its.blocked}
 
 
 def _freed_fields(lifted: LiftedBlock) -> dict[str, object]:
@@ -490,6 +463,9 @@ def _freed_fields(lifted: LiftedBlock) -> dict[str, object]:
         "freed": lifted.freed,
         "issued_again": lifted.issued_again,
         "closed_for": _said_of_causes(lifted.closed_for),
+        "rows_allowed": {
+            version: stated_rows(rows) for version, rows in _rows_allowed(lifted).items()
+        },
         "approvals": {"frees": _frees(lifted)},
     }
 
@@ -869,8 +845,7 @@ def _check_rows(
             f"no row names the dataset of {run.version}, so no block could keep its rows from "
             "being built again: name another version that shows them"
         )
-    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
-    answers = rows_checked(bases, plan.added_rows, reads=reads, index=run.index)
+    answers = rows_checked(store, artifacts, bases, plan.added_rows, index=run.index)
     unchecked = {row: it.not_checked for row, it in answers.items() if it.not_checked is not None}
     unchecked |= {
         row: "it has no such row"
@@ -969,7 +944,8 @@ class _Search(NamedTuple):
     what it leaves, with the steps for it. `causes` are the v1 pairs revoked before that get this
     takedown's cause too. `left_public` are those that would close the replacement with them, and
     `kept` all that stays public for it: those and what is made from them.
-    `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet."""
+    `closed_unread` are the revoked pairs that could not be compared and have no cause of it yet.
+    `lifted` says that the block of the version is lifted, so that the run closes nothing."""
 
     found: Matches
     closing: Set[VersionReference] = frozenset()
@@ -979,6 +955,7 @@ class _Search(NamedTuple):
     left_public: Set[VersionReference] = frozenset()
     kept: Set[VersionReference] = frozenset()
     closed_unread: Set[tuple[str, str]] = frozenset()
+    lifted: bool = False
 
     @property
     def matches(self) -> Set[VersionReference]:
@@ -993,7 +970,7 @@ class _Search(NamedTuple):
     @property
     def would_close(self) -> Set[VersionReference]:
         """What the run closes once the operator approves what it found."""
-        return self.matches | self.closing
+        return frozenset() if self.lifted else self.matches | self.closing
 
     def fields(self, reached: Set[VersionReference]) -> dict[str, object]:
         """What the line of a run says of its search, `reached` being all that it closes."""
@@ -1045,43 +1022,62 @@ def _search(
         until=plan.until,
         time_limit=timedelta(seconds=run.search_time_limit),
     )
-    if not plan.searches:
-        return _search_after_lift(run, found)
+    # After a lift the run closes nothing, and what was revoked before is not public.
+    lifted = not plan.searches
     # A revoked pair is in no public answer. It gets this takedown's cause too, so that no lift of
     # the one that revoked it serves it again.
-    revoked = unrecorded(store, run.version, found.closed | found.closed_unread.keys())
+    revoked = (
+        set[tuple[str, str]]()
+        if lifted
+        else unrecorded(store, run.version, found.closed | found.closed_unread.keys())
+    )
     causes, closed_unread = revoked & found.closed, revoked - found.closed
     left_public = closing_with(store, {*found.found, *found.unread}, run.replaced_by)
     unread = {**found.unread, **{each: found.closed_unread[each] for each in closed_unread}}
     _emit_found(run, found.found, unread, revoked=closed_unread, left_public=left_public)
     closing: set[VersionReference] = set()
     matches = found.found.keys() - left_public
-    kept = kept_public(store, left_public, closing=matches, closed=plan.references)
+    kept = kept_public(
+        store, left_public, closing=() if lifted else matches, closed=plan.references
+    )
     unread = unread.keys() - left_public
     count, code, unread_code = len(matches), _approval(matches), _approval(unread)
-    if count and run.matches == code:
+    ended = ", and the block is lifted" if lifted else ""
+    if count and run.matches == code and not lifted:
         closing |= matches
     elif count:
-        given = "" if run.matches is None else ", and --matches approves another list"
-        not_done.append(NotDone(f"{count} versions that hold these rows are public{given}"))
+        given = "" if run.matches is None or lifted else ", and --matches approves another list"
+        not_done.append(NotDone(f"{count} versions that hold these rows are public{given}{ended}"))
         steps.append(
-            "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
+            "read the versions on the `datasets_takedown_match` lines, and if their rows are "
+            "wrong, add --again to `command`, which blocks the dataset again"
+            if lifted
+            else "read the versions on the `datasets_takedown_match` lines, then run `command`, which "
             "closes those with no `left_public`. If one is sound, name fewer rows, since its places, periods or source tell "
             "them apart: once a run has put rows in force, add --again to --rows, which replaces them"
         )
-    if unread and run.on_unread is not None and run.on_unread.approval == unread_code:
-        if run.on_unread.action == "withdraw":
-            closing |= found.unread.keys() - left_public
-            causes |= closed_unread
-    elif unread:
-        given = "" if run.on_unread is None else ", and --unread approves another list"
+    asked = run.on_unread
+    action = asked.action if asked is not None and asked.approval == unread_code else None
+    if unread and action == "withdraw" and not lifted:
+        closing |= found.unread.keys() - left_public
+        causes |= closed_unread
+    elif unread and action != "leave":
+        given = (
+            "" if asked is None or action is not None else ", and --unread approves another list"
+        )
         not_done.append(
-            NotDone(f"{len(unread)} versions could not be compared with these rows{given}")
+            NotDone(f"{len(unread)} versions could not be compared with these rows{given}{ended}")
         )
         steps.append(
             "read the versions on the `datasets_takedown_unread` lines, then add "
-            f"--unread=withdraw:{unread_code} to close them all, or --unread=leave:{unread_code} to "
-            "leave them as they are"
+            + (
+                f"--unread=leave:{unread_code} to leave them public. To close them, add --again to "
+                "`command`, which blocks the dataset again, and then the --unread=withdraw that it "
+                "names"
+                if lifted
+                else f"--unread=withdraw:{unread_code} to close them all, or "
+                f"--unread=leave:{unread_code} to leave them as they are"
+            )
         )
     if kept and run.accept_public != (kept_code := _approval(kept)):
         given = "" if run.accept_public is None else ", and --accept-public approves another list"
@@ -1106,6 +1102,7 @@ def _search(
         left_public=left_public,
         kept=kept,
         closed_unread=closed_unread,
+        lifted=lifted,
     )
 
 
@@ -1137,31 +1134,6 @@ def _emit_found(
             **({"revoked": True} if reference in revoked else {}),
             **_replacement_note(run, reference, left_public),
         )
-
-
-def _search_after_lift(run: _Run, found: Matches) -> _Search:
-    """What a search leaves when the block of the version is lifted, so that the run closes nothing. The
-    versions revoked before are left out, since they are not public."""
-    _emit_found(run, found.found, found.unread)
-    not_done: list[NotDone] = []
-    steps: list[str] = []
-    if count := len(found.found):
-        said = f"{count} versions that hold these rows are public, and the block is lifted"
-        not_done.append(NotDone(said))
-        steps.append(
-            "read the versions on the `datasets_takedown_match` lines, and if their rows are "
-            "wrong, add --again to `command`, which blocks the dataset again"
-        )
-    code = _approval(found.unread.keys())
-    if code is not None and run.on_unread != OnUnread("leave", code):
-        said = f"{len(found.unread)} versions could not be compared with these rows"
-        not_done.append(NotDone(f"{said}, and the block is lifted"))
-        steps.append(
-            "read the versions on the `datasets_takedown_unread` lines, then add "
-            f"--unread=leave:{code} to leave them public. To close them, add --again to `command`, "
-            "which blocks the dataset again, and then the --unread=withdraw that it names"
-        )
-    return _Search(found, not_done=not_done, steps=steps)
 
 
 def _replacement_note(
@@ -1581,6 +1553,5 @@ __all__ = [
     "lift_block_command",
     "named_rows",
     "on_unread",
-    "rows_left",
     "takedown_command",
 ]

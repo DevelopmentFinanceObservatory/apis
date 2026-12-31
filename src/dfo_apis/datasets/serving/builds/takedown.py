@@ -938,7 +938,8 @@ class LiftedBlock:
     (`blocked_alike`). Of the ids that the dataset's takedowns closed, `freed` are
     those a build may issue again, which answer `410` until one does, and `stays_closed` has the
     causes that keep each of the others. `closed_for` has the causes that kept each freed id closed
-    until this lift, and leaves out one that an earlier lift freed. `blocked_by` has, for each freed id that a block still
+    until this lift, and leaves out one that an earlier lift freed. `rows` has the source rows named
+    for each version of the blocks. `blocked_by` has, for each freed id that a block still
     keeps closed, the datasets blocked, such as that of another version that closed it.
     `unfinished_searches` are the versions of the dataset whose takedown has not finished with the
     other versions that have its rows. The lift ends the search of each one that no block keeps.
@@ -953,8 +954,34 @@ class LiftedBlock:
     stays_closed: Mapping[str, list[Cause]]
     blocked_by: Mapping[str, list[str]]
     closed_for: Mapping[str, list[Cause]]
+    rows: Mapping[str, RowsAfterLift]
     figures: FiguresWithheld
     unfinished_searches: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class RowsAfterLift:
+    """The source rows named for a version of a lift, and the datasets whose block for that version
+    still stands, `blocked`. Without one, builds may read the rows again."""
+
+    rows: Set[WithheldRows]
+    blocked: list[str]
+
+
+def _rows_after(tx: Transaction, lifted: Iterable[DatasetBlock]) -> dict[str, RowsAfterLift]:
+    """The rows named for each version whose blocks `lifted` have ended in `tx`."""
+    return {
+        version: RowsAfterLift(
+            rows,
+            sorted(
+                each.dataset_id
+                for each in dataset_blocks.blocks_of_version(tx, version)
+                if each.lifted_at is None
+            ),
+        )
+        for version in sorted({each.version_id for each in lifted})
+        if (rows := withheld_rows.of_version(tx, version))
+    }
 
 
 class _DryRun(Exception):
@@ -1060,6 +1087,7 @@ def lift_block(
                 stays_closed=takedown_causes.standing(tx, closed),
                 blocked_by=takedown_causes.blocked_by(tx, freed),
                 closed_for={each: stood[each] for each in sorted(freed) if each in stood},
+                rows=_rows_after(tx, (*own, *derived)),
                 figures=figures,
                 unfinished_searches=searches,
             )

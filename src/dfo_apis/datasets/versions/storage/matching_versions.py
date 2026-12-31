@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -50,6 +50,7 @@ from dfo_apis.datasets.versions.storage.withheld_inputs import (
     BaseVersion,
     stored_matches,
     stored_row,
+    stored_rows,
     v2_base,
 )
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
@@ -68,7 +69,7 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 FILE_BYTES = 32 * 1024 * 1024
-"""The largest v1 file read, which is read whole. A larger one is `unread`."""
+"""The largest v1 file that is read whole. A larger frame1 document is `unread`."""
 
 READERS = 4
 """How many files are read at once."""
@@ -164,16 +165,27 @@ def _answer(read: Callable[[], WithheldRows | None]) -> Answer:
         return Answer(not_checked=str(exc))
 
 
-def _of_base(
+def _of_version(
     base: BaseVersion,
+    copies: Sequence[_Copy],
     rows: Collection[WithheldRows],
+    artifacts: Artifacts,
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> Answer:
-    """What the canonical file of `base` says of `rows`. It is not read when the record of the version
-    shows that no row can be of its variables and sources."""
+    """What the stored rows of `base`, a v1 version with the files `copies` or a v2 one, say of `rows`.
+    No file is read when the record of the version shows that no row can be of its variables and
+    sources."""
 
     def read() -> WithheldRows | None:
+        if base.v1 is not None:
+            return refused_rows(
+                _v1_tables(copies, artifacts, reads),
+                rows,
+                trace=base.trace,
+                index=index,
+                variables=base.variables,
+            )
         try:
             return stored_row(base, rows, reads=reads, index=index)
         except KeyError as exc:
@@ -189,15 +201,24 @@ _DAMAGED = "its file cannot be read"
 _NO_INPUT = "what it was made from is no longer stored"
 
 
+class _Copy(NamedTuple):
+    """One stored frame file of a v1 version."""
+
+    digest: str
+    tier: str
+    media_type: str
+    size: int
+    object_name: str
+
+
 @dataclass(frozen=True)
 class _Stored:
     """A version to compare. `made` says that it groups, cuts or computes others, which are gone.
-    `copies` are the frame files of a v1 one, by digest and tier, each with
-    its media type and size, the canonical frame first."""
+    `copies` are the frame files of a v1 one, the canonical ones first."""
 
     reference: VersionReference
     base: BaseVersion
-    copies: tuple[tuple[str, str, str, int], ...] = ()
+    copies: tuple[_Copy, ...] = ()
     made: bool = False
     revoked: bool = False
 
@@ -231,20 +252,11 @@ def find_matches(
         # A version that expires while the search runs is public when it begins.
         began = withdrawals.database_clock(tx)
         shown = _with_inputs(tx, shown or {})
-        lost = _without_record(tx, shown) - {
-            each if isinstance(each, str) else each[1] for each in skipped
-        }
+        lost = _without_record(tx, shown)
 
     def compared(each: _Stored) -> Answer:
         _time_left(ends)
-        if isinstance(each.reference, str):
-            answer = _of_base(each.base, rows, reads, index)
-        else:
-            answer = _answer(
-                lambda: refused_rows(
-                    [_v1_table(each, artifacts)], rows, trace=each.base.trace, index=index
-                )
-            )
+        answer = _of_version(each.base, each.copies, rows, artifacts, reads, index)
         return Answer(not_checked=_NO_INPUT) if each.made and answer == Answer() else answer
 
     found: dict[VersionReference, WithheldRows] = {}
@@ -252,12 +264,17 @@ def find_matches(
     closed: set[tuple[str, str]] = set()
     closed_unread: dict[tuple[str, str], str] = {}
     count = 0
+    judged = {each if isinstance(each, str) else each[1] for each in skipped}
     with ThreadPoolExecutor(READERS) as readers:
         for read_page in (_v1_page, _v2_page):
             after: tuple[str, ...] | None = ("", "")
             while after is not None:
                 with _page_transaction(store, ends) as tx:
                     page, after = read_page(tx, after, rows, shown, until, began)
+                judged |= {
+                    each if isinstance(each, str) else each[1]
+                    for each in (v.reference for v in page)
+                }
                 wanted = [
                     each
                     for each in page
@@ -277,7 +294,10 @@ def find_matches(
                         count += 1
                         if answer.matched is not None:
                             found[name] = answer.matched
-    for each in sorted(lost):
+    # A version whose record went while the search ran can have gone before its page was read.
+    with _page_transaction(store, ends) as tx:
+        lost |= _without_record(tx, shown)
+    for each in sorted(lost - judged):
         unread[each] = f"no record of it is stored, and {', '.join(sorted(shown[each]))} shows it"
     return Matches(found, unread, count, frozenset(closed), closed_unread)
 
@@ -307,20 +327,24 @@ def _page_transaction(store: DatasetStore, ends: float) -> Generator[Transaction
 
 
 def rows_checked(
-    bases: Iterable[BaseVersion],
+    store: DatasetStore,
+    artifacts: Artifacts,
+    bases: Sequence[BaseVersion],
     rows: Collection[WithheldRows],
     *,
-    reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> dict[WithheldRows, Answer]:
-    """What the stored rows of `bases` say of each of `rows`. One that no row matches is `not_checked`
-    when a base that can have it could not be read."""
-    bases = list(bases)
+    """What the stored rows of `bases` say of each of `rows`, read from the files that a search reads.
+    One that no row matches is `not_checked` when a base that can have it could not be read."""
+    with store.transaction() as tx:
+        copies = _copies_of(tx, {each.v1 for each in bases if each.v1 is not None})
+    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
     answers: dict[WithheldRows, Answer] = {}
     for row in rows:
         answers[row] = Answer()
         for base in bases:
-            answer = _of_base(base, [row], reads, index)
+            its = () if base.v1 is None else copies.get(base.v1, ())
+            answer = _of_version(base, its, [row], artifacts, reads, index)
             if answer != Answer():
                 answers[row] = answer
             if answer.matched is not None:
@@ -419,10 +443,19 @@ def _same_value(one: object, other: object) -> bool:
 _ONE_LARGE_FILE = Lock()
 
 
-def _v1_table(stored: _Stored, artifacts: Artifacts) -> pa.Table:
-    """The rows of a v1 version, from the first of its files that a bucket still has."""
+def _v1_tables(
+    copies: Sequence[_Copy], artifacts: Artifacts, reads: Mapping[Tier, NamedReads]
+) -> Iterator[pa.Table]:
+    """The rows of a v1 version, from the first of its files that a bucket still has. A canonical file
+    that is too large to be read whole is read in batches."""
     why = _NO_FILE
-    for digest, tier, media_type, size in stored.copies:
+    for digest, tier, media_type, size, object_name in copies:
+        if size > FILE_BYTES and media_type == CANONICAL_FRAME_MEDIA_TYPE:
+            try:
+                yield from stored_rows(BaseVersion(file=(Tier(tier), object_name)), reads)
+            except ObjectMissing:
+                continue
+            return
         if size > FILE_BYTES:
             why = f"its file has more than {FILE_BYTES // 1024**2} MiB"
             continue
@@ -431,7 +464,8 @@ def _v1_table(stored: _Stored, artifacts: Artifacts) -> pa.Table:
                 data = artifacts.get(artifact_digest=digest, tier=Tier(tier))
             except (ArtifactNotFoundError, ArtifactIntegrityError):
                 continue
-            return stored_frame_table(data, media_type=media_type, digest=digest)
+            yield stored_frame_table(data, media_type=media_type, digest=digest)
+            return
     raise _Unread(why)
 
 
@@ -550,6 +584,40 @@ def _v2_page(
     return stored, (cast(str, page[-1]["id"]),) if len(page) == PAGE else None
 
 
+def _copies_of(
+    tx: Transaction, pairs: Collection[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[_Copy, ...]]:
+    """The stored frame files of each v1 version of `pairs`, the canonical ones first."""
+    if not pairs:
+        return {}
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        "SELECT given.dataset, given.version, ARRAY(SELECT jsonb_build_array("
+        "a.artifact_digest, l.tier, a.media_type, i.size_bytes, l.object_name) "
+        "FROM datasets.version_artifact a "
+        "JOIN datasets.artifact_location l ON l.artifact_digest = a.artifact_digest "
+        "JOIN datasets.artifact_inventory i ON i.artifact_digest = a.artifact_digest "
+        "WHERE a.subject_id = given.dataset AND a.content_version = given.version "
+        'AND ((a.media_type = %s AND a.rendering = \'{"format": "frame"}\'::jsonb) '
+        "OR a.media_type = %s) ORDER BY a.media_type = %s, l.tier) AS copies "
+        "FROM unnest(%s::text[], %s::text[]) AS given(dataset, version)",
+        (
+            CANONICAL_FRAME_MEDIA_TYPE,
+            FRAME1_MEDIA_TYPE,
+            FRAME1_MEDIA_TYPE,
+            list(datasets),
+            list(versions),
+        ),
+    )
+    return {
+        (cast(str, row["dataset"]), cast(str, row["version"])): tuple(
+            _Copy(*cast("tuple[str, str, str, int, str]", tuple(copy)))
+            for copy in cast("list[list[object]]", row["copies"])
+        )
+        for row in rows
+    }
+
+
 def _v1_page(
     tx: Transaction,
     after: tuple[str, ...],
@@ -569,14 +637,7 @@ def _v1_page(
         "SELECT r.subject_id, r.content_version, wanted.* FROM page r LEFT JOIN LATERAL ("
         "SELECT r.trace, r.output_profile, r.base_content_version IS NOT NULL AS made, EXISTS ("
         "SELECT 1 FROM datasets.version_revocation x WHERE x.subject_id = r.subject_id "
-        "AND x.content_version IN (r.content_version, r.base_content_version)) AS revoked, ARRAY("
-        "SELECT jsonb_build_array(a.artifact_digest, l.tier, a.media_type, i.size_bytes) "
-        "FROM datasets.version_artifact a "
-        "JOIN datasets.artifact_location l ON l.artifact_digest = a.artifact_digest "
-        "JOIN datasets.artifact_inventory i ON i.artifact_digest = a.artifact_digest "
-        "WHERE a.subject_id = r.subject_id AND a.content_version = r.content_version "
-        'AND ((a.media_type = %s AND a.rendering = \'{"format": "frame"}\'::jsonb) '
-        "OR a.media_type = %s) ORDER BY a.media_type = %s, l.tier) AS copies "
+        "AND x.content_version IN (r.content_version, r.base_content_version)) AS revoked "
         "WHERE starts_with(r.subject_id, 'spec_') "
         "AND NOT EXISTS (SELECT 1 FROM datasets.version_record b "
         "WHERE b.subject_id = r.subject_id AND b.content_version = r.base_content_version) "
@@ -591,32 +652,29 @@ def _v1_page(
         (
             *after,
             PAGE,
-            CANONICAL_FRAME_MEDIA_TYPE,
-            FRAME1_MEDIA_TYPE,
-            FRAME1_MEDIA_TYPE,
             _forms(rows),
             began,
             until,
         ),
     )
     names = [(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in page]
+    # `made` is null for a version that is left out.
+    wanted = {name for name, row in zip(names, page, strict=True) if row["made"] is not None}
+    copies = _copies_of(tx, wanted)
     stored = [
         _Stored(
             name,
             BaseVersion(
                 trace=cast("Mapping[str, object]", row["trace"] or {}),
                 profile=cast("Mapping[str, object]", row["output_profile"] or {}),
+                v1=name,
             ),
-            copies=tuple(
-                cast("tuple[str, str, str, int]", tuple(copy))
-                for copy in cast("list[list[object]]", row["copies"])
-            ),
+            copies=copies.get(name, ()),
             made=bool(row["made"]),
             revoked=bool(row["revoked"]),
         )
         for name, row in zip(names, page, strict=True)
-        # Null for a version that is left out.
-        if row["made"] is not None
+        if name in wanted
     ]
     return stored, names[-1] if len(page) == PAGE else None
 

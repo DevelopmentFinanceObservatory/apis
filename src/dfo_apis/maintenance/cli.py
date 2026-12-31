@@ -142,8 +142,8 @@ it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset 
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
 A dataset behind `/api` has nothing to mark stale, and no route builds its head again.
 Without `--apply` it writes nothing. `--apply` needs `--frees`, the code of every version in `freed` and
-`issued_again`, which the `command` of the dry run has. A lift that would free others writes nothing
-and exits 1. Its `datasets_block_lifted` line, or
+`issued_again` and every row in `rows_allowed`, which the `command` of the dry run has. A lift that
+would free something else writes nothing and exits 1. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
 revision the withdrawn version read, so a build makes that version again and is refused,
@@ -1386,7 +1386,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--frees",
         type=approval,
         metavar="CODE",
-        help="the versions that the lift lets be public again, once you have read them; the "
+        help="the versions and source rows that the lift lets be public again, once you have read them; the "
         "`command` of the dry run has the CODE of their list, and --apply is refused for another",
     )
     lift.set_defaults(run=lift_block_command)

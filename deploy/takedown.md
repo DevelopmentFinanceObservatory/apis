@@ -352,9 +352,9 @@ Each such version has a `datasets_takedown_unread` line, with its name in `unrea
 
 | `why` | Meaning |
 | --- | --- |
-| `its file is no longer stored`, `its file cannot be read` (damaged, or without a column that a row needs), or `its file has more than 32 MiB` | The rows could not be read |
+| `its file is no longer stored`, `its file cannot be read` (damaged, or without a column that a row needs), or `its file has more than 32 MiB` (an old document that has to be read whole) | The rows could not be read |
 | `what it was made from is no longer stored` | Its rows were read, and none is one that you named. It adds up, cuts, or computes from other rows, and those are gone |
-| `no record of it is stored, and ... shows it` | Only the shares or charts named still have its figures. Look at them, as in [step 8](#8-look-at-the-public-pages), since `--unread=withdraw` closes the id and a share shows what it stored |
+| `no record of it is stored, and ... shows it` | Its record is gone, or was deleted while the run searched. Only the shares or charts named still have its figures. Look at them, as in [step 8](#8-look-at-the-public-pages), since `--unread=withdraw` closes the id and a share shows what it stored |
 
 For the first two, set `NAME` to the name and look for the place and period from step 2. If nothing is printed, open the saved file, since it can have another code for the place:
 
@@ -552,7 +552,7 @@ An earlier release closed this version, and no row was named then. So no other v
 
 #### `if their rows are wrong, add --again to command`
 
-A lift has ended the refusal of these rows, and versions published before the lift still have them. Read those on the `datasets_takedown_match` lines. If the lift was right and they are sound, the incident is over. If they are wrong, do the dry run with `--again`, which blocks the dataset again, and then the run.
+A lift has ended the refusal of these rows, and versions published before the lift still have them. Read those on the `datasets_takedown_match` lines. If the lift was right and they are sound, the incident is over. If they are wrong, do the dry run with `--again`, which blocks the dataset again, and then the run. The version of `--replaced-by` is not among them: it [waits for `--accept-public=CODE`](#versions-that-can-show-these-rows-stay-public-for-the-replacement), as before the lift.
 
 #### `read each version of not_closed`
 
@@ -593,7 +593,7 @@ A version comes back under its old id in two steps: you free the id, and then a 
    ```
 
 3. Read the line. If `figures_withheld_by` names other ids, Search needs those clear too: repeat step 2 for each of them, with its own version. `freed` names the ids that a build can issue again, and `issued_again` the `/api` ones that are public as soon as the lift is made. `stays_closed` names the others, each with the versions that keep it closed, such as `rows: spec_...@cv_...`. Free only what you listed. If an id you want stays closed for a version of another dataset, run the lift on that dataset too, with the same `--reissue`. For a bare `cv_...`, `ids` in step 2 or your notes name its dataset.
-4. Check the ids in `freed` and `issued_again`, paste the `command` of the line, which has `--apply` and the code of exactly those ids, and [build the datasets again](#build-the-datasets-again), those the version was made from first.
+4. Check the ids in `freed` and `issued_again` and the rows in `rows_allowed`, paste the `command` of the line, which has `--apply` and the code of exactly those, and [build the datasets again](#build-the-datasets-again), those the version was made from first.
 
 A version that was cut or made from the one you took down is in `freed` without being named. A build can still refuse it with a 410 when it cannot tell which table its rows were cut from. Name it with `--reissue` if its rows are right. If the 410 stays, name every id in `stays_closed` with the rows it was cut from too: those rows can be closed under several ids. Naming them says that they are right, so it frees each selection of them as well, now and later. `--reissue` also works after the blocks are lifted.
 
@@ -731,15 +731,16 @@ If `still_refused_by` names a dataset, yours is made from that one, or reads the
 **One lift ends the refusal for every version that the takedown found, whatever its dataset.** Read what it lets go before you apply it:
 
 - `freed` names each version that a build can publish again, and `closed_for` says why it was closed: `rows: ...` for one with a wrong row, `made_from: ...` for one made from another. If the source is still wrong, each comes back with the wrong figure as soon as someone asks for it.
+- `issued_again` names each `/api` version of `--reissue` that is public at once.
 - `rows_allowed` has the source rows that builds may read again, those of [`--rows-in-advance`](#refuse-a-wrong-row-that-no-version-has-yet) among them.
 
-[Print a figure from the graph](#print-the-figure-from-the-graph) for each row in `rows_allowed`. When all are right, paste the `command` of the line with `JOB="$NAMESPACE-datasets-maintenance"` in front. It has `--apply`, and `--frees=CODE` for exactly the versions that you have read, such as `3-1f2e3d4c` for three of them:
+[Print a figure from the graph](#print-the-figure-from-the-graph) for each row in `rows_allowed`. When all are right, paste the `command` of the line with `JOB="$NAMESPACE-datasets-maintenance"` in front. It has `--apply`, and `--frees=CODE` for exactly the versions and rows that you have read, such as `3-1f2e3d4c` for two versions and one row:
 
 ```sh
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --frees=3-1f2e3d4c --apply
 ```
 
-When the lift would free other versions than those, as after another takedown meanwhile, it writes nothing and exits 1 with `this lift frees other versions than --frees approves`. The line has the new lists and the new `command`. A lift that frees no version needs no `--frees`.
+When the lift would free something else, as after another takedown meanwhile, it writes nothing and exits 1 with `this lift frees other versions or rows than --frees approves`. The line has the new lists and the new `command`. A lift with nothing in these three lists needs no `--frees`.
 
 The line `datasets_block_lifted` confirms it. If `blocked_by` names an id, no build can publish that id yet: a block on the dataset beside it stands, set by the takedown of another version. Wait until that source is right too, and lift that block then. `freed` on it names versions made from the withdrawn one, such as a selection of its rows, and each `/v2` version that the run closed for a row, unless it has the same rows as the withdrawn one. Name the others with `--reissue`. A selection stays closed until a build makes the same rows from a corrected table. A `/v2` version computed from other versions has their ids in its own, so when the correction gives an input a new id, the result gets a new id too, and the old one stays closed. Do not wait for it.
 

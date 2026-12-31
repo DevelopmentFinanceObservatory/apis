@@ -5,6 +5,7 @@ Kenya in 2015 and 2016, and the figure of 2016 is the wrong one."""
 
 from __future__ import annotations
 
+import io
 import json
 import shlex
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from datetime import timedelta
 from functools import partial
 
 import pytest
+from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.versions.storage import matching_versions
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
@@ -28,6 +30,10 @@ from dfo_apis.stores.database import (
 )
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from dfo_data_tools.materialise.output.formats import (
+    FRAME1_MEDIA_TYPE,
+    write_frame1,
+)
 from tests.apis.datasets.serving.builds import _support
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
@@ -292,9 +298,13 @@ def test_a_sum_whose_base_has_no_record_and_that_shows_no_row_is_unread(
     old = register_definition(build_deps(store), window=_window(1990, 2016))
     _store_v1(store, buckets[Tier.working], old)
     _sql("UPDATE datasets.version_record SET base_content_version = %s", "cv_" + "8" * 32)
-    frame = matching_versions._v1_table
+    frames = matching_versions._v1_tables
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(matching_versions, "_v1_table", lambda *args: frame(*args).slice(0, 1))
+        patch.setattr(
+            matching_versions,
+            "_v1_tables",
+            lambda *args: (table.slice(0, 1) for table in frames(*args)),
+        )
         status, lines = take_down(root)
     assert (status, _found(lines)) == (4, set())
     assert _unread(lines) == {f"{old}@{_V1}": "what it was made from is no longer stored"}
@@ -390,6 +400,28 @@ def test_a_replacement_is_judged_by_its_values(
     assert (status, _closed(store, root, better)) == (0, {root}), lines[-1]
     # A repeat finds a tombstone in place of the rows, and compares no value again.
     assert take_down(root, better, rows=(), accept_public=code)[0] == 0
+
+
+def test_a_corrected_replacement_is_approved_after_a_lift_too(
+    store, build, take_down, lift, monkeypatch
+):
+    root = build().result_version
+    _feed_gives(monkeypatch, "2500")
+    better = build(_window(2016, 2016)).result_version
+    code = takedown_command.approval_of([better])
+    assert take_down(root, better, accept_public=code)[0] == 0
+    assert lift(_dataset_of(root), "--apply")[0] == 0
+
+    for given in (None, "1-00000000"):
+        status, lines = take_down(root, better, rows=(), accept_public=given)
+        assert (status, lines[-2]["left_public_for_replacement"]) == (4, [better])
+        assert f"--accept-public={code}" in lines[-1]["next"][0]
+    status, lines = take_down(root, better, rows=(), accept_public=code)
+    assert (status, _closed(store, better)) == (0, set())
+    # What shares show is read as in a first run.
+    monkeypatch.setattr(takedown_command, "versions_shown", None)
+    status, lines = take_down(root, better, rows=(), accept_public=code)
+    assert (status, f"--accept-public={code}" in lines[-1]["command"]) == (1, True)
 
 
 def test_a_replacement_whose_values_cannot_be_compared_needs_an_approval_of_its_own(
@@ -1231,6 +1263,11 @@ def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
 
     _, planned = lift(_dataset_of(root))
     assert {each["periods"][0] for each in planned["rows_allowed"][root]} == {"2016", "2017"}
+    # The lift frees no version, and the rows alone need the approval.
+    assert (planned["freed"], planned["approvals"]["frees"][:2]) == ([], "2-")
+    status, refused = lift(_dataset_of(root), "--apply", "--frees=2-00000000")
+    assert (status, refused["rows_allowed"]) == (1, planned["rows_allowed"])
+    assert refused["command"] == planned["command"]
     assert lift(_dataset_of(root), "--apply")[0] == 0
     assert build_2017().status == "succeeded"
 
@@ -1312,3 +1349,64 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
         monkeypatch.setattr(matching_versions, name, then(name, getattr(matching_versions, name)))
     _, lines = take_down(root, dry_run=True)
     assert _found(lines) == {first if during == "expires" else f"{old}@{_V1}"}
+
+
+def test_a_shown_version_whose_record_goes_during_the_search_is_named(
+    build, take_down, monkeypatch
+):
+    root, shown = build().result_version, build(_window(2016, 2016)).result_version
+    _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", shown)
+    page = matching_versions._v2_page
+
+    def after_the_record_went(*args):
+        _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+        _sql("DELETE FROM datasets.operation")
+        _sql("DELETE FROM datasets.version_source WHERE version_id = %s", shown)
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", shown)
+        return page(*args)
+
+    monkeypatch.setattr(takedown_command, "versions_shown", lambda store: {shown: {"aB3dE6gH"}})
+    monkeypatch.setattr(matching_versions, "_v2_page", after_the_record_went)
+    status, lines = take_down(root, dry_run=True)
+    assert (status, set(_unread(lines))) == (4, {shown})
+
+
+@pytest.mark.parametrize("stored", ["frame1", "second copy", "large", "cut of no record"])
+def test_a_v1_version_named_is_read_as_the_search_reads_it(
+    store, buckets, take_down, monkeypatch, stored
+):
+    old = _bind(store, buckets, None, revoked=False)
+    root = f"{old}@{_V1}"
+    [name] = buckets[Tier.working].names("sha256:")
+    path = buckets[Tier.working].root / name
+    match stored:
+        case "frame1":
+            row = {
+                "stat_var": f"dcid:{_STAT_VAR}",
+                "recipient": "dcid:country/KEN",
+                "time_period": "2016",
+                "value": 1.0,
+            }
+            sink = io.BytesIO()
+            write_frame1((Frame.build(role_keys=["recipient"], rows=[row]),), sink=sink)
+            path.write_bytes(sink.getvalue())
+            _sql(
+                "UPDATE datasets.version_artifact SET media_type = %s, rendering = '{}'",
+                FRAME1_MEDIA_TYPE,
+            )
+        case "second copy":
+            _sql(
+                "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, "
+                "object_name) VALUES (%s, 'pinned', 'p', %s)",
+                *(name, name),
+            )
+        case "large":
+            monkeypatch.setattr(matching_versions, "FILE_BYTES", 0)
+        case _:
+            _sql("UPDATE datasets.version_record SET base_content_version = %s", "cv_" + "8" * 32)
+
+    assert take_down(root, dry_run=True)[0] == 0
+    if stored != "cut of no record":
+        mistyped = (named_rows(f"variable={_STAT_VAR};nodes=country/KNE;periods=2016"),)
+        status, lines = take_down(root, rows=mistyped, dry_run=True)
+        assert (status, "approvals" in lines[-1]) == (1, False)
