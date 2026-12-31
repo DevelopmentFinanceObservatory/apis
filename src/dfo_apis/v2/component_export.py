@@ -326,16 +326,12 @@ def _series(
     return results
 
 
-def _step(series: Iterable[Sequence[_Point]]) -> int:
-    """The periods between two neighbouring reports on the chart, the shortest of any series."""
-    return min(
-        (
-            end - start
-            for points in series
-            for start, end in pairwise(sorted({point.tick for point in points}))
-        ),
-        default=1,
-    )
+def _step(points: Sequence[_Point], *, chart: Iterable[Sequence[_Point]]) -> int:
+    """The periods between two neighbouring reports of a series, its shortest gap. Two reports tell
+    no gap from a step, so a series with fewer than three takes the shortest gap on the `chart`."""
+    ticks = {point.tick for point in points}
+    series = [ticks] if len(ticks) > 2 else [{point.tick for point in each} for each in chart]
+    return min((end - start for each in series for start, end in pairwise(sorted(each))), default=1)
 
 
 def _segments(points: Sequence[_Point], *, step: int) -> list[list[_Point]]:
@@ -510,10 +506,9 @@ def _lines(
         )
 
     _ticks(draw, [(x(tick), label) for tick, label in sorted(dated.items())], font)
-    step = _step(points for _, points in visible)
     for index, (label, points) in enumerate(visible):
         colour = _COLOURS[index]
-        for series in _segments(points, step=step):
+        for series in _segments(points, step=_step(points, chart=grouped.values())):
             coords = [(x(p.tick), y(p.value)) for p in series if p.value is not None]
             if len(coords) > 1:
                 draw.line(coords, fill=colour, width=3)

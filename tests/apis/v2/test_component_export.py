@@ -51,9 +51,10 @@ def test_a_line_breaks_at_an_absent_period_and_keeps_distinct_series():
     ]
     apart = [
         [_Point(label=str(year), tick=year, value=1.0) for year in years]
-        for years in ((2018, 2019), (2018, 2023))
+        for years in ((2018, 2019), (2018, 2023), (2013, 2018, 2023))
     ]
-    assert [len(_segments(points, step=_step(apart))) for points in apart] == [1, 2]
+    lines = [_segments(points, step=_step(points, chart=apart)) for points in apart]
+    assert [len(line) for line in lines] == [1, 2, 1]
     image = component_png({"kind": "line", "payload": {"rows": rows}})
     different = component_png({"kind": "line", "payload": {"rows": rows[:-1]}})
     assert image != different
@@ -117,7 +118,8 @@ def test_line_segments_follow_coarser_grain_and_keep_interval_endpoints():
     ]
     (points,) = _series(rows, selected=None).values()
     assert [
-        [point.label for point in line] for line in _segments(points, step=_step([points]))
+        [point.label for point in line]
+        for line in _segments(points, step=_step(points, chart=[points]))
     ] == [
         ["2023-03", "2023-06", "2023-09"],
         ["2024-03"],
