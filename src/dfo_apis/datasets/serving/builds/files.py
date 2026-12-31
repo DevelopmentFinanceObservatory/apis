@@ -31,7 +31,9 @@ The codebook (`codebook`, `codes.json`) is internal: no route serves it. It has 
 rows use with its label and kind, from the same graph read that fills the enrichment
 columns (`bundle_columns.bundle_codes`), and the scan of the frame the bundle documents its
 columns and coverage from (`TableScan.record`), so a bundle reads no graph and no Parquet rows
-and its bytes are a function of the version's row and its recorded files.
+and its bytes are a function of the version's row and its recorded files. It describes the
+canonical frame, so its variables keep the `dcid:` prefix, and a bundle lists each one by the bare
+dcid its CSV has (`served_codes`).
 
 A version `admin migrate-pins` keeps from a frame v1 pinned has the canonical Parquet and the CSV
 `encode_version_files` encodes from the pinned rows, under `{cv}/kept/{sha}/`, named by each
@@ -51,10 +53,10 @@ import io
 import itertools
 import json
 import logging
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 import pyarrow as pa
@@ -71,7 +73,11 @@ from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.download.bundle import CodeEntry
-from dfo_data_tools.materialise.download.bundle_columns import TableScan, bundle_codes
+from dfo_data_tools.materialise.download.bundle_columns import (
+    VARIABLE_KIND,
+    TableScan,
+    bundle_codes,
+)
 from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -193,6 +199,20 @@ def served_ids(table: pa.Table) -> pa.Table:
     )
     assert isinstance(stripped, pa.ChunkedArray)
     return table.set_column(index, STAT_VAR_COLUMN, stripped)
+
+
+def served_codes(codes: Iterable[CodeEntry]) -> tuple[CodeEntry, ...]:
+    """The codebook's `codes` as the served files write their cells, sorted by code: each
+    variable the bare dcid, as `served_ids` writes the `stat_var` column, and every other code as
+    it is. A variable labelled with its own code keeps the bare dcid as its label."""
+    served: list[CodeEntry] = []
+    for entry in codes:
+        if entry.kind == VARIABLE_KIND:
+            bare = entry.code.removeprefix(STAT_VAR_REF_PREFIX)
+            label = bare if entry.label == entry.code else entry.label
+            entry = replace(entry, code=bare, label=label)
+        served.append(entry)
+    return tuple(sorted(served, key=lambda entry: entry.code))
 
 
 def role_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
@@ -640,6 +660,7 @@ __all__ = [
     "kept_prefix",
     "read_codebook",
     "recorded_file",
+    "served_codes",
     "served_ids",
     "standard_code",
     "write_version_files",

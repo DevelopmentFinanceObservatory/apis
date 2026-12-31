@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import html
 import json
 import logging
 import os
@@ -2460,8 +2461,16 @@ def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path
             "body": {"rebuild": cv},
         }
 
+    # The citation page says so and links nothing that answers 410.
+    page = rig.client.get(f"/v/{cv}", headers={"Accept": "text/html"})
+    assert page.status_code == 200
+    assert "expired" in page.text and "/data?format=" not in page.text
+    assert html.escape(json.dumps({"rebuild": cv})) in page.text
+
     # Route 8 builds again, and unchanged rows return the same version.
     assert rig.post().status_code == 201
+    page = rig.client.get(f"/v/{cv}", headers={"Accept": "text/html"})
+    assert "expired" not in page.text and "/data?format=csv" in page.text
 
 
 _REPLACEMENT = "cv_" + "1" * 32

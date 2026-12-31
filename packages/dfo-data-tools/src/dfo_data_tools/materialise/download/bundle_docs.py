@@ -447,6 +447,9 @@ def _get_again_section(
         )
         return "\n".join(lines)
 
+    if context.get_again:
+        return "\n".join([*lines, *(f"- {item}" for item in context.get_again)])
+
     if context.links.site is not None:
         lines.append(f"- On the website: {context.links.site}. {_SITE_RETENTION}")
     lines.append(
