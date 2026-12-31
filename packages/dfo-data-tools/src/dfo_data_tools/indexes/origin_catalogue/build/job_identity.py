@@ -183,7 +183,7 @@ and a Dataset's `isPartOf`, which names its publisher."""
 
 
 _DOCUMENTATION_PROPERTIES: Final[tuple[str, ...]] = ("name", *DOCUMENT_PROPERTIES)
-"""The publisher's `name` and a sole child's documents, read in one batch."""
+"""The publisher's `name` and each child's documents, read in one batch."""
 
 
 BASE_INDEX_URI: Final[str] = (
@@ -675,7 +675,7 @@ def _entry_facts(
     reads for it. An orphan is its sole child, and its documentation
     covers it only when it is typed `Provenance`. `licence_labels` comes from
     `_licence_labels`. One batched read covers every publisher's `name` and
-    each sole child's documents."""
+    each child's documents."""
     children_of: dict[str, dict[str, Arcs]] = {}
     for provenance in rows:
         node = arcs.get(provenance) or {}
@@ -698,11 +698,9 @@ def _entry_facts(
                 children_of.get(ref, {}),
                 publisher_node_of(dataset_arcs, node),
             )
-    sole_children = [
-        next(iter(children)) for _, children, _ in entries.values() if len(children) == 1
-    ]
     publishers = [publisher for _, _, publisher in entries.values() if publisher is not None]
-    targets = sorted({*publishers, *sole_children})
+    documented = [child for _, children, _ in entries.values() for child in children]
+    targets = sorted({*publishers, *documented})
     batch = (
         without_unresolved(graph.node_arcs_many(targets, properties=_DOCUMENTATION_PROPERTIES))
         if targets
@@ -713,17 +711,16 @@ def _entry_facts(
     documentation: dict[str, SourceDocumentation] = {}
     for ref, (dataset_arcs, children, publisher) in entries.items():
         facts[ref] = card_facts_of(dataset_arcs, children, licence_labels)
-        if len(children) == 1:
-            ((child, child_arcs),) = children.items()
-            documents = batch.get(child) or {}
-            children = {
+        entry = source_documentation_of(
+            {
                 child: {
                     **child_arcs,
-                    **{prop: documents.get(prop, ()) for prop in DOCUMENT_PROPERTIES},
+                    **{
+                        prop: (batch.get(child) or {}).get(prop, ()) for prop in DOCUMENT_PROPERTIES
+                    },
                 }
-            }
-        entry = source_documentation_of(
-            children,
+                for child, child_arcs in children.items()
+            },
             node_label(batch.get(publisher), publisher) if publisher is not None else None,
         )
         if dataset_arcs is None and PROVENANCE_TYPE not in (arcs.get(ref) or {}).get("typeOf", ()):

@@ -94,10 +94,11 @@ Each caller has its own concurrency group (`deploy-dev`, `deploy-v2`, `deploy-pr
 1. Updates the datasets worker service revision (`SERVICE_WORKER`, the async operations worker) using `gcloud run services update`, after pointing `JOB_DATASETS_MAINTENANCE` at the new image on v2 and on a rollback. The probe calls no route that enqueues an operation or reaches the worker, so the worker moves only once the probe passes, and a failed probe leaves it on the serving image.
 1. Moves all traffic to the probed revision by name with `gcloud run services update-traffic --to-revisions=<revision>=100`.
 1. Points `JOB_ORIGIN_CATALOGUE`, `JOB_GRAPH_RELEASE` and `JOB_SEARCH_CATALOGUE` at the staged revision's image, the string the revision records, so their scheduled runs refresh the format roots the apis service reads from this point on. A job writes only its own image's format root, so the origin catalogue job moves only once traffic has moved. The graph release and search catalogue jobs already run the new image by its manifest digest, and this update leaves them on the revision's own string, so a finished deploy ends every scheduled job on the image string the decide step compares with the serving revision's. When the environment sets `JOB_DATASETS_REFERENCE_GATE`, the step then points the reference gate job at the same string, image only, so the recipe gate that an `ai` release from before `/v2` executes on its deploy runs the code that serves, on a rollback too. No step of the deploy executes that job, so a rollback target whose image lacks `datasets-maintenance reference-gate` still deploys, and the gate refuses at dfo-ai's deploy. The step continues on error, so a failure lets the steps after it run and fails the run at the end.
+1. Executes `JOB_DATASETS_MAINTENANCE` with `--args=check-families --wait`, which fails when the origin catalogue has data for a source no family of the image's identity taxonomy lists. An answer pinned to such a source is refused until the working taxonomy is [extended](#extend-the-identity-taxonomy). The step continues on error, so a failure lets the steps after it run and fails the run at the end.
 1. Makes traffic follow the latest revision again and removes the `candidate` tag, in one `gcloud run services update-traffic --to-latest --remove-tags=candidate`, so a revision `infra` creates for a configuration change serves at once.
 1. Fails the run unless traffic follows the latest revision at 100 percent and that revision runs the released image. An `infra` apply that updates the apis service sends the traffic and image its plan refreshed, so one that overlaps the deploy can pin traffic again or put the previous image back, and the check reports it and leaves traffic as it found it. A revision `infra` creates for a configuration change after the move runs the released image and passes.
-1. Fails the run when the scheduled jobs' update failed. That step continues on error, so the follow step and the release check run first. Traffic then follows the latest revision without the `candidate` tag, and a job runs another image than the serving one, so a rerun of the same commit deploys and points a scheduled job at the serving image first, and the reference gate job after its own traffic move.
-1. After a failure in the step that makes traffic follow the latest revision again, makes traffic follow the latest revision with `gcloud run services update-traffic --to-latest`, keeping the `candidate` tag so the next run deploys. A failed scheduled jobs update fails the run only after the follow step succeeded, so it does not trigger this step. A cancelled run skips this step, since the cancellation can land before Cloud Run received the traffic move, and following the latest revision would then serve the candidate while the scheduled job writes the previous format root. Traffic stays pinned with the tag in place, and the next run deploys and points the scheduled job at whatever serves before anything else moves.
+1. Fails the run when the scheduled jobs' update or the family check failed, naming each one that did. Both continue on error, so the follow step and the release check run first. Traffic then follows the latest revision without the `candidate` tag. After a failed scheduled jobs update a job runs another image than the serving one, so a rerun of the same commit deploys and points a scheduled job at the serving image first, and the reference gate job after its own traffic move.
+1. After a failure in the step that makes traffic follow the latest revision again, makes traffic follow the latest revision with `gcloud run services update-traffic --to-latest`, keeping the `candidate` tag so the next run deploys. A failed scheduled jobs update or family check fails the run only after the follow step succeeded, so it does not trigger this step. A cancelled run skips this step, since the cancellation can land before Cloud Run received the traffic move, and following the latest revision would then serve the candidate while the scheduled job writes the previous format root. Traffic stays pinned with the tag in place, and the next run deploys and points the scheduled job at whatever serves before anything else moves.
 1. After a failure or a cancellation before the traffic move succeeded, points `JOB_GRAPH_RELEASE`, `JOB_SEARCH_CATALOGUE`, `JOB_ORIGIN_CATALOGUE_CANDIDATE` and `JOB_DATASETS_MAINTENANCE` at the image the serving revisions run, read again from `status.traffic` (`.github/scripts/deploy_reconcile.sh`), and the datasets worker too when its step ran. The script tries every job, so one it cannot read or update leaves no later job behind, and it fails at the end naming each job it could not return; the worker goes back either way. A job writes only its own image's format root, so without this step a stopped deploy would leave the graph release and search catalogue jobs refreshing roots the serving image does not read, and on a format bump the roots it reads would stop moving. On a rollback it would leave the target's code running beside a store the second check refused. The two migration jobs are left out: a rollback's check runs in the image they hold, so they keep the newest one deployed. A cancellation that landed after Cloud Run received the move finds the new image serving and leaves the jobs on it. A runner lost before this step leaves the jobs on the new image, and the next run's decide step finds them behind and its reconcile step moves them.
 
 Every job the deploy executes moves to the new image before it executes, so none of them runs as the `gcr.io/cloudrun/hello` placeholder a fresh project starts with. The scheduled origin catalogue job, which Cloud Scheduler runs every 15 minutes, stays on the placeholder on a fresh project until a deploy passes the traffic move. The graph release and search catalogue jobs move to the new image before they execute, but a fresh project's first deploy that stops before the traffic move returns them to the image the apis service serves, which is the placeholder, so they too stay on it until a deploy passes the traffic move. A failed job step stops the run before the service moves to the new image.
@@ -735,6 +736,25 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 1. Build the root heads of the `ops_` recipes under the serving release.
 1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. It exits 1 while any bare `ops_` id is unproven. A second run writes nothing for an id already mapped.
 
+### Extend the identity taxonomy
+
+When `check-families` names a source, export the taxonomy again from the release the environment serves and the origin catalogue build of the same ingestion, from a clean checkout. The export adds to the working file and keeps every family, source and binding it states, so no stored id moves.
+
+```sh
+RELEASE=$(gcloud storage cat "${GRAPH_RELEASE_URI}format-6/current.json" | jq -r .release_id)
+BUILD=$(gcloud storage cat "${ORIGIN_CATALOGUE_URI}format-8/current.json" | jq -r .build_id)
+gcloud storage cp "${GRAPH_RELEASE_URI}manifests/$RELEASE.json" manifest.json
+INDEX=$(jq -r '.parts[] | select(.name == "code_index_blocks") | .sha256' manifest.json)
+gcloud storage cp "${GRAPH_RELEASE_URI}parts/$INDEX.json.gz" index.json.gz
+python -m scripts.identity_taxonomy index.json.gz --manifest manifest.json \
+  --catalogue "$ORIGIN_CATALOGUE_URI" --catalogue-build "$BUILD" \
+  --release-root "$GRAPH_RELEASE_URI" --parts-dir "$(mktemp -d)" \
+  --write src/dfo_apis/stores/specs/taxonomy
+python contract/tools/validate_identity_rules.py --baseline origin/v2
+```
+
+The format numbers are `dfo_data_tools.release.format.FORMAT` and `reader_formats.CATALOGUE_FORMAT`.
+
 ### Pinned versions
 
 `admin migrate-pins [--dry-run] [--accept-shortfall CODE]... [--accept-blocked DATASET_ID@VERSION_ID=REASON]...` keeps each version that a v1 pin holds as a `/v2` version. A pin is a live reference that the datasets pin route or a Presentation component made. For each pinned version the command writes the Parquet and the CSV of the pinned rows, keeps the version for every holder that made a pin, and records which `/v2` version the old dataset and version ids stand for. `/v2` then answers the old pair with a `308` to that version. The v1 objects and pins stay as they are.
@@ -1289,6 +1309,8 @@ Do these steps in this order in every environment that keeps its data:
      --wait --args=admin,map-components,--drain,--dry-run
    ```
 
+1. Name the owners of the shares, since a share stores none when it is made. The website's collector writes them to a private bucket (dfo-website `docs/share-export.md`, "Reconcile owners during the v2 transition"), and `--args=admin,map-components,--drain,--owner-export,gs://BUCKET/OBJECT` stores them and maps. Without an owner a signed-in reader cannot edit the page of an old share, and deleting the account does not erase the text of its version 1 share. The `legacy_share_owners` line counts the shares by result: a second run gives `named` 0 and `page_waits` 0. A dry run stores no owner. A share already edited on `/v2` is left as it is, so do this before component pages can be edited, and again for the shares made since. Delete the object after each run.
+
 1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
 
 1. Before old links move to their component pages, and before component pages can be edited, look in the output for `slot_not_shown` with `result` `unchanged`. Each is a page that an earlier image mapped, with rows its share never showed. Withdraw it with `admin withdraw`, or its link moves to those rows once its cards have their intents. The withdrawal also deletes the v1 share, so its old link stops opening. A page that its owner has edited on `/v2` leaves this list.
@@ -1354,6 +1376,14 @@ No `layout` reason changes the exit code, and none needs an action:
 | `item_order`           | The cards read in another order than the share's slots, which is the order of the page's items                    |
 | `spare_height_unknown` | The share has a key number and saved no `pads`, so only a browser can tell how much of the card's height is empty |
 | `size_unsupported`     | A size is no whole number of cells, or is outside the bounds of `ComponentLayoutCardRequest`                      |
+
+### Check the website's old share table
+
+The website copied its old `share` table here once. Before it erases its own rows, check that each is held here:
+
+1. The website writes the id and creation date of each row to a private bucket (dfo-website `docs/share-export.md`, "Erase the old table").
+1. Run the maintenance Job with `--args=admin,check-old-shares,gs://BUCKET/OBJECT`. It writes nothing. The `old_shares_checked` line counts the rows as `copied`, `taken_down`, `missing` or `different`, where another share holds the id. It exits 0 when the last two are 0, and `checked` is then the value that the website's erase command takes.
+1. Each `old_share_not_copied` line names a row by its digest (see "Find a holder from its digest").
 
 ### Files with the names
 

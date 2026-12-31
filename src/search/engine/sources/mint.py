@@ -357,7 +357,9 @@ def _mint(context: _Context, target: str) -> MintedSource:
     parties = _parties(context, target, held.role_axes(partition_rows))
     if isinstance(parties, str):
         return grey(parties)
-    entities, open_roles = parties
+    entities, open_roles, leaves_out_parties = parties
+    if leaves_out_parties:
+        caveats.append("concept_narrower")
 
     document = _document(
         context,
@@ -692,14 +694,15 @@ def _target_defaults(
     return out
 
 
-type _Parties = tuple[dict[str, list[str]], list[RoleAxis]]
+type _Parties = tuple[dict[str, list[str]], list[RoleAxis], bool]
 
 
 def _parties(
     context: _Context, target: str, declared: frozenset[RoleAxis]
 ) -> _Parties | GreyReason:
-    """The origin's entities read in `target` and the
-    open roles `target` declares. An explicitly requested open role (`_asked_open_roles`)
+    """The origin's entities read in `target`, the
+    open roles `target` declares, and whether a side reads the members of a total that counts
+    others beside them, as the least developed countries' total counts Laos. An explicitly requested open role (`_asked_open_roles`)
     that `target` does not declare greys `role_not_published`, and one the answer filled
     is left out.
 
@@ -708,13 +711,14 @@ def _parties(
     `target`'s containing total there (`whole_totals.with_containing_total`). A
     region's total `target` does not publish reads as its members and the residuals the
     total counts beside them that `target` publishes (`region.published_residuals`), where
-    the total sums its members and `target` publishes one of them. Members it does not publish
+    the total sums its members, or is a recipients' one that nearly does, and `target` publishes one of them. Members it does not publish
     stay in the list, as in a first answer, which names those without data. Otherwise the side
     greys `role_not_published`, or `no_data` where `target` publishes no member."""
     index = context.index
     identity = context.origin.identity
     groups_in = context.origin.entity_groups or {}
     entities: dict[str, list[str]] = {}
+    leaves_out_parties = False
     for key, dcids in identity.entities.items():
         axis = _flow_axis(role_key_axis(key))
         group = groups_in.get(key)
@@ -729,7 +733,8 @@ def _parties(
         if group is not None and group.total is not None and read == [group.total]:
             total = index.parties.get(group.total)
             if total is None or not total.publishes(axis, (target,)):
-                if total is None or not total.sums_members or not group.members:
+                summed = total is not None and (total.sums_members or axis == "destination")
+                if total is None or not summed or not group.members:
                     return "role_not_published"
                 residuals = published_residuals(total, datasets=(target,), index=index)
                 if not residuals and not any(
@@ -738,6 +743,7 @@ def _parties(
                 ):
                     return "no_data"
                 read = [*group.members, *residuals]
+                leaves_out_parties |= not total.sums_members
         closed = sorted(
             {p for dcid in read for p in index.party_closure(dcid, axis=axis, datasets=(target,))}
         )
@@ -747,7 +753,7 @@ def _parties(
     if not _asked_open_roles(context.origin) <= declared:
         return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]
-    return entities, open_roles
+    return entities, open_roles, leaves_out_parties
 
 
 def _document(

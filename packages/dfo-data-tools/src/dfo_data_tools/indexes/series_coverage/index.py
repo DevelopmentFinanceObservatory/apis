@@ -81,9 +81,10 @@ from dfo_data_tools.indexes.series_coverage.reads.latest import (
     HEADLINE_YEARS,
     FamilyLatest,
     LatestRead,
+    MissingGroups,
     elected_count,
     elected_over,
-    missing_year,
+    missing_groups,
     seen_at,
     series_keys,
     series_missing,
@@ -1115,6 +1116,20 @@ class CoverageIndex:
         Date the missing groups from the index after filtering excluded periods
         (`series_years`, `missing_year`).
         """
+        found = self.missing_groups_at(
+            selection=selection, latest_read=latest_read, year=year, include=include
+        )
+        return None if found is None else found.counted()
+
+    def missing_groups_at(
+        self,
+        *,
+        selection: SeriesSelection,
+        latest_read: LatestRead | None,
+        year: int,
+        include: frozenset[str] = frozenset(),
+    ) -> MissingGroups | None:
+        """The groups that `missing_at` counts."""
         found = self.series_years(
             variables=selection.variables,
             bound=selection.bound,
@@ -1124,7 +1139,7 @@ class CoverageIndex:
         )
         if found is None:
             return None
-        return missing_year(
+        return missing_groups(
             found.key_rows, found.masks, latest_read=latest_read, year=year, horizon=self._horizon
         )
 

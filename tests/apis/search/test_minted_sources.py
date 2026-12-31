@@ -726,7 +726,30 @@ def test_a_regions_total_reads_in_the_crs_as_every_place_of_the_region():
     read = mint_module._parties(context, CRS, frozenset({"destination"}))
 
     assert isinstance(read, tuple), read
-    entities, _open = read
+    entities, _open, _leaves_out = read
     residuals = published_residuals(index.parties["DACAfrica"], datasets=(CRS,), index=index)
     assert residuals
     assert entities == {"destination": sorted([*places, *residuals])}
+
+
+def test_the_least_developed_countries_total_reads_in_the_crs_as_its_members_and_says_so():
+    """The total counts Laos, which has left the group, so its members are a little less."""
+    index = get_index()
+    ldcs = sorted(policy_members("groups/UN.LDC"))
+    total = "UNLeastDevelopedCountries"
+    group = EntityGroup(ref="groups/UN.LDC", label="LDCs", total=total, members=ldcs)
+    document = {**dac2a("DAC2aAidType240"), "entities": {"destination": [total]}}
+    origin = PartOrigin(
+        identity=BaseIdentity.model_validate(document),
+        entity_groups={"destination": group},
+        assumptions=[],
+        asked=PartAsked(measure=[], window="named"),
+    )
+    context = SimpleNamespace(index=index, origin=origin)
+
+    read = mint_module._parties(context, CRS, frozenset({"destination"}))
+
+    assert isinstance(read, tuple), read
+    entities, _open, leaves_out_parties = read
+    assert entities == {"destination": ldcs}
+    assert leaves_out_parties

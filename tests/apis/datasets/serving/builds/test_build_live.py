@@ -87,6 +87,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.edits import public_base
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text import compose
@@ -94,12 +95,15 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _composite_doubles as composite_mint
 from tests.apis.datasets import _party_totals_doubles as party_fixture
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._materialise_doubles import _swapping_release
 from tests.apis.datasets._stored_description_doubles import family_description
 from tests.apis.datasets.serving.builds._support import (
@@ -326,6 +330,9 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         "unit_label",
         "measurementMethod_label",
         "provenance_label",
+        "currency",
+        "price_basis",
+        "base_year",
     ]
     assert columns == [*rows[0], *enrichment]
 
@@ -1318,12 +1325,12 @@ def _party_deps(store) -> Any:
     )
 
 
-def _build_with(store, jobs, objects, job: Job) -> Job:
-    """`_build` over the party fixture's deps (`_party_deps`)."""
+def _build_with(store, jobs, objects, job: Job, *, deps: Any = None) -> Job:
+    """`_build` over `deps`, by default the party fixture's (`_party_deps`)."""
     run_build_job(
         job=job,
         job_store=jobs,
-        deps=_party_deps(store),
+        deps=deps or _party_deps(store),
         services=BuildServices(store=store, objects=objects),
     )
     final = jobs.get(job.id)
@@ -1414,8 +1421,19 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {
+            "open_roles": ["provider"],
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        },
+        {"shape": {"variable": party_fixture._MEMBER}},
+    ],
+    ids=["an-open-party", "a-variable-with-a-party-unstated"],
+)
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
-    store, jobs, objects, v2_identity
+    store, jobs, objects, v2_identity, asked
 ):
     definition = {
         "facets": {
@@ -1424,10 +1442,9 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
             "unit": "USD",
         },
         "identity_version": 2,
-        "open_roles": ["provider"],
         "roles": {"recipient": [party_fixture._KENYA]},
-        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
         "window": {"kind": "all"},
+        **asked,
     }
     versions = {}
     for totals in ("kept", "left_out"):
@@ -1486,22 +1503,76 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert kept.version_id in str(again.problem["detail"])
 
 
+@pytest.mark.parametrize(
+    ("totals", "left_out", "held_back"),
+    [
+        ("kept", [("Italy", 2017), ("EUTotal", 2015)], "2015 to 2017 (latest year of 2 series)"),
+        ("left_out", [("Italy", 2017)], "2017 (latest year of 1 series)"),
+    ],
+)
+def test_a_latest_version_states_the_series_its_year_leaves_out(
+    store, jobs, objects, v2_identity, totals, left_out, held_back
+):
+    dataset = _store_v2(
+        store,
+        {
+            "facets": {
+                "measurement_method": "GrantEquivalent",
+                "provenance": party_fixture._PROVENANCE,
+                "unit": "USD",
+            },
+            "identity_version": 2,
+            "open_roles": ["provider"],
+            "party_totals": totals,
+            "roles": {"recipient": [party_fixture._KENYA]},
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+            "window": {"kind": "latest"},
+        },
+    )
+    deps = replace(
+        _party_deps(store),
+        enrichment=EnrichmentLookup(
+            FakeMintGraphReader(arcs={"country/ITA": {"name": ("Italy",)}})
+        ),
+        coverage=party_fixture._coverage_service({"country/ITA": 2017, "EUTotal": 2015}),
+        code_index=party_fixture._code_index(
+            parties=(
+                PartyRow(
+                    dcid="EUTotal", kind="total", published=((party_fixture._PROVENANCE, "origin"),)
+                ),
+            )
+        ),
+    )
+
+    final = _build_with(store, jobs, objects, _claimed(jobs, dataset), deps=deps)
+
+    assert final.result_version is not None, final.problem
+    version = _version(store, final.result_version)
+    assert version.facts["coverage"]["held_back"] == [held_back]
+    assert "held_back_runs" not in version.facts["coverage"]
+    assert served_periods(version.resolved_periods) == {
+        "period": "2020",
+        "rule": "latest",
+        "left_out": [{"label": label, "last_year": year} for label, year in left_out],
+    }
+
+
 # The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,
 # for the plain fixture and both party-totals definitions, with each role's v1 default enrichment
 # columns. Moving the build's frame work under its reservation and slicing the CSV's enrichment
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "c463c2c3f6a274814942728409da7066a4b00fccff9453b3c72c6ee85dfa9cf6",
-        "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
+        "8fa6044c1ed433591e074d44cb39ce8c6e469c816cca899e8bffbd17539c91a6",
+        "954b6dfb6c8c9b1ca70465caffd21d9a29fdd0c27d8a0395fe209d25014ab214",
     ),
     "kept": (
-        "15cfba7e22d57a58a20ff8196c69fd327d052ae40b081bad3afb794c45b1160a",
-        "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
+        "bda7e4abb40cd75c7fdc9aa918bda3b6ee6fc69f9f2afe44d514bd7b36fd67ae",
+        "1b5787677722fda11092513a40666691180e1e2c525c247e3558ab9279f5b0ca",
     ),
     "left_out": (
-        "e1ea7feea03cfda931c27ad50d6fe77cbe70321eaefdec7a162bffa643efb890",
-        "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
+        "9d58da64ce8aa0fca4bfc70ad7b62dbae3eea1aa9ad1df73495f8ced30dc7981",
+        "9660fbeac37930feaa93f801410f42583b89d7664ba08d71f2a13a628c96f56c",
     ),
 }
 
@@ -1569,6 +1640,26 @@ def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
         assert stored == {}
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [GraphReadError("down"), GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2)],
+    ids=["failed", "over-the-cap"],
+)
+def test_no_version_is_stored_whose_source_documentation_was_not_read(
+    store, jobs, objects, monkeypatch, raised
+):
+    dataset = register_definition(build_deps(store))
+
+    def read(*_args, **_options):
+        raise raised
+
+    monkeypatch.setattr(provenance_doc, "read_provenance_doc", read)
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.result_version is None and final.status != "succeeded"
+    assert final.problem is None or final.problem["action"] == "retry"
 
 
 @pytest.mark.parametrize("totals", ["kept", "left_out"])

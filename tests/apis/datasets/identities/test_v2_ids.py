@@ -9,6 +9,7 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base, v2_ids
+from dfo_apis.search.families.dataset_content import version_2_ids
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition, project_v1
@@ -88,3 +89,26 @@ def test_a_definition_that_has_no_import_is_held(recorded: dict[str, dict]) -> N
     clash = {**definition, "entities": {"provider": ["country/KEN"]}}
     with pytest.raises(Held):
         v2_ids(identity.spec_id_from_value(clash), clash, runtime.runtime_rules())
+
+
+def test_a_variable_that_leaves_a_party_unstated_has_the_id_of_each_party_totals() -> None:
+    definition = {
+        "identity_version": identity.IDENTITY_VERSION,
+        "shape": {
+            "kind": "stat_var",
+            "id": "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal",
+        },
+        "slots": [],
+        "entities": {"destination": ["country/KEN"]},
+        "requested_window": {"kind": "all"},
+    }
+    rules = runtime.runtime_rules()
+    query = {**project_v1(definition, rules), "identity_version": 2}
+    ids = {
+        prepare_definition({**_public(query), **totals}, rules=rules)[0]
+        for totals in ({}, {"party_totals": "left_out"})
+    }
+
+    assert len(ids) == 2
+    found = v2_ids(identity.spec_id_from_value(definition), definition, rules)
+    assert ids == found.imported == found.possible == version_2_ids(definition).keys()

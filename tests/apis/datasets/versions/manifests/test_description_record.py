@@ -48,6 +48,7 @@ from dfo_apis.datasets.versions.manifests.description_record import (
 from dfo_apis.datasets.versions.manifests.description_steps import (
     method_status_build,
     named_refs,
+    source_evidence,
     title_refs,
     with_labels,
 )
@@ -2466,3 +2467,17 @@ def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
     )
 
     assert decides is (ranked_party_totals(step, [gap]) == [gap])
+
+
+def test_steps_that_sources_share_are_those_of_the_first() -> None:
+    """The 40 IATI publishers state one list of 12 steps, which repeated is over the most a
+    description serves."""
+    shared = [{"transformation": "Convert", "description": "To US dollars."}]
+    own = [{"transformation": "Filter", "description": "Bilateral flows."}]
+    logs = {"a": shared, "b": own, "c": shared}
+    cited = [{"ref": ref, "documentation": {"transformation_log": logs[ref]}} for ref in "abc"]
+
+    sources = source_evidence({"sources": cited})
+
+    titles = [[step.title for step in source.pipeline_steps or ()] for source in sources]
+    assert titles == [["Convert"], ["Filter"], []]

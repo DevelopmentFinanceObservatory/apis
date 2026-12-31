@@ -116,5 +116,5 @@ def described_edit(
 def roles_asked_as(groups: Mapping[str, EntityGroup]) -> Iterator[None]:
     """Describes a dataset with its roles asked for as `groups`, in place of the regions the
     code index names for them (`definition_request.definition_named_groups` reads either)."""
-    with patch.object(described_dataset, "stored_region_groups", lambda *_, **__: dict(groups)):
+    with patch.object(described_dataset, "stored_groups", lambda *_, **__: dict(groups)):
         yield

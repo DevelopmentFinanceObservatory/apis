@@ -491,6 +491,29 @@ class TestService:
         finally:
             unfreeze_heap()
 
+    def test_the_recheck_after_a_swap_frees_a_release_a_request_held_through_it(
+        self, root: str, local_dir: Path
+    ):
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        held = service.snapshot()
+        object.__setattr__(held, "probe_cycle", [held])
+        replaced = weakref.ref(held)
+        build_test_release(root, tables=_other_tables())
+        freeze_heap()
+        try:
+            _recheck(service, clock)
+            del held
+            gc.collect()
+            frozen = replaced() is not None
+            _recheck(service, clock)
+
+            assert frozen
+            assert replaced() is None
+        finally:
+            unfreeze_heap()
+
     def test_a_swap_collects_a_frozen_cache_its_swap_callback_drops(
         self, root: str, local_dir: Path
     ):

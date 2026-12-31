@@ -113,6 +113,7 @@ from dfo_apis.datasets.serving.builds.group_members import (
     members_left_out_cautions,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
+from dfo_apis.datasets.serving.builds.left_out_series import LeftOut, series_left_out
 from dfo_apis.datasets.serving.builds.price_basis import native_prices
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
@@ -155,6 +156,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
+from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
@@ -411,6 +413,7 @@ def build_and_publish(
                 rows=built.rows,
                 activation=release.activation,
                 read_at=read_at,
+                rows_sha256=built.rows_sha256,
             ),
             sound=sound,
         )
@@ -453,7 +456,8 @@ def build_charge(
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
     `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s. `rows` are source rows it read
-    that an operator named, where those refuse it. `knows_source` is `takedown_causes.Build`'s."""
+    that an operator named, where those refuse it, and `rows_sha256` the digest of its rows, where a
+    version with the same rows does. `knows_source` is `takedown_causes.Build`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
@@ -461,6 +465,7 @@ class _Withdrawn:
     uncut_versions: tuple[str, ...] = ()
     knows_source: bool = False
     rows: WithheldRows | None = None
+    rows_sha256: str | None = None
 
 
 def _build_version(
@@ -514,6 +519,7 @@ def _build_version(
     sources = version_sources(result.dependencies, release=release)
     with services.store.transaction() as tx:
         named = withheld_rows.refusing(tx, read_at=read_at)
+        same_rows = block_of_rows(tx, result.frame_sha256, read_at=read_at)
     read = refused_rows(
         (chunk.table for chunk in result.frame_chunks()),
         named,
@@ -525,8 +531,15 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
             rows=read,
+        )
+    if same_rows is not None:
+        return _Withdrawn(
+            version_id=version_id,
+            sources=sources,
+            scope_unsettled=materialised.unsettled,
+            rows_sha256=result.frame_sha256,
         )
     # A cut that leaves nothing out makes the version of its uncut rows.
     uncut_versions = tuple(
@@ -553,7 +566,7 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
             uncut_versions=() if withdrawn is None else uncut_versions,
             knows_source=build.knows_source,
         )
@@ -567,6 +580,13 @@ def _build_version(
     trace = result.trace.to_dict()
     definition = public_definition(dict(stored.identity))
     lacks = members_left_out(definition, index=deps.code_index, datasets=source_refs_of(trace))
+    lacking_year = series_left_out(
+        result,
+        requests=requests,
+        index=snapshot.index,
+        code_index=deps.code_index,
+        totals_left_out=left_out is not None,
+    )
     with phase("labels"):
         fields = read_build_fields(
             deps.enrichment,
@@ -577,6 +597,7 @@ def _build_version(
                 *refused,
                 *names_to_read([*lacking, *(ref for refs in lacks.values() for ref in refs)]),
                 *definition_refs(definition),
+                *(ref for series in lacking_year.listed for ref in series.refs),
             ],
             deadline=deps.deadline,
         )
@@ -604,7 +625,7 @@ def _build_version(
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
-            scope_unsettled=result.dependencies.scope_unsettled,
+            scope_unsettled=materialised.unsettled,
         )
     preview = preview_rows(result.frame_chunks)
     years = year_members(result, requests=requests, index=snapshot.index)
@@ -641,6 +662,7 @@ def _build_version(
         members_left_out=lacks,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
+        left_out=lacking_year,
     )
     shape = cast("Mapping[str, object]", query.identity.get("shape") or {})
     cautions = wrong_figures_cautions(
@@ -670,7 +692,7 @@ def _build_version(
         facts=facts,
         sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
-        resolved_periods=_resolved_periods(dependencies, fields=fields),
+        resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         description=(
@@ -678,7 +700,7 @@ def _build_version(
             if record is None
             else StoredDescription(record.model_copy(update={"content_version": version_id}))
         ),
-        scope_unsettled=dependencies.scope_unsettled,
+        scope_unsettled=materialised.unsettled,
         uncut_versions=uncut_versions,
         cut=cut,
         rows_checked=checked_rows(named, [result.output_profile.stat_vars]),
@@ -831,14 +853,17 @@ def under_recorded_window(
 
 
 def _resolved_periods(
-    dependencies: Dependencies, *, fields: Mapping[str, Mapping[str, str]]
+    dependencies: Dependencies,
+    *,
+    fields: Mapping[str, Mapping[str, str]],
+    left_out: LeftOut,
 ) -> dict[str, object] | None:
     """The `resolved_periods` of a base version: what each `latest` read resolved (`latest_years`, which
     `under_recorded_periods` reads), and what a reader gets of them (`resolved_period_facts`).
     `None` where nothing was read so."""
     if not dependencies.latest_years:
         return None
-    served = resolved_period_facts(dependencies, fields=fields)
+    served = resolved_period_facts(dependencies, fields=fields, left_out=left_out)
     return {
         "latest_years": dependencies.as_json()["latest_years"],
         **({} if served is None else {SERVED_PERIODS: served}),

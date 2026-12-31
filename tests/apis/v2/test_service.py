@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from dfo_apis.contract import openapi_bytes
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
@@ -98,11 +100,58 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
         "series_page",
         "scope_option_id",
     }
-    assert (document["limits"]["answer_parts"], document["limits"]["series_page"]) == (6, 500)
-    assert re.fullmatch(document["limits"]["scope_option_id"], "provider:inclusive")
+    assert (document["limits"]["answer_parts"], document["limits"]["series_page"]) == (32, 500)
+    assert re.fullmatch(document["limits"]["scope_option_id"], "flow_scope:inclusive")
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
     assert document["deprecations"] == []
     assert schema_errors("ServiceDocument", document) == []
+
+
+def test_the_service_document_lists_the_operations_under_notice_with_an_end_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notice = {"deprecated_at": "2027-01-10T00:00:00Z", "sunset_at": "2027-02-09T00:00:00Z"}
+    monkeypatch.setenv(
+        "V1_ROUTE_NOTICES",
+        json.dumps({"share-writes": notice, "graph": {"deprecated_at": notice["deprecated_at"]}}),
+    )
+
+    document = _client().get("/v2").json()
+
+    entries = {(entry["method"], entry["href"]): entry for entry in document["deprecations"]}
+    shares = "/api/v1/presentation/shares"
+    assert entries.keys() == {
+        ("GET", "/api/v1/presentation/share-sample"),
+        ("POST", shares),
+        ("PUT", f"{shares}/{{id}}"),
+        ("DELETE", f"{shares}/{{id}}"),
+        ("PUT", f"{shares}/{{id}}/import"),
+        ("POST", f"{shares}/{{id}}/snapshot"),
+    }
+    assert entries["DELETE", f"{shares}/{{id}}"] == {
+        "href": f"{shares}/{{id}}",
+        "method": "DELETE",
+        **notice,
+        "replacement": "/v2/components/{id}",
+    }
+    assert "replacement" not in entries["POST", shares]
+    assert schema_errors("ServiceDocument", document) == []
+
+
+@pytest.mark.parametrize(
+    "notices",
+    [
+        {"shares": {"deprecated_at": "2027-01-10T00:00:00Z"}},
+        {"graph": {"deprecated_at": "2027-01-10T00:00:00Z", "sunset_at": "2027-01-09T00:00:00Z"}},
+        {"graph": {"deprecated_at": "2027-01-10T00:00:00"}},
+    ],
+)
+def test_a_deployment_refuses_a_notice_it_cannot_announce(
+    monkeypatch: pytest.MonkeyPatch, notices: dict[str, dict[str, str]]
+) -> None:
+    monkeypatch.setenv("V1_ROUTE_NOTICES", json.dumps(notices))
+    with pytest.raises(ValidationError):
+        _client()
 
 
 def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
@@ -216,15 +265,23 @@ def test_a_stale_if_none_match_answers_the_body() -> None:
     assert moved.headers["etag"] != etag
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "HEAD"])
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
 @pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
 def test_a_method_route_one_or_two_does_not_offer_is_not_allowed(method: str, path: str) -> None:
     response = _client().request(method, path)
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.headers["cache-control"] == "no-store"
-    if method != "HEAD":
-        assert response.json()["code"] == "method_not_allowed"
+    assert response.json()["code"] == "method_not_allowed"
+
+
+@pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
+def test_head_answers_the_headers_of_the_get_with_no_body(path: str) -> None:
+    client = _client()
+    read, head = client.get(path), client.head(path)
+    assert (head.status_code, head.content) == (200, b"")
+    for name in ("etag", "cache-control", "content-type", "content-length"):
+        assert head.headers[name] == read.headers[name]
 
 
 def test_the_served_release_is_the_release_service_s() -> None:

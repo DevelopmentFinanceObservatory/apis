@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 import httpx
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -79,10 +82,12 @@ def _sdmx_transport() -> httpx.MockTransport:
     )
 
 
-def _coverage_service() -> FakeCoverageService:
+def _coverage_service(ended: Mapping[str, int] = MappingProxyType({})) -> FakeCoverageService:
+    """The coverage of the rows, and of the providers `ended`, each with one year before them."""
+    years = {_DAC_TOTAL: 2020, _FRANCE: 2020, **ended}
     return FakeCoverageService(
         build_coverage_index(
-            [(_MEMBER, _FACET_ID, provider, _KENYA, [2020]) for provider in (_DAC_TOTAL, _FRANCE)],
+            [(_MEMBER, _FACET_ID, provider, _KENYA, [year]) for provider, year in years.items()],
             role_names={_MEMBER: RoleNames(donor="provider", recipient="recipient")},
             facet_metadata={
                 _FACET_ID: FacetMetadata(
@@ -93,7 +98,7 @@ def _coverage_service() -> FakeCoverageService:
     )
 
 
-def _code_index() -> CodeIndex:
+def _code_index(*, parties: tuple[PartyRow, ...] = ()) -> CodeIndex:
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
@@ -120,5 +125,6 @@ def _code_index() -> CodeIndex:
             PartyRow(dcid=_DAC_TOTAL, kind="total", published=((_PROVENANCE, "origin"),)),
             PartyRow(dcid=_FRANCE, kind="party", published=((_PROVENANCE, "origin"),)),
             PartyRow(dcid=_KENYA, kind="party", published=((_PROVENANCE, "destination"),)),
+            *parties,
         ),
     )

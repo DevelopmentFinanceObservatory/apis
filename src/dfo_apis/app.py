@@ -392,7 +392,13 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         from dfo_apis.datasets.admission.principals import Principals, check_first_party_callers
         from dfo_apis.datasets.runtime.config import PrincipalSettings
         from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
-        from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+        from dfo_apis.v2.mount import (
+            RouteGroup,
+            build_v2_app,
+            mount_v2,
+            public_read_paths,
+            request_headers,
+        )
 
         groups = v2_route_groups()
         settings: DatasetsBuildSettings | None = None
@@ -433,12 +439,17 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             allowed_origins=parse_cors_origins(),
             shared_class_admission=True,
         )
-        v2_headers = RATE_LIMIT_HEADERS
+        v2_headers = (*RATE_LIMIT_HEADERS, "Retry-After")
         cors_methods = ("GET", "POST", "OPTIONS")
         cors_headers = ("Content-Type", CLIENT_HEADER)
+        # An owner's reads name the visitor by token from any origin.
+        read_headers = request_headers(v2, methods=("GET",))
         if "components" in groups:
             cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (*cors_headers, "Authorization", "If-Match", "Idempotency-Key")
+            cors_headers = (*cors_headers, "Authorization")
+            read_headers = ("Authorization", *read_headers)
+        cors_headers = (*cors_headers, *request_headers(v2, methods=cors_methods))
+        if "components" in groups:
             v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
@@ -455,11 +466,10 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             cors_headers=cors_headers,
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
             # OpenAPI documents included, allows any origin, and browser scripts read the
-            # `/v2` rate headers.
+            # `/v2` rate headers and the wait a refusal states.
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=public_read_paths(v2),
-            # An owner's reads name the visitor by token from any origin.
-            public_read_headers=("Authorization",) if "components" in groups else (),
+            public_read_headers=read_headers,
             title="DFO APIs",
             version="1.0",
         )

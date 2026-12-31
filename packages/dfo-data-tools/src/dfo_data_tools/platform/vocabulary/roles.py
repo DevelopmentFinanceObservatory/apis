@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
 from dfo_spec_kit.registry import FLOW_ROLE_AXES
 
@@ -72,6 +72,17 @@ def role_key_axis(role: str) -> RoleAxis | None:
     """The flow axis an identity's `entities` key names, either an axis label itself or the
     axis of a known graph role, since keys keep the caller's spelling (`creditor`, `debtor`)."""
     return role if role in AXIS_LABELS else axis_for_role(role)
+
+
+def unstated_party_axes(definition: Mapping[str, object]) -> frozenset[RoleAxis]:
+    """The axes of the parties that the public base `definition` of one statistical variable leaves
+    unstated. It can open neither, so its `party_totals` speaks of these. One that names no role
+    can be of a variable observed at places, which only the code index tells."""
+    if "variable" not in cast("Mapping[str, object]", definition["shape"]):
+        return frozenset()
+    roles = cast("Mapping[str, object]", definition.get("roles") or {})
+    bound = {role_key_axis(role) for role in roles} - {None}
+    return AXIS_LABELS - bound if bound or not roles else frozenset()
 
 
 # The prepositions that state a place's direction ("aid to Kenya", "loans from China").

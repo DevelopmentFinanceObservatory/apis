@@ -370,11 +370,12 @@ def test_an_edit_route_5_cannot_store_is_refused_at_its_member(edit, code, point
     ("options", "pointer"),
     [
         ([], "/options"),
-        (["provider:inclusive"] * 7, "/options"),
-        (["provider:inclusive", "provider:" + "a" * 200], "/options/1"),
+        (["flow_scope:inclusive"] * 7, "/options"),
+        (["provider:inclusive"], "/options/0"),
+        (["flow_scope:inclusive", "flow_scope:" + "a" * 200], "/options/1"),
         (["provider inclusive"], "/options/0"),
     ],
-    ids=["empty", "too-many", "overlong-id", "malformed-id"],
+    ids=["empty", "too-many", "engine-name", "overlong-id", "malformed-id"],
 )
 def test_options_the_edit_form_cannot_hold_are_a_request_invalid(options: list, pointer: str):
     with pytest.raises(ProblemError) as refused:

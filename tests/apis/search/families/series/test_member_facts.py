@@ -99,6 +99,7 @@ class _DatasetMembers:
 
     def __init__(self, members: dict[str, tuple[str, ...]]) -> None:
         self._members = members
+        self.memos: dict[object, object] = {}
 
     def provenances_of(self, dataset: str) -> tuple[str, ...]:
         return self._members.get(dataset, (dataset,))

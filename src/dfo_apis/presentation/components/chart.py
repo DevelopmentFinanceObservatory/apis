@@ -58,7 +58,12 @@ from dfo_data_tools.assembler.core.frame_view import (
     frame_continuation,
     hashable_cell,
 )
-from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RollingAnchor
+from dfo_data_tools.assembler.core.ports import (
+    Continuation,
+    FrameRef,
+    ResolvedFrame,
+    RollingAnchor,
+)
 from dfo_data_tools.assembler.intents.reply import build_fact_summary
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
 from dfo_data_tools.assembler.intents.rolling import period_fields
@@ -103,6 +108,12 @@ class ChartDrawing:
     description: Mapping[str, object] | None = None
     """What the card is described by (`card_description.CardDescriber`), outside the chart."""
     _identity: tuple[str, int] | None = None
+
+    @property
+    def change(self) -> Mapping[str, object] | None:
+        """The change a key number states beside its figure, with the two periods it compares."""
+        payload = cast("Mapping[str, Any]", self._chart["resolved_payload"])
+        return payload["component"].get("change")
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
         """Attach the identifier and revision read from the Presentation store."""
@@ -248,7 +259,7 @@ def draw_chart(
             stored_selection=stored_selection,
         )
         _validate_drawing(candidate.minted, release=release, dated=frame.retrieved_on is not None)
-        rows = _drawn_rows(frame, series=candidate.series, minted=candidate.minted)
+        rows = _drawn_rows(candidate.series, minted=candidate.minted)
         chart = {
             "catalog_version": release.catalog_version,
             "stored_intent": dict(candidate.stored_intent),
@@ -601,8 +612,16 @@ def chart_manifest(
         return manifest | _under(version, sources=functools.partial(read_sources, tx))
 
 
+def version_continuation(
+    version: Version, *, datasets: DatasetStore | None, held: HeldVersions | None = None
+) -> Continuation | None:
+    """The estimates that continue a series of `version`, from what `chart_manifest` reads."""
+    return frame_continuation(manifest=chart_manifest(version, datasets=datasets, held=held))
+
+
 def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> dict[str, object]:
-    """The continuations and the citations of the versions under `version`."""
+    """The continuations and the citations of the versions under `version`, in the order and with
+    the names that the citation of `version` states, so that a drawing cites them as it does."""
     from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 
     citations: dict[str, Mapping[str, object]] = {}
@@ -617,9 +636,19 @@ def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> 
     continuations = input_continuations(
         (version.inputs[name] for name in sorted(version.inputs)), read=read
     )
+    stated = {
+        ref: {**citations[ref], "label": entry["source"]}
+        for entry in cast("Sequence[Mapping[str, str]]", version.facts.get("citation") or ())
+        if (ref := entry.get("ref")) in citations
+    }
     return {
         "continuations": [entry.as_entry() for entry in continuations],
-        "citation": {"sources": list(citations.values())},
+        "citation": {
+            "sources": [
+                *stated.values(),
+                *(each for ref, each in citations.items() if ref not in stated),
+            ]
+        },
     }
 
 
@@ -692,21 +721,19 @@ def _undated_schema(schema: Mapping[str, object]) -> dict[str, object]:
 
 
 def _drawn_rows(
-    frame: ResolvedFrame, *, series: Sequence[ResolvedSeries], minted: MintedComponent
+    series: Sequence[ResolvedSeries], *, minted: MintedComponent
 ) -> list[dict[str, object]]:
-    """Project the actual rows the baked drawing uses, in stored frame order."""
-    columns = cast("Sequence[str]", frame.frame["columns"])
-    chosen = {
-        tuple(hashable_cell(row[column]) for column in columns)
-        for group in series
-        for row in group.rows
-        if row.get(TIME_PERIOD_COLUMN) in minted.drawn_periods.get(group.id, ())
+    """The source rows of the drawing in the order it draws them, series by series and each from
+    its first period to its last."""
+    groups = {group.id: group for group in series}
+    # A bar chart can rank its series after they are resolved.
+    drawn = cast("Sequence[Mapping[str, str]]", minted.component.get("series") or ())
+    order = [one["id"] for one in drawn] or list(groups)
+    return bounded_rows(
+        dict(row)
+        for series_id in order
+        for row in sorted(groups[series_id].rows, key=lambda row: str(row[TIME_PERIOD_COLUMN]))
+        if row[TIME_PERIOD_COLUMN] in minted.drawn_periods.get(series_id, ())
         and row.get(STATUS_COLUMN) is None
         and row.get(VALUE_COLUMN) is not None
-    }
-    rows = cast("Sequence[Sequence[object]]", frame.frame["rows"])
-    return bounded_rows(
-        dict(zip(columns, row, strict=True))
-        for row in rows
-        if tuple(hashable_cell(cell) for cell in row) in chosen
     )

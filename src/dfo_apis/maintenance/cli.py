@@ -524,6 +524,12 @@ the rest still run, and the task exits 1. It reads
 the runtime database settings, `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL` and
 `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the API's settings.
 
+`check-families` runs on every deploy run whose target image serves. It writes one
+`datasets_families_checked` line with `unplaced`, the sources the origin catalogue has data for
+that no family of the working identity taxonomy lists, and exits 1 when there is one
+(`family_coverage`). `scripts/identity_taxonomy.py` adds them. It reads `ORIGIN_CATALOGUE_URI`
+and opens no store.
+
 `backfill-reporters-combined [--dry-run]` (`dfo_apis.maintenance.reporter_verdicts`) runs by hand after each release that changes which
 datasets are declared `members_report_overlapping_accounts`, once the services run its image,
 with `--dry-run` first. A read serves the warnings a version stores, so a version whose reporters
@@ -1019,6 +1025,7 @@ from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.excluded_versions import list_excluded_versions_command
+from dfo_apis.maintenance.family_coverage import check_families
 from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
 from dfo_apis.maintenance.mark_stale import mark_stale_command
 from dfo_apis.maintenance.named_files import write_names_command
@@ -1038,6 +1045,7 @@ from dfo_apis.maintenance.recipes.restore import (
 from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_golden
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
+    erase_taken_down_shares,
     list_frame_references,
     reference_citers,
     reference_gate,
@@ -1055,6 +1063,7 @@ from dfo_apis.maintenance.takedown_command import (
 )
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    check_old_shares,
     delete_expired_pinned_command,
     load_id_map_command,
     map_components_command,
@@ -1216,7 +1225,9 @@ def build_parser() -> argparse.ArgumentParser:
     mapper.add_argument("--after", default="", help="resume after this old id")
     mapper.add_argument("--limit", type=int, default=500, help="maximum old ids per batch")
     mapper.add_argument(
-        "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
+        "--owner-export",
+        metavar="PATH_OR_GS_URI",
+        help="a JSON object mapping share ids to their website owners, in a file or a gs:// object",
     )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
     mapper.add_argument(
@@ -1225,6 +1236,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="list and count what would map, get an intent or stay on v1, and write nothing",
     )
     mapper.set_defaults(run=map_components_command)
+    old_shares = admin_tasks.add_parser(
+        "check-old-shares",
+        help="check that every row of the website's old share table is held here; writes nothing",
+    )
+    old_shares.add_argument(
+        "listing",
+        metavar="PATH_OR_GS_URI",
+        help="the website's JSON object of each old share's id and creation date",
+    )
+    old_shares.set_defaults(run=check_old_shares)
     takedown = admin_tasks.add_parser(
         "takedown",
         help="withdraw wrong source rows: the version named, what is made from it, and every stored "
@@ -1394,7 +1415,22 @@ def build_parser() -> argparse.ArgumentParser:
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)
     withdraw.add_argument("--by", required=True)
+    withdraw.add_argument(
+        "--erase-text",
+        action="store_true",
+        help="also erase, for good, the title, text and choices of every revision of it and of the "
+        "version 1 card it came from",
+    )
     withdraw.set_defaults(run=withdraw_component_command)
+    erase_shares = admin_tasks.add_parser(
+        "erase-taken-down-shares",
+        help="erase, for good, the title and payload of every version 1 share already taken down, "
+        "and the /v2 copies of those with no owner",
+    )
+    erase_shares.add_argument(
+        "--apply", action="store_true", help="erase them; without this, count them"
+    )
+    erase_shares.set_defaults(run=erase_taken_down_shares)
     admin_tasks.add_parser(
         "list-excluded-versions",
         help="list the stored versions with rows of a series the origin registry excludes; "
@@ -1519,6 +1555,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     names.add_argument("--dry-run", action="store_true")
     names.set_defaults(run=write_names_command)
+    tasks.add_parser(
+        "check-families",
+        help="fail when a source with data is in no family of the identity taxonomy",
+    ).set_defaults(run=check_families)
     remint = tasks.add_parser(
         "remint-card-descriptions",
         help="list, or with --apply revise, every card whose description today's words change",

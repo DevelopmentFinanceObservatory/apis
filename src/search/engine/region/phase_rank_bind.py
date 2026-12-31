@@ -237,7 +237,11 @@ from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import (
+    get_index,
+    get_measure_index,
+    per_index,
+)
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
@@ -4158,7 +4162,13 @@ _GENERAL_WORDS = frozenset(
 )  # fmt: skip
 
 
-@functools.lru_cache(maxsize=64)
+@per_index
+def _purpose_word_readers(
+    index: CodeIndex,
+) -> Callable[[frozenset[str], frozenset[str]], frozenset[str]]:
+    return functools.lru_cache(maxsize=64)(functools.partial(_purpose_words, index))
+
+
 def _purpose_words(
     index: CodeIndex, other_systems: frozenset[str], datasets: frozenset[str]
 ) -> frozenset[str]:
@@ -4225,10 +4235,10 @@ def _sector_words(state: ResolveState, shape: ShapeDraft, index: CodeIndex) -> f
     if not systems:
         return frozenset()
     if _PURPOSE_SYSTEM in systems:
-        named = _purpose_words(index, frozenset(), frozenset())
+        named = _purpose_word_readers(index)(frozenset(), frozenset())
     else:
         datasets = frozenset(shape_datasets(shape, index))
-        named = _purpose_words(index, frozenset(systems), datasets)
+        named = _purpose_word_readers(index)(frozenset(filter(None, systems)), datasets)
     folded = [fold_word(token.text) for token in word_tokens(state.variable)]
     before_sector = {word for word, after in pairwise(folded) if after == _SECTOR_NOUN}
     return named - _other_term_words(state, index) - (_GENERAL_WORDS - before_sector)

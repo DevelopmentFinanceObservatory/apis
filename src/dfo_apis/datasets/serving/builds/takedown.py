@@ -1049,7 +1049,7 @@ def lift_block(
             v2_versions.lock_retention(tx)
             also = _ids_to_lift(tx, dataset_id)
             own, derived = dataset_blocks.lift(
-                tx, dataset_id, lifted_by=lifted_by, reason=reason, also=also
+                tx, dataset_id, lifted_by=lifted_by, reason=reason, also=also, reissue=reissue
             )
             every = dataset_blocks.blocks_of(tx, dataset_id, also=also)
             roots = _root_names(every)

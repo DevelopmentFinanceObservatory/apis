@@ -666,10 +666,12 @@ def test_a_takedown_with_the_source_corrected_asks_for_a_build_of_the_v2_dataset
     assert _withheld(store) == set()
 
 
-def _on_v2(definition: Mapping[str, Any], source: str | None = None) -> tuple[str, BaseIdentity]:
+def _on_v2(
+    definition: Mapping[str, Any], source: str | None = None, **stating: str
+) -> tuple[str, BaseIdentity]:
     """The version 2 dataset of the version 1 `definition`, registered, with `source` named or its
-    source left open."""
-    stated = import_search_query(dict(definition))
+    source left open, and the members of `stating` added."""
+    stated = {**import_search_query(dict(definition)), **stating}
     if source is not None:
         stated = {**stated, "facets": {"provenance": {"state": "value", "ref": source}}}
     canonical = registry_bytes(stated)
@@ -807,13 +809,18 @@ def test_a_takedown_reads_the_served_release_or_says_that_it_could_not(
 def test_a_definition_the_importer_does_not_publish_is_blocked(
     store, jobs, buckets, command, definition
 ):
-    dataset, (v2_dataset, _) = _posted(store, definition), _on_v2(definition)
-    assert _ids(definition).imported == {v2_dataset}
+    dataset, imported = _posted(store, definition), _ids(definition).imported
+    registered = {_on_v2(definition)[0]}
+    if definition is _PINNED:
+        # The definition of a variable with no role has an id for each `party_totals`.
+        registered.add(_on_v2(definition, party_totals="left_out")[0])
+    assert registered == imported
     _recorded(store, dataset)
 
     assert command(buckets, f"{dataset}@{_V1}")[0] == 0
 
-    assert isinstance(_v2_build(store, jobs, v2_dataset, _CORRECTED), Refused)
+    for each in imported:
+        assert isinstance(_v2_build(store, jobs, each, _CORRECTED), Refused)
 
 
 def test_a_version_with_no_digest_blocks_the_ids_of_the_import(store, jobs, buckets, command):

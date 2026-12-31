@@ -115,6 +115,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import secrets
 import time
@@ -412,12 +413,25 @@ def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) 
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+# Of 856 files the v2 environment wrote, 839 were ready within 5 s of their version, and the
+# slowest, which waited for a worker to start, in 45 s.
+_FILE_COLD_START = timedelta(seconds=50)
+
+
 def ready_in(job: Job) -> int:
     """The seconds a caller waits before asking again for what `job` makes: 3 once a worker
     has claimed it, 8 while it is queued. Route 8's `ready_in` of a pending file, route 11's
-    `Retry-After` for it and a `202`'s `Retry-After` all read it. Provisional: no measurement
-    stands behind either figure yet."""
-    return 3 if job.state == "running" else 8
+    `Retry-After` for it and a `202`'s `Retry-After` all read it.
+
+    A file job that is queued for longer than those 8 s waits for a worker to start, so its wait is
+    what is left of `_FILE_COLD_START`. A client that retries twice, the SDKs' default, then gets
+    the file."""
+    if job.state == "running":
+        return 3
+    queued = job.read_at - job.submitted_at
+    if job.file_version is None or queued < timedelta(seconds=8):
+        return 8
+    return max(8, math.ceil((_FILE_COLD_START - queued).total_seconds()))
 
 
 def file_fingerprint(*, version_id: str, kind: FileKind) -> str:

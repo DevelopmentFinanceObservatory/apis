@@ -9,7 +9,11 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.builds.calculation_details import StepNames, step_details
-from dfo_apis.datasets.serving.builds.dataset_sentence import DatasetWords, dataset_sentence
+from dfo_apis.datasets.serving.builds.dataset_sentence import (
+    DatasetWords,
+    dataset_sentence,
+    plain_title,
+)
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
@@ -247,3 +251,7 @@ def test_a_sentence_counts_the_members_that_have_no_name_and_repeats_no_id():
         "The values of extra kept are Survey and 3 with no name"
     ]
     assert said not in sentence
+    assert (
+        plain_title("Amounts", {"roles": {"provider": ["Named", said, "b"]}}, words)
+        == "Amounts from Survey and 2 providers with no name"
+    )

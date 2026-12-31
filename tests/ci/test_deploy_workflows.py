@@ -206,7 +206,7 @@ def test_every_name_comes_from_the_environment_variables():
     # Only one of the two maintenance updates runs per deployment. The compatibility check's
     # updates and executions run in deploy_compatibility.sh, and the artefact checks and the
     # search catalogue build in cloud_run_job.sh.
-    # Eleven job update sites, six job executions, two service updates, two reads of the apis
+    # Eleven job update sites, seven job executions, two service updates, two reads of the apis
     # service and four traffic updates.
     assert Counter(targets) == {
         **{
@@ -214,7 +214,7 @@ def test_every_name_comes_from_the_environment_variables():
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 2,
+                "JOB_DATASETS_MAINTENANCE": 3,
                 "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -645,15 +645,21 @@ def test_v2_and_every_rollback_defer_maintenance_until_the_worker_step(
     assert calls == expected
 
 
-def test_the_deploy_runs_no_task_of_the_maintenance_job():
-    """The maintenance job runs on its own Scheduler, so a deploy only moves its image."""
+def test_the_deploy_runs_one_task_of_the_maintenance_job_once_traffic_has_moved():
+    """The maintenance job runs on its own Scheduler, so a deploy moves its image, and checks
+    that the taxonomy of the image it serves has every source."""
+    names = [step.get("name") for step in _steps()]
+    families = "Check every source has a family"
     executions = [
         step.get("name")
         for step in _steps()
         if 'jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}"' in step.get("run", "")
     ]
 
-    assert executions == []
+    assert executions == [families]
+    assert "--args=check-families" in _named(families)["run"]
+    assert "--wait" in _named(families)["run"]
+    assert names.index("Move traffic to the candidate revision") < names.index(families)
 
 
 @pytest.mark.parametrize(
@@ -663,6 +669,7 @@ def test_the_deploy_runs_no_task_of_the_maintenance_job():
             "JOB_DATASETS_MAINTENANCE",
             [
                 "Point the datasets maintenance job at the new image",
+                "Check every source has a family",
             ],
         ),
         (
@@ -716,7 +723,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-14:] == [
+    assert names[-15:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
@@ -726,9 +733,10 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
+        "Check every source has a family",
         "Follow the latest revision again",
         "Check the released image serves",
-        "Fail on a failed scheduled jobs update",
+        "Fail on a failed jobs update or family check",
         "Follow the latest revision after a failure",
         "Return every job and the worker to the serving image",
     ]
@@ -897,33 +905,51 @@ def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
 _SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
-@pytest.mark.parametrize(("scheduled", "exit_code"), [("success", 0), ("failure", 1)])
-def test_a_failed_scheduled_jobs_update_fails_the_run_once_the_release_is_checked(
-    scheduled: str, exit_code: int
+@pytest.mark.parametrize(
+    ("scheduled", "families", "named"),
+    [
+        ("success", "success", []),
+        ("failure", "success", [_SCHEDULED_JOB]),
+        ("success", "failure", ["Check every source has a family"]),
+        ("failure", "failure", [_SCHEDULED_JOB, "Check every source has a family"]),
+    ],
+)
+def test_a_failed_jobs_update_or_family_check_fails_the_run_once_the_release_is_checked(
+    scheduled: str, families: str, named: list[str]
 ):
-    """A failed update of the scheduled jobs leaves the follow step and the release check to
-    run, and the step after the release check fails the run naming it. The follow step has
+    """A failed update of the scheduled jobs or family check leaves the follow step and the
+    release check to run, and the step after the release check fails the run naming it. The follow step has
     succeeded by then, so the recovery step after a failure stays idle."""
     scheduled_step = _step("scheduled_job")
     assert scheduled_step["name"] == _SCHEDULED_JOB
-    assert scheduled_step["continue-on-error"] is True
+    families_step = _step("check_families")
+    assert families_step["name"] == "Check every source has a family"
+    for step in (scheduled_step, families_step):
+        assert step["continue-on-error"] is True
     names = [step.get("name") for step in _steps()]
-    last = _named("Fail on a failed scheduled jobs update")
+    last = _named("Fail on a failed jobs update or family check")
     assert names.index("Check the released image serves") + 1 == names.index(last["name"])
-    assert last["env"] == {"SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}"}
+    assert last["env"] == {
+        "CHECK_FAMILIES": "${{ steps.check_families.outcome }}",
+        "SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}",
+    }
 
     check = subprocess.run(
         ["bash", "-c", last["run"]],
-        env={"PATH": "/usr/bin:/bin", "SCHEDULED_JOB": scheduled},
+        env={
+            "PATH": "/usr/bin:/bin",
+            "SCHEDULED_JOB": scheduled,
+            "CHECK_FAMILIES": families,
+        },
         capture_output=True,
         text=True,
         check=False,
     )
 
-    assert check.returncode == exit_code
+    assert check.returncode == bool(named)
     errors = [line for line in check.stdout.splitlines() if line.startswith("::error::")]
-    assert len(errors) == exit_code
-    assert all(f"'{_SCHEDULED_JOB}'" in line for line in errors)
+    assert len(errors) == len(named)
+    assert all(f"'{name}'" in line for name, line in zip(named, errors, strict=True))
 
 
 @pytest.mark.parametrize(
@@ -1027,7 +1053,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 34
+    assert len(later) == 35
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:

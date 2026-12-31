@@ -19,9 +19,10 @@ from __future__ import annotations
 import html
 import json
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Query, Request, Response
 
@@ -33,6 +34,7 @@ from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_apis.v2.versions import (
+    cite_text,
     data_href,
     rebuild_request,
     version_href,
@@ -115,11 +117,32 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
         )
 
 
+def _sources(facts: Mapping[str, object]) -> str:
+    """Each source the `facts` cite, with its page, publisher, the text the publisher asks to be
+    cited by, and licence. Empty where they cite none."""
+    items: list[str] = []
+    for entry in cast("Sequence[Mapping[str, str]]", facts.get("citation") or ()):
+        name, url = html.escape(entry["source"]), entry.get("url", "")
+        if url.startswith(("https://", "http://")):
+            name = f'<a href="{html.escape(url)}">{name}</a>'
+        said = [name]
+        if publisher := entry.get("publisher"):
+            said.append(f"Publisher: {html.escape(publisher)}")
+        if attribution := entry.get("attribution"):
+            said.append(f"Cite the publisher as: {html.escape(attribution)}")
+        if licence := entry.get("licence"):
+            said.append(f"Licence: {html.escape(licence)}")
+        items.append(f"<li>{'<br>'.join(said)}</li>")
+    if not items:
+        return ""
+    return f"<h2>Sources</h2><ul>{''.join(dict.fromkeys(items))}</ul>"
+
+
 def landing_page(cited: CitedVersion, *, site: str) -> str:
     """The HTML landing page of the version `cited`: its title, sentence, dataset, build time, for
     a calculation when its data were built where that is known, what a reader of its figures should
-    know (`reader_warnings`), citation link, the date until which it is kept and the links of its
-    facts and its CSV and Parquet files. An expired version's page has the date it expired and the
+    know (`reader_warnings`), citation, sources (`_sources`), the date until which it is kept and the
+    links of its facts and its CSV and Parquet files. An expired version's page has the date it expired and the
     request that rebuilds it instead of those links, which answer `410`."""
     version, data_built_at = cited.version, cited.data_built_at
     title = v2_versions.version_title(version.facts) or version.version_id
@@ -130,6 +153,7 @@ def landing_page(cited: CitedVersion, *, site: str) -> str:
         for warning in reader_warnings(version.facts)
     )
     link = cite_as(version.version_id, site=site)
+    text = cite_text(version, data_built_at=data_built_at)
     data_of = (
         f" from data of {wire_time(data_built_at)}" if version.inputs and data_built_at else ""
     )
@@ -163,8 +187,9 @@ def landing_page(cited: CitedVersion, *, site: str) -> str:
         f"<p>Version {html.escape(version.version_id)} of dataset "
         f"{html.escape(version.dataset_id)}, built {wire_time(version.built_at)}{data_of}.</p>"
         f"{f'<h2>About these figures</h2><ul>{notes}</ul>' if notes else ''}"
-        f'<p>Cite as <a href="{html.escape(link)}">{html.escape(link)}</a></p>'
-        f"{access}</body></html>\n"
+        f"<p>Cite as {html.escape(text + ', ' if text else '')}"
+        f'<a href="{html.escape(link)}">{html.escape(link)}</a></p>'
+        f"{_sources(version.facts)}{access}</body></html>\n"
     )
 
 

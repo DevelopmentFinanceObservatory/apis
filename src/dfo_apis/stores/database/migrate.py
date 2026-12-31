@@ -461,6 +461,11 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1011_erase_account_text.sql"): RollbackApproval(
         "ee2fefb9aaa82290245c4a4f1135f78710a3074a93443f3b9471ae407aef2dd9"
     ),
+    # Triggers that clear the text of a share the earlier image takes down, which no image reads,
+    # and a function it never names.
+    (_PRESENTATION_TABLE, "1012_erase_taken_down_text.sql"): RollbackApproval(
+        "cc7fd501a3238d7822c32d75407e832368735cb24bdaaab456aa2def6aeac272"
+    ),
 }
 
 

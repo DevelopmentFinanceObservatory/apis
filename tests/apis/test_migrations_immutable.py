@@ -268,6 +268,7 @@ _PRESENTATION_STORE = {
     "1009_component_intent_fill.sql": "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d",
     "1010_v2_share_code.sql": "ff8266aef2bd584be622b8c31eb6c33b9f2927818f0d27c2c76c576e733b3e3c",
     "1011_erase_account_text.sql": "ee2fefb9aaa82290245c4a4f1135f78710a3074a93443f3b9471ae407aef2dd9",
+    "1012_erase_taken_down_text.sql": "cc7fd501a3238d7822c32d75407e832368735cb24bdaaab456aa2def6aeac272",
 }
 
 

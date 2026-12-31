@@ -20,7 +20,7 @@ from dfo_apis.stores.database.errors import (
     PoolTimeoutError,
 )
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
-from dfo_apis.v2 import builds
+from dfo_apis.v2 import builds, problems
 from dfo_apis.v2.problems import (
     ProblemError,
     check_next_request,
@@ -41,6 +41,8 @@ pytestmark = pytest.mark.conformance_exempt(
         "/v2/typed",
         "/v2/raise",
         "/v2/fail",
+        "/v2/over/service_unavailable",
+        "/v2/over/request_invalid",
         "/v2/store/no-connection",
         "/v2/store/deadline",
         "/v2/store/store-connection",
@@ -135,6 +137,16 @@ def _app() -> FastAPI:
     def fail() -> Response:
         raise RuntimeError("boom")
 
+    @router.get("/v2/over/{code}")
+    def over(code: str) -> Response:
+        try:
+            raise ValueError("aid to Kenya")
+        except ValueError as unread:
+            try:
+                raise LookupError("aid to Kenya") from unread
+            except LookupError:
+                raise ProblemError(code) from None
+
     @router.get("/v2/store/{failure}")
     def store(failure: str) -> Response:
         if failure == "bad-statement":
@@ -166,7 +178,7 @@ def test_a_method_the_path_does_not_offer_lists_every_method_it_does() -> None:
     assert response.status_code == 405
     assert response.json()["code"] == "method_not_allowed"
     assert response.json()["action"] == "stop"
-    assert response.headers["allow"] == "GET, POST"
+    assert response.headers["allow"] == "GET, HEAD, POST"
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -190,6 +202,19 @@ def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
     assert response.json()["code"] == "internal_error"
     assert response.json()["action"] == "retry"
     assert "retry-after" in response.headers
+
+
+@pytest.mark.parametrize(("code", "lines"), [("service_unavailable", 1), ("request_invalid", 0)])
+def test_a_server_error_logs_the_types_it_was_raised_over_once(
+    code: str, lines: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    TestClient(_app()).get(f"/v2/over/{code}")
+    logged = [r.getMessage() for r in caplog.records if r.name == problems.__name__]
+    assert len(logged) == lines
+    for line in logged:
+        assert f"code={code} cause=builtins.LookupError < builtins.ValueError at=" in line
+        assert "test_problems.py:" in line
+        assert "Kenya" not in caplog.text
 
 
 @pytest.mark.parametrize(

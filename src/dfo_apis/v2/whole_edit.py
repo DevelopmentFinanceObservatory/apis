@@ -3,10 +3,7 @@
 `{"base": "spec_...", "whole": {"axis": ..., "option": ...}}` asks for the base's whole,
 the same figure with every other choice of the base kept and one axis widened. `flow_scope`
 widens to the option that counts every stream the base counts, and a flow side (`donor`,
-`recipient`) to its published total or its members summed. `flow_scope` is Search's `provider`
-scope axis, whose option ids begin with `provider:`. It has a name of its own here because a role
-of a definition is called `provider` too, and a caller who asks for the whole of that role wants
-every donor. The base is described as stored
+`recipient`) to its published total or its members summed. The base is described as stored
 (`stored_scope.read_stored_scope`), its whole derived with the records and facts that scope
 is built over (`scope.whole.derive_whole`). The identity the whole compiles to is the
 edited dataset, in its identity version 2 public form (`scope_edit.public_v2`). No model is
@@ -22,11 +19,8 @@ derivation gives, and as `alternatives` a ready edit for every option whose whol
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
-
-from pydantic import ValidationError
+from typing import Any
 
 from dfo_apis.search.models.request import WholeRequest
 from dfo_apis.search.models.spec.scope import DerivedWhole, PartScope
@@ -48,6 +42,13 @@ from dfo_apis.v2.known import KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.scope_edit import public_v2
+from dfo_apis.v2.scope_names import (
+    engine_axis,
+    engine_option,
+    public_axis,
+    public_cause,
+    public_option,
+)
 from dfo_data_tools.indexes.series_coverage.shared import (
     CoverageSnapshot,
     get_coverage_service,
@@ -55,13 +56,7 @@ from dfo_data_tools.indexes.series_coverage.shared import (
 from search.scope.whole import SIDE_RULES, WholeRefusal, derive_whole
 
 _WHOLE_MEMBERS = frozenset({"axis", "option"})
-_SCOPE_AXES: Mapping[str, Literal["provider", "donor", "recipient"]] = {
-    "flow_scope": "provider",
-    "donor": "donor",
-    "recipient": "recipient",
-}
-"""Search's scope axis for each `axis` of a whole."""
-_WIRE_AXES: Mapping[str, str] = {scope: axis for axis, scope in _SCOPE_AXES.items()}
+_WHOLE_AXES = frozenset({"flow_scope", "donor", "recipient"})
 
 
 @dataclass(frozen=True)
@@ -86,18 +81,20 @@ def checked_whole(value: object) -> WholeRequest:
             "request_invalid", detail="whole has axis and option.", pointer=f"/whole/{extra[0]}"
         )
     axis = value["axis"]
-    if not isinstance(axis, str) or axis not in _SCOPE_AXES:
+    if not isinstance(axis, str) or axis not in _WHOLE_AXES:
         raise ProblemError(
             "request_invalid",
             detail="axis is flow_scope for every stream the base counts, donor for every donor, "
             "or recipient for every recipient.",
             pointer="/whole/axis",
         )
+    option = value.get("option")
     try:
-        return WholeRequest.model_validate(
-            {"axis": _SCOPE_AXES[axis], "option_id": value.get("option")}
-        )
-    except ValidationError:
+        if option is not None and not str(option).startswith(f"{axis}:"):
+            raise ValueError
+        option_id = None if option is None else engine_option(option)
+        return WholeRequest.model_validate({"axis": engine_axis(axis), "option_id": option_id})
+    except ValueError:
         raise ProblemError(
             "request_invalid",
             detail=f"option is an option on the {axis} axis.",
@@ -127,12 +124,12 @@ def whole_definition(
         except ScopeTableError as exc:
             raise ProblemError(
                 "requested_option_unavailable",
-                detail=f"The whole of {dataset_id} on {_WIRE_AXES[request.axis]} cannot apply: {exc}.",
+                detail=f"The whole of {dataset_id} on {public_axis(request.axis)} cannot apply: {exc}.",
                 pointer="/whole",
                 cause="option_not_applicable",
             ) from None
         if isinstance(found, WholeRefusal):
-            raise refused_whole(found, base_id=dataset_id, axis=_WIRE_AXES[request.axis])
+            raise refused_whole(found, base_id=dataset_id, axis=public_axis(request.axis))
         return public_v2(found.scope.compiled.identity), found.member
 
 
@@ -195,10 +192,6 @@ def stored_whole(
     return StoredWhole(scope=whole, member=_member(part, whole.derived, records, facts))
 
 
-_MOVES = "whole_moves_"
-"""What the cause of a whole that moves another axis starts with, before that axis."""
-
-
 def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemError:
     """The 422 of `refusal`, the whole of `base_id` on `axis`: its code, its cause, and a
     ready edit asking for every option whose whole derives."""
@@ -206,14 +199,11 @@ def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemE
         {
             "relation": "edit",
             "label": label,
-            "edit": {"base": base_id, "whole": {"axis": axis, "option": option_id}},
+            "edit": {"base": base_id, "whole": {"axis": axis, "option": public_option(option_id)}},
         }
         for option_id, label in refusal.alternatives
     ]
-    cause = refusal.cause
-    if cause.startswith(_MOVES):
-        moved = cause.removeprefix(_MOVES)
-        cause = f"{_MOVES}{_WIRE_AXES.get(moved, moved)}"
+    cause = public_cause(refusal.cause)
     return ProblemError(
         refusal.code,
         detail=f"The whole of {base_id} on {axis} cannot be derived: {cause}.",
@@ -232,7 +222,7 @@ def _member(
     """The response's `whole` member for `derived`, with every option labelled as the table of the
     part's axis gives it."""
     member: dict[str, Any] = {
-        "axis": _WIRE_AXES[derived.axis],
+        "axis": public_axis(derived.axis),
         "kind": derived.kind,
         "option": _labelled(part, derived.axis, derived.whole.option_id, records, facts),
     }
@@ -254,4 +244,4 @@ def _labelled(
     table = rule(part.compiled.identity, records.get(axis), facts)
     option = None if table is None else table.option(option_id)
     assert option is not None, f"the whole derived {option_id}, which its table offers"
-    return {"id": option_id, "label": option.label}
+    return {"id": public_option(option_id), "label": option.label}

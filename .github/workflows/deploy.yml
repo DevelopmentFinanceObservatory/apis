@@ -61,7 +61,8 @@ name: Deploy
 # with nothing new to apply, each reports nothing to apply and exits 0, so
 # every deploy runs both rather than trying to detect whether any is needed.
 # The datasets maintenance job is pointed at the new image after both
-# migrations (and on v2 after the probe) and left to its Scheduler.
+# migrations (and on v2 after the probe) and left to its Scheduler, and runs `check-families` once
+# the apis service has moved.
 # The deploy stages the new revision with no traffic, probes that revision by
 # name at its tagged URL, and moves traffic to it by name, so its background
 # builds finish before readers arrive and, in production and v2, a revision that
@@ -1203,6 +1204,23 @@ jobs:
             echo "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
           fi
 
+      # A source the graph adds is in no family of the image's identity
+      # taxonomy, and an answer pinned to it is refused until
+      # `scripts/identity_taxonomy.py` extends the taxonomy. The new image is
+      # no worse than the one it replaces, so a failure here lets the steps
+      # after it run, and the last step fails the run.
+      - name: Check every source has a family
+        id: check_families
+        if: steps.decide.outputs.deploy == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          gcloud run jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=check-families
+
       # Traffic follows the latest revision again, so a revision `infra`
       # creates for a configuration change serves at once, as before this
       # deploy, and the `candidate` tag goes in the same update. A tag left by
@@ -1256,22 +1274,32 @@ jobs:
           fi
           echo "Revision $serving serves all traffic as the latest revision and runs the released image."
 
-      # The scheduled jobs' update continues on error, so a failure there still
-      # makes traffic follow the latest revision and checks the released image.
-      # This step then fails the run. Traffic already follows the latest
-      # revision without the `candidate` tag, but a job runs another image than
-      # the serving one, so a rerun of the same commit deploys and points a
-      # scheduled job at the serving image before anything else moves. The
-      # reference gate job moves after the rerun's own traffic move.
-      - name: Fail on a failed scheduled jobs update
+      # The scheduled jobs' update and the family check continue on error, so a
+      # failure there still makes traffic follow the latest revision and checks
+      # the released image. This step then fails the run and names each of them
+      # that failed. Traffic already follows the latest revision without the
+      # `candidate` tag. After a failed scheduled jobs update, a job runs
+      # another image than the serving one, so a rerun of the same commit
+      # deploys and points a scheduled job at the serving image before anything
+      # else moves. The reference gate job moves after the rerun's own traffic
+      # move.
+      - name: Fail on a failed jobs update or family check
         if: steps.decide.outputs.deploy == 'true'
         env:
+          CHECK_FAMILIES: ${{ steps.check_families.outcome }}
           SCHEDULED_JOB: ${{ steps.scheduled_job.outcome }}
         run: |
           set -euo pipefail
-          [ "$SCHEDULED_JOB" = failure ] || exit 0
-          echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves, and the reference gate job after its own traffic move."
-          exit 1
+          failed=0
+          if [ "$SCHEDULED_JOB" = failure ]; then
+            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves, and the reference gate job after its own traffic move."
+            failed=1
+          fi
+          if [ "$CHECK_FAMILIES" = failure ]; then
+            echo "::error::The 'Check every source has a family' step failed. The datasets_families_checked line of its execution names the sources no answer can be pinned to; extend the taxonomy with scripts/identity_taxonomy.py."
+            failed=1
+          fi
+          exit "$failed"
 
       # A failure after the move, in the follow step, would leave traffic
       # pinned by name, so a revision `infra` creates for a configuration change would serve nothing until a deploy

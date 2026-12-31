@@ -289,7 +289,7 @@ async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
         for name, resolution in rcl.resolutions.items()
         if isinstance(resolution, Group)
         and resolution.members
-        and not _is_oversized_group(resolution)
+        and not is_oversized_group(resolution)
     }
     resolved = {
         name: resolution.entity
@@ -515,7 +515,7 @@ def _door_axes(state: ResolveState, name: str) -> tuple[RoleAxis | None, ...]:
     return tuple(dict.fromkeys(role.axis for role in state.entity_roles.get(name, ()))) or (None,)
 
 
-def _is_oversized_group(resolution: object) -> bool:
+def is_oversized_group(resolution: object) -> bool:
     """Whether `resolution` is a Group with more members than a Spec binds
     (``max_child_places``)."""
     return isinstance(resolution, Group) and len(resolution.members) > settings().max_child_places
@@ -619,7 +619,7 @@ def _entity_reason(resolution: object) -> NoDataReason:
     """The reason one entity name with no place set mints, from its resolution."""
     if isinstance(resolution, Ambiguous):
         return "entity_ambiguous"
-    if _is_oversized_group(resolution):
+    if is_oversized_group(resolution):
         return "entity_set_too_large"
     return "entity_not_resolved"
 

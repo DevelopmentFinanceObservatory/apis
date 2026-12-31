@@ -308,6 +308,8 @@ class BundleContext:
     get_again: tuple[str, ...] = ()
     """How to get the data again, one Markdown list item each, for the README. A card export needs
     none. Any other README without them leaves the section out."""
+    more_files: tuple[tuple[str, str], ...] = ()
+    """The path and the contents of each file the caller adds to the bundle, for the README."""
     data_built_at: datetime | None = None
     """When the oldest data that a calculation read were prepared, timezone-aware. The README says it
     beside `prepared_at`, and the descriptor's `dfo` property states it."""

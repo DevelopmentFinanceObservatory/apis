@@ -544,7 +544,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         # `served_count` follows from the definition. `member_count` counts the members with
         # data, and the wire requires it: a floor of 0 states none. `per_series_members` names
         # the series that hold data.
-        "served_count sums_components splices_components",
+        "served_count sums_components splices_components sums_one_component",
         emptied={
             "member_count": 0,
             "member_count_exact": False,

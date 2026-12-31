@@ -101,6 +101,14 @@ def test_a_code_with_no_registry_entry_is_404_code_not_found(client: TestClient,
     assert resp.json()["code"] == "code_not_found"
 
 
+def test_a_code_of_v2_alone_has_a_page(client: TestClient):
+    """A `/v2` problem's `type` links to it."""
+    code = "derive_step_invalid"
+    assert {m.endpoint for m in REGISTRY[code].mappings} == {"v2"}
+    resp = client.get(f"/codes/{code}")
+    assert (resp.status_code, resp.json()["code"]) == (200, code)
+
+
 @pytest.mark.parametrize("code", sorted(REGISTRY.codes))
 def test_every_registry_code_resolves(client: TestClient, code: str):
     resp = client.get(f"/codes/{code}")

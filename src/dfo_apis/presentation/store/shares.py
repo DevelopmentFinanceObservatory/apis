@@ -609,7 +609,7 @@ class LiveShareStore:
 
     def delete_share(self, *, share_id: str) -> None:
         def write(tx: Transaction) -> None:
-            guard_legacy_write(tx, share_id)
+            guard_legacy_write(tx, share_id, deletes=True)
             row = tx.fetch_one(
                 "UPDATE presentation.share SET deleted_at = now() "
                 "WHERE id = %s AND deleted_at IS NULL RETURNING id",

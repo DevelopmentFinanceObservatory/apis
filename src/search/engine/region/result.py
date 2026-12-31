@@ -233,6 +233,9 @@ class RegionResult:
     # `pipeline.resolve_variable` on every no-data result of a part with source mentions, so
     # the outcome names the sources that limited it. `None` on every other result.
     source_scope: SourceScope | None = None
+    # The places a refusal of names offers instead, each as its dcid and name, by the refused
+    # name (`suggested_places.with_suggested_places`). Empty for every other outcome.
+    suggested_places: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     # Ambiguous query wordings and their candidates, on a refusal of the entity check,
     # whatever reason it elects. The wire includes them only for `entity_ambiguous`.
     ambiguous_entities: tuple[AmbiguousEntity, ...] = ()

@@ -252,8 +252,8 @@ def test_node_labels_batch_skips_valueless_name_node_beside_valued(monkeypatch) 
 @pytest.mark.parametrize(
     "names",
     [
-        ["United States", "United States of America", "country/USA"],
-        ["country/USA", "United States of America", "United States"],
+        ["United States", "United States of America", "country/AAA"],
+        ["country/AAA", "United States of America", "United States"],
     ],
 )
 def test_a_node_of_several_names_takes_one_label_whatever_their_order(monkeypatch, names) -> None:
@@ -262,13 +262,13 @@ def test_a_node_of_several_names_takes_one_label_whatever_their_order(monkeypatc
 
     def fake_post(self, path, payload, *, deadline=None):
         nodes = [{"value": name} for name in names]
-        return {"data": {"country/USA": {"arcs": {"name": {"nodes": nodes}}}}}
+        return {"data": {"country/AAA": {"arcs": {"name": {"nodes": nodes}}}}}
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
-    assert client.node_label("country/USA") == "United States of America"
-    assert client.node_labels_batch(["country/USA"]) == {"country/USA": "United States of America"}
+    assert client.node_label("country/AAA") == "United States of America"
+    assert client.node_labels_batch(["country/AAA"]) == {"country/AAA": "United States of America"}
 
 
 def test_node_labels_batch_error_before_cache_write(monkeypatch) -> None:

@@ -167,6 +167,7 @@ def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them
                 stored.spec_id,
                 role,
                 currency=None,
+                inside=False,
                 deps=deps,
                 store=cast(Any, None),
                 parts=described.DescribedParts(),

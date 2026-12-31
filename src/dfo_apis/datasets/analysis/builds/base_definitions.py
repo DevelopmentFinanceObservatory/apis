@@ -32,24 +32,27 @@ from dfo_apis.stores.specs.runtime import (
     left_out_codes,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 
 def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
     """A function that says whether `code_index` observes a statistical variable between parties,
-    as `base_lines` asks. A variable the index lacks is taken as observed at places.
+    as `base_lines` asks (`observed_party_axes`)."""
+    return lambda variable: bool(observed_party_axes(code_index, variable))
+
+
+def observed_party_axes(code_index: CodeIndex | None, variable: str) -> frozenset[RoleAxis]:
+    """The axes of the parties that `code_index` observes `variable` by. A variable the index lacks
+    is taken as observed at places.
 
     Raises:
-        ValueError: from the returned function, where there is no index to ask.
+        ValueError: there is no index to ask.
     """
-
-    def between_parties(variable: str) -> bool:
-        if code_index is None:
-            raise ValueError(f"No code index says what {variable} is observed at")
-        row = code_index.statvar_by_dcid(variable)
-        return row is not None and any(map(role_key_axis, row.observation_properties))
-
-    return between_parties
+    if code_index is None:
+        raise ValueError(f"No code index says what {variable} is observed at")
+    row = code_index.statvar_by_dcid(variable)
+    properties = () if row is None else row.observation_properties
+    return frozenset(axis for each in properties if (axis := role_key_axis(each)) is not None)
 
 
 def bound_members(
@@ -158,4 +161,4 @@ def _base_values(shape: Mapping[str, Any]) -> Values | None:
     return None if {"variable", "measurement_denominator"} & shape.keys() else Values.AMOUNTS
 
 
-__all__ = ["base_lines", "bound_members", "variables_between_parties"]
+__all__ = ["base_lines", "bound_members", "observed_party_axes", "variables_between_parties"]

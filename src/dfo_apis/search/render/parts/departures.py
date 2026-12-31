@@ -299,6 +299,9 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
         group = EntityGroup(ref=fact.group_dcid, label=fact.group)
         members = _set_text(fact.group_size, group, fact.party_noun)
         sentences.append(f"The data holds no values{period} for {len(fact.entities)} of {members}.")
+    elif fact.entities and fact.unasked:
+        named = join_labels(list(fact.entities))
+        sentences.append(f"The data holds no values for {named}{period}.")
     elif fact.entities:
         named = "it" if len(fact.entities) == 1 else "them"
         sentences.append(
@@ -336,13 +339,19 @@ def _member_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
         raise ValueError("member_unavailable needs the variables the answer leaves out")
     one = len(fact.members) == 1
     unit = f" ({fact.unit})" if fact.unit else ""
+    named = join_labels(list(fact.members))
+    if fact.unasked:
+        if fact.shown:
+            return f"{fact.shown} holds no values for {named} under the unit and method read{unit}."
+        verb = "holds" if one else "hold"
+        return f"{named} {verb} no values under the source, unit and method read{unit}."
     if fact.shown:
         held = f"{fact.shown} holds no values for {'it' if one else 'them'} under the unit and method read"
     else:
         held = (
             f"{'It holds' if one else 'They hold'} no values under the source, unit and method read"
         )
-    return f"You asked for {join_labels(list(fact.members))}. {held}{unit}."
+    return f"You asked for {named}. {held}{unit}."
 
 
 def _latest_period(years: tuple[int, int] | None) -> str:
@@ -641,6 +650,8 @@ def _closure_read(fact: DepartureFact, verb: str) -> str:
         shown = f"its {count} {plural_noun(noun)}, each on its own"
         if count <= CLOSURE_PARTIES_NAMED:
             shown += f": {'; '.join(fact.parties)}"
+    if fact.unasked:
+        return f"{sources} records the aid of {asked} by {noun}, so this {verb} {shown}."
     return f"You asked for {asked}. {sources} records its aid by {noun}, so this {verb} {shown}."
 
 

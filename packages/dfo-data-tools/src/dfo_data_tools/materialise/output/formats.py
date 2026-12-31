@@ -376,6 +376,15 @@ def _prepare_stream(chunks: Iterable[Table]) -> tuple[Table, Iterator[Table]]:
     return first, _validated()
 
 
+class _SafeTexts(dict[str, object]):
+    """Each distinct text of a chunk as `sanitize_csv_cell` gives it. A text has one form in a column
+    of any type, and the rows of a chunk repeat most of theirs."""
+
+    def __missing__(self, text: str) -> object:
+        self[text] = safe = sanitize_csv_cell(text)
+        return safe
+
+
 def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> WrittenArtifact:
     """Streams headers and rows to `sink`, coercing fields from the first chunk and
     sanitising every cell. `None` becomes an empty field. Inline coercion matches Parquet's
@@ -394,10 +403,13 @@ def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> W
     writer = csv.writer(text_wrapper)
     writer.writerow(headers)
     for chunk in stream:
+        safe = _SafeTexts()
         for row in iter_rows(chunk):
             writer.writerow(
                 [
-                    sanitize_csv_cell(_coerce_cell(value, kind))
+                    safe[value]
+                    if type(value) is str
+                    else sanitize_csv_cell(_coerce_cell(value, kind))
                     for value, kind in zip(row, field_types, strict=True)
                 ]
             )
@@ -457,6 +469,9 @@ DATA_SHEET_TITLE = "data"
 
 TOTALS_SHEET_TITLE = "totals"
 """The title of the second sheet a long-layout XLSX file carries when some rows are totals."""
+
+SOURCES_SHEET_TITLE = "sources"
+"""The title of the sheet, after those with data, that says how to cite each source of the data."""
 
 _ZIP_STREAM_CHUNK_BYTES = 1 << 20
 """1 MiB copy buffer for streaming large archive members without holding them in memory."""
@@ -545,14 +560,15 @@ def write_excel(
     rendering: Rendering,
     sink: Sink,
     totals: Callable[[], Iterable[Table]] | None = None,
+    sources: Iterable[Table] = (),
 ) -> WrittenArtifact:
     """Writes literal text and number cells, sanitising formula triggers before openpyxl
     receives strings. Unsupported cell types are stringified first.
     Cell contents are preserved without truncation.
 
     `chunks` fill the sheet `DATA_SHEET_TITLE`. `totals`, called once that sheet is written,
-    gives the rows of a second sheet, `TOTALS_SHEET_TITLE`, with its header. The sheet is
-    left out when `totals` does not give any row.
+    and `sources` give the rows of the sheets `TOTALS_SHEET_TITLE` and `SOURCES_SHEET_TITLE`, with
+    their headers. A sheet is left out when it has no chunk.
 
     Write-only mode avoids an in-memory cell graph that measured 2.29 GB at 462,720 rows
     (3.6 times the source data). Checks the column limit before writing, then each sheet's
@@ -579,15 +595,16 @@ def write_excel(
     # Close each on refusal before GC can resume it after the output file closes.
     try:
         dimensions = [_append_sheet(sheets[0], headers=headers, chunks=stream)]
-        if totals is not None:
-            total_chunks = iter(totals())
-            if (first_total := next(total_chunks, None)) is not None:
-                sheets.append(workbook.create_sheet(TOTALS_SHEET_TITLE))
+        total_rows = totals() if totals is not None else ()
+        for title, further in ((TOTALS_SHEET_TITLE, total_rows), (SOURCES_SHEET_TITLE, sources)):
+            further_chunks = iter(further)
+            if (first_further := next(further_chunks, None)) is not None:
+                sheets.append(workbook.create_sheet(title))
                 dimensions.append(
                     _append_sheet(
-                        sheets[1],
-                        headers=list(_headers_for(first_total, rendering=rendering)),
-                        chunks=itertools.chain((first_total,), total_chunks),
+                        sheets[-1],
+                        headers=list(_headers_for(first_further, rendering=rendering)),
+                        chunks=itertools.chain((first_further,), further_chunks),
                     )
                 )
         buf = io.BytesIO()

@@ -1097,7 +1097,7 @@ def resolve_definition_members(
         raise MemberNotResolvable(members=(spec_id,)) from exc
     if group.truncated and not group.proven_complete:
         raise OverCeilingError(
-            f"spec {spec_id!r} enumerates against {five_tuple!r} past the "
+            f"spec {spec_id!r} enumerates past the "
             f"{group.candidate_cap}-candidate reverse-arc window this deployment reads: "
             f"this read returned {group.candidates_considered} candidates of the "
             f"{group.candidate_cap} that window allows, and the member count past it is "

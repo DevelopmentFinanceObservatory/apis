@@ -135,6 +135,9 @@ def _compare(source: str, of: str, **stated: object) -> dict:
     return {"as": "c", "op": "compare", "input": source, "of": of, **stated}
 
 
+_SELF = {"as": "q", "op": "share", "input": "s", "of": "s"}
+
+
 def _over(step: dict, source: str) -> dict:
     return {**step, "input": source}
 
@@ -459,7 +462,7 @@ def test_route_5_refuses_a_derive_exactly_when_every_build_of_it_refuses(
 @pytest.mark.parametrize(
     ("step", "match", "value"),
     [
-        pytest.param(_share("a"), "keyed", 1.0, id="of-keyed-by-the-column"),
+        pytest.param(_share("b"), "keyed", 1.0, id="of-keyed-by-the-column"),
         pytest.param(_share("a", match="pooled"), "pooled", 0.5, id="pooled-stated"),
         pytest.param(
             _share("g", match="pooled"), "pooled", 2020 / 5000, id="one-member-pooled-stated"
@@ -478,7 +481,7 @@ def test_route_5_refuses_a_derive_exactly_when_every_build_of_it_refuses(
             1 / 4040,
             id="two-columns-pooled-stated",
         ),
-        pytest.param(_share("t", "t", ["sector", "recipient"]), "keyed", 1.0, id="two-columns"),
+        pytest.param(_share("t", "s", ["sector", "recipient"]), "keyed", 1.0, id="two-columns"),
     ],
 )
 def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, value):
@@ -491,6 +494,43 @@ def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, val
     in_2020 = [row["value"] for row in rows if row["time_period"] == "2020"]
     assert in_2020
     assert in_2020 == [pytest.approx(value)] * len(in_2020)
+
+
+@pytest.mark.parametrize(
+    ("steps", "pooled"),
+    [
+        pytest.param([_share("a")], "recipient", id="by-every-column"),
+        pytest.param([_share("a", match="keyed")], "recipient", id="keyed-stated"),
+        pytest.param([_share("a", operation="share")], "recipient", id="in-per-cent"),
+        pytest.param([_share("s", "s", "sector")], "sector", id="by-one-of-two"),
+        pytest.param([_total(), _share("m")], "recipient", id="of-its-own-sum"),
+        pytest.param([_SELF], ["recipient", "sector"], id="by-nothing"),
+        pytest.param([{**_SELF, "input": "g", "of": "g"}], None, id="one-line"),
+    ],
+)
+def test_a_share_of_an_amount_in_itself_is_refused_with_the_share_of_the_total(steps, pooled):
+    problem, _ = _route_5(steps)
+
+    assert problem is not None
+    assert (problem.code, problem.cause) == ("derive_step_invalid", "share_of_itself")
+    assert problem.pointer == f"/derive/steps/{len(steps) - 1}/of"
+    if pooled is None:
+        assert problem.next_requests is None
+        return
+    assert problem.next_requests is not None
+    [request] = problem.next_requests
+    assert (request["href"], request["body"].keys()) == ("/v2/datasets", {"derive"})
+    stored, document = _route_5(request["body"]["derive"]["steps"])
+    assert stored is None
+    assert (document["steps"][-1]["by"], document["steps"][-1]["match"]) == (pooled, "pooled")
+
+
+@pytest.mark.parametrize("operation", ["difference", "sum"])
+def test_a_compare_of_an_amount_with_itself_is_refused(operation):
+    problem, _ = _route_5([_compare("a", "a", operation=operation)])
+
+    assert problem is not None
+    assert (problem.code, problem.pointer) == ("request_invalid", "/derive/steps/0/of")
 
 
 @pytest.mark.parametrize(
@@ -781,7 +821,7 @@ def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition
     frame = _one_line(column if is_column else "other", _RECIPIENTS)
     frames = {**_FRAMES, _VERSIONS["a"].version_id: frame}
 
-    problem, document = _route_5([_share("a", "a", word, match="keyed")], lines)
+    problem, document = _route_5([_share("a", "a", word, match="pooled")], lines)
 
     assert (problem is None) == is_column
     assert (_build(document, lines, frames) is None) == is_column
@@ -842,7 +882,7 @@ def _by_code(source: str, by: str = "crsPurpose") -> dict:
             _of("x", "filter", "a", where={"column": "crsPurpose", "in": ["CRSPurposeCode12220"]}),
             id="filter",
         ),
-        pytest.param(_share("a", "a", "crsPurpose", match="keyed"), id="share"),
+        pytest.param(_share("a", "a", "crsPurpose", match="pooled"), id="share"),
         pytest.param({**_rank(2022), "partition_by": ["crsPurpose"]}, id="rank"),
         pytest.param(_of("j", "aggregate", "x", by="crsPurpose"), id="aggregate-over-a-step"),
     ],

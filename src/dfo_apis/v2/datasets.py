@@ -156,6 +156,7 @@ from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.deliveries import delivered, note_version, version_requested
 from dfo_apis.v2.frame_timing import frame_timing
+from dfo_apis.v2.head import read_method
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -668,10 +669,12 @@ def datasets_router(
                 sha256=recorded.sha256,
                 content_type=_MEDIA_TYPES[format],
                 filename=f"{version_id}.{_EXTENSIONS[format]}",
+                method=read_method(),
             )
         except ObjectMissing:
             raise _expired(found, what=f"{format} file") from None
-        runtime.admission.count_file(caller)
+        if read_method() == "GET":
+            runtime.admission.count_file(caller)
         response = Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},

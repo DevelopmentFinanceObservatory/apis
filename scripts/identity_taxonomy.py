@@ -340,6 +340,47 @@ def export_release(
     )
 
 
+def _union(left: Collection, right: Collection) -> list:
+    return sorted([*left, *(item for item in right if item not in left)])
+
+
+def extended(exported: dict, working: dict) -> dict:
+    """`exported` with everything `working` states that it lacks, such as a source the graph has
+    since dropped, whose stored ids still read its families.
+
+    Raises:
+        ValueError: `exported` changes a binding, a source table or a placement of `working`.
+    """
+    recorded: dict[str, set[tuple[tuple[str, str], ...]]] = defaultdict(set)
+    families: dict[str, dict] = {}
+    for taxonomy in (working, exported):
+        table = [tuple(sorted(values.items())) for values in taxonomy["variables"]]
+        for family in taxonomy["families"]:
+            key = family["id"]
+            if "variables" in family:
+                recorded[key].update(table[i] for i in family["variables"])
+            if held := families.get(key):
+                grown = {
+                    name: _union(held[name], family[name])
+                    for name in ("properties", "datasets", "key_sets")
+                }
+                family = {**family, **grown, "members": held["members"] | family["members"]}
+            families[key] = family
+    table = sorted(set().union(*recorded.values()))
+    position = {values: i for i, values in enumerate(table)}
+    for key, held in recorded.items():
+        families[key] = {**families[key], "variables": sorted(position[v] for v in held)}
+    result = {
+        **exported,
+        "families": sorted(families.values(), key=lambda item: item["id"]),
+        "variables": [dict(values) for values in table],
+        # A stated expansion never grows, since an election would then read a stored id's codes anew.
+        "expansions": exported["expansions"] | working["expansions"],
+    }
+    Taxonomy.model_validate(result).check_extension(Taxonomy.model_validate(working))
+    return result
+
+
 def exporter_commit(checkout: Path) -> str:
     """The commit `checkout` has checked out, the code this export runs.
 
@@ -362,13 +403,15 @@ def write_taxonomy(taxonomy: dict, directory: Path) -> None:
     taxonomies give equal bytes, into the files `dfo_apis.stores.specs.runtime.load_rules`
     reads. Version 2 ids hash definitions under these files, so the cutover file is frozen
     and the working file only grows. The first write makes both files from `taxonomy` and an
-    empty alias table. A later write replaces the working file alone and leaves the cutover
-    file and the alias table as they are. `taxonomy` must then extend the working file it
-    replaces, which `contract/tools/validate_identity_rules.py` checks in CI against the
-    pull request's base."""
-    packed = gzip.compress(rfc8785.dumps(taxonomy) + b"\n", compresslevel=9, mtime=0)
+    empty alias table. A later write adds to the working file alone (`extended`) and leaves the
+    cutover file and the alias table as they are. CI checks the working file against the pull
+    request's base (`contract/tools/validate_identity_rules.py`)."""
     directory.mkdir(parents=True, exist_ok=True)
     cutover, working = TAXONOMY_FILES
+    if (directory / working).exists():
+        held = json.loads(gzip.decompress((directory / working).read_bytes()))
+        taxonomy = extended(taxonomy, held)
+    packed = gzip.compress(rfc8785.dumps(taxonomy) + b"\n", compresslevel=9, mtime=0)
     if not (directory / cutover).exists():
         (directory / cutover).write_bytes(packed)
     (directory / working).write_bytes(packed)
@@ -393,7 +436,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--write",
         type=Path,
-        help="write the working taxonomy here, and the cutover file and alias table if absent",
+        help="extend the working taxonomy here, and write the cutover file and alias table if absent",
     )
     args = parser.parse_args()
     together = (args.catalogue, args.catalogue_build, args.release_root, args.parts_dir)

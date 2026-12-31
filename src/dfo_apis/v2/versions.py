@@ -15,7 +15,7 @@ read:
   while something keeps it (`kept_at` with no `released_at`), else `temporary` with its
   `expires_at` when the row has one.
 - `cite_as`, the version's citation link outside the API major (`citations.cite_as`), under
-  the public site origin.
+  the public site origin, and `cite_text`, its citation in one line.
 - `files`: each file the version has or can make (`version_files`) with its link and `state`.
   A recorded file but the internal ones is `stored`, with its bytes and SHA-256 unless it is a
   prepared file (`jobs.FILE_KINDS`). A prepared file still to be made is `pending`, with its
@@ -46,7 +46,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from dfo_apis import contract
 from dfo_apis.citations import cite_as
@@ -64,6 +64,7 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import build_facts, public_facts, served_periods
 from dfo_apis.stores.database.v2_versions import AnsweredVersion, Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.platform.wire import json_text
 
 # The members a route takes from the row or renders at read. The writers also store `release`
@@ -272,7 +273,24 @@ def version_facts(
     body["files"] = version_files(version, later=later)
     body |= retention(version)
     body["cite_as"] = cite_as(version.version_id, site=site)
+    if (text := cite_text(version, data_built_at=data_built_at)) is not None:
+        body["cite_text"] = text
     return body
+
+
+def cite_text(version: Version, *, data_built_at: datetime | None) -> str | None:
+    """The citation of `version` in one line: as the manifest of its build has it, or for a
+    calculation, over the sources of its inputs. `None` where it states no citation."""
+    if not version.inputs:
+        citation = (version.manifest or {}).get("citation")
+        return cast("str | None", citation.get("text")) if isinstance(citation, Mapping) else None
+    if not (cited := cast("Sequence[Mapping[str, str]]", version.facts.get("citation") or ())):
+        return None
+    return citation_line(
+        retrieved=None if data_built_at is None else data_built_at.date(),
+        sources=list(dict.fromkeys(entry["source"] for entry in cited)),
+        processed=True,
+    )
 
 
 def stated_warnings(warnings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
