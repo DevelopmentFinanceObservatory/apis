@@ -32,7 +32,7 @@ from dfo_apis.presentation.shares import mapped_titles, slot_pass, withdrawn_car
 from dfo_apis.presentation.shares import operations as share_operations
 from dfo_apis.presentation.shares.mapped_titles import without_withdrawn_titles
 from dfo_apis.presentation.shares.slots import ShareSlotEmpty
-from dfo_apis.presentation.store.revisions import LivePresentationStore
+from dfo_apis.presentation.store.revisions import LivePresentationStore, read_revision_under
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound
 from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
@@ -2230,6 +2230,105 @@ def _edit_selection(presentation, component_id, version):
             "state_seq = state_seq + 1, drawn_on = %s WHERE id = %s",
             (version, component_id),
         )
+
+
+def _text_of(presentation, component):
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT editing_state FROM presentation.v2_component_revision WHERE component_id = %s",
+            (component,),
+        )
+    return json.dumps([row["editing_state"] for row in rows])
+
+
+@pytest.mark.parametrize("owner", [None, "account"])
+def test_taking_a_share_down_erases_its_text(
+    presentation, store, copies, monkeypatch, capsys, owner
+):
+    """The share's own text goes with it, and so do the copies in /v2 when nobody owns them. A
+    share taken down before the store erased anything waits for the command."""
+    from dfo_apis.maintenance import references
+    from dfo_apis.presentation.store import provider
+
+    monkeypatch.setattr(provider, "shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
+    share_id = "liveOneA"
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(
+        presentation, share_id, version=_OTHER, mode="live", owner=owner, payload='{"note": "Mine"}'
+    )
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s", (_FIGURE,))
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, title, deleted_at) "
+            "VALUES ('goneOneA', 'canvas', 'live', 'Earlier', now())"
+        )
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page, slot, card = (
+        mapping.mapped_component_id(presentation, old_id)
+        for old_id in (share_id, f"{share_id}:1", map_fixtures._CARD)
+    )
+
+    LiveShareStore(store=presentation).delete_share(share_id=share_id)
+
+    def shares():
+        with presentation.transaction() as tx:
+            rows = tx.fetch_all("SELECT id, title, payload FROM presentation.share")
+        return {row["id"]: (row["title"], row["payload"]) for row in rows}
+
+    assert shares() == {share_id: (None, None), "goneOneA": ("Earlier", None)}
+    assert [_FIGURE in _text_of(presentation, component) for component in (page, slot)] == [
+        owner is not None
+    ] * 2
+    assert _FIGURE in _text_of(presentation, card)
+    # A page made from a share without its text maps as any other.
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+
+    for apply, found in ((False, 1), (True, 1), (True, 0)):
+        capsys.readouterr()
+        assert references.erase_taken_down_shares(apply) == 0
+        line = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert (line["shares"], line["applied"]) == (found, apply)
+    assert shares()["goneOneA"] == (None, None)
+
+
+def test_an_operator_erases_the_text_of_a_chart_with_its_withdrawal(
+    presentation, store, copies, monkeypatch, capsys, tmp_path
+):
+    from dfo_apis.maintenance import upkeep
+
+    share_id = "liveOneA"
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    card, slot = (
+        mapping.mapped_component_id(presentation, old_id)
+        for old_id in (map_fixtures._CARD, f"{share_id}:1")
+    )
+    erase = "SELECT presentation.erase_withdrawn_text(%s) AS erased"
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(erase, (card,)) == {"erased": False}
+
+    assert _FIGURE in _text_of(presentation, card)
+    assert (
+        upkeep.withdraw_component_command(
+            component_id=card, reason="asked", by="operator", erase_text=True
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["text_erased"] is True
+    assert _FIGURE not in _text_of(presentation, card) + _text_of(presentation, slot)
+    with presentation.transaction() as tx:
+        record = read_revision_under(tx, component_id=map_fixtures._CARD, revision=1)
+    assert record is not None
+    assert _FIGURE not in json.dumps([record.stored_intent, record.resolved_payload])
+    assert record.stored_intent["type"] == "note_narration"
+    client = _component_client(store, presentation, tmp_path)
+    assert client.get(f"/v2/components/{card}").status_code == 410
+    assert client.get(f"/v2/components/{slot}").status_code == 404
 
 
 @pytest.mark.parametrize("edited", [False, True])

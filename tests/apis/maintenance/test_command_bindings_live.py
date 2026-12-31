@@ -119,6 +119,7 @@ COMMANDS: dict[str, Run | str] = {
         exits=1,
         because="the store holds no component",
     ),
+    "admin erase-taken-down-shares": Run("--apply", idle="no share is saved"),
     "sweep": Run(idle="no object has expired"),
     "sweep-export-claims": Run(idle="no claim is open"),
     "recover": Run(),
