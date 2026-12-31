@@ -2,11 +2,10 @@
 
 A reader chooses between candidates by their sentences, so every candidate needs a sentence
 that no other candidate has. `distinct_sentences` collapses candidates that name one
-dataset, and re-renders candidates whose sentences are equal with the token that tells them
-apart qualified. The qualifier is the entity's kind for a name ("Georgia (country)") and
-the label of the differing value for a measure. Where that leaves two equal
-sentences, it appends the differing node's id, and last the dataset id, which is unique
-once equal ids are collapsed. It always returns a result.
+dataset, and re-renders candidates whose sentences are equal with the facts that tell them
+apart in words: the entity's kind for a name ("Georgia (country)"), the value or the
+breakdown that differs for a measure ("by sex"). Only readings with no such words take the
+dataset id, which is unique once equal ids are collapsed. It always returns a result.
 """
 
 from __future__ import annotations
@@ -34,12 +33,14 @@ class Mark:
 @dataclass(frozen=True, slots=True)
 class Reading:
     """One candidate of a part, its v2 form in `candidate` (with `dataset` and `sentence`),
-    the marks that can tell its sentence apart from another reading's, and whether its place
-    check did not settle (`ResolvedScope.unsettled`)."""
+    the marks that can tell its sentence apart from another reading's, whether its place
+    check did not settle (`ResolvedScope.unsettled`), and the words of `sentence` before its
+    source, which a mark the sentence does not state follows."""
 
     candidate: dict[str, Any]
     marks: tuple[Mark, ...] = field(default=())
     unsettled: bool = False
+    heading: str = ""
 
     @property
     def dataset_id(self) -> str:
@@ -78,19 +79,14 @@ def distinct_sentences(readings: Sequence[Reading]) -> list[dict[str, Any]]:
             kept.append(reading)
     sentences = [r.candidate.get("sentence") for r in kept]
     for group in _equal(sentences):
-        shared = set.intersection(*({m.node for m in kept[i].marks} for i in group))
-        for i in group:
-            differing = [m for m in kept[i].marks if m.node not in shared]
-            sentences[i] = _qualified(sentences[i], differing)
-        for later in _equal([sentences[i] for i in group]):
-            for j in later:
-                i = group[j]
-                differing = [m for m in kept[i].marks if m.node not in shared]
-                if differing:
-                    sentences[i] = _appended(sentences[i], differing[0].node)
+        telling = _telling([kept[i].marks for i in group])
+        for count in range(1, max(map(len, telling)) + 1):
+            for alike in _equal([sentences[i] for i in group]):
+                for j in alike:
+                    sentences[group[j]] = _qualified(kept[group[j]], telling[j][:count])
     for group in _equal(sentences):
         for i in group:
-            sentences[i] = _appended(sentences[i], kept[i].dataset_id)
+            sentences[i] = _bracketed(sentences[i] or "", [kept[i].dataset_id])
     out = []
     for reading, sentence in zip(kept, sentences, strict=True):
         candidate = dict(reading.candidate)
@@ -109,18 +105,31 @@ def _equal(sentences: Sequence[str | None]) -> list[list[int]]:
     return [group for group in positions.values() if len(group) > 1]
 
 
-def _qualified(sentence: str | None, differing: Sequence[Mark]) -> str | None:
-    """`sentence` with the first differing mark that has a qualifier named in it: after the
-    mark's words where the sentence states them as whole words, else before its full stop."""
-    if sentence is None:
-        return None
-    for mark in differing:
-        if not mark.qualifier:
-            continue
-        if mark.text and (word := _whole_word(mark.text).search(sentence)):
-            end = word.end()
-            return f"{sentence[:end]} ({mark.qualifier}){sentence[end:]}"
-        return _appended(sentence, mark.qualifier)
+def _telling(marks: Sequence[Sequence[Mark]]) -> list[list[Mark]]:
+    """Of each reading's `marks`, those whose words and node some other reading lacks."""
+    nodes = set.intersection(*({m.node for m in own} for own in marks))
+    words = set.intersection(*({m.qualifier for m in own} for own in marks))
+    return [
+        [m for m in own if m.qualifier and m.node not in nodes and m.qualifier not in words]
+        for own in marks
+    ]
+
+
+def _qualified(reading: Reading, marks: Sequence[Mark]) -> str:
+    """The sentence of `reading` with `marks` named in it: each after its words where the
+    sentence states them as whole words, else at the end of its heading."""
+    sentence: str = reading.candidate["sentence"]
+    stated: dict[str, list[str]] = defaultdict(list)
+    for mark in marks:
+        text = mark.text if mark.text and _whole_word(mark.text).search(sentence) else ""
+        stated[text].append(mark.qualifier or "")
+    if unstated := stated.pop("", None):
+        end = len(reading.heading) if sentence.startswith(reading.heading) else 0
+        end = end or len(sentence)
+        sentence = f"{_bracketed(sentence[:end], unstated)}{sentence[end:]}"
+    for text, words in stated.items():
+        if word := _whole_word(text).search(sentence):
+            sentence = f"{_bracketed(sentence[: word.end()], words)}{sentence[word.end() :]}"
     return sentence
 
 
@@ -129,10 +138,7 @@ def _whole_word(text: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)")
 
 
-def _appended(sentence: str | None, words: str) -> str | None:
+def _bracketed(sentence: str, words: Sequence[str]) -> str:
     """`sentence` with `words` in brackets before its closing full stop."""
-    if sentence is None:
-        return None
-    body = sentence.removesuffix(".")
     stop = "." if sentence.endswith(".") else ""
-    return f"{body} ({words}){stop}"
+    return f"{sentence.removesuffix('.')} ({', '.join(words)}){stop}"

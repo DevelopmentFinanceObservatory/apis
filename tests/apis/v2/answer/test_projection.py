@@ -926,6 +926,7 @@ def test_candidates_never_share_a_sentence_across_the_panel_and_corpus() -> None
             ids = [c["dataset"]["id"] for c in part.get("candidates") or []]
             assert len(set(ids)) == len(ids)
             assert len(set(sentences)) == len(sentences), sentences
+            assert not any("spec_" in sentence for sentence in sentences), sentences
             checked += bool(sentences)
     assert checked >= 10
 
@@ -940,9 +941,32 @@ def test_the_cand_r3_pair_reads_apart() -> None:
         for s in p.candidates.specs
     ]
     assert len(raw) != len(set(raw)), "the recorded pair no longer shares a sentence"
-    for part in project(response, context=CONTEXT)["parts"]:
-        sentences = [c["sentence"] for c in part.get("candidates") or []]
-        assert len(sentences) == len(set(sentences))
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product per capita).",
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product).",
+    ]
+
+
+def test_candidates_apart_by_a_breakdown_alone_state_it() -> None:
+    wire = _offline("cand-r3").model_dump(mode="json", exclude_none=True)
+    for spec, prop in zip(
+        wire["parts"][0]["candidates"]["specs"], ("activitySource", "economicSector"), strict=True
+    ):
+        resolved = spec["resolved"]
+        resolved["shape"] |= {"label": "GDP"}
+        resolved["open_axis_facts"] = [
+            {"property": prop, "varies": True, "distinct_count": 3, "undeclared_count": 0}
+        ]
+        resolved["sentence_plan"] += [
+            {"kind": "text", "text": " World Bank.", "segment": "byline"},
+        ]
+        resolved["rendered_sentence"] += " World Bank."
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (by activity source). World Bank.",
+        "Ethiopia's GDP, 1960 to 2024 (by economic sector). World Bank.",
+    ]
 
 
 # ---------------------------------------------------------------- distinct sentences
@@ -983,17 +1007,22 @@ def test_a_name_inside_a_longer_word_is_qualified_where_it_stands_alone() -> Non
     ]
 
 
-def test_an_equal_qualifier_falls_back_to_the_node_then_the_dataset() -> None:
+def test_readings_the_first_qualifier_leaves_equal_state_the_next() -> None:
     readings = [
-        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "Price basis")),
-        _reading("spec_b", "GDP.", Mark("GDP", "Real", "Price basis")),
-        _reading("spec_c", "GDP."),
+        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "sex", "by sex")),
+        _reading("spec_b", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "age", "by age")),
+        _reading("spec_c", "GDP.", Mark("GDP", "Real", "real")),
+        _reading("spec_d", "GDP."),
     ]
     assert [c["sentence"] for c in distinct_sentences(readings)] == [
-        "GDP (Price basis) (Nominal).",
-        "GDP (Price basis) (Real).",
+        "GDP (nominal) (by sex).",
+        "GDP (nominal) (by age).",
+        "GDP (real).",
         "GDP.",
     ]
+
+
+def test_readings_no_words_tell_apart_state_their_dataset() -> None:
     twins = [_reading("spec_a", "GDP."), _reading("spec_b", "GDP.")]
     assert [c["sentence"] for c in distinct_sentences(twins)] == ["GDP (spec_a).", "GDP (spec_b)."]
 
