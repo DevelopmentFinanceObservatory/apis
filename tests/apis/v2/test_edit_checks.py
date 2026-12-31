@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.stores.specs.v2 import Family, IdentityRules, Taxonomy
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -171,6 +172,18 @@ def test_with_no_alias_rows_a_listed_member_counts_unread_and_a_facet_value_is_r
     assert refused.value.code == code
 
 
+def _rules(aliases: dict[str, str], *, recorded: str) -> IdentityRules:
+    family = Family(
+        id="aid",
+        five_tuple="aid||||",
+        properties=frozenset({"crsPurpose"}),
+        datasets=frozenset(),
+        variables=({"crsPurpose": recorded},),
+    )
+    taxonomy = Taxonomy(families=(family,))
+    return IdentityRules(baseline=taxonomy, working=taxonomy, aliases=aliases)
+
+
 _CODE, _RETIRED = "CRSPurposeCode15220", "CRSPurposeCode_RETIRED"
 
 
@@ -184,6 +197,8 @@ _CODE, _RETIRED = "CRSPurposeCode15220", "CRSPurposeCode_RETIRED"
         ({"set": [_CODE, _RETIRED]}, {"crsPurpose": {"set": [_RETIRED]}}, None),
         # A later name of a code the index holds under its first name.
         ("CRSPurposeCode_LATER", None, None),
+        # A code a variable carries and no code list has.
+        ({"set": [_CODE, "CRSPurposeCode_RECORDED"]}, None, None),
         (None, None, None),
     ],
 )
@@ -195,7 +210,7 @@ def test_every_code_a_slot_binds_is_a_code_of_its_system(binding, kept, refused)
             checks,
             {"crsPurpose": binding},
             pointer="/definition/shape/slots",
-            aliases={"CRSPurposeCode_LATER": _CODE},
+            rules=_rules({"CRSPurposeCode_LATER": _CODE}, recorded="CRSPurposeCode_RECORDED"),
             kept=kept,
         )
 

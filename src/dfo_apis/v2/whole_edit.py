@@ -195,6 +195,10 @@ def stored_whole(
     return StoredWhole(scope=whole, member=_member(part, whole.derived, records, facts))
 
 
+_MOVES = "whole_moves_"
+"""What the cause of a whole that moves another axis starts with, before that axis."""
+
+
 def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemError:
     """The 422 of `refusal`, the whole of `base_id` on `axis`: its code, its cause, and a
     ready edit asking for every option whose whole derives."""
@@ -206,11 +210,15 @@ def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemE
         }
         for option_id, label in refusal.alternatives
     ]
+    cause = refusal.cause
+    if cause.startswith(_MOVES):
+        moved = cause.removeprefix(_MOVES)
+        cause = f"{_MOVES}{_WIRE_AXES.get(moved, moved)}"
     return ProblemError(
         refusal.code,
-        detail=f"The whole of {base_id} on {axis} cannot be derived: {refusal.cause}.",
+        detail=f"The whole of {base_id} on {axis} cannot be derived: {cause}.",
         pointer="/whole",
-        cause=refusal.cause,
+        cause=cause,
         alternatives=alternatives,
     )
 

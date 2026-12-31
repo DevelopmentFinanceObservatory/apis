@@ -760,7 +760,12 @@ async def _indicator_coverage(
         return availability.model_dump(mode="json") if availability is not None else None, False
     coverage, cut = await _place_coverage(runtime, node, place)
     if not coverage["years"]:
-        await _refuse_unknown_place(runtime, place)
+        try:
+            await _refuse_unknown_place(runtime, place)
+        except GraphReadError:
+            # The years were read without this node, so the answer stands, and is not cached.
+            logger.warning("Could not read whether the graph has %s", place, exc_info=True)
+            return coverage | {"complete": False}, True
     return coverage, cut
 
 

@@ -321,7 +321,7 @@ def checked_edit(
     if isinstance(slots, dict):
         # A binding of another form than one code answers 400 (`edits.apply_edit`).
         single = {prop: code for prop, code in slots.items() if isinstance(code, str)}
-        check_slot_codes(checks, single, pointer="/set/slots", aliases=rules.aliases)
+        check_slot_codes(checks, single, pointer="/set/slots", rules=rules)
     edited = edited_definition(base, edit, base_id=base_id, rules=rules)
 
     def pointer(member: str) -> str:
@@ -334,7 +334,7 @@ def checked_edit(
         checks,
         shape_slots(changes),
         pointer="/set/shape/slots",
-        aliases=rules.aliases,
+        rules=rules,
         kept=shape_slots(base),
     )
     check_graph_refs(
@@ -583,7 +583,7 @@ def check_slot_codes(
     slots: object,
     *,
     pointer: str,
-    aliases: Mapping[str, str],
+    rules: IdentityRules,
     kept: object = None,
 ) -> None:
     """Refuse the first code `slots`, the constraint slots a request states under `pointer`,
@@ -600,6 +600,7 @@ def check_slot_codes(
     if not isinstance(slots, dict) or not slots:
         return
     code_index = checks.code_index
+    aliases = rules.aliases
     later = _later_names(aliases)
     held = kept if isinstance(kept, dict) else {}
     for prop, binding in slots.items():
@@ -608,7 +609,10 @@ def check_slot_codes(
         for code in _slot_codes(binding):
             if code in _slot_codes(held.get(prop)):
                 continue
-            rows = map(code_index.code_by_dcid, node_names(code, aliases, later))
+            names = node_names(code, aliases, later)
+            if not rules.recorded_codes.get(prop, frozenset()).isdisjoint(names):
+                continue
+            rows = map(code_index.code_by_dcid, names)
             if not any(row is not None and row.code_system == prop for row in rows):
                 raise ProblemError(
                     "requested_option_unavailable",

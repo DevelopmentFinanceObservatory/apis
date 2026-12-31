@@ -284,7 +284,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
                     checks,
                     shape_slots(stated),
                     pointer="/definition/shape/slots",
-                    aliases=enabled_rules().aliases,
+                    rules=enabled_rules(),
                 )
                 check_graph_refs(
                     checks,

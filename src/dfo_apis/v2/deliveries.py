@@ -2,9 +2,9 @@
 
 A route fills a `Delivery` from the version it has read (`note_version`) and logs it under its
 door as it answers (`delivered`). `VERSION_REQUEST` is the door of a caller that asked for a version
-and got one, from the version request itself or from the read of the job that built it. It is the
-one line that every such caller writes, since a client that has the version's rows reads no more. A
-request of `background` priority readies a version for a later reader and writes none.
+and got one, from the version request itself or from the read of the job that built it. Every
+such caller writes it, since a client that has the version's rows reads no more. Each read of a job
+that has succeeded writes one, and a client stops at the first. A request of `background` priority readies a version for a later reader and writes none.
 """
 
 from __future__ import annotations

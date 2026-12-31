@@ -624,6 +624,23 @@ def test_indicator_detail_uses_the_coverage_index_for_each_published_aid_role(gr
     assert unknown.json()["parameter"] == "place"
 
 
+def test_indicator_detail_answers_without_the_read_of_a_place_the_graph_did_not_give(
+    graph_client, monkeypatch
+) -> None:
+    client, _, _ = graph_client
+
+    async def unread(*_args: object, **_kwargs: object) -> None:
+        raise GraphDeadlineExceededError("late")
+
+    monkeypatch.setattr(graph_routes, "_refuse_unknown_place", unread)
+    params = {"id": CRS_VARIABLE, "place": "country/GBR"}
+
+    result = client.get(f"{_PATH}/detail", params=params)
+
+    assert result.status_code == 200, result.text
+    assert result.json()["coverage"] == {"place": "country/GBR", "years": [], "complete": False}
+
+
 def test_indicator_detail_does_not_cache_empty_coverage_after_a_un_refusal(graph_client) -> None:
     client, _, _ = graph_client
     result = client.get(f"{_PATH}/detail", params={"id": UN_VARIABLE, "place": "country/KEN"})

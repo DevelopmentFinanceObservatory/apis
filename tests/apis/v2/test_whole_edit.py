@@ -35,6 +35,7 @@ from dfo_apis.v2.scope_edit import options_definition
 from dfo_apis.v2.whole_edit import (
     StoredWhole,
     checked_whole,
+    refused_whole,
     stored_base,
     stored_whole,
     whole_definition,
@@ -333,6 +334,13 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
         derived.whole.option_id,
     )
     assert member.get("rebind", {}).get("id") == derived.rebind
+
+
+def test_a_whole_that_moves_the_streams_names_them_as_the_request_does():
+    refusal = WholeRefusal(code="conflicting_requested_options", cause="whole_moves_provider")
+    assert refused_whole(refusal, base_id="spec_a", axis="donor").cause == "whole_moves_flow_scope"
+    other = WholeRefusal(code="conflicting_requested_options", cause="whole_moves_sector")
+    assert refused_whole(other, base_id="spec_a", axis="donor").cause == "whole_moves_sector"
 
 
 def test_the_provider_role_is_no_axis_of_a_whole():

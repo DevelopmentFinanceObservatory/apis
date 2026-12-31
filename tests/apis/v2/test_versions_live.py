@@ -1646,9 +1646,11 @@ def test_an_anonymous_build_past_the_sync_budget_that_does_not_wait_joins_or_is_
     ],
 )
 def test_a_waiting_build_past_the_sync_budget_goes_to_the_worker_and_is_joined_when_asked_again(
-    store, tmp_path, monkeypatch, headers, queue, options
+    store, tmp_path, monkeypatch, caplog, headers, queue, options
 ):
-    """300,000 rows and 150 source requests are the most a guest may build."""
+    """300,000 rows and 150 source requests are the most a guest may build. The read of the job
+    writes the delivery line of the version it built, whichever queue it ran on."""
+    caplog.set_level("INFO", logger=delivery.logger.name)
     rig = _rig(store, tmp_path)
     _estimate(monkeypatch, rows=300_000, requests=150)
     waiting = {**headers, "Prefer": "wait=1"}
@@ -1659,6 +1661,10 @@ def test_a_waiting_build_past_the_sync_budget_goes_to_the_worker_and_is_joined_w
     assert (again.status_code, again.json()["id"]) == (202, queued.json()["id"])
     assert rig.tasks.queues == [queue]
     assert _sql("SELECT options FROM datasets.operation WHERE kind = 'build'") == [(options,)]
+    built = rig.run_worker(queued.json()["id"]).result_version
+    assert _requested(caplog) == []
+    assert rig.client.get(f"/v2/jobs/{queued.json()['id']}").json()["status"] == "succeeded"
+    assert _requested(caplog) == [(built, 0, True)]
 
 
 def _copies_of_the_queued_build(rig: _Rig, count: int) -> None:

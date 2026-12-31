@@ -54,7 +54,12 @@ from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.admission.oidc import OidcUnavailable
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job, recovery_due
-from dfo_apis.datasets.serving.operations.jobs import Job, problem_for, ready_in
+from dfo_apis.datasets.serving.operations.jobs import (
+    Job,
+    problem_for,
+    ready_in,
+    started_for_guest,
+)
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.access import single_authorization
@@ -136,7 +141,8 @@ def job_result(runtime: DatasetsRuntime, job: Job, *, tells: bool = False) -> di
         if job.mode.startswith(REBUILD_PREFIX):
             requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
             result.update(rebuild_changes(tx, requested, built=built))
-    if tells and job.priority != "background":
+    # A guest's build runs on the background queue whatever its request asked for.
+    if tells and (job.priority != "background" or started_for_guest(job.options)):
         version_requested(built)
     return result
 

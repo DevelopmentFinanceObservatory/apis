@@ -213,6 +213,7 @@ class FindingFacts(_Member):
     - `as_zero`: the step that counts years without a row as zero.
     - `spans_known`: of two measures mixed, whether the years of the figures that mix them are known.
     - `places`: those that a warning names in words alone.
+    - `changes`: whose changes a warning is about, each by column, where it is about no others.
     """
 
     kind: FindingKind
@@ -221,6 +222,7 @@ class FindingFacts(_Member):
     as_zero: ZeroFacts | None = None
     spans_known: bool = False
     places: tuple[str, ...] = ()
+    changes: tuple[Mapping[str, str], ...] = ()
 
 
 class YearsReported(_Member):

@@ -523,6 +523,15 @@ class ChangeAltered(Finding):
         return [*(ref for ref, _ in self.members), *alone]
 
     @property
+    def facts(self) -> FindingFacts:
+        changes = () if self.more else tuple(self._by_word(group) for group in self.groups)
+        return FindingFacts(kind=self.kind, changes=changes)
+
+    @staticmethod
+    def _by_word(group: OneYearGroup) -> dict[str, str]:
+        return {line_rules.column_word(column): ref for column, ref in group.key.items()}
+
+    @property
     def compared_alone(self) -> bool:
         return len(self.groups) == 1 and not self.more
 

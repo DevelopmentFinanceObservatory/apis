@@ -121,6 +121,8 @@ def passed_on(
         steps = steps_of(name) if cautions[name] else ()
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
+            if _of_changes_left_out(caution, read=read[name], steps=steps):
+                continue
             for stated_there in _apart(caution.warning):
                 if (each := _of_years(stated_there, years[name])) is None:
                     continue
@@ -157,6 +159,24 @@ def passed_on(
         )
         for (_, text), (entry, finding, names) in merged.items()
     ]
+
+
+def _of_changes_left_out(
+    caution: Caution, *, read: Sequence[Named], steps: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether `caution` is about the changes of some entities alone, the growths that the last of
+    an input's `steps` gives, and each `read` of the input leaves those out."""
+    changes = caution.finding.changes
+    last = steps[-1] if steps else {}
+    if not changes or caution.finding.passed_on or last.get("op") != "growth":
+        return False
+    if last["input"] != caution.warning["params"]["step"]:
+        return False
+    return not any(
+        all(key[column] in named.get(column, (key[column],)) for column in key)
+        for named in read
+        for key in changes
+    )
 
 
 def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:
