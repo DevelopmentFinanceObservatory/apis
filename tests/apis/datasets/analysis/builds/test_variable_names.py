@@ -244,15 +244,21 @@ def test_a_comparison_of_two_datasets_states_both_sides(named):
     check_steps([step.model_dump(mode="json") for step in read.steps])
 
 
-@pytest.mark.parametrize("start", [None, {"latest": -5}])
-def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, start):
+@pytest.mark.parametrize(
+    ("start", "said"),
+    [
+        (None, "the first year that at least half of its lines have"),
+        ({"latest": -5}, "5 years before the latest year"),
+    ],
+)
+def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, start, said):
     period = {"to": 2020} | ({} if start is None else {"from": start})
 
     read = named([_step("g", "growth", "aid", operation="percent", period=period)], words=True)
 
     assert read.steps is None and read.titles[_AID] == "Gross ODA"
-    # The version then states the name of its result in place of the step.
-    assert read.sentence({}) == "Change in gross ODA"
+    # The sentence of the version says the start in words.
+    assert f"from {said} to 2020" in read.texts({})["g"]
 
 
 @pytest.mark.parametrize(

@@ -31,6 +31,7 @@ from dfo_apis.search.models.response import (
     NoDataPart,
 )
 from dfo_apis.search.runtime.clients.parser_contract import Target
+from search.engine.entry.operations import with_forecast
 from search.engine.entry.parsed import interpret_parts
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
@@ -617,8 +618,8 @@ def test_a_reposted_forecast_part_keeps_its_target_year():
 
 
 def test_a_reposted_reader_forecast_keeps_its_target_year():
-    """A reader reads the future year of "standard grants in Kenya in 2050" as a forecast
-    (`operations.read_operations`). Its restatement states the forecast, the year out of its
+    """The future year of "standard grants in Kenya in 2050" that no source projects is a
+    forecast (`operations.with_forecast`). Its restatement states the forecast, the year out of its
     dates, so the part posted back by a client still forecasts to 2050."""
     posted = ParsedPart(
         variable_text=QUERY,
@@ -629,7 +630,7 @@ def test_a_reposted_reader_forecast_keeps_its_target_year():
         [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(_READER_QUERY)
     ).parts
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
-    restatement = interpreted.restatement
+    restatement = with_forecast(interpreted).restatement
     assert restatement is not None
     assert (restatement.operations, restatement.dates) == ([forecast], None)
 

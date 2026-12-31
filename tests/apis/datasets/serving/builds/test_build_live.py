@@ -565,7 +565,7 @@ def test_a_version_titled_by_its_variable_has_the_publishers_name_of_it(
     store, jobs, objects, monkeypatch
 ):
     """The title of a calculation is made of those of its inputs."""
-    monkeypatch.setattr(compose.blocks, "defined_measure", lambda *_: None)
+    monkeypatch.setattr(compose.blocks, "defined_measure", lambda *_, **__: None)
     monkeypatch.setattr(publisher_names, "publisher_name", {_STAT_VAR: "Aid at 2023 prices"}.get)
 
     built = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
@@ -1492,15 +1492,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "23609be7a8952d143794bf39d5f07aa1145e3ed3d8630dfce7e8ade11d1867f0",
+        "85f8673980f37e0612ab2b30d49fbb94047d84d44947068ff9b89b71076c6b22",
         "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "9c74c8530c7ce0788d91104085273c7489922b2e397b692c2b794a9f08878a6e",
+        "7d0f1568bdb0ff0aeed33a396eaea98e61a66e6d5b4bad81e80b4fd411227c0d",
         "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "851883aac71d55640079030776e1d393f3ae206f184406eed1f9fa8959f7ce59",
+        "1fd6328cc9c4f0fb981f48a0cf7351abf4c6b03203d32fe1e6b69fffc359d330",
         "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }
@@ -1561,7 +1561,9 @@ def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
         record = description.record
         assert (record.id, record.content_version) == (dataset, version.version_id)
         assert record.variables is not None and record.series.rows == 2
-        assert record.evidence.title == version.facts.get("sentence")
+        # The composer has no words for the fixture's measure, so the facts name it by its variable.
+        assert record.evidence.title is None
+        assert version.facts["title"] == "MalariaGrantDisbursements to Kenya"
         assert record.evidence.sources
     else:
         assert stored == {}

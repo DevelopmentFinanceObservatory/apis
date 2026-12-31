@@ -47,6 +47,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
@@ -91,7 +92,9 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 )
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
+    SlotBinding,
 )
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
@@ -862,10 +865,7 @@ def _resolve_index_members(
     if not rows:
         raise SpecNotExportable(
             spec_id=spec_id,
-            detail=(
-                f"The code index has no variable with the measure and the constraints that {spec_id} "
-                "states."
-            ),
+            detail=_no_member_detail(spec_id, five_tuple, query.slots),
         )
     roles_by_dcid = {
         row.dcid: row.observation_properties or (_OBSERVATION_ABOUT_ROLE,) for row in rows
@@ -1116,10 +1116,7 @@ def resolve_definition_members(
     if not group.members:
         raise SpecNotExportable(
             spec_id=spec_id,
-            detail=(
-                f"The graph has no variable with the measure and the constraints that {spec_id} "
-                "states."
-            ),
+            detail=_no_member_detail(spec_id, five_tuple, slots),
         )
 
     walked = frozenset(group.family)
@@ -1209,6 +1206,21 @@ def _resolve_composite_members(
     return ResolvedMembers(shapes=tuple(shapes), family=frozenset(family))
 
 
+def _no_member_detail(spec_id: str, five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]) -> str:
+    """Why the described definition `spec_id` has no series to read: no variable measures what
+    it asks for with the codes its bound slots name."""
+    measured = " of ".join(
+        name for name in (five_tuple.measured_property, five_tuple.population_type) if name
+    )
+    bound = [
+        f"{name} {binding[1] if isinstance(binding[1], str) else ', '.join(binding[1])}"
+        for name, binding in slots.items()
+        if len(binding) > 1
+    ]
+    within = f" with {' and '.join(bound)}" if bound else ""
+    return f"{spec_id} has no series: no variable measures {measured or 'it'}{within}."
+
+
 def check_reproducible(
     identity: Mapping[str, object], *, spec_id: str, shape: StatVarShape
 ) -> None:
@@ -1229,12 +1241,15 @@ def check_reproducible(
         role for role in roles if declared_role_for(role, shape.declared_roles) is None
     )
     if undeclared:
+        # An identity version 2 caller names the public roles.
+        public = ROLES if str(identity.get("identity_version")) == "2" else {}
+        named = ", ".join(sorted(public.get(role, role) for role in undeclared))
         raise DefinitionNotReproducible(
             spec_ids=(spec_id,),
             undeclared_roles=tuple(undeclared),
             detail=(
-                f"spec {spec_id!r} binds or opens role(s) {', '.join(undeclared)} that "
-                f"{shape.stat_var!r} no longer declares"
+                f"spec {spec_id!r} binds or opens role(s) {named} that "
+                f"{shape.stat_var!r} does not declare"
             ),
         )
 

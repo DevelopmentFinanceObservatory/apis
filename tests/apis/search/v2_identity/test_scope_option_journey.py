@@ -259,7 +259,7 @@ def test_a_regions_members_switch_to_its_residuals_and_back_twice_by_base(
         return reply.json()["id"]
 
     said = _described(app, base.spec_id)["sentence"]
-    assert f"the {len(members)} countries in Africa" in said, said
+    assert f"the {len(members)} countries and territories in Africa" in said, said
     wider = switched(base.spec_id, "region:members_and_residuals")
     narrower = switched(wider, "region:members_only")
 

@@ -69,7 +69,7 @@ _GAPS = {
     # role text states its direction.
     "stated roles": 350,
     # Scope words the query writes outside every field of the part.
-    "scope entries": 26,
+    "scope entries": 24,
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 10,
@@ -78,6 +78,10 @@ _GAPS = {
     "giving_role": 6,
     # Whether the query asks for each of them, which that answer restates too.
     "each_giver": 3,
+    # The forecast a part falls back to where no source projects its future year. An answer
+    # from that forecast restates it (`operations.with_forecast`), and a client's year is its
+    # window alone.
+    "unprojected": 17,
     # Whether it asks for its answer giver by giver, which is noted on one total alone.
     "by_giver": 3,
 }
@@ -100,10 +104,9 @@ _COUNTED_IN_THE_LOG_ALONE = {
 }
 _QUESTIONS = {"parser": 502, "fallback": 514}
 _CORRECTED = {
-    "derived_operations": (18, 15),
+    "derived_operations": (12, 10),
     "sides_asked": (7, 7),
     "unlisted_sources": (8, 7),
-    "price_basis": (3, 2),
     "english_names": (3, 0),
     "compared_parts": (1, 1),
     "currency_qualifier": (1, 0),

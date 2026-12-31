@@ -185,8 +185,9 @@ def _misnamed() -> dict[str, tuple[str, str]]:
 
 
 def publisher_name(series: str) -> str | None:
-    """The publisher's own name of `series`, `None` for a series whose name in the graph states no
-    other base year than its amounts are at."""
+    """The name of `series` by its publisher, `None` for a series whose name in the graph states no
+    other base year than its amounts are at and leaves out nothing that they are measured
+    against."""
     return names[1] if (names := _misnamed().get(series)) else None
 
 

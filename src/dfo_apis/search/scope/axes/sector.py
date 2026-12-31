@@ -40,7 +40,7 @@ from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.composite import table_document
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
-from dfo_apis.search.scope.vocabulary import sector_option_id
+from dfo_apis.search.scope.vocabulary import ends_in_number, sector_option_id
 from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -209,14 +209,14 @@ def sector_rule(
     base: BaseIdentity, record: AxisRecord | None, facts: ScopeFacts
 ) -> AxisTable | None:
     """The sector table of a part whose identity is `base`, None when `base` binds no
-    sector code.
+    sector code, or one that ends in no number, which no option names.
 
     Read from `base` alone, whether a binder recorded the axis (`record`) or not, so a
     resubmit of a served identity offers what its search offered. An option whose codes
     no covered member of the part's family declares is unavailable (`option_not_covered`).
     the option selected in `base` is the one the part resolved, so it is available."""
     bound = _sector_binding(base)
-    if bound is None:
+    if bound is None or not all(map(ends_in_number, bound[1])):
         return None
     prop, codes = bound
     held = sector_option_id(codes)

@@ -213,7 +213,8 @@ def variable_facts(
     values are unknown. A constraint's values count
     the variables with data that have each, or every resolved variable where the trace records
     no observation counts. When the index has none of the variables, `dimensions` has the
-    role dimensions alone, and is `None` when there are none. A constraint dimension is
+    role dimensions and those that the definition narrows, whose values are unknown, and is `None`
+    when there are none. A constraint dimension is
     `partial` when a variable with data is missing from the index.
     """
     identity = cast("Mapping[str, object]", definition["identity"])
@@ -235,7 +236,7 @@ def variable_facts(
         if roles is not None
         else _unread_role_dimensions(identity, declared)
     )
-    dimensions = role_dims or None
+    dimensions = [*role_dims, *_unread_narrowed(open_slots)] or None
     if any(code_index.statvar_by_dcid(ref) is not None for ref, _ in resolved):
         dimensions = [
             *role_dims,
@@ -247,7 +248,7 @@ def variable_facts(
             ),
         ]
     shape = cast("Mapping[str, object]", identity.get("shape", {}))
-    denominator = bounded_text(_measurement_denominator(shape, trace))
+    denominator = bounded_text(measurement_denominator(identity, trace))
     return VariableFacts(
         shape=[
             *(
@@ -271,15 +272,17 @@ def variable_facts(
     )
 
 
-def _measurement_denominator(
-    shape: Mapping[str, object], trace: Mapping[str, object]
+def measurement_denominator(
+    identity: Mapping[str, object], trace: Mapping[str, object]
 ) -> str | None:
-    """The `measurementDenominator` the identity's shape names, else the one every variable
+    """The `measurementDenominator` the identity's shape names, as `{"ref": id}`, else the one every variable
     the trace resolved states (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), else `None`. A shape
     whose denominator search left unresolved names none, and the trace's graph read of the
     variable states it (`PerCapita` for base Data Commons' per capita GDP)."""
-    if isinstance(named := shape.get("measurement_denominator"), str):
-        return named
+    shape = cast("Mapping[str, object]", identity.get("shape") or {})
+    named = shape.get("measurement_denominator")
+    if isinstance(named, Mapping) and isinstance(ref := named.get("ref"), str):
+        return ref
     entries = cast("Sequence[Mapping[str, object]]", trace.get("resolved_stat_vars", ()))
     stated = stated_five_tuples(entries)
     if not entries or len(stated) < len(entries):
@@ -367,14 +370,18 @@ def role_dimensions(
 ) -> list[DimensionFacts]:
     """Each role in `roles` the identity does not bind to one entity, as an open dimension.
 
-    An identity's `entities` key resolves to a role through `declared_role_for`, as at mint.
+    An identity's `entities` key resolves to a role through `declared_role_for`, as at mint. A
+    role it binds to several is narrowed to them (`within_set`).
     The roles it names come first, in its order, then the rest in `roles` order. A role
     with more than `ROLE_VALUES_MAX` entities keeps those shared by the most variables, ties by
     ref, and is `partial`; each kept value's count is whole. A role whose name `bounded_text`
     would change is left out, as the record cannot name it.
     """
     held = {figure.role: figure for figure in roles}
-    return [role_dimension(held[role]) for role in _open_roles(identity, tuple(held))]
+    return [
+        _narrowed(role_dimension(held[role]), refs)
+        for role, refs in _open_roles(identity, tuple(held)).items()
+    ]
 
 
 def _unread_role_dimensions(
@@ -383,25 +390,34 @@ def _unread_role_dimensions(
     """Each role in `declared` the identity does not bind to one entity, ordered as
     `role_dimensions` orders them, as an open dimension whose values are unknown."""
     return [
-        DimensionFacts(
-            property=role, within=None, values=None, undeclared_variables=0, partial=False
+        _narrowed(
+            DimensionFacts(
+                property=role, within=None, values=None, undeclared_variables=0, partial=False
+            ),
+            refs,
         )
-        for role in _open_roles(identity, tuple(declared))
+        for role, refs in _open_roles(identity, tuple(declared)).items()
     ]
 
 
-def _open_roles(identity: Mapping[str, object], roles: tuple[str, ...]) -> list[str]:
-    """The roles of `roles` the identity does not bind to one entity: those its `entities`
-    name, in its order, then the rest in `roles` order. A role whose name `bounded_text` would
-    change is left out."""
+def _narrowed(dimension: DimensionFacts, refs: list[str]) -> DimensionFacts:
+    """`dimension` narrowed to `refs`, two or more, or as it is for none."""
+    return dimension.model_copy(update={"within_set": refs}) if refs else dimension
+
+
+def _open_roles(identity: Mapping[str, object], roles: tuple[str, ...]) -> dict[str, list[str]]:
+    """The roles of `roles` the identity does not bind to one entity, each with the several it
+    binds, sorted: those its `entities` name, in its order, then the rest in `roles` order. A role
+    whose name `bounded_text` would change is left out."""
     held = tuple(role for role in roles if bounded_text(role) == role)
-    bound: dict[str, int | None] = {}
+    bound: dict[str, list[str]] = {}
     entities = cast("Mapping[str, object]", identity.get("entities", {}))
     for key, refs in entities.items():
         if (role := declared_role_for(key, held)) is not None:
-            bound[role] = len(refs) if isinstance(refs, list) else None
-    ordered = [*bound, *(role for role in held if role not in bound)]
-    return [role for role in ordered if bound.get(role) != 1]
+            named = {bounded_text(ref) for ref in refs} if isinstance(refs, list) else set()
+            bound[role] = sorted(ref for ref in named if ref is not None)
+    ordered = dict.fromkeys([*bound, *held])
+    return {role: bound.get(role, []) for role in ordered if len(bound.get(role, [])) != 1}
 
 
 def role_dimension(figure: RoleFigure) -> DimensionFacts:
@@ -452,6 +468,23 @@ def _dimensions(
             )
         )
     return dimensions
+
+
+def _unread_narrowed(open_slots: Mapping[str, list[str]]) -> list[DimensionFacts]:
+    """Each of `open_slots` that the definition narrows to some codes, as a dimension whose values
+    are unknown."""
+    return [
+        DimensionFacts(
+            property=prop,
+            within=refs[0] if len(refs) == 1 else None,
+            within_set=refs if len(refs) > 1 else MISSING,
+            values=None,
+            undeclared_variables=0,
+            partial=False,
+        )
+        for prop, refs in open_slots.items()
+        if refs
+    ]
 
 
 def resolved_variables(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:

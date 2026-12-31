@@ -137,6 +137,14 @@ class RateFacts(_Member):
     into: RateCurrency | None = None
 
 
+class DivisorFacts(_Member):
+    """The `word` for what the values of the `variables` are divided by, `None` for amounts. The
+    variable `None` is each one of a base version that no entry lists."""
+
+    word: str | None = None
+    variables: tuple[str | None, ...]
+
+
 class StatedFacts(_Member):
     """The prices that the `measurementQualifier` of a base version's variables states: `prices`
     for every variable but those of `variables`, which has each one's own."""
@@ -162,6 +170,7 @@ class AmountsFacts(_Member):
     by_variable: tuple[DeclaredFacts, ...] = ()
     unsure_at: tuple[str, ...] = ()
     not_amounts: tuple[str, ...] = ()
+    per: tuple[DivisorFacts, ...] = ()
     stated: StatedFacts | None = None
 
 
@@ -186,6 +195,7 @@ class FindingKind(StrEnum):
     FIGURES_DIFFER = "figures_differ_from_source"
     LEAVE_OUT_NOTES = "leave_out_notes"
     MEASURES_MIXED = "measures_mixed"
+    ONE_YEAR_MEMBERS = "one_year_members"
     PLACES_OVERLAP = "places_or_donors_overlap"
     REPORTERS_SUMMED = "reporters_summed"
     # One of several kinds with a code.
@@ -224,6 +234,7 @@ class FindingFacts(_Member):
     - `as_zero`: the step that counts years without a row as zero.
     - `spans_known`: of two measures mixed, whether the years of the figures that mix them are known.
     - `places`: those that a warning names in words alone.
+    - `changes`: whose changes a warning is about, each by column, where it is about no others.
     """
 
     kind: FindingKind
@@ -232,6 +243,7 @@ class FindingFacts(_Member):
     as_zero: ZeroFacts | None = None
     spans_known: bool = False
     places: tuple[str, ...] = ()
+    changes: tuple[Mapping[str, str], ...] = ()
 
 
 class YearsReported(_Member):
@@ -334,6 +346,7 @@ def stored_facts(
     unit: Mapping[str, object] | None,
     files: Mapping[str, object],
     release: str | None = None,
+    title: str | None = None,
     sentence: str | None = None,
     preview: Sequence[Mapping[str, object]] | None = None,
     citation: Sequence[Mapping[str, object]] | None = None,
@@ -352,6 +365,7 @@ def stored_facts(
     `one_year_members` only where it `has_one_year_members`, `None` included."""
     members: dict[str, object] = {
         "release": release,
+        "title": title or None,
         "sentence": sentence or None,
         "rows_sha256": rows_sha256,
         "coverage": coverage,

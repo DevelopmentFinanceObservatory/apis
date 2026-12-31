@@ -513,8 +513,18 @@ def _unit_refusal(
 
 
 def _undescribed(exc: NotDescribed) -> ProblemError:
-    """The problem of a dataset with no description to list options from: the engine's code
-    and reason for a definition it refuses, where route 7 lists the code, else `not_found`."""
+    """The problem of a dataset with no description to list options from: `pinned_variable` for
+    one that names one variable, the engine's code and reason for a definition it refuses, where
+    route 7 lists the code, else `not_found`."""
+    if exc.kind == "pinned":
+        return ProblemError(
+            "pinned_variable",
+            detail=(
+                f"{exc.dataset_id} names one variable, so it has no options to list. POST "
+                "/v2/datasets edits its roles, window, unit and facets where it is an identity "
+                "version 2 dataset."
+            ),
+        )
     cause = exc.cause
     if (
         exc.kind == "engine"

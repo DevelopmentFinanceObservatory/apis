@@ -761,7 +761,7 @@ def _slot_drafts(
 @dataclass(frozen=True, slots=True)
 class Claim:
     """One value a slot drafted, as the span rule weighs it: the slot's index among the
-    shape's drafts and its property, the value, w = logit(p_n x p_span), and each
+    shape's drafts and its property, the value, w = logit(p_part x p_n x p_span), and each
     occurrence of the words its ``span|`` argmax names (`jev_request.span_occurrences`).
     `occurrences` is None for a value Jev did not find any words for, and empty for one whose words
     were not read, which conflicts with nothing."""
@@ -999,8 +999,8 @@ def _span_owned(
     A slot the qualifier matcher set (`_Slot.anchors`: the menu's fixed values and a tie's
     chosen row) is an anchor. Its words are the matches' character offsets, it never loses,
     and every realisability check contains it. Every other named value is a claim
-    (`Claim`), one per value of a set, weighed by its ``n|`` probability and its span
-    answer's. A claim is wordless when Jev answered "none". Measure-worded when every
+    (`Claim`), one per value of a set, weighed by its ``part|`` and ``n|`` probabilities and
+    its span answer's. A claim is wordless when Jev answered "none". Measure-worded when every
     occurrence of its words overlaps an occurrence of the measure's words
     (``span|measure``) without containing it, so the measure noun implies it, as
     "Outstanding external debt" implies a loan through "debt". Else worded. A value whose
@@ -1080,7 +1080,7 @@ def _span_owned(
             occurrences, p_span = _read_occurrences(answers, span_id(prop, value), variable)
             if (i, value) in owners:
                 occurrences, p_span = owners[i, value], 1.0
-            weight = _logit(slots[i].named.get(value, 0.5) * p_span)
+            weight = _logit(slots[i].named.get(value, 0.5) * _part_asked(answers, prop) * p_span)
             claim = Claim(i, prop[1], value, weight, occurrences)
             if occurrences is None:
                 wordless.append(claim)
@@ -1189,6 +1189,14 @@ def _read_occurrences(
     if span == NONE:
         return None, p
     return span_occurrences(variable, span), p
+
+
+def _part_asked(answers: JevAnswers, prop: Prop) -> float:
+    """The probability that the phrase asks for a part of `prop` at all (``part|``), 1.0 when
+    Jev did not answer it. Two slots' values contending for one word are weighed with it:
+    "lending" is read as a loan and as an action relating to debt about equally, and asks for a
+    type of finance far more than for a sector."""
+    return float(answers.nouls.get(f"part|{prop_id(prop)}", 1.0))
 
 
 def _logit(p: float) -> float:

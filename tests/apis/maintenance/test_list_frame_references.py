@@ -630,8 +630,8 @@ def test_the_cited_frames_inventory_names_each_references_own_holder():
     assert references.reference_citers(presentation, stores.store) == [
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
         CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_b")),
-        CitingReference(pairs["served"], None),
-        CitingReference(pairs["dataset"], None),
+        CitingReference(pairs["served"], shown=True),
+        CitingReference(pairs["dataset"], shown=True),
     ]
 
 
@@ -666,7 +666,7 @@ def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
 
     assert references.reference_citers(presentation, stores.store) == [
         CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_a")),
-        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1) if v2_frame else None),
+        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1) if v2_frame else None, shown=True),
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
     ]
 

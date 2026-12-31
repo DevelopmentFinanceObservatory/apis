@@ -92,7 +92,12 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.runtime.answer_profile import V2, answering
-from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, QuestionUnread
+from dfo_apis.search.runtime.errors import (
+    ENGINE_INFRA_ERROR_EVENT,
+    EngineInfraError,
+    EngineInputError,
+    QuestionUnread,
+)
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
@@ -497,6 +502,27 @@ def _log_timeout(record: ResolveRecord) -> None:
     )
 
 
+_OUT_OF_TIME = TimeoutError | GraphDeadlineExceededError
+
+
+def _log_failure(exc: Exception, problem: ProblemError, record: ResolveRecord) -> None:
+    """Log the cause of an answer that ends in a 5xx, which the caller is not told. The alert on
+    searches counts the lines of a model or graph failure by their event."""
+    if isinstance(exc, _OUT_OF_TIME):
+        _log_timeout(record)
+    if isinstance(exc, EngineInfraError):
+        log_event(
+            logger,
+            logging.ERROR,
+            ENGINE_INFRA_ERROR_EVENT,
+            exc_info=exc,
+            error=type(exc).__name__,
+            upstream_status=getattr(exc, "upstream_status", None),
+        )
+    elif code_rules()[problem.code].status >= 500 and not isinstance(exc, _OUT_OF_TIME):
+        logger.error("route 4's answer failed", exc_info=exc)
+
+
 def problem_of(exc: BaseException) -> ProblemError:
     """The `/v2` problem route 4 answers for `exc`."""
     if isinstance(exc, ProblemError):
@@ -510,7 +536,7 @@ def problem_of(exc: BaseException) -> ProblemError:
         return ProblemError("facet_not_available", detail=exc.detail)
     if isinstance(exc, QuestionUnread):
         return ProblemError("service_unavailable", detail=exc.detail)
-    if isinstance(exc, EngineInfraError | TimeoutError) or _store_is_unavailable(exc):
+    if isinstance(exc, EngineInfraError | _OUT_OF_TIME) or _store_is_unavailable(exc):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")
 
@@ -631,10 +657,7 @@ class _Run:
                                 self._queue.put_nowait(event)
                 except Exception as exc:
                     problem = problem_of(exc)
-                    if problem.code == "internal_error":
-                        logger.exception("route 4's answer failed")
-                    elif isinstance(exc, TimeoutError | GraphDeadlineExceededError):
-                        _log_timeout(self.record)
+                    _log_failure(exc, problem, self.record)
                     self.record.error_code = problem.code
                     self._note_metrics()
                     self._queue.put_nowait(_Failed(problem))

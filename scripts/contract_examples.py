@@ -164,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     # The engine's settings need a graph base, which the offline app never reads.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
+    # An example holds its related measures however slow the machine is.
+    os.environ.setdefault("SEARCH_RELATED_MEASURES_TIMEOUT_S", "30")
     from fastapi.testclient import TestClient
 
     spec = yaml.safe_load(SOURCE.read_text())

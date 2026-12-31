@@ -626,11 +626,11 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             asked="Africa",
             entities=("Eritrea", "Somalia"),
             group="Africa",
-            group_size=54,
+            group_size=60,
             group_dcid="africa",
         ),
         None,
-        "The data holds no values for 2 of the 54 countries in Africa.",
+        "The data holds no values for 2 of the 60 countries and territories in Africa.",
     ),
     # A role binding a region's members beside a place: the region's members are counted
     # and only the place named is asked for.
@@ -639,10 +639,10 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             code="entity_unavailable",
             binding_ref="where:",
             asked="Africa",
-            sets=(UnservedMembers("Africa", "africa", 54, "Africa", ("Ghana", "Tanzania")),),
+            sets=(UnservedMembers("Africa", "africa", 60, "Africa", ("Ghana", "Tanzania")),),
         ),
         None,
-        "You asked for Africa. The data holds no values for 2 of the 54 countries in Africa.",
+        "You asked for Africa. The data holds no values for 2 of the 60 countries and territories in Africa.",
     ),
     # Parties read through their agencies are counted by the agencies' noun.
     (
@@ -666,14 +666,14 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             asked="Norway, Africa, Baltic states",
             entities=("Norway",),
             sets=(
-                UnservedMembers("Africa", "africa", 54, "Africa", ("Ghana",)),
+                UnservedMembers("Africa", "africa", 60, "Africa", ("Ghana",)),
                 UnservedMembers("Baltic states", None, 3, "Baltic states", ("Latvia",)),
             ),
             latest_years=(2024, 2024),
         ),
         None,
         "You asked for Norway. The data holds no values for it in 2024. The data holds no "
-        "values in 2024 for 1 of the 54 countries in Africa and 1 of the 3 Baltic states.",
+        "values in 2024 for 1 of the 60 countries and territories in Africa and 1 of the 3 Baltic states.",
     ),
     # ids-016: a label ending in a role noun keeps it.
     (
@@ -741,7 +741,7 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             group_dcid="africa",
         ),
         "aid",
-        "You asked for Africa. This shows the countries in it, each on its own.",
+        "You asked for Africa. This shows the countries and territories in it, each on its own.",
     ),
     # A region the membership policy holds reads as the places in it whatever its graph
     # type: dev types the Americas a `GeoRegion`.
@@ -753,7 +753,7 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             group_dcid="undata-geo/G00134000",
         ),
         "aid",
-        "You asked for the Americas. This shows the countries in it, each on its own.",
+        "You asked for the Americas. This shows the countries and territories in it, each on its own.",
     ),
     # The CRS publishes no Africa total, so its members leave out the regional amounts.
     (
@@ -768,7 +768,7 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             ),
         ),
         "aid",
-        "You asked for Africa. This shows the countries in it, each on its own, "
+        "You asked for Africa. This shows the countries and territories in it, each on its own, "
         "and leaves out what the data allocates to no single country: Africa, unallocated by "
         "country (DAC); North of Sahara, unallocated by country (DAC).",
     ),
@@ -785,7 +785,7 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
             ),
         ),
         "aid",
-        "You asked for Africa. This shows the countries in it, each on its own, with what the "
+        "You asked for Africa. This shows the countries and territories in it, each on its own, with what the "
         "data allocates to no single country: Africa, unallocated by country (DAC); North of "
         "Sahara, unallocated by country (DAC).",
     ),

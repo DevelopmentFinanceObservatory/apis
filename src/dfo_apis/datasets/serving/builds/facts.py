@@ -7,7 +7,8 @@ manifest, window end and recorded sources, and the inputs from the row's `inputs
 The build hands over its materialisation, and `version_facts` describes it with labels
 read once (`describe_build`):
 
-- `sentence` is the title v1's description record composes (`version_descriptions.mint_describers`).
+- `sentence` says what the version is of (`dataset_sentence`), and starts with the title that its
+  description record composes (`version_descriptions.mint_describers`).
 - `coverage.held_back` and `gaps_known` come from v1's judged record (`coverage.judged_record`,
   `coverage.year_coverage`), `places` from the coverage dimension of the first role on no
   origin axis.
@@ -42,6 +43,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from types import MappingProxyType
 from typing import Any, cast
 
 import pyarrow as pa
@@ -56,10 +58,20 @@ from dfo_apis.datasets.models.manifest import (
     PartyTotalsLeftOutModel,
     WarningModel,
 )
+from dfo_apis.datasets.serving.builds.dataset_sentence import (
+    NO_NAME,
+    DatasetWords,
+    dataset_sentence,
+    plain_title,
+)
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
-from dfo_apis.datasets.serving.builds.unit_composer import native_label, quotient_label
+from dfo_apis.datasets.serving.builds.unit_composer import (
+    divided_by,
+    native_label,
+    quotient_label,
+)
 from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
@@ -87,17 +99,26 @@ from dfo_apis.datasets.versions.manifests.version_descriptions import (
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, stored_facts
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    RecordedFile,
+    VersionSource,
+    covered_years,
+)
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.description.records.card_facts import UnitWords
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.records.steps import Unit
-from dfo_data_tools.description.text.blocks import Words, shared_unit
+from dfo_data_tools.description.text.blocks import Words, held_sources, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
@@ -122,6 +143,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 PREVIEW_ROWS = 50
 
@@ -520,7 +542,7 @@ def unit_text(
             return named or unit_key_text(cast("Mapping[str, object]", unit))
         if stated_unit(cell, basis) is not None:
             return native_label(cell, basis, None)
-        return unit_key_text(cast("Mapping[str, object]", unit))
+        return f"{unit_key_text(cast('Mapping[str, object]', unit))}{divided_by(cell, basis)}"
     return None
 
 
@@ -887,6 +909,70 @@ def files_facts(files: Mapping[FileFormat, RecordedFile]) -> dict[str, object]:
     }
 
 
+def _lead(described: Described, definition: Mapping[str, Any], *, fields: EntityFields) -> str:
+    """What a version without a composed title measures: the name of its family, else the names of
+    its variables, each once."""
+    views = current_release().views
+    family = family_label(
+        registry_projection(dict(definition), str(definition["identity_version"])),
+        index=views.code_index,
+        measure_index=views.measure_index,
+    )
+    if family:
+        return family
+    refs = refs_from_resolved_stat_vars(
+        cast("list[Mapping[str, object]]", described.manifest.trace.get("resolved_stat_vars") or [])
+    )
+    # The variables of a table of the United Nations differ in what follows its name in brackets.
+    names = list(dict.fromkeys(_label(fields, bare(ref)).partition(" [")[0] for ref in refs or ()))
+    more = f" and {len(names) - 3} other series" if len(names) > 3 else ""
+    return f"{', '.join(names[:3])}{more}" or NO_NAME
+
+
+def sentence_words(
+    described: Described,
+    *,
+    unit: Mapping[str, Any] | None,
+    several_units: bool,
+    coverage: Mapping[str, Any],
+    citation: Sequence[Mapping[str, Any]],
+    fields: EntityFields,
+    roles: Sequence[str],
+    definition: Mapping[str, Any],
+    members_left_out: Mapping[str, Sequence[str]],
+) -> DatasetWords:
+    """What the `sentence` of a version is made of, from the other facts of it. `roles` are the
+    columns of its rows that name a party or a place."""
+    vocabulary = release_vocabulary(
+        {ref: name for ref, each in fields.items() if (name := each.get("label"))}
+    )
+    record = described.record
+    variables = None if record is None else record.variables
+    bound = definition.get("roles") or {}
+    listed = dict.fromkeys(
+        public
+        for role in roles
+        if (public := ROLES.get(axis_for_role(role) or role, role)) not in bound
+    )
+    words = DatasetWords(
+        title=described.title or "",
+        unit=None if unit is None else unit.get("label"),
+        several_units=several_units,
+        sources=[str(entry["source"]) for entry in citation],
+        datasets=() if record is None else held_sources(record),
+        years=covered_years(coverage),
+        listed=tuple(listed),
+        vocabulary=vocabulary,
+        wording=vocabulary.roles(None if variables is None else variables.family),
+        countries_only=described.countries_fallback,
+        left_out=members_left_out,
+    )
+    if words.title:
+        return words
+    lead = _lead(described, definition, fields=fields)
+    return replace(words, title=plain_title(lead, definition, words))
+
+
 def version_facts(
     *,
     described: Described,
@@ -900,6 +986,8 @@ def version_facts(
     release: str,
     prices: NativePrices,
     units: VersionUnits,
+    definition: Mapping[str, Any],
+    members_left_out: Mapping[str, Sequence[str]] = MappingProxyType({}),
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
@@ -910,7 +998,8 @@ def version_facts(
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
     definition that leaves party totals out left out of the frame, `None` for any other
-    definition, which states no such member."""
+    definition, which states no such member. `definition` is the public one of the dataset, and
+    `members_left_out` what its rows lack of the total of a group (`group_members`)."""
     manifest = described.manifest
     series = series_entries(
         statistics, fields=fields, price_basis=prices.named_basis(), continuing=continuing
@@ -920,15 +1009,30 @@ def version_facts(
         warnings = warning_facts(
             manifest, countries_fallback=described.countries_fallback, fields=fields
         )
+    coverage = coverage_facts(manifest, series=series_count, judged=described.judged, span=span)
+    unit = unit_facts(statistics, fields=fields, units=units)
+    citation = citation_facts(manifest)
+    words = sentence_words(
+        described,
+        unit=unit,
+        several_units=len({entry.get("unit") for entry in series}) > 1,
+        coverage=coverage,
+        citation=citation,
+        fields=fields,
+        roles=preview[0],
+        definition=definition,
+        members_left_out=members_left_out,
+    )
     return stored_facts(
         release=release,
-        sentence=described.title,
+        title=words.title,
+        sentence=dataset_sentence(definition, words),
         rows_sha256=rows_sha256,
-        coverage=coverage_facts(manifest, series=series_count, judged=described.judged, span=span),
+        coverage=coverage,
         series=series,
-        unit=unit_facts(statistics, fields=fields, units=units),
+        unit=unit,
         preview=preview_facts(*preview, fields=fields),
-        citation=citation_facts(manifest),
+        citation=citation,
         files=files_facts(files),
         dimensions=dimension_facts(manifest),
         warnings=warnings,

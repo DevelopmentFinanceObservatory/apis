@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
@@ -25,6 +25,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.service import first_party_route_class
+from search.catalogue.artifact import CatalogueArtifact
 from search.catalogue.response import catalogue_response, place_catalogue_response
 from search.engine.deps import SearchDeps, SearchDepsCell
 from search.engine.stated_scopes import read_scopes
@@ -70,6 +71,35 @@ def scope_router(principals: Callable[[], Principals]) -> APIRouter:
     return router
 
 
+def loaded_catalogue(cell: SearchDepsCell) -> CatalogueArtifact | None:
+    """The published search catalogue Search has loaded, or `None` while it has none."""
+    service = cell.get().search_catalogue if cell.is_set else None
+    return service.current() if service is not None else None
+
+
+def service_catalogue(cell: SearchDepsCell) -> dict[str, Any] | None:
+    """The counts and example questions `GET /v2` states of the loaded catalogue."""
+    artifact = loaded_catalogue(cell)
+    if artifact is None:
+        return None
+    held, aid = artifact.counts, artifact.counts.aid
+    counts: dict[str, Any] = {
+        "indicators": held.indicators,
+        "datasets": held.datasets,
+        "publishers": held.publishers,
+        "countries": held.countries,
+        "donors": aid.donors,
+        "recipients": aid.recipients,
+    }
+    if aid.years is not None:
+        counts["aid_years"] = {"from": aid.years.first, "to": aid.years.last}
+    return {
+        "version": artifact.catalogue_version,
+        "counts": counts,
+        "examples": [{"question": e.text, "place": e.place} for e in artifact.examples],
+    }
+
+
 def search_router(
     cell: SearchDepsCell,
     *,
@@ -111,8 +141,7 @@ def search_router(
             or any(c.isspace() for c in place)
         ):
             raise ProblemError("request_invalid", parameter="place", detail="Use a country id.")
-        service = cell.get().search_catalogue if cell.is_set else None
-        artifact = service.current() if service is not None else None
+        artifact = loaded_catalogue(cell)
         if artifact is None:
             raise ProblemError("service_unavailable", detail="The search catalogue is unavailable.")
         catalogue = (

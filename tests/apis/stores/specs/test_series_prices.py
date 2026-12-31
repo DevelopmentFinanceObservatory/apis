@@ -162,13 +162,17 @@ def test_each_series_in_constant_dollars_is_served_at_one_base_year():
 def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts():
     misnamed = _listed()["misnamed"]
 
-    assert len({each["series"] for each in misnamed}) == len(misnamed) == 10
+    assert len({each["series"] for each in misnamed}) == len(misnamed) == 11
     for each in misnamed:
+        assert publisher_name(each["series"]) == each["name"]
+        if each["series"] == "undata/sdg/SI_POV_DAY1":
+            # A poverty rate has no base year of its own, and its name states that of its line.
+            assert "$" in each["name"] and "$" not in each["name_in_graph"]
+            continue
         amount = declared_amount([each["series"]])
         assert amount is not None
         assert f"constant {amount.base_year} " in each["name"]
         assert f"constant {amount.base_year} " not in each["name_in_graph"]
-        assert publisher_name(each["series"]) == each["name"]
     assert publisher_name("worldBank/NY_GDP_MKTP_CD") is None
 
 

@@ -20,15 +20,17 @@ from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, stated_unit
+from dfo_apis.datasets.serving.builds.native_units import PERSON, NativeBasis, stated_unit
 from dfo_apis.datasets.serving.reads.other_amounts import (
     declared_names,
     shape_member,
 )
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
+from dfo_apis.datasets.versions.manifests.description_facts import measurement_denominator
 from dfo_apis.stores.database.stored_facts import (
     AmountsFacts,
     DeclaredFacts,
+    DivisorFacts,
     RateFacts,
     SeriesFacts,
     StatedFacts,
@@ -49,11 +51,18 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     no_one_base_year,
     rate_currency,
 )
-from dfo_data_tools.indexes.unit_words.unit_class import is_purchasing_power, is_unnamed_currency
+from dfo_data_tools.indexes.unit_words.unit_class import (
+    denominator_noun,
+    is_per_head_denominator,
+    is_purchasing_power,
+    is_unnamed_currency,
+)
 from dfo_data_tools.materialise.facets.other_amounts import declared_series
 from dfo_data_tools.materialise.output.projection import PriceBasis
 
 _DATASET = "spec_"
+UNDIVIDED: frozenset[tuple[str | None, str | None]] = frozenset({(None, None)})
+"""The `NativePrices.per` of a frame of undivided amounts."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +84,9 @@ class NativePrices:
     (`base_year_not_checked`). `not_amounts` is what the steps under the frame give that is no
     amount of what their inputs are amounts of, each by the word that
     `analysis.builds.stored_kinds.not_amounts` has for it. Where there is one, a value with no unit
-    is not known to be money. `stated` has the prices that the variables of a base version state:
+    is not known to be money. `per` has the word for what the values of each variable are divided by
+    (`NativeBasis.per`), `None` for an amount, and under `None` that of the variables of a base
+    version that it does not list. `stated` has the prices that the variables of a base version state:
     first the prices they share, then each variable that states others, with its own. It names the
     units of that version's rows alone, so a union does not keep it."""
 
@@ -92,6 +103,7 @@ class NativePrices:
     by_variable: frozenset[tuple[str, SeriesAmount]] = frozenset()
     unsure_at: frozenset[str] = frozenset()
     not_amounts: frozenset[str] = frozenset()
+    per: frozenset[tuple[str | None, str | None]] = UNDIVIDED
     stated: tuple[PriceBasis | None, frozenset[tuple[str, PriceBasis | None]]] | None = None
 
     def __or__(self, other: NativePrices) -> NativePrices:
@@ -109,6 +121,7 @@ class NativePrices:
             by_variable=self.by_variable | other.by_variable,
             unsure_at=self.unsure_at | other.unsure_at,
             not_amounts=self.not_amounts | other.not_amounts,
+            per=self.per | other.per,
         )
 
     @property
@@ -174,7 +187,29 @@ class NativePrices:
 
     def named_basis(self) -> Callable[[object], NativeBasis | None]:
         """What the native units of a row are named at, by its `stat_var`: `basis_of`, or the prices
-        that the variable itself states where they are others (`stated`)."""
+        that the variable itself states where they are others (`stated`), with what its values are
+        divided by (`divisor_of`)."""
+        basis_of = self._stated_basis()
+        if all(word is None for _, word in self.per):
+            return basis_of
+
+        def divided(stat_var: object) -> NativeBasis | None:
+            basis = basis_of(stat_var)
+            word = self.divisor_of(stat_var)
+            return basis if word is None else replace(basis or NativeBasis(None), per=word)
+
+        return divided
+
+    def divisor_of(self, stat_var: object) -> str | None:
+        """What the values of `stat_var` are divided by (`per`), those of the variables without a
+        name of their own for one that `per` does not list. `None` for an amount, and where it is
+        not known."""
+        ref = bare_dcid(stat_var) if isinstance(stat_var, str) else None
+        found = {word for each, word in self.per if each == ref}
+        found = found or {word for each, word in self.per if each is None}
+        return next(iter(found)) if len(found) == 1 else None
+
+    def _stated_basis(self) -> Callable[[object], NativeBasis | None]:
         if self.stated is None:
             return self.basis_of
         shared, listed = self.stated
@@ -269,6 +304,14 @@ def stored_amounts(prices: NativePrices) -> AmountsFacts:
         ),
         unsure_at=_sorted(prices.unsure_at),
         not_amounts=_sorted(prices.not_amounts),
+        per=()
+        if prices.per == UNDIVIDED
+        else tuple(
+            DivisorFacts(
+                word=word, variables=_sorted(ref for ref, each in prices.per if each == word)
+            )
+            for word in _sorted({word for _, word in prices.per})
+        ),
         stated=stated,
     )
 
@@ -324,6 +367,8 @@ def read_amounts(stored: AmountsFacts | None, *, dataset_id: str) -> NativePrice
         ),
         unsure_at=frozenset(stored.unsure_at),
         not_amounts=frozenset(stored.not_amounts),
+        per=frozenset((ref, each.word) for each in stored.per for ref in each.variables)
+        or UNDIVIDED,
         stated=None
         if stored.stated is None
         else (stored.stated.prices, frozenset(stored.stated.variables.items())),
@@ -382,7 +427,21 @@ def native_prices(
     )
     shared = of_variable(None)
     own = frozenset((ref, prices) for ref in refs if (prices := of_variable(ref)) != shared)
-    return replace(found, stated=(shared, own) if shared or own else None)
+    divisor = divided_by_word(measurement_denominator(identity, trace))
+    # Every variable of a base version has the one divisor. Those of a divided one are listed, so that
+    # a join tells them from the amounts beside them.
+    named = () if divisor is None else map(bare_dcid, refs)
+    return replace(
+        found,
+        per=frozenset((ref, divisor) for ref in (None, *named)),
+        stated=(shared, own) if shared or own else None,
+    )
+
+
+def divided_by_word(denominator: str | None) -> str | None:
+    """The word for the total that a measure over `denominator` is divided by (`NativeBasis.per`),
+    `None` for an undivided one and for a total with no noun."""
+    return PERSON if is_per_head_denominator(denominator) else denominator_noun(denominator)
 
 
 def _series_name(variables: Collection[str]) -> str:
@@ -503,6 +562,7 @@ def _one_place(identity: Mapping[str, object]) -> str | None:
 
 __all__ = [
     "NativePrices",
+    "divided_by_word",
     "native_prices",
     "priced_unit",
     "quotient_prices",

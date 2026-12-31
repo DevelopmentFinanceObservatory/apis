@@ -329,8 +329,7 @@ def test_a_region_s_members_are_posted_as_the_graph_region(monkeypatch, composit
     row = next(row for row in REGION_READINGS if row.region == "SubSaharanAfrica")
     total = get_index().parties[row.total]
     assert total.totals is not None
-    held = shared_membership_policy().members(row.region).members
-    assert isinstance(held, tuple)
+    held = shared_membership_policy().places(row.region)
     document = education_aid_identity(
         source="provenance/ONEBilateralAndImputedMultilateral" if composite else None
     )

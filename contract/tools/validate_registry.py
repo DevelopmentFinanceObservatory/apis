@@ -297,8 +297,6 @@ def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
     `x-problem-registry`, and `warning` for a code of `x-warning-codes`."""
     out: dict[str, list[dict[str, Any]]] = {}
     for code, rule in document["x-problem-registry"].items():
-        if not isinstance(rule, dict):
-            continue
         if rule.get("in_answer"):
             out[code] = [{"endpoint": V2_ENDPOINT, "channel": "answer_refusal"}]
         else:
@@ -320,7 +318,7 @@ def v2_causes(document: Any) -> dict[str, list[str]]:
     return {
         code: sorted(rule["causes"])
         for code, rule in document["x-problem-registry"].items()
-        if isinstance(rule, dict) and rule.get("causes")
+        if rule.get("causes")
     }
 
 

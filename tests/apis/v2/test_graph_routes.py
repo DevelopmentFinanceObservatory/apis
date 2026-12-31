@@ -149,6 +149,7 @@ def graph_client(
                 "name": ("Kenya",),
                 "description": (_KENYA["description"],),
             },
+            "country/GBR": {"typeOf": ("Country",), "name": ("United Kingdom",)},
             "CRSPurposeCode12220": {"typeOf": (_CRS_SYSTEM,), "name": ("basic health care",)},
             "CRSPurposeCode11260": {
                 "typeOf": (_CRS_SYSTEM,),
@@ -169,6 +170,16 @@ def graph_client(
             "crsPurpose": {"typeOf": ("Property",), "name": ("CRS purpose",)},
             UN_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Child mortality",)},
             WDI: {"typeOf": ("Provenance",), "name": ("World Development Indicators",)},
+            "dc/d/WHO_GHO": {
+                "typeOf": ("Dataset",),
+                "name": ("Global Health Observatory",),
+                "isPartOf": ("dc/s/WHO",),
+            },
+            "dc/base/WHO_GHO": {
+                "typeOf": ("Provenance",),
+                "name": ("GHO_csv",),
+                "isPartOf": ("dc/d/WHO_GHO",),
+            },
             "Person": {
                 "typeOf": ("Class",),
                 "name": ("Person",),
@@ -277,6 +288,15 @@ def test_graph_batch_matches_fixture_nodes_and_revalidates(graph_client) -> None
         ).status_code
         == 304
     )
+
+
+def test_a_dataset_has_its_own_name_and_a_provenance_that_of_its_dataset(graph_client) -> None:
+    client, _, _ = graph_client
+    nodes = ["dc/d/WHO_GHO", "dc/base/WHO_GHO"]
+
+    details = [client.get(f"{_PATH}/detail", params={"id": node}) for node in nodes]
+
+    assert [each.json()["label"] for each in details] == ["Global Health Observatory"] * 2
 
 
 def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
@@ -616,6 +636,26 @@ def test_indicator_detail_uses_the_coverage_index_for_each_published_aid_role(gr
         result = client.get(f"{_PATH}/detail", params={"id": CRS_VARIABLE, "place": place})
         assert result.status_code == 200, result.text
         assert result.json()["coverage"] == {"place": place, "years": expected, "complete": True}
+    unknown = client.get(f"{_PATH}/detail", params={"id": CRS_VARIABLE, "place": "nope"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+    assert unknown.json()["parameter"] == "place"
+
+
+def test_indicator_detail_answers_without_the_read_of_a_place_the_graph_did_not_give(
+    graph_client, monkeypatch
+) -> None:
+    client, _, _ = graph_client
+
+    async def unread(*_args: object, **_kwargs: object) -> None:
+        raise GraphDeadlineExceededError("late")
+
+    monkeypatch.setattr(graph_routes, "_refuse_unknown_place", unread)
+    params = {"id": CRS_VARIABLE, "place": "country/GBR"}
+
+    result = client.get(f"{_PATH}/detail", params=params)
+
+    assert result.status_code == 200, result.text
+    assert result.json()["coverage"] == {"place": "country/GBR", "years": [], "complete": False}
 
 
 def test_indicator_detail_links_each_source_to_its_v2_documentation(graph_client) -> None:

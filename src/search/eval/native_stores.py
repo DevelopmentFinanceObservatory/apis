@@ -119,7 +119,9 @@ class Ledger:
             share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
         )
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, failed_micros: int = 0
+    ) -> None:
         pass
 
     def take(

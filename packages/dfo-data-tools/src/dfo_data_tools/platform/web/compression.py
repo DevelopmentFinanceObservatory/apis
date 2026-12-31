@@ -183,6 +183,8 @@ class BufferedGzipMiddleware:
                 headers = Headers(raw=message["headers"])
                 if _allows_transform(headers):
                     if message["status"] == 304:
+                        # A cache takes a 304's `Vary` for the stored response's.
+                        _vary_on_accept_encoding(MutableHeaders(raw=message["headers"]))
                         _match_revalidated_etag(message, if_none_match=if_none_match)
                     elif "content-encoding" not in headers and _is_compressible(
                         headers.get("content-type", "")

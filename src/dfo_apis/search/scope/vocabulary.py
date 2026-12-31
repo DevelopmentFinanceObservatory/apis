@@ -15,9 +15,9 @@ from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis, ProviderScope
 
 REGION_MEMBERS_AND_RESIDUALS = "region:members_and_residuals"
-"""A summed region: its member countries and its regional residual buckets."""
+"""A summed region: its member places and its regional residual buckets."""
 REGION_MEMBERS_ONLY = "region:members_only"
-"""A region read as its member countries alone."""
+"""A region read as its member places alone."""
 
 _CODE_NUMBER = re.compile(r"(\d+)$")
 
@@ -33,6 +33,11 @@ def option_axis(option: str) -> ScopeAxis:
     if axis not in SCOPE_AXES:
         raise ValueError(f"option id {option!r} names no scope axis")
     return axis
+
+
+def ends_in_number(code: str) -> bool:
+    """Whether a sector option can name `code` (`sector_option_id`)."""
+    return _CODE_NUMBER.search(code) is not None
 
 
 def sector_option_id(codes: Iterable[str]) -> str:

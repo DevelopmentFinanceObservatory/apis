@@ -39,7 +39,7 @@ _EARLIER = {
     "op_spec_invalid": ("request_invalid", 400, "fix"),
     "over_ceiling": ("too_many_rows", 422, "fix"),
     "parquet_size_bound": ("too_many_rows", 422, "fix"),
-    "spec_not_exportable": ("scope_too_broad", 422, "fix"),
+    "spec_not_exportable": ("population_empty", 422, "stop"),
     "spec_not_found": ("dataset_unknown", 404, "fix"),
     "timeout": ("deadline_exceeded", 504, "retry"),
 }

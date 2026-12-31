@@ -500,6 +500,10 @@ def _create_or_replay(
         )
 
 
+_CHANGE_ATTEMPTS = 3
+"""How often a change is tried while other writes to the items of its page overtake it."""
+
+
 def _change(
     *,
     runtime: DatasetsRuntime,
@@ -515,7 +519,8 @@ def _change(
 ) -> None:
     """Store `edits` of `component` under the `If-Match` value `match`. Where an earlier call
     stored the request that `key` names, confirm that request. An edit is confirmed only while the
-    state it stored still stands."""
+    state it stored still stands. Where another write changed an item of the page and left the page
+    itself as `component` has it, `match` still holds, and the edits are made again."""
     set_aside: set[str] | None = None
 
     def committed(written: WriteResult, after: StoredComponent) -> None:
@@ -531,43 +536,49 @@ def _change(
             answer=lambda aside: _state_answer(after, set_aside=aside, window=window),
         )
 
-    try:
-        with _write_errors(runtime, stored):
-            previous = replay_component_write(
-                presentation=presentation,
-                datasets=runtime.store,
-                copies=_copies(runtime),
-                allowances=runtime.pin_allowances(),
-                actor_key=actor_key(caller),
-                dedup_key=key,
-                component_id=component.id,
-                operation="withdraw" if withdraws else "edit",
-                on_commit=committed,
-            )
-            if previous is not None:
+    for _ in range(_CHANGE_ATTEMPTS):
+        try:
+            with _write_errors(runtime, stored):
+                previous = replay_component_write(
+                    presentation=presentation,
+                    datasets=runtime.store,
+                    copies=_copies(runtime),
+                    allowances=runtime.pin_allowances(),
+                    actor_key=actor_key(caller),
+                    dedup_key=key,
+                    component_id=component.id,
+                    operation="withdraw" if withdraws else "edit",
+                    on_commit=committed,
+                )
+                if previous is not None:
+                    return
+                if component.withdrawn_at is not None:
+                    raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+                _check_state(component, match)
+                batch = edits()
+                # A withdrawal names no source, and its answer shows the component's.
+                set_aside = set_aside_datasets(
+                    runtime.store, {batch[-1].source_dataset, _source_dataset(component)}
+                )
+            # The component's own edit is the last of its batch.
+            with _write_errors(runtime, stored, items=batch[-1].items):
+                write_components(
+                    presentation=presentation,
+                    datasets=runtime.store,
+                    copies=_copies(runtime),
+                    allowances=runtime.pin_allowances(),
+                    edits=batch,
+                    on_commit=committed,
+                )
                 return
-            if component.withdrawn_at is not None:
-                raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
-            _check_state(component, match)
-            batch = edits()
-            # A withdrawal names no source, and its answer shows the component's.
-            set_aside = set_aside_datasets(
-                runtime.store, {batch[-1].source_dataset, _source_dataset(component)}
-            )
-        # The component's own edit is the last of its batch.
-        with _write_errors(runtime, stored, items=batch[-1].items):
-            write_components(
-                presentation=presentation,
-                datasets=runtime.store,
-                copies=_copies(runtime),
-                allowances=runtime.pin_allowances(),
-                edits=batch,
-                on_commit=committed,
-            )
-    except (EditConflict, LegacyOutOfDate):
-        now = existing_component(presentation, component.id)
-        check_visible(now, caller)
-        raise _conflict(now) from None
+        except (EditConflict, LegacyOutOfDate) as conflict:
+            now = existing_component(presentation, component.id)
+            check_visible(now, caller)
+            if isinstance(conflict, LegacyOutOfDate) or now.state_seq != component.state_seq:
+                raise _conflict(now) from None
+    raise ProblemError(
+        "service_unavailable", detail="Items of the page changed during the edit. Retry it."
+    )
 
 
 def _withdraw(

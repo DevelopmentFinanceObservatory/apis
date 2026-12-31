@@ -871,6 +871,7 @@ _ROUTES = {
     ): None,
     ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/download"): None,
     ("GET", "/internal/datasets/records/{dataset_id}/members"): None,
+    ("POST", "/internal/datasets/imports"): Site.ROUTE,
     ("GET", "/internal/datasets/records/{dataset_id}/versions/{version_id}/inputs"): None,
     ("POST", "/internal/datasets/records/{dataset_id}/versions/{version_id}/verify"): None,
     ("GET", "/v2/components"): Site.ROUTE,

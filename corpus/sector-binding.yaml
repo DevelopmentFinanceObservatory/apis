@@ -198,3 +198,32 @@
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
       window: {kind: range, start: 2010, end: 2024}
+
+- id: sb-basic-health-care-and-secondary-education
+  query: ODA for basic health care and secondary education
+  door: parsed
+  parsed:
+    - variable_text: ODA for basic health care and secondary education
+      time_text: 2010 to 2024
+      provenance: provenance/OECDCreditorReportingSystem
+  why: A purpose's own name and a name of several purposes stand in one list, so the answer is their union, 12220 with 113 and 11260, and "education" within "secondary education" adds no 110.
+  tags: {theme: [health, education], entity: none, direction: none, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
+  expect:
+    definite:
+      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode113, CRSPurposeCode11260, CRSPurposeCode12220]}}
+      window: {kind: range, start: 2010, end: 2024}
+
+- id: sb-misspelt-sector-in-a-list
+  query: ODA for basic health care, primery education and basic drinking water supply
+  door: parsed
+  parsed:
+    - variable_text: ODA for basic health care, primery education and basic drinking water supply
+      time_text: 2010 to 2024
+      provenance: provenance/OECDCreditorReportingSystem
+  why: No sector is "primery education", and a total without it would read as complete, so the answer refuses on "primery" and offers the sectors it can read.
+  tags: {theme: [health, education], entity: none, direction: none, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
+  expect:
+    no_data:
+      reason: qualifier_not_bound
+      category: absent
+      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode110, CRSPurposeCode12220, CRSPurposeCode14031]}}

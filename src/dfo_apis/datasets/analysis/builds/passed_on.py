@@ -19,6 +19,7 @@ from typing import Any
 
 from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import PARTY_WORDS, Lines
+from dfo_analysis_engine.run.anchor import MAX_NAMED
 from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.analysis.builds.tree import place_level_columns
@@ -121,15 +122,19 @@ def passed_on(
         steps = steps_of(name) if cautions[name] else ()
         paired = any("of" in step for step in steps)
         for caution in cautions[name]:
+            if _of_changes_left_out(caution, read=read[name], steps=steps):
+                continue
             for stated_there in _apart(caution.warning):
                 if (each := _of_years(stated_there, years[name])) is None:
                     continue
-                # A level of place names no members, so the data of all countries stays all of them.
-                countries = each.get("params", {}).get("reasons") == [COUNTRIES_WITH_DATA]
+                # A level of place names no members, so the data of all countries stays all of them,
+                # and a group stays the group.
+                params = each.get("params", {})
+                whole = "role" in params or params.get("reasons") == [COUNTRIES_WITH_DATA]
                 if not _holds(
                     each,
                     lines=lines[name],
-                    read=(read if countries else of_members)[name],
+                    read=(read if whole else of_members)[name],
                     steps=steps,
                     several=several.get(name, ()),
                 ):
@@ -157,6 +162,24 @@ def passed_on(
         )
         for (_, text), (entry, finding, names) in merged.items()
     ]
+
+
+def _of_changes_left_out(
+    caution: Caution, *, read: Sequence[Named], steps: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether `caution` is about the changes of some entities alone, the growths that the last of
+    an input's `steps` gives, and each `read` of the input leaves those out."""
+    changes = caution.finding.changes
+    last = steps[-1] if steps else {}
+    if not changes or caution.finding.passed_on or last.get("op") != "growth":
+        return False
+    if last["input"] != caution.warning["params"]["step"]:
+        return False
+    return not any(
+        all(key[column] in named.get(column, (key[column],)) for column in key)
+        for named in read
+        for key in changes
+    )
 
 
 def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:
@@ -236,6 +259,9 @@ def _holds(
     params = caution.get("params", {})
     if lacks_codes(caution) and not _by_party(steps, lines=lines, several=several):
         return True
+    if (role := params.get("role")) is not None:
+        # A filter that names a few members reads no group. A longer list is a group (`Lines.named`).
+        return any(not 0 < len(named.get(role, ())) <= MAX_NAMED for named in read)
     if params.get("reasons") == [COUNTRIES_WITH_DATA]:
         places = lines.names & {"place"} or lines.names & PARTY_WORDS
         if len(places) != 1:
