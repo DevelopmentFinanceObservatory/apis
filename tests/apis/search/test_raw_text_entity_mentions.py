@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from tests.apis.search.test_choice_options import ShapeZeroLLM
+from tests.apis.search.support._binders import elected_reply
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -34,7 +34,7 @@ def test_real_registry_recognizes_a_qualified_registered_name(name: str) -> None
     assert not asyncio.run(resolver.is_exact_registered_name("World Bank (unregistered)"))
 
 
-class _MeasuresFromKenia(ShapeZeroLLM):
+class _MeasuresFromKenia:
     """Reads every query as `variables` from Kenya, written "Kenia" in the query, and elects
     shape 0 with no bindings."""
 
@@ -49,4 +49,5 @@ class _MeasuresFromKenia(ShapeZeroLLM):
                 "entities": [{"text": "Kenya", "role": "origin"}],
             }
             return Target.model_validate(reading), None
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        assert schema.__name__ == "_UniversalBindOutput"
+        return elected_reply(0), None

@@ -6,7 +6,7 @@ when a decision consulted a `StatVar`'s default scope while it was a countries f
 this request alone took (`note_unsettled_scope`, called by `place.ConsultedPresence`). Two
 examples include a dated read checking a sparse observation group and a re-read that names
 the provenances under which a no-data answer is withheld. `recording_degraded_reads` binds a record for one region's
-resolution (`pipeline.resolve_variable`, `resubmit.resolve_spec_resubmit`). Any site in its
+resolution (`pipeline.resolve_variable`, `definition_read.resolve_definition`). Any site in its
 extent notes what it lost with `note_degraded_read`, and the resolution marks its region
 `RegionResult.degraded`. The record travels in the context, so the worker threads a
 resolution starts with `asyncio.to_thread` or `submit_with_context` note into it. A record
@@ -59,7 +59,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError, graph_read_cut
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -218,10 +218,6 @@ class ReadBudget:
         which deadline fired, while the exception message does not. Callers must check as the read
         ends, since checking later could classify an earlier failure as a cut. An error after
         the request deadline is not a budget timeout."""
-        # A transport cap can fire inside a longer scope. Its marker survives
-        # hand-off to a caller joining the read after its deadline.
-        if graph_read_cut(exc):
-            return True
         if not isinstance(exc, TimeoutError | GraphDeadlineExceededError):
             return False
         now = time.monotonic()
@@ -236,9 +232,9 @@ bound outside every such block."""
 
 
 def scope_budget_ran_out(exc: BaseException) -> bool:
-    """Whether the graph cap or the innermost fail-open budget cut this read."""
+    """Whether the innermost fail-open budget cut this read."""
     scope = _SCOPE.get()
-    return graph_read_cut(exc) if scope is None else scope.ran_out(exc)
+    return scope is not None and scope.ran_out(exc)
 
 
 def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) -> None:
@@ -306,9 +302,7 @@ def fail_open_reads(
         error = f"{kind}: {exc}" if log_error_text else kind
         if scope.ran_out(exc):
             logger.info(
-                "%s dropped for %s: graph read cut within %.1f s scope: %s"
-                if graph_read_cut(exc)
-                else "%s dropped for %s: its %.1f s budget ran out: %s",
+                "%s dropped for %s: its %.1f s budget ran out: %s",
                 name,
                 dict(about or {}),
                 budget_s,

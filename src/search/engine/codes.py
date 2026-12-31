@@ -20,8 +20,8 @@ refusals, including:
 - ``population_empty`` marks a shape with no `StatVar` population in the code index or graph.
   ``exact_binding_unsupported`` marks a posted exact slot binding.
   ``directional_children_unsupported`` reserves flow-axis children scope.
-- ``requested_option_unavailable`` and ``conflicting_requested_options`` refuse the scope
-  entries of a dataset_resubmit identity entry.
+- ``requested_option_unavailable`` and ``conflicting_requested_options`` refuse an
+  option a part cannot take.
   ``resolution_ambiguous`` is also contract-reserved.
 
 ``SEARCH_CODE_CATALOGUE`` supplies client-safe titles and default details.
@@ -314,8 +314,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # Time-text warnings from parsed and dataset-entry handlers.
         "time_text_not_parsed",
         "time_window_defaulted",
-        # Registered, and no stage emits it: a dataset_resubmit placeholder restates its
-        # part's warnings (`ResubmitPlaceholderEntry.warnings`).
+        # Registered, and no stage emits it.
         "part_restated",
         # A projected rate or deflator supplied the conversion facet.
         "deflator_projected",

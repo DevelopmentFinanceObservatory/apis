@@ -27,6 +27,13 @@ from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause
 from search.engine.envelope import now_ms
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.convertibility import option_pins, rate_gap
+from search.engine.region.definition_ground import (
+    keeps_every_year,
+    read_whole_total_warnings,
+    unit_refusal_input_error,
+)
+from search.engine.region.definition_results import _no_data_region
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.facet_probe import FacetProbe, facet_probe
 from search.engine.region.observations.bulk_scope import bulk_scope_for
 from search.engine.region.observations.dispatch import (
@@ -42,13 +49,6 @@ from search.engine.region.option_coverage import (
     _maybe_enrich_slot_options,
 )
 from search.engine.region.phase_timing import timed_step
-from search.engine.region.promote_ground import (
-    keeps_every_year,
-    read_whole_total_warnings,
-    unit_refusal_input_error,
-)
-from search.engine.region.promote_results import _no_data_region
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.related_read import joined_related, stating_related
 from search.engine.region.result import RegionResult, answered_roles
 from search.engine.region.scope import scope_unsettled, stated_menus
@@ -56,7 +56,7 @@ from search.engine.region.state import _elected_stat_vars
 from search.engine.region.unshown_reads import shows_preview
 
 
-def _promote_facet_probe(state: _PromoteState, mat_result: Materialised) -> FacetProbe:
+def _definition_facet_probe(state: _DefinitionState, mat_result: Materialised) -> FacetProbe:
     """What the resubmitted spec's facet options are judged over: its posted facets,
     admitted per `StatVar` by the elected units."""
     return facet_probe(
@@ -68,14 +68,14 @@ def _promote_facet_probe(state: _PromoteState, mat_result: Materialised) -> Face
     )
 
 
-def _request_form_unit(state: _PromoteState) -> IdentityUnitRequest | None:
+def _request_form_unit(state: _DefinitionState) -> IdentityUnitRequest | None:
     """The posted identity's request-form unit, None for a ref-form or absent unit."""
     _unit_binding = (state.inp.identity.facets or {}).get("unit")
     return _unit_binding.request if isinstance(_unit_binding, IdentityFacetValueRequest) else None
 
 
 def _preview_read(
-    state: _PromoteState,
+    state: _DefinitionState,
     mat_result: Materialised,
     *,
     unit_request: IdentityUnitRequest | None,
@@ -99,7 +99,7 @@ def _preview_read(
     )
 
 
-def _party_totals(state: _PromoteState) -> LeftOutTotals | None:
+def _party_totals(state: _DefinitionState) -> LeftOutTotals | None:
     """The party-totals cut of the resubmit's preview: a version 2 definition's where its plan
     leaves party totals out, as its build cuts them (`party_totals.plan_party_totals`). A
     spec1 identity keeps them, as its build does."""
@@ -107,13 +107,13 @@ def _party_totals(state: _PromoteState) -> LeftOutTotals | None:
     return None if plan is None else plan_party_totals(plan)
 
 
-def _preview_reader(state: _PromoteState, read: PreviewRead) -> PreviewReader:
+def _preview_reader(state: _DefinitionState, read: PreviewRead) -> PreviewReader:
     """`read` bound to the resubmit's clients."""
     return bind_preview_reader(state, read)
 
 
 def _fetch_finalize_observations(
-    state: _PromoteState, read: PreviewRead, spec: Spec
+    state: _DefinitionState, read: PreviewRead, spec: Spec
 ) -> tuple[SpecObservations, Warning | None] | None:
     """Fetch the preview when observations are requested and the answer `spec` shows it
     (`unshown_reads.shows_preview`).
@@ -125,17 +125,17 @@ def _fetch_finalize_observations(
 
 
 def _bound_unit_refusal(
-    state: _PromoteState,
+    state: _DefinitionState,
     mat_result: Materialised,
 ) -> RegionResult | None:
     """The refusal a fresh request returns at the bound-unit gate for the same narrowed plan,
     or None when the gate passes. The refusal has no Spec, so it includes the warnings a
-    fresh refusal does (`_PromoteState.refusal_warnings`). A served row the elected
+    fresh refusal does (`_DefinitionState.refusal_warnings`). A served row the elected
     conversion cannot convert (`convertibility.unit_coverage`) answers
     `rate_coverage_gap` with its cause, as a fresh request does; a recipe or unit refusal
     there raises the input error the resubmit's unit decision raises
     (`unit_refusal_input_error`). The conversion ran once over the narrowed plan
-    (`_PromoteState.unit_coverage`). A pass whose conversion omits the rows of entities no
+    (`_DefinitionState.unit_coverage`). A pass whose conversion omits the rows of entities no
     currency names adds `currency_unmapped_omitted` to the state's warnings, as a fresh
     request does."""
     gate_plan = state.unit_gate_plan if state.unit_gate_plan is not None else state.narrowed_plan
@@ -144,7 +144,6 @@ def _bound_unit_refusal(
     )
     if reason is not None:
         return _no_data_region(
-            state.variable_text,
             reason,
             warnings=state.refusal_warnings(),
             elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -160,7 +159,6 @@ def _bound_unit_refusal(
     if not isinstance(exc, RateCoverageGapError):
         raise unit_refusal_input_error(exc) from exc
     return _no_data_region(
-        state.variable_text,
         "rate_coverage_gap",
         warnings=state.refusal_warnings(),
         elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -177,7 +175,7 @@ def _bound_unit_refusal(
 
 
 def _enrich_finalize_options(
-    state: _PromoteState,
+    state: _DefinitionState,
     mat_result: Materialised,
     spec: Spec,
     resubmit_warnings: tuple[Warning, ...],
@@ -213,7 +211,7 @@ def _enrich_finalize_options(
             update={"resolved": spec.resolved.model_copy(update={"slot_options": _stated})}
         )
     _facet_options, _facet_coverage_warn = _maybe_build_facet_options(
-        _promote_facet_probe(state, mat_result),
+        _definition_facet_probe(state, mat_result),
         graph=state.graph,
         coverage=state.coverage.index,
         deadline=state.deadline,
@@ -255,7 +253,7 @@ def _enrich_finalize_options(
 
 
 def _attach_finalize_observations(
-    state: _PromoteState,
+    state: _DefinitionState,
     spec: Spec,
     fetched_obs: SpecObservations | None,
     resubmit_warnings: tuple[Warning, ...],
@@ -268,7 +266,7 @@ def _attach_finalize_observations(
     return spec, resubmit_warnings
 
 
-def _phase_finalize(state: _PromoteState) -> RegionResult:
+def _phase_finalize(state: _DefinitionState) -> RegionResult:
     """Resolve the preview and option coverage, and return the definite result.
 
     A narrowed plan that serves nothing returns `no_observations` first, with the
@@ -283,7 +281,6 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
     # the observation group the plan serves runs, as an unpinned window answer's does.
     if state.narrowed_plan is not None and serves_nothing(state.narrowed_plan):
         return _no_data_region(
-            state.variable_text,
             "no_observations",
             warnings=state.refusal_warnings(),
             elected_stat_vars=_elected_stat_vars(state.mat_result, state.shape_draft),
@@ -326,13 +323,13 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
         )
 
     return RegionResult(
-        variable_text=state.variable_text,
+        variable_text=None,
         status="definite",
         specs=(spec,),
         no_data_reason=None,
         warnings=resubmit_warnings,
         timing_by_step=dict(state.timing),
-        facet_probe=_promote_facet_probe(state, mat_result),
+        facet_probe=_definition_facet_probe(state, mat_result),
         preview_read=preview_read,
         observation_entities=state.obs_entities,
         facet_filter=state.facet_filter,

@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.wire.models.mint import MintRequest
-from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
@@ -80,32 +82,53 @@ def test_pointer_resolves_tag_colliding_with_a_real_sibling_field():
     assert pointer_for_error(exc, errors[0], model=MintRequest) == "/input/scope/window"
 
 
+class _Reading(StrictModel):
+    identity: BaseIdentity
+
+
+class _IdentityEntry(StrictModel):
+    entry_kind: Literal["identity"]
+    identity: BaseIdentity
+
+
+class _CandidatesEntry(StrictModel):
+    entry_kind: Literal["candidates"]
+    candidates: list[_Reading]
+
+
+class _EntriesInput(StrictModel):
+    kind: Literal["entries"]
+    entries: list[Annotated[_IdentityEntry | _CandidatesEntry, Field(discriminator="entry_kind")]]
+
+
+class _EntriesRequest(StrictModel):
+    """A request whose one union arm holds a list of another tagged union."""
+
+    input: Annotated[RawTextInput | _EntriesInput, Field(discriminator="kind")]
+
+
 def test_pointer_resolves_tag_colliding_with_a_same_named_list_field():
     # #628: Pydantic repeats the `candidates` union tag and list key in `loc`.
     # The pointer must treat `max_candidates` as a sibling, not a list member.
     body = {
         "input": {
-            "kind": "dataset_resubmit",
+            "kind": "entries",
             "entries": [
                 {
                     "entry_kind": "identity",
-                    "variable_text": "ODA",
                     "identity": _identity(),
                 },
                 {
                     "entry_kind": "candidates",
-                    "variable_text": "ODA",
-                    "ordering": "broadest_first",
-                    "truncated": False,
                     "candidates": [{"identity": _identity()}, {"identity": _identity()}],
                     "max_candidates": 6,
                 },
             ],
         }
     }
-    errors = _errors_for(ResolveRequest, body)
+    errors = _errors_for(_EntriesRequest, body)
     assert pointer_for_error(
-        RequestValidationError(errors, body=body), errors[0], model=ResolveRequest
+        RequestValidationError(errors, body=body), errors[0], model=_EntriesRequest
     ) == ("/input/entries/1/max_candidates")
 
 
@@ -126,27 +149,23 @@ def test_pointer_does_not_misalign_a_genuine_error_onto_the_wrong_entry():
     bad_identity["slots"] = "not-a-list"
     body = {
         "input": {
-            "kind": "dataset_resubmit",
+            "kind": "entries",
             "entries": [
                 {
                     "entry_kind": "identity",
-                    "variable_text": "ODA",
                     "identity": _identity(),
                 },
                 {
                     "entry_kind": "candidates",
-                    "variable_text": "ODA",
-                    "ordering": "broadest_first",
-                    "truncated": False,
                     "candidates": [{"identity": bad_identity}, {"identity": _identity()}],
                 },
             ],
         }
     }
-    errors = _errors_for(ResolveRequest, body)
+    errors = _errors_for(_EntriesRequest, body)
     assert (
         pointer_for_error(
-            RequestValidationError(errors, body=body), errors[0], model=ResolveRequest
+            RequestValidationError(errors, body=body), errors[0], model=_EntriesRequest
         )
         == "/input/entries/1/candidates/0/identity/slots"
     )
@@ -440,7 +459,7 @@ def test_validation_problem_detail_cuts_a_posted_union_tag(tag_chars: int, cut_m
     [
         pytest.param(lambda tag: {"input": {"kind": tag}}, id="input-kind"),
         pytest.param(
-            lambda tag: {"input": {"kind": "dataset_resubmit", "entries": [{"entry_kind": tag}]}},
+            lambda tag: {"input": {"kind": "entries", "entries": [{"entry_kind": tag}]}},
             id="entry-kind",
         ),
     ],
@@ -451,9 +470,9 @@ def test_validation_problem_detail_names_a_non_string_union_tag_by_its_json_type
     """A discriminator posted as a list, object, number, boolean or null is named by its
     JSON type, and the detail carries no repr of it."""
     body = build(tag)
-    errors = _errors_for(ResolveRequest, body)
+    errors = _errors_for(_EntriesRequest, body)
 
-    spec = validation_problem(RequestValidationError(errors, body=body), model=ResolveRequest)
+    spec = validation_problem(RequestValidationError(errors, body=body), model=_EntriesRequest)
 
     assert errors[0]["type"] == "union_tag_invalid"
     assert json_type in spec.detail

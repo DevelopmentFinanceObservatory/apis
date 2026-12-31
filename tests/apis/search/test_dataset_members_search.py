@@ -60,7 +60,7 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine import spec_build
 from search.engine.facet_refusals import candidate_facet_refusal
-from search.engine.region.resubmit_request import pinned_provenance_scope
+from search.engine.region.definition_request import pinned_provenance_scope
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import ALAND, BLAND, World
 from tests.apis.search.support._fake_coverage import build_coverage_index

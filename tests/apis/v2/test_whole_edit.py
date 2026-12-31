@@ -1,9 +1,9 @@
-"""The whole a route 5 edit mints (`whole_edit.stored_whole`) against the whole a version 1
-resubmit resolves (`dataset_resubmit._compiled_scope` with `whole`).
+"""The whole a route 5 edit mints (`whole_edit.stored_whole`) against the whole the part's own
+scope derives (`scope.whole.derive_whole`).
 
-Route 5 starts from the stored part, the identity the version 1 part compiles to, described
-as stored with no entry, operation or group. The version 1 path starts from the part's base
-and scope entries. Each case is a part of `test_whole_option.py` or `test_whole.py`, and both
+Route 5 starts from the stored part, the identity the part's scope compiles to, described as
+stored with no entry, operation or group. The scope starts from the part's base and scope
+entries. Each case is a part of `test_whole_option.py` or `test_whole.py`, and both
 paths must give the same whole, or refuse with the same code, cause and alternatives.
 """
 
@@ -17,11 +17,11 @@ from types import SimpleNamespace
 import pytest
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.search.models.request import ResubmitIdentityEntry, WholeRequest
+from dfo_apis.search.models.request import WholeRequest
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.specs.issued import admitting
@@ -35,7 +35,6 @@ from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
-from search.engine.entry.dataset_resubmit import _compiled_scope
 from search.engine.region import whole_totals
 from search.scope import side
 from search.scope.whole import WholeRefusal
@@ -45,6 +44,7 @@ from tests.apis.search.scope import test_provider as provider_fixture
 from tests.apis.search.scope import test_region as region_fixture
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.scope._axes import explicit, switch
+from tests.apis.search.support._described import edited_scope
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -54,7 +54,7 @@ from tests.apis.search.support._fake_coverage import (
 
 @dataclasses.dataclass(frozen=True)
 class _WholeCase:
-    """A part as a version 1 resubmit posts it, and the whole asked of it."""
+    """A part's base and scope entries, and the whole asked of it."""
 
     base: BaseIdentity
     entries: Sequence[Entry]
@@ -273,23 +273,25 @@ type _Refused = tuple[str, str, tuple[tuple[str, str], ...]]
 """A refused whole's code, cause and alternatives, each an option id and its label."""
 
 
-def _version_1(case: _WholeCase) -> tuple[PartScope, PartScope | _Refused]:
-    """The part and its whole as a version 1 resubmit resolves them, from the part's base
-    and entries."""
-    entry = ResubmitIdentityEntry(
-        variable_text="aid",
-        identity=case.base,
-        scope_entries=list(case.entries),
-        entity_groups=case.groups,
-    )
-    part = _compiled_scope(entry, identity_version=2, index=0, coverage=case.coverage)
-    asked = entry.model_copy(update={"whole": _request(case)})
-    try:
-        return part, _compiled_scope(asked, identity_version=2, index=0, coverage=case.coverage)
-    except EngineInputError as refused:
-        assert refused.cause is not None
-        alternatives = tuple((a.ref, a.label) for a in refused.alternatives or ())
-        return part, (refused.code, refused.cause.code, alternatives)
+def _scoped(case: _WholeCase) -> tuple[PartScope, PartScope | _Refused]:
+    """The part and its whole as the part's scope compiles them, from its base and entries."""
+
+    def compiled(whole: WholeRequest | None) -> PartScope | Refusal | WholeRefusal:
+        return edited_scope(
+            case.base,
+            case.entries,
+            whole=whole,
+            groups=case.groups,
+            identity_version=2,
+            coverage=case.coverage,
+        )
+
+    part, whole = compiled(None), compiled(_request(case))
+    assert isinstance(part, PartScope), part
+    if isinstance(whole, WholeRefusal):
+        return part, (whole.code, whole.cause, whole.alternatives)
+    assert isinstance(whole, PartScope), whole
+    return part, whole
 
 
 def _request(case: _WholeCase) -> WholeRequest:
@@ -298,14 +300,14 @@ def _request(case: _WholeCase) -> WholeRequest:
 
 @pytest.mark.parametrize("name", list(_WHOLE_CASES))
 @admitting(2)
-def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
+def test_route_5_mints_the_whole_the_part_s_scope_derives(
     monkeypatch: pytest.MonkeyPatch, name: str
 ):
-    """The stored part's whole is the whole version 1 resolves from the part's base and
+    """The stored part's whole is the whole its scope derives from the part's base and
     entries: the same identity, so the same id once each is imported, the same kind and
     options, or the same refusal."""
     case = _WHOLE_CASES[name](monkeypatch)
-    part, expected = _version_1(case)
+    part, expected = _scoped(case)
 
     found = stored_whole(part.compiled.identity, _request(case), coverage=case.coverage)
 
@@ -333,7 +335,7 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     whole's id names that year and a release whose tables cover a later year derives
     another whole for the same part."""
     case = _crs(axis="provider", latest=True)(monkeypatch)
-    part, _ = _version_1(case)
+    part, _ = _scoped(case)
 
     found = stored_whole(part.compiled.identity, _request(case), coverage=case.coverage)
 
@@ -353,7 +355,7 @@ def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elec
     edit naming no option compiles it, is itself and elects no year, and so is one whose
     axes hold no option."""
     case = _crs(axis="provider", latest=True)(monkeypatch)
-    part, _ = _version_1(case)
+    part, _ = _scoped(case)
     base = part.compiled.identity
 
     edited = read_stored_scope(base, identity_version=2, coverage=case.coverage).compile(

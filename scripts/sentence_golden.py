@@ -49,7 +49,7 @@ A recording keeps each part's assumptions as the answer gave them. A re-render r
 them from what the golden holds: a definite part's from its Spec and operations
 (`assumptions_for`) and a candidates part's as the items every shown Spec's list so read
 holds alike (`common_assumptions`), as `engine.assemble` does. The golden records no
-every-member axes ("all donors") and no resubmit echo, so a re-render states an open role on
+every-member axes ("all donors"), so a re-render states an open role on
 an axis the request's words asked every member of. The golden also lacks the Spec each part
 of a same-shape merge or a fold resolved to before the merge, from which that part reads its
 declared defaults. A definite part whose Spec another part of the line shares therefore

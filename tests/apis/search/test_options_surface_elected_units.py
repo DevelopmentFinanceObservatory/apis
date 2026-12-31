@@ -257,7 +257,7 @@ def test_request_form_unit_with_no_recipe_refuses_with_the_doors_own_code_and_ca
     """{EUR, current} against the same native-USD-only stat_var, under a
     provenance lacking a conversionRecipe: decide_spec_unit raises
     RecipeNotDeclaredError, and the options surface raises the identical
-    EngineInputError shape region/promote_ground.py's _phase_ground_build
+    EngineInputError shape region/definition_ground.py's _phase_ground_build
     raises for it (code, cause.code, pointer)."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     with pytest.raises(EngineInputError) as exc_info:

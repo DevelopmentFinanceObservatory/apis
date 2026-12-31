@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import secrets
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -61,8 +62,10 @@ def facts_of(
     *, build: BuildFacts | None = None, rules: int = BUILD_RULES, **members: object
 ) -> dict[str, Any]:
     """The facts of a version as a row stores them, made under the build `rules`, with only the
-    `members` a test needs."""
+    `members` a test needs. Each call gives a version rows of its own unless it states their
+    `rows_sha256`, which a stored row always has."""
     stated = (build or BuildFacts()).model_copy(update={"rules": rules})
+    members.setdefault("rows_sha256", secrets.token_hex(32))
     return {"facts_format": FACTS_FORMAT, **members, BUILD: stated.document}
 
 

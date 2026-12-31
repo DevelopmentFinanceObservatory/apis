@@ -21,6 +21,18 @@ uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port 8083
 
 The API app also serves `GET /internal/refresh`, which is absent from its OpenAPI document. Cloud Run gives an instance CPU only while a request is open, so a liveness probe calls the route on every instance, and a due graph release or origin catalogue swap runs while the probe's request is open (`dfo_apis.serving_refresh`). An instance's first call also stays open until the first builds of the skills index, the Graph schema, the UN terms and the variables table have ended, so they have CPU on an instance with no traffic. The route waits up to 50 seconds in all, so give the probe a 60-second timeout. It answers 200 after a failed or unfinished swap or build, and the instance keeps serving what it had. While the probe runs, ordinary requests start no rechecks. If its calls stop, requests start them again after three recheck intervals. The worker app does not serve the route: it swaps before it claims an operation or a v2 job.
 
+The v2 contract, `contract/v2/openapi.yaml`, names the callers of each `/internal/` operation it lists in `x-called-by`. These internal routes are in no contract:
+
+| Route | Called by |
+| :--- | :--- |
+| `GET /internal/components/sample` | analytics jobs |
+| `POST /internal/components/delete-account`, `POST /internal/components/move-guest` | `website` |
+| `POST /internal/accounts/key-usage`, `POST /internal/accounts/reset-key-usage` | `website` |
+| `GET /internal/refresh` | the Cloud Run liveness probe |
+| `GET /readyz` | the Cloud Run startup probe |
+| `GET /readyz/v2/schema`, `GET /readyz/v2/un-terms`, `GET /readyz/v2/stated-scope` | the deploy's warm step (`.github/scripts/deploy_warm.sh`) |
+| `POST /internal/datasets/operations/{operation_id}/run`, on the worker app | Cloud Tasks |
+
 ---
 
 ## Surface composition

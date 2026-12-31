@@ -18,10 +18,6 @@ import pytest
 
 from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.parts.asked import (
-    MAX_ASKED_NAMES,
-    AskedReading,
-)
 from dfo_apis.search.models.request import (
     Operation,
 )
@@ -736,14 +732,11 @@ def test_a_group_is_asked_in_the_request_s_words_unless_its_label_is_a_text(othe
 
     words = group_request_names(_state([afrique, other] if other_text else [afrique]))
 
-    assert {label: words for label, (words, _reading) in words.items()} == (
-        {} if other_text else {"Africa": "Afrique"}
-    )
+    assert words == ({} if other_text else {"Africa": "Afrique"})
 
 
 def test_group_labels_keep_each_sets_own_label_before_its_total_s() -> None:
-    """The labels run in the order the question record bounds them (`MAX_ASKED_NAMES`):
-    each set's own label, then its total's, set by set."""
+    """The labels run set by set, each set's own label before its total's."""
     sets = [
         dataclasses.replace(
             _AFRICA,
@@ -752,19 +745,14 @@ def test_group_labels_keep_each_sets_own_label_before_its_total_s() -> None:
             node=PlaceNode(f"node{i}", ("Continent",)),
             total=f"DACTotal{i}",
         )
-        for i in range(MAX_ASKED_NAMES)
+        for i in range(3)
     ]
 
     names = group_request_names(_state(sets))
 
     assert list(names) == [
-        label
-        for i in range(MAX_ASKED_NAMES)
-        for label in (f"label {i}", total_label(f"DACTotal{i}"))
+        label for i in range(3) for label in (f"label {i}", total_label(f"DACTotal{i}"))
     ]
-    first, second = list(names.values())[:2]
-    assert first[1] == AskedReading(reading="node", ref="node0", total="DACTotal0")
-    assert second[1] == AskedReading(reading="total", ref="node0", total="DACTotal0")
 
 
 def _sub_saharan_africa() -> PlaceSet:
@@ -783,13 +771,10 @@ def _sub_saharan_africa() -> PlaceSet:
     return dataclasses.replace(region, oecd=oecd_reading(region, membership=policy))
 
 
-def test_each_group_label_states_the_reading_it_names() -> None:
-    """Each label of a named set states the reading it names against the set's own ref,
-    whatever the answer binds. Africa's total label names the DAC's regional total of the
-    graph node, the DAC's registry label names the group and "DAC countries" its published
-    total, and sub-Saharan Africa's OECD label names the DAC group the region reads as, though
-    the group's total carries it too. A label naming a whole population names several parties
-    and states no reading."""
+def test_each_group_label_is_keyed_to_the_words_that_name_its_set() -> None:
+    """Every reading of a named set is asked in the set's own words, whatever the answer
+    binds: Africa's DAC regional total, the DAC's registry label and its published total, and
+    sub-Saharan Africa's OECD label. A whole population is asked in its own words."""
     dac = PlaceSet(
         name="DAC",
         kind="group",
@@ -806,31 +791,15 @@ def test_each_group_label_states_the_reading_it_names() -> None:
     state = _state([dataclasses.replace(_AFRICA, total="DACAfrica"), dac, sub_saharan])
     state.whole_named = {"all donors": ("DACOfficialDonors",)}
 
-    names = group_request_names(state)
-
-    readings = {label: reading for label, (_words, reading) in names.items()}
-    # The registry labels the OECD's group and its total alike, and the label names the group.
+    # The registry labels the OECD's group and its total alike.
     assert oecd.label == total_label(oecd.total)
-    assert readings == {
-        total_label("DACAfrica"): AskedReading(reading="total", ref="africa", total="DACAfrica"),
-        "OECD Development Assistance Committee": AskedReading(
-            reading="node",
-            ref="groups/OECD.DAC",
-            total="DACCountriesTotal",
-            group_id="groups/OECD.DAC",
-        ),
-        "DAC countries": AskedReading(
-            reading="total",
-            ref="groups/OECD.DAC",
-            total="DACCountriesTotal",
-            group_id="groups/OECD.DAC",
-        ),
-        oecd.label: AskedReading(
-            reading="oecd", ref="SubSaharanAfrica", total=oecd.total, group_id=oecd.group_id
-        ),
-        named_whole_label(("DACOfficialDonors",)): None,
+    assert group_request_names(state) == {
+        total_label("DACAfrica"): _AFRICA.name,
+        "OECD Development Assistance Committee": "DAC",
+        "DAC countries": "DAC",
+        oecd.label: sub_saharan.name,
+        named_whole_label(("DACOfficialDonors",)): "all donors",
     }
-    assert names["DAC countries"][0] == "DAC"
 
 
 def test_a_set_named_for_its_members_is_asked_for_them() -> None:

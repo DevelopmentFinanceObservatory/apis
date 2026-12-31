@@ -10,7 +10,7 @@ unit or method option, and shows no observation of a suggestion. An answer whose
 - builds the provenance menu alone of its facet menus (`facet_menu_axes`), since a part's
   `sources` list the publishers that menu names (`sources.wire`);
 - counts and lists no slot menu, reads no family for the values one would list
-  (`promote_shape._family_axis_sample`), and builds no facet menu for a set of candidates;
+  (`definition_shape._family_axis_sample`), and builds no facet menu for a set of candidates;
 - previews no nearest-real suggestion.
 
 Two answers read a preview without that test. A component of a composite reads its own where
@@ -37,7 +37,7 @@ from dfo_apis.search.retrieval.plans.plan_series import has_points
 from dfo_apis.search.retrieval.units.departures import MODELLED_MEASUREMENT_METHODS
 from dfo_apis.search.runtime import answer_profile
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
-from search.engine.region.resubmit_request import posted_facet_filter
+from search.engine.region.definition_request import posted_facet_filter
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.spec.spec import Spec

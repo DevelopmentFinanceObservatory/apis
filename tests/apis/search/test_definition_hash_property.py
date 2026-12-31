@@ -7,13 +7,11 @@ from __future__ import annotations
 import pytest
 from dfo_spec_kit import identity
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.response import (
     CandidatesPart,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,
@@ -209,10 +207,10 @@ def _served_definitions(node: object) -> list[dict]:
 
 def test_standard_resubmit_definition_hashes_to_spec_id():
     entities = [subject_entity(_GDP_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(_GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -241,10 +239,10 @@ def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
     """Reposting an emitted definition mints the same ``spec_id``."""
     entities = [subject_entity(_GDP_ENTITY_DCID)]
     identity = make_identity(_GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    first = resolve_spec_resubmit(
+    first = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -258,10 +256,10 @@ def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
     # Re-post the FIRST response's own emitted definition, completely
     # unedited, as the base for a second resubmit of the identical slots.
     second_base_identity = first_spec.definition.identity
-    inp2 = ResubmitIdentityPayload(
+    inp2 = DefinitionPayload(
         identity=second_base_identity,
     )
-    second = resolve_spec_resubmit(
+    second = resolve_definition(
         identity_version="spec1",
         inp=inp2,
         graph=FakeGraph(),

@@ -9,9 +9,6 @@ import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.measure_election import expand_values
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
@@ -24,7 +21,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     ROLE_RECIPIENT,
@@ -140,8 +138,8 @@ def test_named_family_election_reads_measure_elected_on_resubmit(monkeypatch):
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -207,8 +205,8 @@ def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
     sdmx = FakeSdmxClient(observations=observations, availability={})
     materialise_graph = axis_confirming_reader(*seed_dcids, graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=narrowed_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=narrowed_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -261,8 +259,8 @@ def test_widening_a_base_bound_axis_still_reads_unbound_on_the_no_seed_path(monk
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=posted_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=posted_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -329,9 +327,9 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
         }
         for sv in seed_dcids
     }
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=posted_identity),
+        inp=DefinitionPayload(identity=posted_identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -455,9 +453,9 @@ def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_childr
         }
         for sv in seed_dcids
     }
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=posted_identity),
+        inp=DefinitionPayload(identity=posted_identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),

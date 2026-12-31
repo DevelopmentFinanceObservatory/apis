@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.families.identity_edit import population_members
+from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.shape import identity_shape_for, is_role_bearing
 from dfo_apis.search.families.values.bound_values import shape_member_facts
 from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
-from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
@@ -22,14 +22,22 @@ from dfo_apis.search.retrieval.materialise.results import (
     NoDataDraft,
     UnsupportedDraft,
 )
-from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets, published
-from dfo_apis.search.retrieval.plans.read_plan import NoYearsToRead, role_years
+from dfo_apis.search.retrieval.plans.elected_dataset import (
+    elected_datasets,
+    published_by_stat_var,
+)
+from dfo_apis.search.retrieval.plans.read_plan import NoYearsToRead, PlanYears, role_years
 from dfo_apis.search.runtime.errors import EngineInputError, raise_if
-from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.engine.envelope import now_ms
+from search.engine.region.definition_request import (
+    _facet_filter_from_bindings,
+    _requested_window_for_id,
+    _source_dcids_from_facets_provenance,
+)
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.grounding import _build_entity, memoised_labels, role_bindings
 from search.engine.region.materialise_step import (
     NoDataMaterialise,
@@ -39,14 +47,6 @@ from search.engine.region.materialise_step import (
 )
 from search.engine.region.observations.entities import open_role_axis
 from search.engine.region.place_context import settle_place, settled_shape
-from search.engine.region.promote_results import _no_data_region
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit_request import (
-    _facet_filter_from_bindings,
-    _requested_window_for_id,
-    _source_dcids_from_facets_provenance,
-    payload_definition_plan,
-)
 from search.engine.region.result import RegionResult
 from search.engine.region.unrealisable import unbind_posted
 from search.engine.spec_build import build_slot, build_unsupported_definition, pair_slot_drafts
@@ -54,7 +54,7 @@ from search.engine.spec_build import build_slot, build_unsupported_definition, p
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
 
 
-def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> None:
+def _raise_candidate_facet_refusal(state: _DefinitionState, draft: NoDataDraft) -> None:
     """Refuse a missing role-bearing facet before returning scoped no-data.
 
     Source admission can leave the served coverage empty before the normal
@@ -71,56 +71,71 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     ):
         return
     with unit_lifted_reads():
-        _raise_role_candidate_refusal(state, draft.sv_dcids)
+        member_facts, _index_sourced = shape_member_facts(
+            state.shape_draft, identity_query(state.inp.identity)
+        )
+        try:
+            years = role_years(state.date_request, state.coverage.index.horizon).years
+            no_years = False
+        except NoYearsToRead:
+            years, no_years = None, True
+        raise_role_candidate_refusal(
+            state,
+            draft.sv_dcids,
+            member_facts=member_facts,
+            role_bindings=state.place.roles.resolved_entities,
+            years=years,
+            no_years=no_years,
+        )
 
 
-def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> None:
-    """Refuse a missing role-bearing facet, judged against globally admitted candidate
-    facets at the read's role tuples."""
+def raise_role_candidate_refusal(
+    state: _DefinitionState,
+    sv_dcids: Sequence[str],
+    *,
+    member_facts: Mapping[str, MemberFacts] | None,
+    role_bindings: Mapping[str, list[str]],
+    years: PlanYears,
+    no_years: bool = False,
+) -> None:
+    """Refuse a facet binding that no globally admitted candidate facet of `sv_dcids` at
+    `role_bindings` serves (`facet_refusals.candidate_facet_refusal`).
+
+    A provenance pin is judged on each member's lifetime candidates. Only a method or unit
+    pin is judged on their candidates in `years`, none where `no_years` says the request
+    reads none, so an identity pinning neither reads the index once."""
+    # Import locally to avoid a cycle during region package initialisation.
     from search.engine.facet_refusals import candidate_facet_refusal
 
-    member_facts, _index_sourced = shape_member_facts(
-        state.shape_draft, identity_query(state.inp.identity)
-    )
     datasets = elected_datasets(member_facts)
-    try:
-        years = role_years(state.date_request, state.coverage.index.horizon).years
-    except NoYearsToRead:
-        years = None
-        no_years = True
-    else:
-        no_years = False
-    bounds = (years.start_year, years.end_year) if isinstance(years, TimeWindow) else None
-    lifetime_candidates_by_sv = {
-        sv: published(datasets, sv, lifetime)
-        for sv, lifetime in role_bearing_facet_candidates_of(
-            stat_vars=list(sv_dcids),
-            role_bindings=state.place.roles.resolved_entities,
-            coverage=state.coverage.index,
-        ).items()
-    }
-    candidates_by_sv: dict[str, list[Facet]]
-    if no_years:
-        candidates_by_sv = {sv: [] for sv in lifetime_candidates_by_sv}
-    elif bounds is None:
-        candidates_by_sv = dict(lifetime_candidates_by_sv)
-    else:
-        in_years = role_bearing_facet_candidates_of(
-            stat_vars=list(lifetime_candidates_by_sv),
-            role_bindings=state.place.roles.resolved_entities,
-            coverage=state.coverage.index,
-            first_year=bounds[0],
-            last_year=bounds[1],
-        )
-        candidates_by_sv = {
-            sv: published(datasets, sv, in_years[sv]) for sv in lifetime_candidates_by_sv
-        }
+    facets = state.inp.identity.facets
+    lifetime = published_by_stat_var(
+        datasets,
+        role_bearing_facet_candidates_of(
+            stat_vars=sv_dcids, role_bindings=role_bindings, coverage=state.coverage.index
+        ),
+    )
+    windowed = lifetime
+    if {"measurementMethod", "unit"} & (facets or {}).keys():
+        if no_years:
+            windowed = {sv: [] for sv in lifetime}
+        elif isinstance(years, TimeWindow):
+            windowed = published_by_stat_var(
+                datasets,
+                role_bearing_facet_candidates_of(
+                    stat_vars=list(lifetime),
+                    role_bindings=role_bindings,
+                    coverage=state.coverage.index,
+                    first_year=years.start_year,
+                    last_year=years.end_year,
+                ),
+            )
     raise_if(
         candidate_facet_refusal(
             state.graph,
-            candidates_by_sv,
-            state.inp.identity.facets,
-            provenance_facets_by_sv=lifetime_candidates_by_sv,
+            windowed,
+            facets,
+            provenance_facets_by_sv=lifetime,
             elected_units=state.elected_units,
             deadline=state.deadline,
         )
@@ -140,15 +155,11 @@ def _draft_grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
 
 
-def _resubmit_unsupported_definition(
-    state: _PromoteState, facets: dict[str, IdentityFacetBinding] | None = None
-) -> dict[str, object]:
+def _unsupported_definition(state: _DefinitionState) -> dict[str, object]:
     """Build the unsupported definition from the resubmit's resolved shape, bindings, roles,
     and posted open roles.
 
-    Display labels are ignored by identity hashing, so no graph reads are needed. `facets`
-    keeps a completed facet request, so an unsupported pointer at it resolves in the
-    definition."""
+    Display labels are ignored by identity hashing, so no graph reads are needed."""
     roles = state.place.roles.roles
     id_slots = [
         build_slot(
@@ -181,21 +192,15 @@ def _resubmit_unsupported_definition(
         entities=id_entities,
         open_roles=state.inp.identity.open_roles or (),
         requested_window=_requested_window_for_id(state.date_request),
-        explicit_facets=facets,
     )
 
 
 def _unsupported_region(
-    state: _PromoteState,
-    code: str,
-    *,
-    pointer: str,
-    detail: str,
-    facets: dict[str, IdentityFacetBinding] | None = None,
+    state: _DefinitionState, code: str, *, pointer: str, detail: str
 ) -> RegionResult:
     """Build the unsupported result from the resubmit's resolved shape, bindings, and roles."""
     return RegionResult(
-        variable_text=state.variable_text,
+        variable_text=None,
         status="unsupported",
         specs=(),
         no_data_reason=None,
@@ -205,12 +210,12 @@ def _unsupported_region(
             code=code,
             pointer=pointer,
             detail=detail,
-            definition=_resubmit_unsupported_definition(state, facets),
+            definition=_unsupported_definition(state),
         ),
     )
 
 
-def _bound_facet_filter(state: _PromoteState) -> None:
+def _bound_facet_filter(state: _DefinitionState) -> None:
     """Derive this resubmit's source refs and facet filter once from facets.provenance and
     facets.measurementMethod/unit, and cache them on state.source_dcids and
     state.facet_filter for `_phase_ground_build`.
@@ -218,13 +223,16 @@ def _bound_facet_filter(state: _PromoteState) -> None:
     _source_dcids = state.source_dcids = _source_dcids_from_facets_provenance(
         state.inp.identity.facets
     )
-    plan = state.definition_plan = payload_definition_plan(state.inp)
     state.facet_filter = _facet_filter_from_bindings(
-        state.graph, _source_dcids, state.inp.identity.facets, deadline=state.deadline, plan=plan
+        state.graph,
+        _source_dcids,
+        state.inp.identity.facets,
+        deadline=state.deadline,
+        plan=state.definition_plan,
     )
 
 
-def _phase_materialise(state: _PromoteState) -> RegionResult | None:
+def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
     """Materialise the representative `StatVar` over the place context.
 
     Return a terminal `RegionResult`, or `None` to continue to `_phase_ground_build`.
@@ -232,9 +240,8 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
     together match no member (`retrieve.BoundValuesUnrealisable`) lose a minimal set, each
     value unbound departing under its name, and the shape is read again
     (`unrealisable.unbind_posted`), as a fresh request does; grounding then refuses
-    `qualifier_not_bound` on each such value (`promote_ground._ground_build_gates`). A discovered role scope's
-    refusal returns an `unsupported` part, and a no-data outcome or a candidate-only result
-    returns `no_data`. A `Materialised` answer derives the source refs and facet filter
+    `qualifier_not_bound` on each such value (`definition_ground._ground_build_gates`). A discovered role scope's
+    refusal returns an `unsupported` part, and a no-data outcome returns `no_data`. A `Materialised` answer derives the source refs and facet filter
     (`_bound_facet_filter`), then settles the place context (`PlaceContext.settled`) and the
     shape over the role scope's members or the statistical variables the default scope serves. A
     resubmit whose family neither the index nor the walk settled (`membership_unverified`)
@@ -296,7 +303,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
             _raise_candidate_facet_refusal(state, mat_result)
         # Keep warnings collected before materialisation.
         return RegionResult(
-            variable_text=state.variable_text,
+            variable_text=None,
             status="no_data",
             specs=(),
             no_data_reason=outcome.reason,
@@ -308,9 +315,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
                 else None
             ),
         )
-    if not isinstance(mat_result, Materialised):
-        # Standard promote accepts one fixed SV. Candidate-only results map to no_data.
-        return _no_data_region(state.variable_text, warnings=tuple(state.warnings))
+    assert isinstance(mat_result, Materialised)
 
     # Derived here, once, so _phase_ground_build's coverage narrowing
     # reads state.source_dcids/facet_filter without computing it fresh.
@@ -332,7 +337,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
     return None
 
 
-def _refuse_unserved_open_roles(state: _PromoteState, mat_result: Materialised) -> None:
+def _refuse_unserved_open_roles(state: _DefinitionState, mat_result: Materialised) -> None:
     """Refuse `open_role_unavailable` when the answer drops an open role the identity names.
 
     An open role in an identity is a promise of one observation group per member on that axis, and a

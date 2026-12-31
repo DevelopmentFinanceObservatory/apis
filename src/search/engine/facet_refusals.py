@@ -55,7 +55,7 @@ from search.engine.region.facets import _facet_source_dcid, binding_admits_value
 from search.engine.region.refs import provenance_labels
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")
-"""facet_refusal judges every FacetAxis member in ResubmitIdentityPayload.identity.facets.
+"""facet_refusal judges every FacetAxis member in DefinitionPayload.identity.facets.
 Public: engine.options.surface reads this too, to decide whether a resolved
 identity's facet bindings constrain observationAbout option membership at
 all (see facets_satisfy_bindings below) and, separately, whether a given
@@ -135,14 +135,14 @@ def _binding_admits(
     null ref by `binding_admits_value`, a unit request form by
     `_unit_request_admits` (`sv`/`elected_units` matter only for that
     form), a national-currency unit by `_national_currency_admits`. Mirrors
-    region/resubmit_request.py's _facet_filter_from_bindings' per-axis predicates, at per-call rather
+    region/definition_request.py's _facet_filter_from_bindings' per-axis predicates, at per-call rather
     than per-axis-closure granularity, since this module also needs to
     exclude one axis's binding when checking its members (see
     _other_axes_satisfied)."""
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return _admits(axis, binding, facet)
     if isinstance(binding, IdentityFacetValueRequest):
-        # ResubmitIdentityPayload's model validator already refuses the
+        # BaseIdentity's validator already refuses the
         # request form anywhere but the unit axis, so axis == "unit" here
         # always -- asserted rather than silently testing facet.unit under
         # whichever axis this call happened to be on.

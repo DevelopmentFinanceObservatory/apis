@@ -7,9 +7,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -26,9 +23,10 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.facets import FacetAdmission, filter_answer
 from search.engine.region.observations.fetch import _build_observations
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import (
@@ -121,9 +119,9 @@ def _discover_and_resubmit(
     resubmit_graph = FakeGraph(
         nodes=nodes(resolve=_RESOLVE, label_dcids=_SOURCES), detect={}, resolve={}, obs={}
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=BaseIdentity.model_validate(
                 {**spec.definition.identity.model_dump(mode="python"), "facets": facets}
             ),

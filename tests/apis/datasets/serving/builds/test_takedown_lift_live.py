@@ -319,7 +319,6 @@ def test_a_cut_of_a_version_with_no_digest_is_closed_for_its_rows(store, buckets
     _sql(
         "UPDATE datasets.version_record SET frame_sha256 = NULL WHERE base_content_version IS NULL"
     )
-    _sql("UPDATE datasets.v2_version SET facts = facts - 'rows_sha256'")
     _sql("DELETE FROM datasets.version_record WHERE subject_id = %s", family.posted)
     old = "cv_" + "8" * 32
     writer = LiveVersionRecordWriter(store=store)

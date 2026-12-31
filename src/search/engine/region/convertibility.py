@@ -1,6 +1,6 @@
 """Decide unit conversion for each resolved `StatVar` before fetching observations.
 
-The text, parsed, and promote paths share request construction. Each caller maps
+The text, parsed, and definition paths share request construction. Each caller maps
 decision errors to its wire response. Request fields match the preview
 builder, including the window, which narrows the facets the decision reads.
 """
@@ -1326,7 +1326,7 @@ def rate_gap(
     """What the conversion tables lack for `unit_request`, refused on the answer `mat` reads,
     and what converts instead (`rate_years.request_rate_gap`). `whole` is whether the answer
     reads every year of its window, as a stored definition does
-    (`promote_ground.keeps_every_year`), and `composite` the one it is minted as, whose years
+    (`definition_ground.keeps_every_year`), and `composite` the one it is minted as, whose years
     are then those read. None where it is unknown, as for `accepted_base_years`."""
     plan, catalogue = mat.read_plan, current_conversion_catalogue()
     if catalogue is None or plan is None or unit_request is None:

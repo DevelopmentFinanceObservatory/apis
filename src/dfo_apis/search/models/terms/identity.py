@@ -589,8 +589,7 @@ class BaseIdentity(StrictModel):
     verbatim -- never re-derived by a second, parallel implementation.
 
     Every Spec carries one, on `Spec.definition.identity` (see
-    `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own
-    `definition.identity` byte-for-byte as its edited `identity`. Directional
+    `SpecDefinition`). Directional
     entities live directly in `identity.entities.origin` and
     `identity.entities.destination`. StatVar members are graph state, derived from the
     identity, and no member here.

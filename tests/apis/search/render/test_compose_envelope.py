@@ -128,7 +128,7 @@ def _candidates(variable_text: str, spec_a: Spec, spec_b: Spec) -> CandidatesPar
         variable_text=variable_text,
         warnings=[],
         candidates=CandidateSet(
-            ordering="broadest_first", max_candidates=5, specs=[spec_a, spec_b], truncated=False
+            ordering="intent_rank", max_candidates=5, specs=[spec_a, spec_b], truncated=False
         ),
         rendered_sentence="2 readings.",
         sentence_plan=plain_sentence_plan("2 readings."),
@@ -1015,7 +1015,7 @@ def test_candidates_empty_variable_text_degrades_to_suffix_alone():
         variable_text=None,
         warnings=[],
         candidates=CandidateSet(
-            ordering="broadest_first", max_candidates=5, specs=[spec_a, spec_b], truncated=False
+            ordering="intent_rank", max_candidates=5, specs=[spec_a, spec_b], truncated=False
         ),
         rendered_sentence="2 readings.",
         sentence_plan=plain_sentence_plan("2 readings."),

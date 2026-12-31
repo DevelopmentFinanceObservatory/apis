@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
 from typing import Final
 
 from dfo_spec_kit.identity import IdentityError
@@ -21,12 +22,6 @@ from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.parts.asked import (
-    AskedSet,
-)
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.scope import (
     Entry,
 )
@@ -55,10 +50,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueRequest,
-    IdentityShape,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapePin,
     IdentitySlot,
     IdentityWindow,
     IdentityWindowAll,
@@ -77,17 +68,15 @@ from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     fail_open_reads,
-    note_degraded_read,
     note_lost_read,
 )
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError, graph_read_cut
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
 from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.issued import IdentityVersion
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -96,6 +85,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.indexes.code_index.views.members import pinned_refs
@@ -120,7 +110,6 @@ from search.engine.region.facets import (
     unit_binding_unheld,
 )
 from search.engine.region.grounding import (
-    reject_reversed_window,
     requested_window_from_date_request,
 )
 from search.engine.region.refs import provenance_labels
@@ -134,19 +123,41 @@ UNCONFIRMED: Final = "unconfirmed"
 holds its id, which is then the caller's text."""
 
 
-def _describe_shape(shape: IdentityShape) -> str:
-    """Render a described shape for diagnostic text only."""
-    if isinstance(shape, IdentityShapePin):
-        return shape.id
-    parts = [p for p in (shape.population_type, shape.measured_property, shape.stat_type) if p]
-    if shape.measurement_qualifier:
-        parts.append(shape.measurement_qualifier)
-    denom = shape.measurement_denominator
-    if isinstance(denom, IdentityShapeDenominatorRef):
-        parts.append(f"per {denom.ref}")
-    elif isinstance(denom, IdentityShapeDenominatorUnresolved):
-        parts.append("per unresolved")
-    return " ".join(parts) if parts else "shape"
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DefinitionPayload:
+    """One identity to re-materialise, built for a described dataset
+    (`entry.described_dataset`) and for a merged or composite answer's preview
+    (`composite_answer`)."""
+
+    identity: BaseIdentity
+    """The complete definition. The engine derives its StatVar members: from the packaged code
+    index when it decides the identity, else from the graph walk the Datasets mint runs."""
+
+    entity_groups: Mapping[EntityRoleKey, EntityGroup] | None = None
+    """The group each role's entities were asked for as, by entity role key, kept where the
+    graph confirms it for the identity's entities on that role (`definition_named_groups`)."""
+
+    populations: Mapping[str, RolePopulation] = field(default_factory=dict)
+    """The population of each `entities` key of `identity` that binds one in place of posted
+    names (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`),
+    read as open within its members (`region.definition_read.resolve_definition`)."""
+
+    composite: BaseIdentity | None = None
+    """The composite whose table identity `identity` is
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), which the Spec is
+    minted as (`spec_build.build_spec` with a `scope.composite.CompositeMint`)."""
+
+    minted_as: BaseIdentity | None = None
+    """The identity the Spec is minted as, under its spec_id, when it is not `identity`: an
+    identity version 2 definition whose member query is `identity`, or a described stored
+    definition (`entry.describe.DescribeEntry`). An answer whose member query differs from it
+    is refused (`definition_ground.minted_answer`). A caller posts a version 2 definition as
+    `identity`: only the resolver splits the two (`definition_read._member_query_payload`), after
+    it has taken the definition's plan."""
+
+    stored: bool = False
+    """Whether the identity is a stored dataset's, whose id covers every year of its window
+    (`definition_ground.keeps_every_year`), a composite included."""
 
 
 def _binding_from_dcids(dcids: list[str], value_kind: ValueKind) -> Binding:
@@ -284,20 +295,6 @@ def options_definition_plan(identity: BaseIdentity | None) -> DefinitionPlan | N
         return None
     validate_edited_identity(identity, pointer="/identity")
     return posted_definition_plan(identity, pointer="/identity")
-
-
-def payload_definition_plan(inp: ResubmitIdentityPayload) -> DefinitionPlan | None:
-    """The definition plan a resubmit of `inp` reads under: that of the composite it is minted as,
-    else of the version 2 definition it is minted as (`ResubmitIdentityPayload.minted_as`),
-    else of its posted version 2 identity. `None` for a spec1 read.
-
-    Raises:
-        EngineInputError: as `posted_definition_plan`.
-    """
-    for posted in (inp.composite, inp.minted_as, inp.identity):
-        if posted is not None and posted.identity_version == 2:
-            return posted_definition_plan(posted)
-    return None
 
 
 def plan_scoped_reads(plan: DefinitionPlan | None) -> AbstractContextManager[object]:
@@ -530,13 +527,12 @@ def served_posted_identity(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
-    """A posted `identity` and its scope `entries` as a fresh search of the identity would
-    serve them, read alike for identity and candidate entries: each flow side the identity
+    """`identity` and its scope `entries` as a fresh search of the identity would serve them:
+    each flow side the identity
     leaves open binds its dataset's containing total where a fresh search would
     (`whole_totals.with_containing_total`), and an inclusive composite whose providers a
-    fresh search would not offer the inclusive scope, as where the entry echoes an exclusion
-    of one of its tables (`excluded`, `PartFacts.excluded`), serves its bilateral line, with
-    that scope a included entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
+    fresh search would not offer the inclusive scope, as where `excluded` holds one of its
+    tables (`PartFacts.excluded`), serves its bilateral line, with that scope an included entry (`scope.provider.without_uncounted_inclusive`). Reads coverage
     and scans families, so callers run it off the event loop."""
     bound = with_containing_total(identity, coverage=coverage.index)
     facts = ScopeFacts(
@@ -546,12 +542,6 @@ def served_posted_identity(
         part=PartFacts(excluded=excluded),
     )
     return without_uncounted_inclusive(bound, entries, facts=facts)
-
-
-def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
-    """Build the materialisation window from the identity's requested window
-    (`posted_date_request`)."""
-    return posted_date_request(inp.identity.requested_window)
 
 
 def posted_date_request(window: IdentityWindow) -> DateRequest | None:
@@ -576,19 +566,9 @@ def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     return None
 
 
-def _reject_reversed_resubmit_window(
-    inp: ResubmitIdentityPayload,
-    date_request: DateRequest | None,
-) -> None:
-    """Reject reversed windows with `request_invalid` before materialisation or graph reads."""
-    reject_reversed_window(_requested_window_from_identity(inp.identity.requested_window))
-    if date_request is not None:
-        reject_reversed_window(date_request.window)
-
-
 def _requested_window_for_id(date_request: DateRequest | None) -> RequestedWindow | None:
     """Return the identity's window for both materialisation and `spec_id` construction: the
-    window `date_request` reads, the posted one (`_date_request_for_resubmit`) or the period
+    window `date_request` reads, the posted one (`posted_date_request`) or the period
     a unit request narrows it to (`convertibility.unit_request_period`)."""
     return requested_window_from_date_request(date_request)
 
@@ -648,14 +628,14 @@ def _refuse_retired_group_id(group: EntityGroup, role: str) -> None:
     Raises:
         EngineInputError: `group.ref` or `group.group_id` is a retired group id.
     """
-    for field, posted in (("ref", group.ref), ("group_id", group.group_id)):
+    for name, posted in (("ref", group.ref), ("group_id", group.group_id)):
         if posted is None or (current := replacing_group_id(posted)) is None:
             continue
         raise EngineInputError(
             f"group id {posted!r} is retired; post {current!r}",
             code="request_invalid",
             status=422,
-            pointer=f"/input/entity_groups/{role}/{field}",
+            pointer=f"/input/entity_groups/{role}/{name}",
         )
 
 
@@ -705,39 +685,24 @@ def _registry_named_group(
     )
 
 
-def _note_confirmation_loss(
-    name: str, dcids: list[str], exc: BaseException, *, cut_members: set[str] | None = None
-) -> None:
+def _note_confirmation_loss(name: str, dcids: list[str], exc: BaseException) -> None:
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
     note_lost_read(name, exc)
-    if graph_read_cut(exc):
-        note_degraded_read(name)
-        if cut_members is not None:
-            cut_members.update(dcids)
 
 
-@contextmanager
-def _confirmation_read(
-    name: str, dcids: list[str], *, cut_members: set[str] | None = None
-) -> Generator[None]:
-    """Keep the optional metadata budget, but report a transport cut that drops membership."""
-    with fail_open_reads(
+def _confirmation_read(name: str, dcids: list[str]) -> AbstractContextManager[float]:
+    """Read `name` of the posted `dcids` under the fail-open budget, with no posted id logged."""
+    return fail_open_reads(
         name,
         budget_s=settings().fail_open_read_budget_s,
         about={"posted ids": len(dcids)},
         log_error_text=False,
-    ):
-        try:
-            yield
-        except GraphDeadlineExceededError as exc:
-            if not graph_read_cut(exc):
-                raise
-            _note_confirmation_loss(name, dcids, exc, cut_members=cut_members)
+    )
 
 
-def resubmit_named_groups(
-    inp: ResubmitIdentityPayload, *, graph: EngineGraphClient, deadline: float | None
+def definition_named_groups(
+    inp: DefinitionPayload, *, graph: EngineGraphClient, deadline: float | None
 ) -> tuple[NamedGroup, ...]:
     """The groups posted beside the identity that the graph or the code index confirms.
 
@@ -914,106 +879,6 @@ def resubmit_named_groups(
             len(members),
         )
     return tuple(named)
-
-
-def confirmed_named_sets(
-    recorded: Sequence[AskedSet],
-    *,
-    graph: EngineGraphClient,
-    deadline: float | None,
-    cut_members: set[str] | None = None,
-) -> list[AskedSet | None]:
-    """Each set of a posted question record (`AskedQuestion.named_sets`) as the graph or the
-    membership registry confirms it, in `recorded` order, `None` for one neither confirms.
-
-    A set posting a dcid (`EntityGroup.ref`) is kept when that node's members, the
-    membership policy's for a group or region it includes (`_policy_members`) and the graph's
-    otherwise (`_graph_members`), are the posted members, or when they are the agencies the
-    code index lists under the party (`CodeIndex.reads_party_closure`), and it takes the
-    graph's label and type for the node. A set posting only a `group_id` is kept when the
-    registry's members under the default projection are the posted members, and takes the
-    registry's label, as a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
-    kept set whose node the graph does not give any label keeps its posted label, as
-    `resubmit_named_groups` keeps a group's, since the first answer named it by the
-    question's words and nothing else contains them. A kept set has no other posted field
-    of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
-    `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
-    under the request's deadline, and a lost read drops the sets it covers. Each dropped set
-    is logged at info. `cut_members` collects the node ids a transport cut dropped
-    before the entry's read record starts."""
-    confirmed: list[AskedSet | None] = [None] * len(recorded)
-    by_ref: dict[str, list[int]] = {}
-    for index, item in enumerate(recorded):
-        group = item.group
-        if group.ref is not None:
-            by_ref.setdefault(group.ref, []).append(index)
-        elif group.group_id is not None:
-            confirmed[index] = _registry_set(item)
-        else:
-            logger.info("resubmit dropped 1 set: it names no graph node or group")
-    if not by_ref:
-        return confirmed
-    dcids = sorted(by_ref)
-    membership = shared_membership_policy()
-    members = _policy_members(dcids, membership)
-    labels: dict[str, str] | None = None
-    types: dict[str, str] | None = None
-    with _confirmation_read("named set labels", dcids, cut_members=cut_members):
-        labels = graph.node_labels_batch(dcids)
-    with _confirmation_read("named set types", dcids, cut_members=cut_members):
-        types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
-    if labels is None or types is None:
-        return confirmed
-    if rest := [dcid for dcid in dcids if dcid not in members]:
-        try:
-            members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
-        except GraphInfraError as exc:
-            _note_confirmation_loss("named set members", rest, exc, cut_members=cut_members)
-    for dcid, indices in by_ref.items():
-        for index in indices:
-            item = recorded[index]
-            if members.get(dcid) != frozenset(item.members) and not (
-                get_index().reads_party_closure(dcid, item.members)
-            ):
-                logger.info(
-                    "resubmit dropped set %s of %d members: the graph does not confirm it",
-                    dcid if dcid in types or dcid in labels else UNCONFIRMED,
-                    len(item.members),
-                )
-                continue
-            # A node the graph does not give any label keeps the posted one, as `resubmit_named_groups`
-            # keeps it: the first answer used the question's words for it, and nowhere else.
-            label = labels.get(dcid, item.group.label)
-            confirmed[index] = item.model_copy(
-                update={"group": EntityGroup(ref=dcid, label=label, entity_type=types.get(dcid))}
-            )
-    return confirmed
-
-
-def _registry_set(item: AskedSet) -> AskedSet | None:
-    """`item`, a set posting a `group_id` and no dcid, with the registry's label where the
-    registry's members under the default projection are its members, else `None`."""
-    group_id = item.group.group_id
-    assert group_id is not None, "only a set posting a group_id is read from the registry"
-    try:
-        registry_group = shared_memberships().groups.get(group_id)
-    except UnknownMembership:
-        registry_group = None
-    held = None if registry_group is None else registry_group.members()
-    if (
-        registry_group is None
-        or not isinstance(held, tuple)
-        or frozenset(held) != set(item.members)
-    ):
-        logger.info(
-            "resubmit dropped set %s of %d members: the registry does not confirm it",
-            UNCONFIRMED if registry_group is None else group_id,
-            len(item.members),
-        )
-        return None
-    return item.model_copy(
-        update={"group": EntityGroup(label=registry_group.label, group_id=group_id)}
-    )
 
 
 def _whole_named_groups(

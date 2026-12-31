@@ -1,22 +1,21 @@
 """Entry point for standard identity resubmission.
 
-Reject pinned `StatVar` identities, then delegate to `_resolve_standard_promote`,
+Reject pinned `StatVar` identities, then delegate to `_read_by_phases`,
 which elects the identity's members and rebuilds the shape from their arcs.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.identity_edit import (
     check_described_arm,
-    check_not_composite,
     open_within,
     validate_edited_identity,
 )
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -33,8 +32,9 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
 from dfo_data_tools.materialise.reads import place_scope
-from search.engine.region.resubmit_promote import _resolve_standard_promote
-from search.engine.region.resubmit_request import (
+from search.engine.region.definition_phases import _read_by_phases
+from search.engine.region.definition_request import (
+    DefinitionPayload,
     pinned_provenance_scope,
     plan_scoped_reads,
     posted_definition_plan,
@@ -78,7 +78,7 @@ def composite_mint(
     rows are read for, with `read_populations`, the roles it binds to a population
     (`CompositeMint.read`). `facts` are those an earlier mint for the same part read under the
     same coverage and tables, and are built here without them. A caller builds it before any read narrows the catalogue to a
-    source scope (`resubmit_request.pinned_provenance_scope`)."""
+    source scope (`definition_request.pinned_provenance_scope`)."""
     if facts is None:
         facts = composite_facts(
             coverage, identity_version=identity_version, catalogue=current_conversion_catalogue()
@@ -94,12 +94,12 @@ def composite_mint(
     )
 
 
-def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPayload:
+def _member_query_payload(inp: DefinitionPayload) -> DefinitionPayload:
     """`inp` reading the member query of its posted identity's definition plan
     (`stores.specs.definition_plan.DefinitionPlan.query`), with an identity version 2
-    definition kept to mint (`ResubmitIdentityPayload.minted_as`). A version 2 definition is
+    definition kept to mint (`DefinitionPayload.minted_as`). A version 2 definition is
     validated first, so a malformed one refuses before it is read. A spec1 identity already is
-    a member query, validated by the promote."""
+    a member query, validated by the definition read."""
     if inp.identity.identity_version != 2:
         return inp
     validate_edited_identity(inp.identity, pointer="/input/identity")
@@ -108,13 +108,13 @@ def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPaylo
     minted_as = (
         inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity
     )
-    return inp.model_copy(update={"identity": read, "minted_as": minted_as})
+    return dataclasses.replace(inp, identity=read, minted_as=minted_as)
 
 
-def resolve_spec_resubmit(
+def resolve_definition(
     *,
     identity_version: IdentityVersion,
-    inp: ResubmitIdentityPayload,
+    inp: DefinitionPayload,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     coverage: CoverageSnapshot,
@@ -127,31 +127,32 @@ def resolve_spec_resubmit(
     rebuild the shape. Graph labels replace posted labels. A bound `facets.provenance`
     scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), and a
     literal unit, a set of them or the national-currency form has every read of the
-    elected members to that unit (`resubmit_request.identity_unit_held_reads`), as the
+    elected members to that unit (`definition_request.identity_unit_held_reads`), as the
     Datasets mint reads them. A unit have that empties every place the read resolved raises
-    `facet_not_available` (422) (`resubmit_request.emptied_unit_refusal`).
+    `facet_not_available` (422) (`definition_request.emptied_unit_refusal`).
     `full_read_deadline` bounds a member walk's full read of a deep-root family and every
-    phase after it (`_resolve_standard_promote`).
+    phase after it (`_read_by_phases`).
 
     A role `inp.populations` lists is read as the open role the caller posted, within the
-    population's members (`identity_edit.open_within`): the identity the promote reads opens
+    population's members (`identity_edit.open_within`): the identity the definition read reads opens
     it, and its role-scope discovery reads only those members
     (`role_scope.discover_role_scope`).
 
-    The promote reads the posted identity's definition plan (`posted_definition_plan`), the
+    The definition read reads the posted identity's definition plan (`posted_definition_plan`), the
     plan a build of it reads. An identity version 2 definition binds every family property it
     omits unbound and leaves out every `absent` slot. Every read admits only the facets of the
     datasets the plan admits (`plan_scoped_reads`), the composite's plan for a composite. Its
-    Spec is minted as the posted definition (`ResubmitIdentityPayload.minted_as`). A family the
+    Spec is minted as the posted definition (`DefinitionPayload.minted_as`). A family the
     working taxonomy does not state raises `requested_option_unavailable` (422).
 
-    Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
-    raise `request_invalid` (400). Missing graph
+    A caller posts a composite's table identity (`identity_edit.composite_table_identity`),
+    never the composite itself, which no table publishes. A pinned `StatVar` identity raises
+    `request_invalid` (400). Missing graph
     nodes produce `no_data`, except absent observationAbout role refs, which
     raise `invalid_role_ref` (422). An identity binding more places than a Spec permits
     raises `request_invalid` (400) in validation. Origin refs require a role-bearing shape.
     `coverage` and `options` include request-scoped enrichment inputs. `options=None` uses
-    the un-enriched baseline. The result is `degraded` when the promote swallowed a read
+    the un-enriched baseline. The result is `degraded` when the definition read swallowed a read
     (`degraded_reads`). Its members are elected under the identity's window, and its
     preview reads rows in `options.preview_years` alone, where set
     (`fetch._build_observations`).
@@ -167,7 +168,6 @@ def resolve_spec_resubmit(
     inp = _member_query_payload(inp)
     plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
-    check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
     _options = options if options is not None else EngineOptions()
     # Built before the identity's provenance pin narrows the catalogue.
     mint = (
@@ -183,7 +183,7 @@ def resolve_spec_resubmit(
     )
     opened, _ = open_within(inp.identity, inp.populations)
     if opened is not inp.identity:
-        inp = inp.model_copy(update={"identity": opened})
+        inp = dataclasses.replace(inp, identity=opened)
 
     # `_phase_materialise` checks origins after rebuilding the shape.
     # Role-bearing shapes bind origins on their origin axis. Standard shapes raise
@@ -196,7 +196,7 @@ def resolve_spec_resubmit(
             pinned_provenance_scope(inp.identity.facets, code_index=get_index()),
             plan_scoped_reads(plan),
         ):
-            result = _resolve_standard_promote(
+            result = _read_by_phases(
                 inp,
                 graph,
                 identity_version=identity_version,
@@ -215,6 +215,7 @@ def resolve_spec_resubmit(
                 rate_cache=_options.rate_cache,
                 coverage=coverage,
                 composite=mint,
+                definition_plan=plan,
                 preview_years=_options.preview_years,
             )
     except EngineInputError as exc:
@@ -223,5 +224,5 @@ def resolve_spec_resubmit(
             raise
         raise exc.at_pointer(pointer) from exc
     result = with_un_unavailable_warning(result, un_blocked)
-    # A read the promote swallowed marks the part degraded, so no cache stores it.
+    # A read the definition read swallowed marks the part degraded, so no cache stores it.
     return stating_lost_reads(result, lost)

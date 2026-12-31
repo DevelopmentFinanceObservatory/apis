@@ -826,6 +826,9 @@ def test_a_version_with_no_digest_blocks_the_ids_of_the_import(store, jobs, buck
     taken = _line(lines, "datasets_version_taken_down")
     assert (status, taken["base_rows_sha256"]) == (4, None)
     assert taken["standing_versions"] == {named: "not_searched:digest"}
+    # Equal rows elsewhere were not searched, so the empty list is no answer.
+    assert (taken["other_versions"], taken["other_versions_found"]) == (None, 0)
+    assert named in taken["other_versions_no_rows_digest"]
     # The entry asks for a search by hand, which the id of the dataset does not accept.
     for accepted, exit_code in ((dataset, 4), (named, 0)):
         assert command(buckets, named, accept_standing=[accepted])[0] == exit_code

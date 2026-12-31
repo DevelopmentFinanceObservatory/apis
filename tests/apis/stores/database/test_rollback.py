@@ -349,6 +349,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1039_v2_version_facts_form.sql",
         "1040_v2_withheld_rows.sql",
         "1041_daily_count_call.sql",
+        "1043_v2_version_rows_digest_required.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):

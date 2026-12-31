@@ -21,11 +21,9 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -33,19 +31,22 @@ from dfo_apis.search.models.response import (
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+    PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.scope import stored_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.entry import dataset_resubmit
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import phase_election, scope_decision
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.state import ResolveState
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -291,48 +292,27 @@ def test_a_carried_members_only_entry_reaches_the_region_binder():
     assert [e for e in spec.resolved.scope_choices.entries if e.axis == "region"] == [carried]
 
 
-def _without_left_out(spec: Spec) -> dict[str, dict[str, object]]:
-    """`spec`'s entity groups by role, each less what its members leave out of its total."""
-    return {
-        role: group.model_dump(exclude={"left_out", "sum_differs"})
-        for role, group in (spec.resolved.entity_groups or {}).items()
-    }
-
-
-def test_a_switch_round_trips_through_dataset_resubmit():
-    """Switching the summed region to its members and back, each posted over the scope's
-    base identity with its entries, returns the first answer's spec_id."""
+def test_a_switch_round_trips_through_a_describe():
+    """Switching the summed region to its members and back, each described, returns the
+    first answer's spec_id."""
     first = _ask({}).spec
     scope = first.resolved.scope_choices
     assert scope is not None
 
     def switched(option: str) -> Spec:
-        switch = Entry(
-            axis="region",
-            option_id=option,
-            provenance="explicit",
-            origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
-        )
-        entry = ResubmitIdentityEntry(
-            variable_text=SECTOR_VARIABLE,
-            identity=scope.base.identity,
-            entity_groups=first.resolved.entity_groups,
-            scope_entries=[*(e for e in scope.entries if e.axis != "region"), switch],
-        )
-        return _run(ResolveRequest(input=DatasetResubmitInput(entries=[entry]))).spec
+        return _run(describe_request(_region_scope(first, option).compiled.identity)).spec
 
     members = switched(_MEMBERS)
     back = switched(_ALL)
 
     assert _destination(members) == sorted(AFRICA_MEMBERS)
-    assert _region(members)[:2] == (_MEMBERS, "explicit")
+    assert _region(members)[0] == _MEMBERS
     assert members.spec_id != first.spec_id
     assert back.spec_id == first.spec_id
-    # The members alone leave the residuals out (`EntityGroup.left_out`), which the summed
-    # answer binds, so the groups agree on all but the fields derived from that.
-    assert _without_left_out(back) == _without_left_out(members)
-    assert back.resolved.entity_groups == first.resolved.entity_groups
-    assert _region(back)[:2] == (_ALL, "explicit")
+    assert _region(back)[0] == _ALL
+    for option in (_MEMBERS, _ALL):
+        (switch,) = (c for c in _region_scope(first, option).choices if c.axis == "region")
+        assert (switch.active, switch.provenance) == (option, "explicit")
 
 
 def test_oda_to_africa_with_no_sector_reads_the_dac2a_total_on_net():
@@ -418,34 +398,36 @@ def _to_ssa(text: str) -> ResolveRequest:
     )
 
 
-def _region_switch(part: DefinitePart, option: str) -> ResolveRequest:
-    """`part`'s entry with its region choice switched to `option`, posted back."""
-    scope = part.spec.resolved.scope_choices
+def _region_scope(spec: Spec, option: str) -> PartScope:
+    """`spec`'s scope with its region choice switched to `option`."""
+    scope = spec.resolved.scope_choices
     assert scope is not None
-    assert isinstance(part.entry, ResubmitIdentityEntry)
     switch = Entry(
         axis="region",
         option_id=option,
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
     )
-    entry = part.entry.model_copy(
-        update={
-            "identity": scope.base.identity,
-            "scope_entries": [*(e for e in scope.entries if e.axis != "region"), switch],
-        }
+    edited = edited_scope(
+        scope.base.identity,
+        [*(e for e in scope.entries if e.axis != "region"), switch],
+        groups=spec.resolved.entity_groups,
     )
-    return ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
+    assert isinstance(edited, PartScope), edited
+    return edited
+
+
+def _region_switch(part: DefinitePart, option: str) -> DescribeRequest:
+    """The request to describe `part` with its region choice switched to `option`."""
+    return describe_request(_region_scope(part.spec, option).compiled.identity)
 
 
 def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Sub-Saharan Africa summed on the CRS reads as the OECD counts it, named by the
-    registry group's label, and its departure quotes the request's words, on the first
-    answer and on a verbatim replay of its entry. A switch to the graph region's members
-    names the graph region, and a switch back names the registry group again, so each
-    answer states its group and the members it was read as."""
+    registry group's label, and its departure quotes the request's words. A switch to the graph region's members
+    names the graph region, and a switch back returns the first answer's spec_id."""
     run = _ssa_world(monkeypatch, "Sub-Saharan Africa")
     asked = run(_to_ssa("Sub-Saharan Africa"))
     first = asked.spec
@@ -459,8 +441,6 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     assert [(d.code, d.asked) for d in asked.departures] == [
         ("group_read_as_members", "Sub-Saharan Africa")
     ]
-    replayed = run(ResolveRequest(input=DatasetResubmitInput(entries=[asked.entry])))
-    assert (replayed.asked, replayed.departures) == (asked.asked, asked.departures)
 
     to_members = run(_region_switch(asked, _MEMBERS))
     groups = to_members.spec.resolved.entity_groups
@@ -468,20 +448,18 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     assert _destination(to_members.spec) == sorted(_GRAPH_SSA_MEMBERS)
     assert groups is not None
     assert groups["destination"].ref == _SSA
-    assert "group_read_as_members" in [d.code for d in to_members.departures]
 
     back = run(_region_switch(asked, _ALL))
 
     assert back.spec.spec_id == first.spec_id
-    assert back.spec.resolved.entity_groups == first.resolved.entity_groups
 
 
-def test_a_switch_to_the_graph_regions_members_quotes_the_requests_words(
+def test_a_switch_to_the_graph_regions_members_takes_the_graphs_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """ "sub-saharan africa", words that are neither reading's label, read as the OECD's
     region, then switched to the graph region's members: the group's label moves from the
-    registry's to the graph's, and the departure still asks in the request's words."""
+    registry's to the graph's."""
     words = "sub-saharan africa"
     run = _ssa_world(monkeypatch, words)
     asked = run(_to_ssa(words))
@@ -492,7 +470,6 @@ def test_a_switch_to_the_graph_regions_members_quotes_the_requests_words(
     groups = to_members.spec.resolved.entity_groups
     assert groups is not None
     assert (groups["destination"].ref, groups["destination"].label) == (_SSA, "Sub-Saharan Africa")
-    assert [(d.code, d.asked) for d in to_members.departures] == [("group_read_as_members", words)]
 
 
 def test_a_pinned_region_beside_its_words_quotes_the_words(
@@ -519,7 +496,7 @@ def test_a_pinned_region_beside_its_words_quotes_the_words(
 
 
 def test_the_scope_builds_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search and a switch build their scope in a worker thread, so a scope build's
+    """A search and a describe build their scope in a worker thread, so a scope build's
     coverage reads never block the event loop."""
     on_loop: list[bool] = []
 
@@ -535,31 +512,10 @@ def test_the_scope_builds_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) ->
 
         return wrapper
 
-    for module in (scope_decision.scope_build, dataset_resubmit):
+    for module in (scope_decision.scope_build, stored_scope):
         monkeypatch.setattr(module, "build_part_scope", recording(module.build_part_scope))
 
     first = _ask({}).spec
-    scope = first.resolved.scope_choices
-    assert scope is not None
-    switch = Entry(
-        axis="region",
-        option_id=_MEMBERS,
-        provenance="explicit",
-        origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
-    )
-    _run(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=SECTOR_VARIABLE,
-                        identity=scope.base.identity,
-                        entity_groups=first.resolved.entity_groups,
-                        scope_entries=[switch],
-                    )
-                ]
-            )
-        )
-    )
+    _run(describe_request(first.definition.identity))
 
     assert on_loop == [False, False]

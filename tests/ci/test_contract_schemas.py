@@ -1,9 +1,6 @@
-"""What the v2 contract's schemas accept and refuse, and that the MCP tools' input schemas,
-written from them, take what route 5's request schema takes."""
+"""What the v2 contract's schemas accept and refuse."""
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +16,6 @@ SCHEMAS = Registry().with_resource(
     "urn:dfo",
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
 )
-TOOL_SCHEMAS = json.loads((_V2 / "tool-schemas.json").read_text(encoding="utf-8"))
-TOOLS = {tool["name"]: tool["inputSchema"] for tool in TOOL_SCHEMAS["tools"]}
 DATASET = "spec_" + "1" * 32
 
 
@@ -70,10 +65,8 @@ def _steps(*step: dict[str, Any]) -> dict[str, Any]:
     ],
     ids=json.dumps,
 )
-def test_the_refine_tool_takes_the_edits_route_5_takes(edit: dict[str, Any], valid: bool) -> None:
+def test_the_edits_of_a_dataset_that_route_5_takes(edit: dict[str, Any], valid: bool) -> None:
     """The schemas leave a role's name open. Route 5 checks it against the dataset."""
-    tool = jsonschema.Draft202012Validator(TOOLS["refine"])
-    assert tool.is_valid({"dataset": DATASET, **edit}) is valid
     assert (not schema_errors({"base": DATASET, **edit}, "DatasetCreateRequest")) is valid
 
 
@@ -104,17 +97,9 @@ def test_the_refine_tool_takes_the_edits_route_5_takes(edit: dict[str, Any], val
     ],
     ids=json.dumps,
 )
-def test_the_run_steps_tool_takes_the_steps_route_5_takes(
-    step: dict[str, Any], valid: bool
-) -> None:
+def test_the_steps_that_route_5_takes(step: dict[str, Any], valid: bool) -> None:
     derive = _steps({"as": "s", "input": "aid", **step})
-    assert jsonschema.Draft202012Validator(TOOLS["run_steps"]).is_valid(derive) is valid
     assert (not schema_errors({"derive": derive}, "DatasetCreateRequest")) is valid
-
-
-def test_no_tool_mentions_an_idempotency_key() -> None:
-    """The key of a chart is the server's to make, so no description or argument asks for one."""
-    assert "idempotency" not in json.dumps(TOOL_SCHEMAS).lower().replace("idempotenthint", "")
 
 
 def test_stored_identity_inputs_share_the_grammar() -> None:
@@ -157,22 +142,6 @@ def test_a_stored_definition_vector_is_a_definition_a_restore_posts(vector: dict
 def test_the_vectors_hold_base_and_derived_definitions() -> None:
     derived = ["steps" in json.loads(vector["canonical"]) for vector in _VECTORS]
     assert any(derived) and not all(derived)
-
-
-def test_the_tool_schema_check_fails_on_a_changed_file(tmp_path: Path) -> None:
-    text = (_V2 / "tool-schemas.json").read_text(encoding="utf-8")
-    changed = text.replace('"minimum": 1', '"minimum": 2', 1)
-    assert changed != text
-    copy = tmp_path / "tool-schemas.json"
-    copy.write_text(changed, encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, str(_V2 / "gen_tool_schemas.py"), "--check", "--out", str(copy)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 1, done.stdout + done.stderr
-    assert "differs from what gen_tool_schemas.py writes" in done.stdout
 
 
 @pytest.mark.parametrize("name", SPEC["components"]["examples"])

@@ -27,9 +27,6 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageBreadth,
     CoverageExact,
@@ -53,10 +50,11 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import _build_observations
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests._covering_array import Grid, uncovered
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
@@ -568,7 +566,7 @@ def test_a_pinned_resubmit_counts_the_points_its_preview_serves(
         return
     fresh_spec = fresh.specs[0]
     axis, value = _PINS[pin]
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
                 **fresh_spec.definition.identity.model_dump(mode="python"),
@@ -601,7 +599,7 @@ def test_a_pinned_resubmit_counts_the_points_its_preview_serves(
 
     monkeypatch.setattr(preview_dispatch, "_build_observations", _build)
     try:
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=echo,
             graph=graph,

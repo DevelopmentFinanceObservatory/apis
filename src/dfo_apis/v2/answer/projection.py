@@ -763,11 +763,11 @@ def _requested(facet: Mapping[str, Any]) -> bool:
 
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
     """The totals the part binds on every side it reads whole that the question named nothing
-    on (`AskedQuestion.whole_sides`). DFO chose them, so their tokens and names are
+    on (`PartAsked.whole_sides`). DFO chose them, so their tokens and names are
     `assumed` (a question that names no provider shows the official providers (DAC))."""
-    question = (p.get("asked") or {}).get("question") or {}
+    asked = p.get("asked") or {}
     return frozenset(
-        ref for side in question.get("whole_sides") or [] for ref in side.get("entities") or []
+        ref for side in asked.get("whole_sides") or [] for ref in side.get("entities") or []
     )
 
 
@@ -815,7 +815,7 @@ def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
     `excluded` name. The served source's name comes from `_sentence_names`,
     beside these, so a source the question asks and the source the part serves are two
     names even where they are one node."""
-    parse = p.get("restatement") or (p.get("entry") or {}).get("form") or {}
+    parse = p.get("restatement") or p.get("form") or {}
     out: list[dict[str, Any]] = []
     for data in parse.get("sources") or []:
         mention = SourceMention.model_validate(data)
@@ -946,7 +946,7 @@ def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> l
     question left out (`ParsedEntity.excluded`) has no name here: a warning names it. An entity a
     name of `names` already has, by its node or by its kind and words, has its name
     already. `_source_names` gives every source its name."""
-    form = (p.get("entry") or {}).get("form") or {}
+    form = p.get("form") or {}
     named = {n["node"] for n in names if n.get("node")}
     worded = {(n["kind"], n.get("label")) for n in names}
     out: list[dict[str, Any]] = []
@@ -1027,7 +1027,7 @@ def _asked_unit(
     """A unit name with no node, giving the unit words the question asked, on a part refused
     because DFO could not resolve them. The unit of an elected reading is the reading's unit,
     which is a different fact. A unit name of `names` already lists those words and has their name."""
-    text = ((p.get("entry") or {}).get("form") or {}).get("unit_text")
+    text = (p.get("form") or {}).get("unit_text")
     if nd.get("reason") != "unit_not_resolved" or not text:
         return []
     if any(n["kind"] == "unit" and n.get("label") == text for n in names):
@@ -2148,7 +2148,7 @@ def _source_alternative(
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
-        | {"node": key if key and key != "default" else None, "active": current}
+        | {"node": key or None, "active": current}
         | {"reason": source.get("reason")}
         | {"about": source.get("measure_label") if source.get("measure_differs") else None}
         | {"caveats": source.get("caveats")}

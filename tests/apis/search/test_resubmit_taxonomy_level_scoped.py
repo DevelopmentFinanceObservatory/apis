@@ -113,7 +113,7 @@ def _crs_purpose_options(shape_draft: ShapeDraft):
 def test_fresh_and_noop_resubmit_shapes_publish_the_same_level_scoped_options():
     """A fresh, recall-sourced shape (sv_arc_facts_complete=False, as
     derive_shapes stamps it) and a resubmit-sourced shape (sv_arc_facts_complete=True,
-    as region/resubmit_promote.py's re-read stamps it) for the identical member
+    as region/definition_phases.py's re-read stamps it) for the identical member
     and five-tuple publish the identical crsPurpose slot_options: the same
     relation, value, and member_count, exhaustive at their own level
     (truncated=False) rather than the resubmit path flattening to the one

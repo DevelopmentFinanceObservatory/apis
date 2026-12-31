@@ -44,11 +44,11 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members
 from search.engine.region import (
+    definition_read,
     phase_answer,
     phase_place_materialise,
     pipeline,
     reading,
-    resubmit,
     scope_decision,
 )
 from search.engine.region.place_context import empty_place_context
@@ -924,7 +924,7 @@ def test_a_composite_that_cannot_be_minted_answers_no_data_not_the_table(
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
         response = offline_resolve(

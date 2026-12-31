@@ -2,8 +2,8 @@
 
 A build (`dfo_apis.datasets.serving.builds.engine_query`) reads a version 2 definition through `read_plan`.
 So do a describe and the options it
-lists (`search.engine.region.resubmit`), and the describe's stored-id mint check
-(`search.engine.region.promote_ground.minted_answer`). A facet one of them admits is one every other admits:
+lists (`search.engine.region.definition_read`), and the describe's stored-id mint check
+(`search.engine.region.definition_ground.minted_answer`). A facet one of them admits is one every other admits:
 
 - `query`, the member query the legacy engine reads (`runtime.legacy_member_document`),
 - `datasets`, the datasets the definition's family admits, namely the family's `datasets`. Where

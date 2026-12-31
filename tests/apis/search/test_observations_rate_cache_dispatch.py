@@ -84,7 +84,7 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
 
 def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch):
     """Neither preview can use the other request's clients, deadline, or conversion cache."""
-    from search.engine.region import phase_answer, promote_finalize
+    from search.engine.region import definition_finalize, phase_answer
 
     seen = []
 
@@ -106,7 +106,7 @@ def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch):
         async with scoped_concurrency():
             readers = (
                 phase_answer._preview_reader(requests[0], requests[0].read),
-                promote_finalize._preview_reader(requests[1], requests[1].read),
+                definition_finalize._preview_reader(requests[1], requests[1].read),
             )
             for reader, request in zip(readers, requests, strict=True):
                 assert reader.read is request.read

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     EXTRA_SV,
@@ -126,8 +126,8 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
     graph = family_graph(member_rows)
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=padded_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=padded_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

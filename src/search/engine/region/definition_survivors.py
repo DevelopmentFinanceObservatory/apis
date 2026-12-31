@@ -1,5 +1,5 @@
-"""``_resolve_standard_promote``'s fourth phase: resolve the answering `StatVar`
-survivor set from the elected members (region/resubmit_promote.py).
+"""``_read_by_phases``'s fourth phase: resolve the answering `StatVar`
+survivor set from the elected members (region/definition_phases.py).
 """
 
 from __future__ import annotations
@@ -7,11 +7,11 @@ from __future__ import annotations
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import members_by_value
 from search.engine.envelope import now_ms
-from search.engine.region.promote_state import _PromoteState
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.result import RegionResult
 
 
-def _narrowed_members(state: _PromoteState) -> list[str]:
+def _narrowed_members(state: _DefinitionState) -> list[str]:
     """The elected members that include, for every edited property, one of its requested
     values or a descendant of one, as a binding widens a value (`members_by_value`) and as
     the menu counted the option, and assert every untouched bound property. Empty when a
@@ -36,7 +36,7 @@ def _narrowed_members(state: _PromoteState) -> list[str]:
     ]
 
 
-def _phase_resolve_survivors(state: _PromoteState) -> RegionResult | None:
+def _phase_resolve_survivors(state: _DefinitionState) -> RegionResult | None:
     """Resolve the members that answer the posted identity.
 
     These are the elected members, narrowed to those including a requested value when some

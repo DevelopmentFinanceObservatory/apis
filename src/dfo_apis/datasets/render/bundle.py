@@ -567,7 +567,7 @@ def _rebuild_request(spec: Mapping[str, object], options: MintOptions) -> dict[s
 
 def _site_replayable(spec: Mapping[str, object]) -> bool:
     """Whether the website can open `spec`: its identity is a described arm, the only arm
-    Search's `dataset_resubmit` replays."""
+    Search describes."""
     return pinned_member_ref(cast("Mapping[str, object]", spec.get("identity", {}))) is None
 
 
@@ -585,7 +585,7 @@ def bundle_context(
     """The bundle context of one version: headed and named by its distinct sources and years,
     summarised from `scans`, and linked under the public site. The website link (when
     `site.site_dataset_links` is on) goes only to a definition with a described identity: the
-    website replays the identity through Search's `dataset_resubmit`, which refuses the pinned
+    website reads its description from Search, which refuses the pinned
     arm (`kind: "stat_var"`) that `statvar_set` mints."""
     subject_id = str(spec.get("spec_id"))
     names = _source_names([source for member in members for source in member.sources])

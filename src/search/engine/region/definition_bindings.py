@@ -13,11 +13,9 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import standard_bindings_from_arcs
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit_request import (
-    _date_request_for_resubmit,
-    _reject_reversed_resubmit_window,
-)
+from search.engine.region.definition_request import posted_date_request
+from search.engine.region.definition_state import _DefinitionState
+from search.engine.region.grounding import reject_reversed_window
 from search.engine.region.unrealisable import disclose_posted_values, drop_posted_values
 
 
@@ -42,7 +40,7 @@ def _covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
     return set(vals) <= set(expand_values(get_index(), posted))
 
 
-def _phase_build_bindings(state: _PromoteState) -> None:
+def _phase_build_bindings(state: _DefinitionState) -> None:
     """Build where and constraint bindings from the resolved statistical variables and posted bindings.
 
     Preserve multi-place sets, rebuild unedited constraints from final survivors, apply
@@ -107,7 +105,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # A single edited value is bound from the representative's arcs, which contain
         # the posted value, a value below it, or another value when the elected members
-        # stood without a narrow (`promote_survivors._narrowed_members`). A draft containing
+        # stood without a narrow (`definition_survivors._narrowed_members`). A draft containing
         # anything else goes unbound, and the resubmit refuses on the posted value with
         # this relaxed read flagged (`unrealisable.drop_posted_values`).
         for prop, vals in state.edits.items():
@@ -175,7 +173,8 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # identity.requested_window == "latest" re-resolves to the current
         # latest year.
-        date_request = state.date_request = _date_request_for_resubmit(state.inp)
-        _reject_reversed_resubmit_window(state.inp, date_request)
+        state.date_request = posted_date_request(state.inp.identity.requested_window)
+        if state.date_request is not None:
+            reject_reversed_window(state.date_request.window)
     finally:
         state.timing["bind"] = now_ms() - t0

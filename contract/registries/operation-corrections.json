@@ -1,4 +1,19 @@
 {
   "format_version": 1,
-  "corrections": []
+  "corrections": [
+    {
+      "code": "dataset_not_carried_over",
+      "endpoint": "v2",
+      "channel": "problem_details",
+      "operation": "POST /internal/search/restore",
+      "reason": "No handler raises the code. The route answers the link's question and reads no dataset id of the caller's (serve in src/dfo_apis/v2/answer/route.py)."
+    },
+    {
+      "code": "dataset_unknown",
+      "endpoint": "v2",
+      "channel": "problem_details",
+      "operation": "POST /internal/search/restore",
+      "reason": "Only a request that names a base dataset raises the code (base_answer in src/dfo_apis/v2/answer/base.py), and the route accepts a question alone (serve in src/dfo_apis/v2/answer/route.py)."
+    }
+  ]
 }
