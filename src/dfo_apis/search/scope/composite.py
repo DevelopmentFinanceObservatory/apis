@@ -747,7 +747,7 @@ class CompositeMint:
 
     @cached_property
     def counted_beside(self) -> Sequence[ServedComponent]:
-        """`served_in_every_year`, with the withheld years the identity's window opts in to
+        """`served_in_every_year`, with the held-back years the identity's window opts in to
         (`window_include`), so a year the headline counts under them is counted alike."""
         document = self.identity.model_dump(mode="json", exclude_none=True)
         include = sorted(window_include(document))
