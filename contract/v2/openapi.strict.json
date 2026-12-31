@@ -139,7 +139,7 @@
    "params": [
     "part_index"
    ],
-   "x-part_index": "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on that part, which answers the question as written, or on the answer if it has no such part."
+   "x-part_index": "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on the part of this answer that asks the same words, which answers the question as written, and the index is that part's. Where no part asks them, the warning is on the answer, and the index is the one the link saved."
   },
   "not_refreshed": {
    "severity": "warn"
@@ -5056,6 +5056,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "The original selection or its data package.",
@@ -5182,6 +5185,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "201": {
       "description": "Create a share with a write token that also keys retries.",
@@ -5389,6 +5395,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "204": {
       "description": "Take down a share with its write token."
@@ -5472,6 +5481,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Keep the current frames with the owner’s write token.",
@@ -5585,6 +5597,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "List the frames served by each slot.",
@@ -5726,6 +5741,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Read a slot on its current or named frame.",
@@ -5955,6 +5973,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Download the rows of the exact slot frame.",
@@ -11555,6 +11576,7 @@
    },
    "DatasetRef": {
     "type": "object",
+    "description": "A dataset by its id, with its address. Where the answer is about a stored version whose dataset is an old id with no version 2 dataset, href is the version's own address, since the dataset's answers 410 dataset_not_carried_over.",
     "required": [
      "id",
      "href"
@@ -19635,6 +19657,26 @@
      }
     },
     "additionalProperties": false
+   },
+   "StoredShareCause": {
+    "description": "The cause of a problem that a stored share operation, or the export of an original card, answers, beside a cause its code has in x-problem-registry. Under request_invalid: share_id_taken where the id holds another share, version_required where a part of a snapshot names no version, share_not_convertible where a live share of an answer names no version to keep, and schema_invalid, binding_invalid, constraint_violation or resource_exhausted where this release cannot draw the stored chart. Under forbidden: write_token_required and write_token_invalid. Under not_found: share_not_found for the share itself, frame_not_served where the slot never showed the frame or card named, and frame_unavailable where the frame cannot be read, which params.frame_reason explains. frame_unavailable stands under version_withdrawn too, and under service_unavailable where a retry can help. Under version_expired: frame_expired. Under service_unavailable: release_mismatch, for a card of another release.",
+    "type": "string",
+    "enum": [
+     "binding_invalid",
+     "constraint_violation",
+     "frame_expired",
+     "frame_not_served",
+     "frame_unavailable",
+     "release_mismatch",
+     "resource_exhausted",
+     "schema_invalid",
+     "share_id_taken",
+     "share_not_convertible",
+     "share_not_found",
+     "version_required",
+     "write_token_invalid",
+     "write_token_required"
+    ]
    },
    "StoredShareCreate": {
     "type": "object",

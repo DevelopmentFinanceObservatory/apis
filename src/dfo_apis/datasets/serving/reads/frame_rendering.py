@@ -23,10 +23,8 @@ from dfo_apis.datasets.frames.groupby import (
     refuse_stored_mixed_latest_sum,
 )
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
-from dfo_apis.datasets.frames.query_options import encode_query_options
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
-    CitationSource,
     Manifest,
     WarningModel,
 )
@@ -47,7 +45,6 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reshape import FrameMode, entity_roles
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.persisted_responses import (
-    bundle_citations,
     refs_from_resolved_stat_vars,
 )
 from dfo_apis.datasets.serving.reads.stored_reads import (
@@ -71,37 +68,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.download.bundle import ReproducingCall
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.vocabulary.trace import (
     stated_five_tuples,
 )
-
-type RenderCitations = tuple[dict[str, CitationSource], bool]
-"""The sources a render from a stored frame cites by ref, and whether the graph reads behind
-them answered (`render_citations`)."""
-
-
-def render_citations(
-    manifest: Manifest,
-    *,
-    options: MintOptions,
-    deps: DefinitionDeps,
-    coverage_index: CoverageIndex,
-) -> RenderCitations:
-    """The sources a head-hit render of `options` from the stored version `manifest` cites,
-    and whether the graph reads behind them answered (`persisted_responses.bundle_citations`): a bundle's
-    stored citation with its empty fields filled by a live graph read within the request
-    deadline, and the stored citation unread for any other rendering. It reads records alone,
-    so a render reads it before it takes a ledger reservation, and the holder waits on no
-    graph read."""
-    return bundle_citations(
-        manifest.citation,
-        options=options,
-        graph=deps.graph,
-        deadline=deps.deadline,
-        coverage_index=coverage_index,
-    )
 
 
 def rendered_from_frame(
@@ -116,13 +86,11 @@ def rendered_from_frame(
     plan: StoredRenderPlan,
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None,
-    citations: RenderCitations,
     move_facts: bool = True,
-) -> tuple[RenderedDefinition, bool]:
+) -> RenderedDefinition:
     """The rendering `options` names, rendered from the stored frame `frame` of the version
-    `manifest` and written to `artifact_store` citing `citations`, read before the frame
-    (`render_citations`), and whether its bundle documentation is complete. `_render_frame`
-    describes the render."""
+    `manifest` and written to `artifact_store`, its sources named as the stored citation names
+    them. `render_and_store` describes the render."""
     # The callers read no frame of a version its frame does not serve.
     assert plan.frame_mode is not None
     table = frame.frame
@@ -138,8 +106,7 @@ def rendered_from_frame(
         "spec_id": manifest.definition.spec_id,
         "identity": manifest.definition.identity,
     }
-    sources, documentation_complete = citations
-    rendered = render_and_store(
+    return render_and_store(
         facts_stamp=deps.facts_stamp,
         frame_chunks=lambda: iter((table,)),
         frame_rows=table.table.num_rows,
@@ -147,13 +114,8 @@ def rendered_from_frame(
         spec=spec_dict,
         provenance_refs=provenance_refs,
         citation_refs=source_refs_of(manifest.trace),
-        citations=sources,
-        reproducing_call=ReproducingCall(
-            path=f"/api/datasets/{subject_id}",
-            options=encode_query_options(options),
-        ),
+        citations=manifest.citation.sources_by_ref(),
         content_version=content_version,
-        prepared_at=manifest.prepared_at,
         site=deps.settings.site,
         artifact_store=artifact_store,
         entity_columns=entity_columns,
@@ -187,7 +149,6 @@ def rendered_from_frame(
         ),
         applied_window=manifest.coverage.window,
     )
-    return rendered, documentation_complete
 
 
 class _MemorySink(io.BytesIO):
@@ -360,7 +321,7 @@ def render_unstored(
     stored_frame = read_located_frame(location, read=read)
     if stored_frame is None:
         return None
-    rendered, _ = rendered_from_frame(
+    rendered = rendered_from_frame(
         subject_id=subject_id,
         content_version=content_version,
         options=options,
@@ -371,11 +332,6 @@ def render_unstored(
         plan=plan,
         artifact_store=memory,
         recorded_cut=None,
-        # The caller's reservation is active here. Its renderings are unbundled analysis roots,
-        # whose citations read no graph.
-        citations=render_citations(
-            manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
-        ),
         # No link keeps an in-memory rendering's facts.
         move_facts=False,
     )
@@ -440,6 +396,5 @@ __all__ = [
     "UnstoredRendering",
     "linked_rendering",
     "plan_unstored",
-    "render_citations",
     "render_unstored",
 ]

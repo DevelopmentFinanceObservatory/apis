@@ -77,7 +77,7 @@ from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import Unwired
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
-from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import ENRICHMENT, SITE
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 _SPEC = "spec_" + "a" * 32
@@ -852,7 +852,6 @@ def _ledger_frame_layout(
         spec={"spec_id": _SPEC},
         provenance_refs=[LEDGER],
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=_LEDGER_ROLES,
@@ -861,7 +860,6 @@ def _ledger_frame_layout(
         resolved_stat_var_refs=("dcid:Amount",),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return artifact_store.fetch(rendered.artifact.url)
@@ -1113,7 +1111,7 @@ _FOLD_FINGERPRINTS = {
     # Moving spec-kit into the workspace extends the traversal to the existing
     # grammar and spec helpers. The refusal rules themselves are unchanged.
     9: "5a44dafa8888c0b3e23ddeff9763c3c48ea3d33f8629e4fe5613073d4d9ddf8c",
-    10: "eff1129d18d2e16c2bbee9302adabd53d8c0c149a14caee297a389891d61fe9f",
+    10: "4ea27060e523c44694aee3d9f7a9596357aef82d1bea797a0324bc28e5ede20b",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

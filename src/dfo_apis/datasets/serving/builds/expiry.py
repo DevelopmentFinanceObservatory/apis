@@ -115,11 +115,11 @@ class PinnedDeletes:
 @dataclass(frozen=True)
 class DefinitionsDeleted:
     """What one `delete_unused_definitions` run deleted: dataset rows, version rows and
-    expired memo definition rows."""
+    the expired rows of `datasets.memo`, which are of any kind."""
 
     definitions: int
     versions: int
-    definition_rows: int
+    memo_rows: int
 
 
 def unused_for() -> str:
@@ -256,9 +256,7 @@ def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
             batch_rows = definition_rows.delete_expired_rows(tx, limit=_BATCH)
         rows += batch_rows
         if batch_rows < _BATCH:
-            return DefinitionsDeleted(
-                definitions=definitions, versions=versions, definition_rows=rows
-            )
+            return DefinitionsDeleted(definitions=definitions, versions=versions, memo_rows=rows)
 
 
 __all__ = [

@@ -239,6 +239,15 @@ class VersionCursor(NamedTuple):
 
 
 @dataclass(frozen=True)
+class AnsweredVersion(Version):
+    """A version as an answer that links its dataset reads it. `set_aside` is whether the importer
+    set the dataset's old id aside (`datasets.held_id`), so that no route of the dataset itself
+    answers. A version that a statement locks, or that maintenance reads, is a `Version`."""
+
+    set_aside: bool = field(kw_only=True)
+
+
+@dataclass(frozen=True)
 class HoldCharge:
     """The units a keep spent in the transaction that inserted its `hold` row
     (`1013_v2_hold_charge.sql`): each limit kind spent, mapped to the key it is kept under,
@@ -330,6 +339,10 @@ _BUILD_COLUMNS = (
 )
 _VERSION_COLUMNS = (
     f"id, dataset_id, {_BUILD_COLUMNS}, kept_at, released_at, cited_at, delete_marked_at"
+)
+_ANSWERED_COLUMNS = (
+    f"{_VERSION_COLUMNS}, "
+    "EXISTS (SELECT 1 FROM datasets.held_id WHERE old_id = v2_version.dataset_id) AS set_aside"
 )
 _HOLD_COLUMNS = (
     "id, version_id, holder_kind, holder_id, created_at, released_at, charge, charged_at"
@@ -1363,6 +1376,22 @@ def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Versi
     return {version.version_id: version for version in map(_version, rows)}
 
 
+def get_answered_version(tx: Transaction, version_id: str) -> AnsweredVersion | None:
+    """`get_version` for an answer that links the version's dataset."""
+    return get_answered_versions(tx, [version_id]).get(version_id)
+
+
+def get_answered_versions(
+    tx: Transaction, version_ids: Sequence[str]
+) -> dict[str, AnsweredVersion]:
+    """`get_versions` for an answer that links each version's dataset."""
+    rows = tx.fetch_all(
+        f"SELECT {_ANSWERED_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {version.version_id: version for version in map(_answered, rows)}
+
+
 def get_statements(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
     """`get_versions` with no more of each version than what it states of its figures and what it
     read: its `facts` have the `warnings` and the members of `stored_facts.Statement` alone, and it
@@ -1628,6 +1657,10 @@ def _version(row: Mapping[str, object]) -> Version:
         cited_at=cast("datetime | None", row["cited_at"]),
         delete_marked_at=cast("datetime | None", row["delete_marked_at"]),
     )
+
+
+def _answered(row: Mapping[str, object]) -> AnsweredVersion:
+    return AnsweredVersion(**vars(_version(row)), set_aside=cast(bool, row["set_aside"]))
 
 
 def put_description(
@@ -1971,6 +2004,14 @@ def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
         "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
     )
     return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+def set_aside_among(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
+    """Those of `dataset_ids` that the importer set aside (`get_held_id`), in one read."""
+    rows = tx.fetch_all(
+        "SELECT old_id FROM datasets.held_id WHERE old_id = ANY(%s)", (sorted(dataset_ids),)
+    )
+    return {cast(str, row["old_id"]) for row in rows}
 
 
 @dataclass(frozen=True, slots=True)

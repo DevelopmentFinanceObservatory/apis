@@ -186,11 +186,9 @@ def _crs_context(**changes: object) -> BundleContext:
         prepared_at=_PREPARED_AT,
         site_url=_SITE,
         links=BundleLinks(
-            version=f"{_SITE}/api/datasets/{_CRS_SPEC_ID}/{_CRS_VERSION}",
-            latest=f"{_SITE}/api/datasets/{_CRS_SPEC_ID}",
-            site=f"{_SITE}/data?spec={_CRS_SPEC_ID}&v={_CRS_VERSION}",
+            version=f"{_SITE}/v/{_CRS_VERSION}",
+            latest=f"{_SITE}/v2/datasets/{_CRS_SPEC_ID}/versions",
         ),
-        rebuild_request=_read_json("bundle-docs-crs-mint.json"),
     )
     return dataclasses.replace(context, **changes)
 
@@ -205,7 +203,9 @@ def _crs_bundle(
         spec={"schema_version": 1, "spec_id": _CRS_SPEC_ID},
         members=[member or _crs_member()],
         reproducing_call=ReproducingCall(
-            path=f"/api/datasets/{_CRS_SPEC_ID}", options={"format": "csv", "bundle": "true"}
+            path=f"/v2/datasets/{_CRS_SPEC_ID}/versions",
+            options={"rebuild": _CRS_VERSION},
+            method="POST",
         ),
         context=_crs_context(**changes),
         codes=_crs_codes() if codes is None else codes,
@@ -296,22 +296,6 @@ def test_columns_name_the_codes_table_only_when_the_bundle_has_one():
         "| `status` | The source's flag on the value, such as provisional. Empty in this file. |"
         in without
     )
-
-
-@pytest.mark.parametrize(
-    ("changes", "site_line", "rebuild_line"),
-    [
-        ({}, True, True),
-        ({"links": BundleLinks(version=f"{_SITE}/v", latest=f"{_SITE}/l")}, False, True),
-        ({"rebuild_request": None}, True, False),
-    ],
-)
-def test_site_and_rebuild_lines_appear_only_when_set(changes, site_line, rebuild_line):
-    get_again = _section(_text(_crs_bundle(**changes), "README.md"), "Get this data again")
-    assert ("- On the website: " in get_again) is site_line
-    assert ("this version's rows stay available as Parquet" in get_again) is site_line
-    assert ("- To rebuild it yourself" in get_again) is rebuild_line
-    assert "fetched only through the API are kept for 30 days from when they were made" in get_again
 
 
 def test_card_readme_names_the_card_revision_and_its_frame():
@@ -439,7 +423,7 @@ def test_citation_round_trips_through_yaml_with_the_cff_required_keys():
     assert {"cff-version", "message", "title", "authors"} <= set(citation)
     assert citation["cff-version"] == "1.2.0"
     assert citation["date-released"] == "2026-10-04"
-    assert citation["url"] == f"{_SITE}/data?spec={_CRS_SPEC_ID}&v={_CRS_VERSION}"
+    assert citation["url"] == f"{_SITE}/v/{_CRS_VERSION}"
     (reference,) = citation["references"]
     assert (
         reference["notes"]

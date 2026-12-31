@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -51,8 +52,8 @@ from fastapi import FastAPI, Request, Response
 
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, pinned_map, v2_versions
-from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import AnsweredVersion
 from dfo_apis.stores.specs.identity import read_row, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.registry import InputMissing
@@ -145,6 +146,16 @@ def moved_to(tx: Transaction, dataset_id: str, *, stored: bool = False) -> str |
     if old.new_id is None and not stored:
         raise not_carried_over(dataset_id)
     return old.new_id
+
+
+def set_aside_datasets(store: DatasetStore, dataset_ids: Collection[str | None]) -> set[str]:
+    """Those of `dataset_ids` that the importer set aside, for `versions.dataset_ref`. One read of
+    the ids, or none when each is `None`."""
+    named = {dataset_id for dataset_id in dataset_ids if dataset_id is not None}
+    if not named:
+        return set()
+    with store.transaction() as tx:
+        return v2_versions.set_aside_among(tx, named)
 
 
 def check_moved(tx: Transaction, dataset_id: str) -> None:
@@ -295,7 +306,7 @@ def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None
     )
 
 
-def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
+def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> AnsweredVersion:
     """The available version `version_id` of `dataset_id`, read by its row first.
 
     Raises:
@@ -427,4 +438,5 @@ __all__ = [
     "record_definition",
     "registered_dataset",
     "resolve_version",
+    "set_aside_datasets",
 ]

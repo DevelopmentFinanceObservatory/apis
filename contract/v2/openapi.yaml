@@ -69,7 +69,7 @@ x-common-problem-codes:
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
 x-warning-codes:
   description: Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
-  saved_edit_stale: { severity: warn, params: [part_index], x-part_index: "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on that part, which answers the question as written, or on the answer if it has no such part." }
+  saved_edit_stale: { severity: warn, params: [part_index], x-part_index: "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on the part of this answer that asks the same words, which answers the question as written, and the index is that part's. Where no part asks them, the warning is on the answer, and the index is the one the link saved." }
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
   not_kept: { severity: info, optional-params: [version, expires_at] }
@@ -1838,6 +1838,7 @@ paths:
         - { name: format, in: query, schema: { enum: [csv, xlsx, parquet], default: csv } }
         - { name: bundle, in: query, schema: { type: boolean, default: true } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_withdrawn, component_withdrawn, allowance_exhausted, capacity_exhausted, rate_limited, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "200":
           description: The original selection or its data package.
@@ -1884,6 +1885,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/StoredShareCreate" }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, dataset_not_carried_over, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "201":
           description: Create a share with a write token that also keys retries.
@@ -1959,6 +1961,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9]{8}$" } }
         - { name: x-dfo-write-token, in: header, required: true, schema: { type: string } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "204":
           description: Take down a share with its write token.
@@ -1986,6 +1989,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9]{8}$" } }
         - { name: x-dfo-write-token, in: header, required: true, schema: { type: string } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "200":
           description: Keep the current frames with the owner’s write token.
@@ -2022,6 +2026,7 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: before, in: query, schema: { type: string } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "200":
           description: List the frames served by each slot.
@@ -2062,6 +2067,7 @@ paths:
         - { name: revision, in: query, schema: { type: integer, minimum: 1 } }
         - { name: If-None-Match, in: header, schema: { type: string } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "200":
           description: Read a slot on its current or named frame.
@@ -2119,6 +2125,7 @@ paths:
         - { name: format, in: query, schema: { enum: [json, csv, xlsx, parquet], default: json } }
         - { name: bundle, in: query, schema: { type: boolean, default: false } }
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, version_expired, version_withdrawn, payload_too_large, allowance_exhausted, rate_limited, capacity_exhausted, internal_error, service_unavailable]
+      x-problem-causes: { $ref: "#/components/schemas/StoredShareCause" }
       responses:
         "200":
           description: Download the rows of the exact slot frame.
@@ -4929,6 +4936,7 @@ components:
 
     DatasetRef:
       type: object
+      description: A dataset by its id, with its address. Where the answer is about a stored version whose dataset is an old id with no version 2 dataset, href is the version's own address, since the dataset's answers 410 dataset_not_carried_over.
       required: [id, href]
       properties:
         id: { $ref: "#/components/schemas/SpecId" }
@@ -8968,6 +8976,11 @@ components:
         op_spec: { type: object, additionalProperties: true }
         inputs: { type: object, additionalProperties: { $ref: "#/components/schemas/SavedRecipeTree" } }
         anchor_roots: { type: array, items: { $ref: "#/components/schemas/SavedRecipeTree" } }
+
+    StoredShareCause:
+      description: "The cause of a problem that a stored share operation, or the export of an original card, answers, beside a cause its code has in x-problem-registry. Under request_invalid: share_id_taken where the id holds another share, version_required where a part of a snapshot names no version, share_not_convertible where a live share of an answer names no version to keep, and schema_invalid, binding_invalid, constraint_violation or resource_exhausted where this release cannot draw the stored chart. Under forbidden: write_token_required and write_token_invalid. Under not_found: share_not_found for the share itself, frame_not_served where the slot never showed the frame or card named, and frame_unavailable where the frame cannot be read, which params.frame_reason explains. frame_unavailable stands under version_withdrawn too, and under service_unavailable where a retry can help. Under version_expired: frame_expired. Under service_unavailable: release_mismatch, for a card of another release."
+      type: string
+      enum: [binding_invalid, constraint_violation, frame_expired, frame_not_served, frame_unavailable, release_mismatch, resource_exhausted, schema_invalid, share_id_taken, share_not_convertible, share_not_found, version_required, write_token_invalid, write_token_required]
 
     StoredShareCreate:
       type: object

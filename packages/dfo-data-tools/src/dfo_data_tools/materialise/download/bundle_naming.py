@@ -153,22 +153,3 @@ def bare_file_name(
 
 def _part(token: str | None) -> str:
     return f"_{token}" if token is not None else ""
-
-
-def member_slugs(member_source_names: Sequence[Sequence[str]]) -> tuple[str, ...]:
-    """One slug per bundle member, in order, from each member's source names.
-
-    A slug an earlier member took, or one in `RESERVED_MEMBER_SLUGS`, gains the first free
-    suffix `-2`, `-3`, and so on."""
-    taken: set[str] = set(RESERVED_MEMBER_SLUGS)
-    slugs: list[str] = []
-    for names in member_source_names:
-        base = sources_slug(names)
-        slug = base
-        suffix = 2
-        while slug in taken:
-            slug = f"{base}-{suffix}"
-            suffix += 1
-        taken.add(slug)
-        slugs.append(slug)
-    return tuple(slugs)

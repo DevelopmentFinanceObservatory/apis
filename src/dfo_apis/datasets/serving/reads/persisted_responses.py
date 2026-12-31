@@ -6,17 +6,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from dfo_apis.datasets.models.manifest import (
-    CitationModel,
-    CitationSource,
-)
-from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.versions.manifests.manifest import healed_citation
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -74,29 +67,3 @@ class ServeDeps:
     # Supplies the capability limits embedded in manifests. The application passes it explicitly.
     # The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
-
-
-def bundle_citations(
-    citation: CitationModel,
-    *,
-    options: MintOptions,
-    graph: GraphReader,
-    deadline: float | None,
-    coverage_index: CoverageIndex | None,
-) -> tuple[dict[str, CitationSource], bool]:
-    """The sources a render of `options` from the recorded version whose citation is `citation`
-    cites by ref, and whether the graph reads behind them answered.
-
-    Only a bundle includes documentation and licences. Its sources come from `healed_citation`,
-    which fills the stored citation's empty fields with a read within `deadline`. Any other
-    rendering cites the stored citation as it is.
-    """
-    if not options.bundle:
-        return citation.sources_by_ref(), True
-    healed, complete = healed_citation(
-        citation,
-        graph=graph,
-        deadline=deadline,
-        coverage_index=coverage_index,
-    )
-    return healed.sources_by_ref(), complete

@@ -66,14 +66,10 @@ def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_byt
 
 
 BUNDLE_LAYOUT_VERSION = 5
-"""The bundle layout `rendition_token` hashes. Bump it with any change to a bundle's files or
-their contents for unchanged data and settings (a file added, renamed or reworded, a column or
-code described differently), so every version renders and links a new bundle on its next
-request while each old bundle stays listed under its own rendering key. Version 3 writes
-integer years and keeps total rows out of a CSV or XLSX data table (`_TotalRows`). Version 4
-writes each party role's kind in words as `<role>_kind` in place of `<role>_party_kind`. Version 5
-writes a pivot's decoded `stat_var_<code_system>` cells as code dcids, describes that column as a
-code and names its codes in the codes table."""
+"""The bundle layout `rendition_token` hashes, the layout of the stored bundles a request can
+select. `serving.builds.later_files` writes the bundles of a version 2 dataset, which have no
+rendition token. Changing this number stops every stored bundle that carries a token from
+matching."""
 
 
 _WITHOUT_PARTY_TOTALS_KEY = "without_party_totals"
@@ -99,8 +95,7 @@ DATA_LAYOUT_VERSION = 5
 cells for unchanged data and options, so a request renders a new file under a new rendering key
 and cannot match one written in the old layout. Version 2 is the long layout of
 `dfo_data_tools.materialise.output.projection`. Version 3 adds integer years and keeps total rows out of the main
-table (`_TotalRows`): a bundle's CSV writes them to a second file, a bare CSV drops them, and an
-XLSX moves them to a second sheet. Version 4 writes each party role's kind in words as
+table (`_TotalRows`): a CSV drops them and an XLSX moves them to a second sheet. Version 4 writes each party role's kind in words as
 `<role>_kind` in place of `<role>_party_kind`. Version 5 writes a pivot's decoded
 `stat_var_<code_system>` cells as code dcids. A rendering without `LAYOUT_KEY` predates
 version 2."""

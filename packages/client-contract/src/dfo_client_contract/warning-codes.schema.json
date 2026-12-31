@@ -32,8 +32,7 @@
           "class": {
             "enum": [
               "DfoWarning",
-              "DfoDeprecationWarning",
-              "SeriesLeftOutWarning"
+              "DfoDeprecationWarning"
             ]
           },
           "condition": {

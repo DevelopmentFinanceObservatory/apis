@@ -113,7 +113,7 @@ class CodeMappingEntry(BaseModel):
     http_status: int | None
 
 
-# What a caller does with a refusal, stated on a problem body as `retry_mode`.
+# What a caller does with a refusal, by code in the component catalogue's `retry_modes`.
 RetryMode = Literal["correct_and_retry", "refresh_then_retry", "retry_after_delay", "do_not_retry"]
 
 # The limit a `resource_exhausted` refusal crossed, stated on its problem body as `limit_name`:

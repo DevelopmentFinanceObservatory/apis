@@ -80,11 +80,10 @@ def executor_max_workers() -> int:
 class PublicSiteSettings(BaseSettings):
     """The public website both surfaces link to from download bundles.
 
-    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin. Bundles print every link under it. `site_dataset_links`
-    (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
-    bundles of a standalone definition with a described identity, once the website serves
-    that route. A pinned definition (`kind: "stat_var"`) gets none, because the website replays the
-    identity through Search, which refuses the pinned arm.
+    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin. Bundles print
+    every link under it. `site_dataset_links` (`DFO_SITE_DATASET_LINKS`, default false) is part
+    of the rendition token that selects a stored bundle, so it must equal the value those bundles
+    were stored under.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")

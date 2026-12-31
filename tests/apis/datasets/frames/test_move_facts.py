@@ -231,7 +231,6 @@ def _render(
         spec={"spec_id": "spec_move_facts"},
         provenance_refs=list(provenance_refs),
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=artifact_store if artifact_store is not None else FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -242,7 +241,6 @@ def _render(
         ),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
         partial_years=partial_years,
         deadline=deadline,
@@ -1146,16 +1144,14 @@ def test_a_summed_file_states_whether_the_stat_vars_its_sum_added_add(
     assert facts.additive_across_entities is additive
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        pytest.param(MintOptions(format="csv", bundle=False), id="long_csv"),
-        pytest.param(_FRAME_FILE.model_copy(update={"bundle": True}), id="frame_bundle"),
-    ],
-)
-def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: MintOptions) -> None:
+def test_a_file_an_analysis_root_does_not_read_states_no_move_facts() -> None:
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
-    rendered = _render(index, stat_vars, provenance_refs, options=options)
+    rendered = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=MintOptions(format="csv", bundle=False),
+    )
 
     assert rendered.artifact.move_facts is None
 

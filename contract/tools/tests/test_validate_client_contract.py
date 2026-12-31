@@ -220,11 +220,6 @@ def _vector(name: str, change: Callable[[Any], None]) -> Callable[[Any], None]:
     return lambda doc: change(next(v for v in doc["vectors"] if v["name"] == name))
 
 
-def _rename_series_left_out(doc: Any) -> None:
-    vectors = doc["$defs"]["series_left_out"]["properties"]["vectors"]
-    vectors["items"]["properties"]["warnings"]["items"]["enum"] = ["series_omitted"]
-
-
 def _served_order_after_reading_columns(holder: Any) -> None:
     """Moves the varying co-operation modality pair back to its served place,
     just before `crsPurpose`, an order that ignores whether a column
@@ -462,11 +457,6 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         ),
         (
             "warning-codes.json",
-            _drop_action("series_left_out"),
-            "no row for 'series_left_out'",
-        ),
-        (
-            "warning-codes.json",
             _add_action({"code": "key_too_long", "class": "DfoWarning", "condition": "x"}),
             "'key_too_long' is a warning no rule issues",
         ),
@@ -564,11 +554,6 @@ def _served_order_after_reading_columns(holder: Any) -> None:
             "vector 'growth-as-a-fraction' has a window that does not start before",
         ),
         (
-            "rules/rules.schema.json",
-            _rename_series_left_out,
-            "warning-codes.json: no row for 'series_omitted'",
-        ),
-        (
             "refs/ref-derived-member.json",
             lambda doc: doc["ref"]["members"][0].update(parts=["ODA to Kenya"]),
             "refs/ref-derived-member.json: ref fails the schema at members/0/parts",
@@ -598,27 +583,6 @@ def _served_order_after_reading_columns(holder: Any) -> None:
             "rules/reading-order.json",
             _vector("stack-crs-and-dac2a", _time_period_written_as_text),
             "vector 'stack-crs-and-dac2a' mixes JSON types in column",
-        ),
-        (
-            "rules/file-selector.json",
-            _vector(
-                "long-cut",
-                lambda v: v.update(query="format=parquet&bundle=false&without_party_totals=true"),
-            ),
-            "vector 'long-cut' gives a query other than selector_query's",
-        ),
-        (
-            "rules/file-selector.json",
-            _vector(
-                "keys-in-listed-order",
-                lambda v: v.update(query="layout=frame&bundle=true&format=csv"),
-            ),
-            "vector 'keys-in-listed-order' gives a query other than selector_query's",
-        ),
-        (
-            "rules/file-selector.json",
-            lambda doc: doc.pop("query_keys"),
-            "rules/file-selector.json: missing or unreadable, or holds no query_keys",
         ),
         (
             "client-codes.schema.json",
@@ -697,7 +661,6 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         "proxy-code-is-a-warning-registry-code",
         "warning-code-ref-digest-changed-missing",
         "warning-code-missing",
-        "warning-code-series-left-out-missing",
         "warning-code-no-rule-issues",
         "warning-code-is-a-client-code",
         "client-code-without-retryable",
@@ -714,15 +677,11 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         "reading-order-null-sorted-first",
         "reading-order-without-reading-columns",
         "growth-window-that-does-not-advance",
-        "series-left-out-warning-renamed-in-its-rule",
         "derived-member-with-parts",
         "reading-order-vector-row-ragged",
         "reading-order-vector-list-items-mix-types",
         "reading-order-vector-struct-field-mixes-types",
         "reading-order-vector-column-mixes-types",
-        "file-selector-vector-carries-the-cut",
-        "file-selector-vector-out-of-key-order",
-        "file-selector-without-query-keys",
         "client-code-class-outside-the-class-list",
         "saved-dataset-with-a-key-it-does-not-name",
         "saved-key-holding-nan",
@@ -789,16 +748,10 @@ def test_the_cut_reads_only_cut_values(rendering: dict[str, Any], cut: bool | No
     assert validator.party_totals_cut(rendering) is cut
 
 
-def test_a_selector_query_writes_only_booleans_in_lower_case() -> None:
-    query = validator.selector_query({"format": "CSV", "bundle": True}, ["format", "bundle"])
-    assert query == "format=CSV&bundle=true"
-
-
-@pytest.mark.parametrize("rule", ["reading-order", "file-selector"])
-def test_a_missing_rule_table_is_reported(package_dir: Path, rule: str) -> None:
-    (package_dir / "rules" / f"{rule}.json").unlink()
+def test_a_missing_rule_table_is_reported(package_dir: Path) -> None:
+    (package_dir / "rules" / "reading-order.json").unlink()
     assert any(
-        problem.startswith(f"rules/{rule}.json: missing") for problem in validator.validate()
+        problem.startswith("rules/reading-order.json: missing") for problem in validator.validate()
     )
 
 

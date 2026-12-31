@@ -46,7 +46,12 @@ from dfo_apis.stores.database.pinned_map import (
     pinned_versions_under,
 )
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import Version, Withdrawal, withdrawals_of
+from dfo_apis.stores.database.v2_versions import (
+    AnsweredVersion,
+    Version,
+    Withdrawal,
+    withdrawals_of,
+)
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -446,7 +451,7 @@ class Drawn:
     """The stored version a card draws, where it has one, and its v1 frame, where it was mapped
     from a v1 card."""
 
-    version: Version | None = None
+    version: AnsweredVersion | None = None
     frame: FrameRef | None = None
 
 
@@ -574,7 +579,7 @@ def _drawn(
 
 def _available(
     states: VersionStates, dataset_id: str, version_id: str, *, recorded: bool
-) -> Version:
+) -> AnsweredVersion:
     try:
         return states.available(dataset_id=dataset_id, version_id=version_id)
     except ProblemError as exc:

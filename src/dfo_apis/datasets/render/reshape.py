@@ -39,9 +39,8 @@ A long CSV or XLSX keeps total rows out of its main table (`_TotalRows`). A row 
 role that can have a total (`dfo_apis.datasets.frames.output_options.movable_totals_roles`, the rule the
 options document's `long_layout_totals` reads) has a party the code index declares a `total`,
 whole or not. A role bound to one entity does not make any total row, and residuals and private parties
-stay with the parties. A bundle's CSV writes the totals as a second data file
-(`data/<slug>-totals.csv`), an XLSX on a second sheet (`totals`), and a bare CSV leaves them
-out. Parquet, pivot output and the frame layout keep every row.
+stay with the parties. An XLSX writes the totals on a second sheet (`totals`), and a CSV leaves
+them out. Parquet, pivot output and the frame layout keep every row.
 
 `groupby` and `pivot` read across chunks. Other reshapes stream rows to the writer. A recognised but
 disabled enrichment token raises `capability_unavailable`. Unknown tokens raise `column_unknown`.
@@ -1095,8 +1094,7 @@ def reshape_select_pivot_enrich(
         if disabled:
             raise CapabilityUnavailable(
                 detail=f"enrichment field(s) {disabled!r} are recognised but not enabled on "
-                "this deployment; GET /api/datasets/capabilities names the enrichment fields "
-                "that are live",
+                "this deployment",
                 pointer="/options/columns",
             )
 

@@ -441,26 +441,40 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
 
 
 @pytest.mark.parametrize(
-    ("status", "done"),
-    [("queued", False), ("running", False), ("succeeded", True), ("failed", True)],
+    ("status", "done", "set_aside"),
+    [
+        ("queued", False, False),
+        ("running", False, True),
+        ("succeeded", True, False),
+        ("succeeded", True, True),
+        ("failed", True, False),
+        ("failed", True, True),
+    ],
 )
 def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
-    monkeypatch: pytest.MonkeyPatch, status: str, done: bool
+    monkeypatch: pytest.MonkeyPatch, status: str, done: bool, set_aside: bool
 ):
+    """The version it is about is the one it published or, before that, the one it rebuilds."""
     version_id = "cv_" + "c" * 32
     job = _job(
         status,
+        mode="latest" if status == "succeeded" else f"rebuild:{version_id}",
         result_version=version_id if status == "succeeded" else None,
         problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
     )
-    built = SimpleNamespace(version_id=version_id)
+    built = SimpleNamespace(version_id=version_id, dataset_id=job.dataset, set_aside=set_aside)
     files = {"csv": {"href": "/x", "bytes": 1, "sha256": "0" * 64, "state": "stored"}}
 
     class _Store:
         def transaction(self, *, deadline=None):
             return contextlib.nullcontext(object())
 
-    monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)
+    monkeypatch.setattr(
+        jobs.v2_versions,
+        "set_aside_among",
+        lambda _tx, datasets: set(datasets) if set_aside else set(),
+    )
+    monkeypatch.setattr(jobs.v2_versions, "get_answered_version", lambda _tx, _id: built)
     monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
     monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
 
@@ -472,7 +486,10 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
 
     assert not schema_errors("Job", body), schema_errors("Job", body)
     assert body["done"] is done
-    assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
+    href = f"/v2/datasets/{job.dataset}"
+    if set_aside:
+        href += f"/versions/{version_id}"
+    assert body["dataset"] == {"id": job.dataset, "href": href}
     if status == "failed":
         assert "result" not in body
         assert (body["problem"]["code"], body["problem"]["detail"]) == ("version_expired", "Gone.")

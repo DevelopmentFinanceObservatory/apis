@@ -103,9 +103,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.text.citation import citation_line, figures_processed
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -117,13 +115,11 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.reads.cadence import cadence_label
-from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import (
     CoverageFacts,
     ProvenanceDoc,
     SourceCitation,
     coverage_facts_from_index,
-    read_source_citations,
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 
@@ -292,47 +288,6 @@ record what the mint cited and keep their stored values."""
 
 def _needs_healing(source: CitationSource) -> bool:
     return any(getattr(source, name) is None for name in HEALED_FIELDS)
-
-
-def healed_citation(
-    citation: CitationModel,
-    *,
-    graph: GraphReader,
-    deadline: float | None,
-    coverage_index: CoverageIndex | None,
-) -> tuple[CitationModel, bool]:
-    """A stored citation as a bundle or card export cites it, and whether every read answered.
-
-    A source with a `HEALED_FIELDS` member that is `None` (a body stored before that field
-    existed, a first mint whose documentation read failed, or a source the catalogue and graph
-    declare nothing for) is cited again with its documentation (`read_source_citations`: from
-    the origin catalogue with no graph read for a source it lists, else from the graph within
-    `deadline`), turned into a `CitationSource` by `cited_source` as a first mint does, and only
-    its `None` fields are filled from that. Every set field stands, so a source with every field
-    set reads nothing. The stored body is left as it is. The second value is `False` when a
-    graph read raised `GraphReadError` or a documentation read failed. A source nothing
-    documents counts as answered. `GraphCapExceededError` propagates.
-    """
-    refs = list(dict.fromkeys(source.ref for source in citation.sources if _needs_healing(source)))
-    if not refs:
-        return citation, True
-    try:
-        with phase("citation"):
-            live = read_source_citations(
-                graph,
-                refs,
-                catalogue=current_catalogue(),
-                deadline=deadline,
-                documented=True,
-                coverage_facts_of=coverage_facts_of(coverage_index),
-            )
-    except GraphReadError:
-        logger.warning(
-            "Citation read failed for refs=%s; rendering the stored citation", refs, exc_info=True
-        )
-        return citation, False
-    complete = not any(live[ref].documentation_read_failed for ref in refs if ref in live)
-    return citation_healed_from(citation, live), complete
 
 
 def citation_healed_from(

@@ -1214,8 +1214,7 @@ async def read_share_slot_card(
 
 def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
     """The share refusals, then the components door's for the card, store and frame failures
-    the share routes share with it, a slot read's refusal of the card's stored intent
-    (`StoredIntentRefused`) included."""
+    the share routes share with it."""
     if isinstance(exc, WriteTokenRequired):
         return refused(
             "write_token_required",

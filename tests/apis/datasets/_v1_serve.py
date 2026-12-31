@@ -410,8 +410,7 @@ def _mint_citations(
     coverage_index: CoverageIndex | None,
 ) -> dict[str, SourceCitation]:
     """A mint's `read_source_citations` over `refs`, within `deadline`. A documentation read
-    that fails leaves the source's documentation fields empty on the record, so a bundle render
-    reads them again (`healed_citation`)."""
+    that fails leaves the source's documentation fields empty on the record."""
     return read_source_citations(
         graph,
         refs,

@@ -19,8 +19,7 @@ Transient release, service, and timeout failures retry after a delay. `not_found
 `write_refused`, `render_target_mismatch`, and `internal_error` use
 `do_not_retry`. `resource_exhausted` uses `correct_and_retry`, since every limit a drawing crosses
 grows with the request's select, window or intent, so a changed request fits.
-`CODE_RETRY_MODE` mirrors the release manifest. Each problem body states the mode for its
-occurrence as `retry_mode` (`dfo_apis.presentation.wire.refusals.retry_mode`).
+`CODE_RETRY_MODE` mirrors the release manifest.
 
 The share operations (`dfo_apis.presentation.shares.operations`) answer `SHARE_CODE_CATALOGUE` beside these:
 `write_token_required` and `write_token_invalid` at 403,

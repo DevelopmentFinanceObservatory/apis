@@ -109,6 +109,7 @@ from dfo_apis.v2.component_render import (
     stating_ranks,
 )
 from dfo_apis.v2.jobs import json_response
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -233,7 +234,10 @@ def _list(
         for read, row in zip(details, page, strict=True)
     ]
     mark_withdrawn_history(bodies, store=datasets)
-    items = [response_body(item) for item in bodies]
+    set_aside = set_aside_datasets(
+        datasets, {(item.get("source") or {}).get("dataset") for item in bodies}
+    )
+    items = [response_body(item, set_aside=set_aside) for item in bodies]
     body: dict[str, Any] = {"items": items}
     tags = [row.id for row in page]
     cache = CacheClass.NO_STORE if mine else CacheClass.SHORT
@@ -460,7 +464,9 @@ def _get(
             image += f"&revision={selected.revision}"
         body.setdefault("links", {})["image"] = image
     if presentation_view:
-        shown = response_body(body, chart=True)
+        shown = response_body(
+            body, chart=True, set_aside=drawing.set_aside, drawn_datasets=drawing.drawn_datasets
+        )
         raw = _component_json(shown)
         if raw is None:
             raise limited("The component projection must fit in 2 MiB.")
@@ -510,7 +516,10 @@ def _get(
             media_type = "image/png"
             fits = len(raw_body) <= ROW_ENVELOPE_BYTES
         case _:
-            raw_body, media_type = _component_json(response_body(body)), "application/json"
+            shown = response_body(
+                body, set_aside=drawing.set_aside, drawn_datasets=drawing.drawn_datasets
+            )
+            raw_body, media_type = _component_json(shown), "application/json"
             fits = raw_body is not None
     if raw_body is None or not fits:
         raise limited(_TOO_LARGE)

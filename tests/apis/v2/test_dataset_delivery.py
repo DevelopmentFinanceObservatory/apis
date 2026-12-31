@@ -16,7 +16,7 @@ import dfo_apis.app as entrypoint
 from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.delivery import logger
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import AnsweredVersion, RecordedFile
 from dfo_apis.v2 import datasets, mount
 from dfo_apis.v2.known import Relocated
 from dfo_apis.v2.problems import ProblemError
@@ -80,7 +80,8 @@ def _mounted_app(monkeypatch):
     )
     fixture = parquet.getvalue()
     file = RecordedFile(object_name="csv", bytes=3, sha256="e" * 64)
-    version = Version(
+    version = AnsweredVersion(
+        set_aside=False,
         version_id=_CV,
         dataset_id=_DATASET,
         built_at=_NOW,
@@ -154,7 +155,8 @@ def _mounted_app(monkeypatch):
     monkeypatch.setattr(datasets, "between_parties", lambda runtime: lambda _: False)
     monkeypatch.setattr(datasets, "served_definition", lambda tx, dataset_id: definition)
     monkeypatch.setattr(datasets.v2_versions, "get_head", lambda tx, dataset_id: head)
-    monkeypatch.setattr(datasets.v2_versions, "get_version", lambda tx, version_id: version)
+    for read in ("get_version", "get_answered_version"):
+        monkeypatch.setattr(datasets.v2_versions, read, lambda tx, version_id: version)
     monkeypatch.setattr(datasets.v2_versions, "get_withdrawal", lambda tx, version_id: None)
     monkeypatch.setattr(datasets.v2_versions, "database_now", lambda tx: _NOW)
     monkeypatch.setattr(datasets.v2_versions, "data_built_at", lambda tx, version: None)

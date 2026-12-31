@@ -25,7 +25,6 @@ from dfo_apis.presentation.store.store_errors import (
 )
 from dfo_apis.presentation.wire.drawing_refusal import PresentationBackpressure
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
-from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import (
     BindingInvalid,
@@ -61,11 +60,11 @@ def _frame(reason: str) -> FrameUnavailable:
     return FrameUnavailable(reason=reason, detail="d")
 
 
-_REFUSALS: list[tuple[Exception, int, str]] = [
+REFUSALS: list[tuple[Exception, int, str]] = [
     (WriteTokenRequired("s"), 403, "write_token_required"),
     (WriteTokenInvalid("s"), 403, "write_token_invalid"),
     (shares.ShareNotConvertible("s"), 409, "share_not_convertible"),
-    (VersionRequired(index=0, dataset_id="d"), 409, "version_required"),
+    (VersionRequired(index=0), 409, "version_required"),
     (ShareIdTaken("s"), 409, "share_id_taken"),
     (ShareNotFound("s"), 404, "not_found"),
     (slots.ShareSlotEmpty(share_id="s", slot=1), 404, "not_found"),
@@ -78,7 +77,6 @@ _REFUSALS: list[tuple[Exception, int, str]] = [
     (shares.ShareDataWithdrawn({0: "w1"}, elsewhere=False), 404, "frame_unavailable"),
     (shares.SharePayloadTooLarge(), 413, "payload_too_large"),
     (shares.SharesUnavailable(), 503, "service_unavailable"),
-    (StoredIntentRefused(_BINDING), 400, "binding_invalid"),
     (PathParamInvalid(name="n", value="v"), 400, "request_invalid"),
     (CreateRequestInvalid(pointer="/", detail="d"), 400, "request_invalid"),
     (SchemaInvalid(pointer="/", detail="d", legal_fields=("type",)), 400, "schema_invalid"),
@@ -130,7 +128,7 @@ _REFUSALS: list[tuple[Exception, int, str]] = [
     ("refusal", "status", "code"),
     [
         pytest.param(*row, id=f"{type(row[0]).__name__}-{getattr(row[0], 'reason', row[2])}")
-        for row in _REFUSALS
+        for row in REFUSALS
     ],
 )
 def test_a_share_refusal_answers_its_status(refusal: Exception, status: int, code: str):

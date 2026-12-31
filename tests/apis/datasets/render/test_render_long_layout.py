@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import logging
 import time
-import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import product
 
@@ -52,7 +50,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -232,9 +230,7 @@ def _render(
         spec=spec or {"spec_id": "family"},
         provenance_refs=["p1"],
         citations=citations or {},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
-        prepared_at=PREPARED_AT,
         site=SITE,
         artifact_store=store,
         entity_columns=_ENTITY_COLUMNS,
@@ -711,16 +707,15 @@ def test_every_chunk_of_a_render_reads_names_against_one_deadline(clock, monkeyp
     assert rendered.labels_complete
 
 
-@pytest.mark.parametrize("bundle", [False, True], ids=["bare", "bundle"])
-def test_a_render_stops_reading_names_after_the_first_failed_read(clock, bundle):
+def test_a_render_stops_reading_names_after_the_first_failed_read(clock):
     """A graph outage costs a render one read's wait, whatever its chunk count: no later
-    chunk with new names, and no bundle codes table, reads again."""
+    chunk with new names reads again."""
     graph = _FailingGraph(GraphDeadlineExceededError("deadline passed"), clock=clock)
     started = clock.now
     later = [(*row[:2], "country/GHA", *row[3:]) for row in _ROWS]
 
     rendered, _body = _render(
-        MintOptions(format="csv", bundle=bundle),
+        MintOptions(format="csv", bundle=False),
         chunks=(_ROWS, later),
         graph=graph,
         deadline=started + 1.0,
@@ -1191,24 +1186,14 @@ def test_an_open_role_holds_a_total_its_composites_table_publishes(datasets, nam
     )
 
 
-@pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("parties", [_PARTIES, _WHOLE_TOTALS], ids=["totals", "whole-totals"])
-def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(bundle, parties):
+def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(parties):
     _rendered, body = _render(
-        MintOptions(format="xlsx", bundle=bundle),
+        MintOptions(format="xlsx", bundle=False),
         rows=_RECIPIENT_ROWS,
         spec=_OPEN_RECIPIENTS,
         parties=parties,
     )
-    if bundle:
-        archive = zipfile.ZipFile(io.BytesIO(body))
-        body = archive.read("data/p1.xlsx")
-        (resource,) = [
-            entry
-            for entry in json.loads(archive.read("datapackage.json"))["resources"]
-            if entry["name"] != "codes"
-        ]
-        assert "on the sheet totals" in resource["description"]
     recipient = _LONG_HEADER.index("financingRecipient")
     year = _LONG_HEADER.index("time_period")
 
@@ -1221,52 +1206,14 @@ def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(bundle,
     assert [row[year] for row in totals[1:]] == [2021, 2022]
 
 
-def test_a_bundled_csv_writes_the_totals_as_a_second_data_file():
+def test_an_open_role_holding_only_totals_leaves_the_data_sheet_empty():
     _rendered, body = _render(
-        MintOptions(format="csv", bundle=True), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
+        MintOptions(format="xlsx", bundle=False), rows=_RECIPIENT_ROWS[2:], spec=_OPEN_RECIPIENTS
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    resources = {
-        entry["path"]: entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["name"] != "codes"
-    }
 
-    assert _recipients(_records(archive.read("data/p1.csv"))) == _PARTY_ROWS
-    assert _recipients(_records(archive.read("data/p1-totals.csv"))) == _TOTAL_ROWS
-    assert list(resources) == ["data/p1.csv", "data/p1-totals.csv"]
-    assert "data/p1-totals.csv" in resources["data/p1.csv"]["description"]
-    codes = {row["code"] for row in _records(archive.read("data/codes.csv"))}
-    assert codes >= {"country/KEN", "DACAfrica", "DACDevelopingCountries"}
-
-
-@pytest.mark.parametrize("format_", ["csv", "xlsx"])
-def test_an_open_role_holding_only_totals_leaves_the_data_file_empty_and_says_so(format_):
-    """The totals type the columns of the resource that holds them: the CSV totals file, or
-    the one XLSX file, whose data sheet is empty."""
-    _rendered, body = _render(
-        MintOptions(format=format_, bundle=True), rows=_RECIPIENT_ROWS[2:], spec=_OPEN_RECIPIENTS
-    )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-
-    if format_ == "csv":
-        assert _csv(archive.read("data/p1.csv")) == [list(_LONG_HEADER)]
-        assert _recipients(_records(archive.read("data/p1-totals.csv"))) == _TOTAL_ROWS
-        assert "No rows: every observation is of a total" in archive.read("README.md").decode()
-        typed_path = "data/p1-totals.csv"
-    else:
-        workbook = archive.read("data/p1.xlsx")
-        assert _sheet_rows(workbook, "data") == [_LONG_HEADER]
-        totals = _sheet_rows(workbook, "totals")
-        assert [row[_LONG_HEADER.index("financingRecipient")] for row in totals[1:]] == _TOTAL_ROWS
-        typed_path = "data/p1.xlsx"
-    resource = next(
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["path"] == typed_path
-    )
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
-    assert (types["time_period"], types["value"]) == ("integer", "number")
+    assert _sheet_rows(body, "data") == [_LONG_HEADER]
+    totals = _sheet_rows(body, "totals")
+    assert [row[_LONG_HEADER.index("financingRecipient")] for row in totals[1:]] == _TOTAL_ROWS
 
 
 @pytest.mark.parametrize(
@@ -1296,23 +1243,18 @@ def test_parquet_and_a_pivot_keep_every_row(options, header_at):
 
 
 def test_totals_spread_over_chunks_keep_the_first_written_chunk_typed(monkeypatch):
-    """A chunk of totals alone empties the main table's first chunk. The writer still types
-    its columns from a chunk with rows, so a bundle's schema reads numbers."""
+    """A chunk of totals alone empties the data sheet's first chunk. The writer still types
+    its columns from a chunk with rows, so the years and values are numbers."""
     # The frame's first row is a total, `DACAfrica`, so its one-row first chunk is totals alone.
     monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
     _rendered, body = _render(
-        MintOptions(format="csv", bundle=True), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
+        MintOptions(format="xlsx", bundle=False), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    resource = next(
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["path"] == "data/p1.csv"
-    )
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
+    header, *rows = _sheet_rows(body, "data")
 
-    assert _recipients(_records(archive.read("data/p1.csv"))) == _PARTY_ROWS
-    assert (types["value"], types["time_period"]) == ("number", "integer")
+    assert [row[header.index("financingRecipient")] for row in rows] == _PARTY_ROWS
+    for column in ("time_period", "value"):
+        assert all(isinstance(row[header.index(column)], int | float) for row in rows)
 
 
 @pytest.mark.parametrize(
@@ -1333,30 +1275,26 @@ def test_a_failed_name_read_still_sets_the_index_totals_apart(answers, columns, 
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=answers)
 
     rendered, body = _render(
-        MintOptions(format="csv", bundle=True, columns=columns),
+        MintOptions(format="xlsx", bundle=False, columns=columns),
         rows=_RECIPIENT_ROWS,
         graph=graph,
         spec=_OPEN_RECIPIENTS,
         deadline=time.monotonic() + 60.0,
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    data = _records(archive.read("data/p1.csv"))
-    totals = _records(archive.read("data/p1-totals.csv"))
-    resources = {
-        entry["path"]: entry for entry in json.loads(archive.read("datapackage.json"))["resources"]
-    }
+    header, *data = _sheet_rows(body, "data")
+    _header, *totals = _sheet_rows(body, "totals")
+    recipient = header.index("financingRecipient")
+    kind = header.index("financingRecipient_kind")
 
     assert len(graph.deadlines) == answers + 1
     assert not rendered.labels_complete
-    assert _recipients(data) == _PARTY_ROWS
-    assert _recipients(totals) == _TOTAL_ROWS
-    assert [record["financingRecipient_kind"] for record in data] == [
+    assert [row[recipient] for row in data] == _PARTY_ROWS
+    assert [row[recipient] for row in totals] == _TOTAL_ROWS
+    assert [row[kind] for row in data] == [
         "unallocated",
         "country or organisation",
     ]
-    assert [record["financingRecipient_kind"] for record in totals] == ["total", "total"]
-    assert "data/p1-totals.csv" in resources["data/p1.csv"]["description"]
-    assert "data/p1-totals.csv" in archive.read("README.md").decode()
+    assert [row[kind] for row in totals] == ["total", "total"]
 
 
 _UNLISTED_RECIPIENT_ROW = (
@@ -1464,7 +1402,7 @@ def test_a_frame_mixing_year_points_and_spans_writes_every_period_as_text(
     monkeypatch.setattr(ParquetFrameChunks, "__call__", counted)
 
     _rendered, body = _render(
-        MintOptions(format=format_, bundle=format_ == "csv"), chunks=chunks, source=source
+        MintOptions(format=format_, bundle=False), chunks=chunks, source=source
     )
     if source == "parquet":
         # The grain is read from the `time_period` column alone, so only the write decodes rows.
@@ -1475,15 +1413,7 @@ def test_a_frame_mixing_year_points_and_spans_writes_every_period_as_text(
         assert str(column.type) == ("int64" if typed else "string")
         assert sorted(column.to_pylist()) == written
         return
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    (resource,) = [
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["name"] != "codes"
-    ]
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
-    assert types["time_period"] == ("integer" if typed else "string")
-    assert sorted(r["time_period"] for r in _records(archive.read(resource["path"]))) == periods
+    assert sorted(record["time_period"] for record in _records(body)) == periods
 
 
 def _parquet_types(options: MintOptions, rows: Sequence[tuple[object, ...]]) -> dict[str, str]:

@@ -1268,7 +1268,7 @@ def age_operations() -> int:
 
 def run_v2_retention(*, store: DatasetStore) -> int:
     """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), delete
-    the unused definitions and the expired memo definition rows
+    the unused definitions and the expired rows of `datasets.memo`
     (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
     (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
     the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
@@ -1301,7 +1301,7 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         marked_versions=marked,
         deleted_definitions=deleted.definitions,
         deleted_versions=deleted.versions,
-        deleted_definition_rows=deleted.definition_rows,
+        deleted_memo_rows=deleted.memo_rows,
         deleted_registrations=registrations,
     )
     return 0

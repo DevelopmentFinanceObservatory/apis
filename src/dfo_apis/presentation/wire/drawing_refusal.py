@@ -20,9 +20,7 @@ from dfo_apis.presentation.wire.refusals import (
     binding_invalid_spec,
     frame_unavailable_spec,
     refused,
-    retry_mode,
 )
-from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import (
     BindingInvalid,
@@ -53,12 +51,6 @@ class PresentationBackpressure(Exception):
 
 
 def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, StoredIntentRefused):
-        # The caller replays a stored intent it cannot change.
-        spec = classify_components_exception(exc.refusal)
-        if spec is None:
-            return None
-        return spec._replace(retry_mode=retry_mode(spec, stored_intent=True))
     if isinstance(exc, PathParamInvalid):
         return refused(
             "request_invalid",

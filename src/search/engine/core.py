@@ -341,7 +341,7 @@ def _log_resolve(
     The request counts and the process fields cover every pipeline run the answer took
     (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for each reading of an
     ambiguous name. Every other field read from the engine is the
-    first run's: the cache and memo fields, the timing, `outcome`, the part lists,
+    first run's: the cache fields, the timing, `outcome`, the part lists,
     `llm_usage` and `degraded_leg`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and

@@ -332,7 +332,6 @@ def store_published_frame(
         frame_chunks=lambda: iter((frame,)),
         subject_id=spec_id,
         content_version=content_version,
-        prepared_at=prepared_at,
         site=site,
         artifact_store=deferred,
     )

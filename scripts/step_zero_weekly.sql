@@ -1,10 +1,10 @@
 -- Run in the project's linked Log Analytics dataset. Keep dev and production separate.
--- The lines of `/v2` requests have no `route`, so they fall in one group with a null route.
+-- `request_metrics` lines of `/v2` have no `route`, so the daily table of routes reads the
+-- `v2_request` lines.
 CREATE TEMP TABLE requests AS
 SELECT timestamp, DATE(timestamp) AS day, json_payload AS p,
   JSON_VALUE(json_payload.instance_id) AS instance,
-  JSON_VALUE(json_payload.search.query_hmac) AS wording,
-  JSON_VALUE(json_payload.route) AS route
+  JSON_VALUE(json_payload.search.query_hmac) AS wording
 FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'request_metrics';
@@ -24,15 +24,22 @@ SELECT day, JSON_VALUE(r.endpoint) AS endpoint, COUNT(*) AS reads,
 FROM requests, UNNEST(JSON_QUERY_ARRAY(p.upstream_reads)) AS r
 GROUP BY day, endpoint ORDER BY day, endpoint;
 
-SELECT day, route, COUNT(*) AS requests,
-  AVG(CAST(LAX_INT64(p.instance_age_ms) < 60000 AS INT64)) AS young_share,
-  COUNTIF(LAX_INT64(p.status) = 503 AND JSON_VALUE(p.search.cause_code) = 'schema_building') AS cold_failures,
+SELECT DATE(timestamp) AS day, JSON_VALUE(json_payload.route) AS route, COUNT(*) AS requests,
+  AVG(CAST(LAX_INT64(json_payload.instance_age_s) < 60 AS INT64)) AS young_share,
+  COUNTIF(LAX_INT64(json_payload.status) >= 500) AS server_errors,
+  COUNTIF(JSON_VALUE(json_payload.cause) = 'schema_building') AS cold_failures,
+  APPROX_QUANTILES(LAX_INT64(json_payload.first_byte_ms), 100)[SAFE_OFFSET(95)] AS first_byte_p95_ms,
+  APPROX_QUANTILES(LAX_INT64(json_payload.duration_ms), 100)[SAFE_OFFSET(95)] AS complete_p95_ms
+FROM `dfo_logs._AllLogs`
+WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
+  AND JSON_VALUE(json_payload.event) = 'v2_request'
+GROUP BY day, route ORDER BY day, route;
+
+SELECT day,
   AVG(CAST(LAX_BOOL(p.search.degraded) AS INT64)) AS degraded_share,
   AVG(CAST(STARTS_WITH(JSON_VALUE(p.search.cache_result), 'hit') AS INT64)) AS cache_hit_share,
-  SUM(LAX_INT64(p.omitted_reads)) AS omitted_reads,
-  APPROX_QUANTILES(LAX_INT64(p.first_byte_ms), 100)[SAFE_OFFSET(95)] AS first_byte_p95_ms,
-  APPROX_QUANTILES(LAX_INT64(p.last_byte_ms), 100)[SAFE_OFFSET(95)] AS complete_p95_ms
-FROM requests GROUP BY day, route ORDER BY day, route;
+  SUM(LAX_INT64(p.omitted_reads)) AS omitted_reads
+FROM requests GROUP BY day ORDER BY day;
 
 -- Upper bound by repeated wording. Different options or another graph release may prevent reuse.
 WITH repeats AS (

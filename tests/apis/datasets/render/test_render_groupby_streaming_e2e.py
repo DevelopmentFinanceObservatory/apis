@@ -29,7 +29,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -141,7 +141,6 @@ def _render(
         spec={"spec_id": "groupby-streaming-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -151,7 +150,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
         frame_rows=frame_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)

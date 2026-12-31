@@ -32,7 +32,7 @@
 | `frames` | Frame layouts, groupby and party-total cuts, move facts. |
 | `identities` | Members of a definition, version 1 imports and the id map. |
 | `models` | Definitions, options, manifests and recipes. |
-| `render` | CSV, Parquet, xlsx and bundle rendering, and retention. |
+| `render` | CSV, Parquet and xlsx rendering, bundle sources, and retention. |
 | `runtime` | Settings, timings, shutdown and delivery logging. |
 | `serving` | `builds` builds, publishes, keeps and takes down v2 versions, `operations` stores and dispatches jobs, and `reads` reads stored versions. |
 | `versions` | Manifests, and the stores of version records, heads and references. |
@@ -141,7 +141,7 @@ Request logs show the grants used for authorisation in `principal_grants`. The `
 | `DATASETS_GRAPH_OBS_CACHE_SIZE` | Integer | `512` | Entries in its observation cache. |
 | `DATASETS_SERVICE_TOKEN_AUDIENCE` | String | Empty | The audience of the ID token a calling service sends, this API's Cloud Run service URL. Empty, no caller holds a grant. |
 | `DATASETS_PRINCIPAL_ACCOUNTS` | JSON object | `{}` | Each grant's list of service account addresses, in lower case. Any other text stops the service from starting. |
-| `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Adds the website's `/data?spec=<spec_id>&v=<content_version>` page to the bundle of a definition that the website can open. |
+| `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Part of the rendition token that selects a stored bundle. It must equal the value those bundles were stored under. |
 
 ### Required deployment variables
 

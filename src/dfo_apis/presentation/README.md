@@ -61,7 +61,7 @@ Each caller may write `DATASETS_SHARE_DAILY_ALLOWANCE` shares a UTC day.
 | `reads` | The live frame store's readers, retention, vocabulary, and the check for withdrawn frames. |
 | `shares` | The share operations, slots, history and the live slot pass. |
 | `store` | Postgres persistence and migrations. See [store/README.md](store/README.md). |
-| `wire` | Refusal codes, their retry modes and problem bodies. |
+| `wire` | Refusal codes, their retry modes, and statuses. |
 
 ## Refusals
 
