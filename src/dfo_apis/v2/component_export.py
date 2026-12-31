@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import pairwise
+from os.path import commonprefix
 from pathlib import Path
 from typing import Any
 
@@ -111,13 +112,31 @@ def _clip(text: object, size: int) -> str:
     return value if len(value) <= size else value[: size - 1] + "…"
 
 
-def _told_apart(label: str, taken: Collection[str], *, number: int, size: int) -> str:
-    """`label` cut to `size` characters, with `number` after it when `taken` holds the cut label."""
-    cut = _clip(label, size)
-    if cut not in taken:
-        return cut
-    suffix = f" ({number})"
-    return _clip(label, size - len(suffix)) + suffix
+def _short_labels(labels: Sequence[str], *, size: int) -> list[str]:
+    """`labels` within `size` characters each and all different. Labels that read the same once cut
+    lose the words they share instead ("Official…net disbursements"), and one that repeats another
+    has its position after it."""
+    alike: dict[str, set[str]] = {}
+    for label in labels:
+        alike.setdefault(_clip(label, size), set()).add(label)
+    short: list[str] = []
+    for number, label in enumerate(labels, start=1):
+        cut = _clip(label, size)
+        if len(group := alike[cut]) > 1:
+            cut = _from_difference(label, group, size=size)
+        if cut in short:
+            suffix = f" ({number})"
+            cut = _clip(cut, size - len(suffix)) + suffix
+        short.append(cut)
+    return short
+
+
+def _from_difference(label: str, group: Collection[str], *, size: int) -> str:
+    """The start of `label` and, from the first word in which the labels of `group` differ, the
+    rest."""
+    shared = re.sub(r"\w+$", "", commonprefix(list(group)))  # noqa: RUF071 (words, no path)
+    rest = _clip(label[len(shared) :], size - size // 3 - 1)
+    return f"{label[: size - len(rest) - 1].rstrip()}…{rest}"
 
 
 def _number(value: object) -> float | None:
@@ -307,23 +326,26 @@ def _series(
     varying = _varying_columns(
         list(representatives.values()), (c for c in coordinates if c != _SERIES_ID_COLUMN)
     )
-    results: dict[str, list[_Point]] = {}
-    for key, points in grouped.items():
+    labels: list[str] = []
+    for key in grouped:
         row = representatives[key]
         label = row.get(_SERIES_COLUMN) or " / ".join(
             text for column in varying if (text := _cell_text(row, column))
         )
         if not label:
             label = " / ".join(text for role in roles if (text := _cell_text(row, role)))
-        label = (
+        labels.append(
             label
             or _cell_text(row, selected or _SERIES_COLUMN)
             or _cell_text(row, STAT_VAR_COLUMN)
             or "Values"
         )
-        label = _told_apart(label, results, number=len(results) + 1, size=_LEGEND_TEXT)
-        results[label] = sorted(points, key=lambda point: point.tick)
-    return results
+    return {
+        label: sorted(points, key=lambda point: point.tick)
+        for label, points in zip(
+            _short_labels(labels, size=_LEGEND_TEXT), grouped.values(), strict=True
+        )
+    }
 
 
 def _segments(points: Sequence[_Point]) -> list[list[_Point]]:
@@ -371,13 +393,10 @@ def _table(
         if _varying_columns(rows, (_SERIES_ID_COLUMN, _SERIES_COLUMN)):
             labels.insert(0, _SERIES_COLUMN)
             for row in rows:
-                if (series := row.get(_SERIES_ID_COLUMN)) is not None and series not in names:
-                    names[series] = _told_apart(
-                        _cell_text(row, _SERIES_COLUMN) or "Values",
-                        names.values(),
-                        number=len(names) + 1,
-                        size=_CELL_TEXT,
-                    )
+                if (series := row.get(_SERIES_ID_COLUMN)) is not None:
+                    names.setdefault(series, _cell_text(row, _SERIES_COLUMN) or "Values")
+            short = _short_labels(list(names.values()), size=_CELL_TEXT)
+            names = dict(zip(names, short, strict=True))
         shown_columns = labels[:room] + values
     else:
         shown = {*[column for column in columns if column not in values][:room], *values}
@@ -594,8 +613,8 @@ def _bars(
     # A range with one stated bound can leave zero out, and the bars then start at its edge.
     baseline = min(max(y(0.0), top), bottom)
     step = (right - left) / len(shown)
-    ticks: list[tuple[float, str]] = []
-    labels: set[str] = set()
+    centers: list[float] = []
+    labels: list[str] = []
     roles = _roles(columns=tuple(rows[0]))
     dimensions = (selected,) if selected is not None else (_SERIES_COLUMN, *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
@@ -606,16 +625,14 @@ def _bars(
             (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
             fill=_ACCENT,
         )
-        label = (
+        centers.append(center)
+        labels.append(
             " · ".join(text for key in varying if (text := _cell_text(row, key)))
             or _cell_text(row, selected or _SERIES_COLUMN)
             or _cell_text(row, TIME_PERIOD_COLUMN)
             or str(index + 1)
         )
-        label = _told_apart(label, labels, number=index + 1, size=_TICK_TEXT)
-        labels.add(label)
-        ticks.append((center, label))
-    _ticks(draw, ticks, font)
+    _ticks(draw, list(zip(centers, _short_labels(labels, size=_TICK_TEXT), strict=True)), font)
     return (
         f"Showing {len(shown)} of {len(values)} observations." if len(shown) < len(values) else ""
     )
@@ -648,10 +665,7 @@ def _key_number(
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
     draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
-    stated = _stated_unit(row)
-    if stated is None or not isinstance(_unit_cell(row.get(UNIT_COLUMN)), Mapping):
-        stated = _unit_text(stated or row.get(UNIT_COLUMN), one=value == 1)
-    unit = stated
+    unit = _unit_of(row, one=value == 1)
     detail = " · ".join(part for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), unit) if part)
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
@@ -692,6 +706,14 @@ def _stated_unit(row: Mapping[str, Any]) -> str | None:
     return str(stated)
 
 
+def _unit_of(row: Mapping[str, Any], *, one: bool = False) -> str:
+    """The unit of `row` in the words of its label, else of its cell."""
+    stated, cell = _stated_unit(row), row.get(UNIT_COLUMN)
+    if stated is not None and isinstance(_unit_cell(cell), Mapping):
+        return stated
+    return _unit_text(stated or cell, one=one)
+
+
 def _names_both(label: str) -> bool:
     """Whether the `label` of a quotient names both units, where any other states its prices."""
     return label == RATIO or PER in label
@@ -721,9 +743,13 @@ def _sources(draw: ImageDraw.ImageDraw, component: Mapping[str, Any], *, top: in
 
 
 def component_png(
-    component: Mapping[str, Any], *, continuation: Continuation | None = None
+    component: Mapping[str, Any],
+    *,
+    continuation: Continuation | None = None,
+    dataset_title: str | None = None,
 ) -> bytes:
-    """Draw a labelled, bounded PNG preview of the component's displayed data."""
+    """Draw a labelled, bounded PNG preview of the component's displayed data, under its own title
+    or else that of its dataset."""
     image = Image.new("RGB", _SIZE, _BACKGROUND)
     draw = ImageDraw.Draw(image)
     title_font = _font(24)
@@ -732,7 +758,7 @@ def component_png(
     payload = component.get("payload") or {}
     chart = ((payload.get("chart") or {}).get("resolved_payload") or {}).get("component") or {}
     kind = component["kind"]
-    title = component.get("title") or (chart.get("title") or {}).get("text")
+    title = component.get("title") or (chart.get("title") or {}).get("text") or dataset_title
     draw.text(
         (30, 25),
         _clip(title or kind.replace("_", " ").capitalize(), 58),
@@ -760,7 +786,8 @@ def component_png(
         if len(units) > 1:
             footer = "Mixed units. " + _table(draw, rows, small_font, show_values=True)
         else:
-            unit = _unit_text(next(iter(units.values()), None))
+            stated = {_unit_of(row): None for row in rows}
+            unit = " · ".join(filter(None, stated))
             roles = _roles(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
             varying_roles = _varying_columns(rows, roles)
             constants = [

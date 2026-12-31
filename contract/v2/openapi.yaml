@@ -1360,6 +1360,7 @@ paths:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. Every JSON read has an ETag, an owner's read of an unpublished component included. Any view= answers 400 request_invalid naming the parameter.
           headers:
+            Content-Disposition: { schema: { type: string }, description: "The file name of the CSV." }
             Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }

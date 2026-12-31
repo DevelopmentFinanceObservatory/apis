@@ -48,7 +48,12 @@ from dfo_apis.stores.database.pinned_map import (
     pinned_versions_under,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Version, Withdrawal, withdrawals_of
+from dfo_apis.stores.database.v2_versions import (
+    Version,
+    Withdrawal,
+    version_title,
+    withdrawals_of,
+)
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -631,6 +636,7 @@ class ComponentPreview:
     """Drawing details used by the PNG without changing the JSON payload."""
 
     continuation: Continuation | None = None
+    dataset_title: str | None = None
 
 
 def attach_drawing(
@@ -650,6 +656,8 @@ def attach_drawing(
         return None
     component, version, frozen = card.component, drawn.version, card.frozen
     if component.kind in ROWS_KINDS:
+        if preview is not None and version is not None:
+            preview.dataset_title = version_title(version.facts)
         if drawn.frame is not None and draws_saved_card(component.editing_state):
             legacy = legacy_frames()
             if legacy is None:

@@ -1011,7 +1011,7 @@ def test_two_figures_of_the_place_that_includes_the_other_cover_nothing_alone():
         (
             UnitRequest(currency="USD", prices="constant", base_year=2023),
             None,
-            "USD/constant/2023",
+            "Constant 2023 US dollars",
             "US$127 million (constant 2023 prices)",
         ),
         (

@@ -306,6 +306,17 @@ def test_a_bundle_gives_the_meaning_of_every_column_and_names_every_file(tmp_pat
     for name, field in fields.items():
         assert field["title"] and field["description"], name
         assert f"| `{name}` |" in readme
+    [row] = csv.DictReader(io.StringIO(stored["csv"].decode()))
+    marked = {
+        name
+        for name in header
+        if any(
+            "Empty in this file" in line
+            for line in readme.splitlines()
+            if line.startswith(f"| `{name}` |")
+        )
+    }
+    assert marked == {name for name in header if not row[name]} >= {"measurementMethod_label"}
     assert "sector" in fields["crsPurpose"]["description"]
     for path in tmp_path.rglob("*"):
         if path.is_file() and path.name != "README.md":

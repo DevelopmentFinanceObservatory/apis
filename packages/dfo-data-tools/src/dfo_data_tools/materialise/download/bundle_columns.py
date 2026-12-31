@@ -362,12 +362,13 @@ class TableScan:
                 self._values.pop(column, None)
 
     def _add_year(self, cell: object) -> None:
-        text = str(cell)[:4]
-        if len(text) < 4 or not text.isdigit():
-            return
-        year = int(text)
-        self._start_year = year if self._start_year is None else min(self._start_year, year)
-        self._end_year = year if self._end_year is None else max(self._end_year, year)
+        for end in str(cell).split("/"):
+            text = end[:4]
+            if len(text) < 4 or not text.isdigit():
+                continue
+            year = int(text)
+            self._start_year = year if self._start_year is None else min(self._start_year, year)
+            self._end_year = year if self._end_year is None else max(self._end_year, year)
 
 
 def _codable(text: str) -> bool:
@@ -399,11 +400,13 @@ def column_docs(
     code_system_names: Mapping[str, str],
     rendering: Rendering = _PLAIN_RENDERING,
     columns: Sequence[str] | None = None,
+    empty: Collection[str] = (),
 ) -> tuple[ColumnDoc, ...]:
     """One `ColumnDoc` per column of the scanned table, in file order, named by the header
     `formats.written_header` gives it under `rendering`, the one the data file was written with,
     so a pivot heading such as `-5 to 0` is documented as the escaped `'-5 to 0` it heads.
-    `columns` are those of a file with more columns than the scanned table.
+    `columns` are those of a file with more columns than the scanned table, and `empty` those of
+    them known to have no value.
 
     `code_system_names` maps a code system to its plain name (`CodeSystemDeclaration.plain_name`,
     such as `sector` for `crsPurpose`), which names the decoded axis columns: the long layout's
@@ -430,7 +433,7 @@ def column_docs(
                 title=title,
                 description=description,
                 coded=scan.coded(column),
-                empty=column in scan.columns and scan.empty(column),
+                empty=column in empty or (column in scan.columns and scan.empty(column)),
             )
         )
     return tuple(docs)

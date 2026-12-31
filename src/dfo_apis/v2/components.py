@@ -49,6 +49,7 @@ from dfo_apis.datasets.analysis.builds.frame_facts import holds_positions
 from dfo_apis.datasets.serving.builds.refusals import Refusal
 from dfo_apis.datasets.serving.builds.staleness import StaleReason, dataset_stale_reasons
 from dfo_apis.datasets.shared_amounts import REFUSED_REASONS
+from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -511,7 +512,9 @@ def _get(
                     "binding_invalid", detail="This component shows no rows.", pointer="/select"
                 )
             raw_body = component_png(
-                body, continuation=preview.continuation if preview is not None else None
+                body,
+                continuation=preview.continuation if preview is not None else None,
+                dataset_title=preview.dataset_title if preview is not None else None,
             )
             media_type = "image/png"
             fits = len(raw_body) <= ROW_ENVELOPE_BYTES
@@ -531,6 +534,10 @@ def _get(
     )
     result.headers["Cache-Control"] = validator_cache_control(cache)
     result.headers.update(_origin_headers(cache, window))
+    if format_ == "csv" and result.status_code == 200:
+        result.headers["Content-Disposition"] = artifact_content_disposition(
+            f"{selected.id}-r{selected.revision}.csv"
+        )
     return result
 
 

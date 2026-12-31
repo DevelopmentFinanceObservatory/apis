@@ -68,10 +68,8 @@ from dfo_apis.datasets.serving.builds.dataset_sentence import (
 from dfo_apis.datasets.serving.builds.left_out_series import NONE_LEFT_OUT, LeftOut
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
-    divided_by,
     native_label,
     quotient_label,
-    stated_unit,
     unit_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
@@ -124,7 +122,6 @@ from dfo_data_tools.description.records.steps import Unit
 from dfo_data_tools.description.text.blocks import Words, held_sources, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -141,7 +138,7 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
+from dfo_data_tools.materialise.reads.provenance_doc import listed_names, read_source_citations
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
@@ -225,8 +222,7 @@ def read_entity_fields(
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
     one batched read bounded by `deadline`, with the publisher's name of a series the graph
-    misnames (`with_publisher_names`), and the declared name of a composite source, which has no
-    node in the graph.
+    misnames (`with_publisher_names`), and the name a citation gives a source (`listed_names`).
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -239,12 +235,10 @@ def read_entity_fields(
         fields = with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
-    declared = {
-        ref: DECLARED_COMPOSITES[ref].label for ref in requested if ref in DECLARED_COMPOSITES
-    }
+    cited = listed_names(requested, catalogue=current_catalogue())
     return {
         **fields,
-        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in declared.items()},
+        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in cited.items()},
     }
 
 
@@ -521,8 +515,8 @@ def unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
-    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other
-    converted or composed unit its key text (`unit_key_text`)."""
+    what the row's `basis` says of it, a converted unit's in the same words, a quotient in those of
+    `quotient_label`, and any other composed unit its key text (`unit_key_text`)."""
     if unit is None or isinstance(unit, str):
         name = None if unit is None else fields.get(unit, {}).get("label")
         return native_label(unit, basis, name) or name or unit
@@ -531,9 +525,7 @@ def unit_text(
         if isinstance(cell, ComposedUnit):
             named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
             return named or unit_key_text(cast("Mapping[str, object]", unit))
-        if stated_unit(cell, basis) is not None:
-            return native_label(cell, basis, None)
-        return f"{unit_key_text(cast('Mapping[str, object]', unit))}{divided_by(cell, basis)}"
+        return native_label(cell, basis, None)
     return None
 
 

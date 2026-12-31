@@ -41,7 +41,8 @@ about its figures (`reader_warnings`).
 It reads stored inputs only: the version's facts, its stored definition, the codebook the build
 wrote (`files.codebook`), which gives every code's label and kind and the scan the column and
 coverage text come from, the column names in the canonical Parquet's footer, read by range,
-typed as the CSV writer types them (`csv_table_schema`), and the CSV, streamed into its member in
+typed as the CSV writer types them (`csv_table_schema`), the null counts in the named Parquet's
+footer (`empty_columns`), and the CSV, streamed into its member in
 chunks. It reads no graph and decodes no Parquet rows. Each
 source the facts cite is one entry, keyed by its stored ref, else its name. Every member is
 deflated and has a fixed timestamp, and the bundle's `prepared_at` is the version's
@@ -412,6 +413,21 @@ def csv_table_schema(
     )
 
 
+def empty_columns(named: BinaryIO) -> frozenset[str]:
+    """The columns of a named Parquet with no value, from the null counts of its footer."""
+    footer = pq.ParquetFile(named).metadata
+    groups = [footer.row_group(index) for index in range(footer.num_row_groups)]
+    return frozenset(
+        name
+        for at, name in enumerate(footer.schema.names)
+        if all(
+            (counted := group.column(at).statistics) is not None
+            and counted.null_count == group.num_rows
+            for group in groups
+        )
+    )
+
+
 def write_bundle(
     version: Version,
     *,
@@ -439,6 +455,10 @@ def write_bundle(
             table_schema = csv_table_schema(
                 parquet_reader, header, properties=list(scan.axis_kinds)
             )
+        empty: frozenset[str] = frozenset()
+        if "data" in version.files:
+            with files.open("data") as named_reader:
+                empty = empty_columns(named_reader)
         member = MemberProvenance(
             spec_id=version.dataset_id,
             title=title,
@@ -450,7 +470,9 @@ def write_bundle(
                 table_schema=table_schema,
             ),
             sources=sources,
-            columns=column_docs(scan, code_system_names=scan.axis_kinds, columns=header),
+            columns=column_docs(
+                scan, code_system_names=scan.axis_kinds, columns=header, empty=empty
+            ),
         )
         documents = assemble_bundle(
             spec={"spec_id": version.dataset_id},

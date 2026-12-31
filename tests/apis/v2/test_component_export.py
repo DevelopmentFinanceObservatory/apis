@@ -362,6 +362,26 @@ def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, s
     assert second.endswith("… (2)") and len(second) == size
 
 
+@pytest.mark.parametrize("kind", ["bar", "line"])
+def test_two_long_names_that_differ_late_print_the_words_that_differ(monkeypatch, kind):
+    name = "Official development assistance, {} disbursements"
+    rows = [
+        {"stat_var": f"SV_{flow}", "stat_var_label": name.format(flow), "time_period": "2024"}
+        | {"value": 5, "unit": "CurrencyUSD", "unit_label": "Current US dollars"}
+        for flow in ("gross", "net")
+    ]
+    text = _drawn_text(monkeypatch)
+
+    component_png({"kind": kind, "payload": {"rows": rows}}, dataset_title="Aid to Kenya")
+
+    series = [each for each in text if each.startswith("Off")]
+    assert ["gross" in each for each in series] == [True, False]
+    assert ["net" in each for each in series] == [False, True]
+    # With no title of its own, the image has the dataset's, and the unit is the one its rows state.
+    assert text[0] == "Aid to Kenya"
+    assert "Current US dollars" in {part for each in text for part in each.split(" · ")}
+
+
 def test_a_table_shows_names_values_and_units_and_leaves_out_what_describes_a_column(monkeypatch):
     roles = ("provider", "recipient", "sector", "channel")
     row = {"stat_var": "dcid/Aid", "stat_var_label": "Aid"}

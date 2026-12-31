@@ -472,8 +472,7 @@ def codebook(frame_chunks: Iterator[Frame], enrichment: CsvEnrichment) -> bytes:
     """The codebook of the frame `frame_chunks` yields, as `codes.json`'s bytes: each code
     labelled and kinded from the graph fields the build read for the named files
     (`facts.read_entity_fields`), as `bundle_codes` reads a lookup's, and the scan the bundle
-    documents the frame from. A source code is labelled with itself, and the code of a property as
-    the files label it."""
+    documents the frame from. The code of a property is labelled as the files label it."""
     fields, breakdowns = enrichment.fields, enrichment.breakdowns or Breakdowns()
     scan: TableScan | None = None
     stat_vars: set[str] = set()
@@ -506,6 +505,11 @@ def codebook(frame_chunks: Iterator[Frame], enrichment: CsvEnrichment) -> bytes:
         for name in map(file_column, breakdowns.held)
         for code in scan.codes(name)
         if (label := breakdowns.held_cell(code, fields.get(code, {}).get(LABEL_FIELD))[1])
+    }
+    labels |= {
+        code: label
+        for code in scan.codes(PROVENANCE_COLUMN)
+        if (label := fields.get(code, {}).get(LABEL_FIELD))
     }
     for at, name in enumerate(breakdowns.added):
         pairs = {

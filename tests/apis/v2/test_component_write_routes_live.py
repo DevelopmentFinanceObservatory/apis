@@ -44,6 +44,7 @@ from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.v2 import component_render, component_writes, components
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount
 from dfo_apis.v2.component_access import STATE_HEX
+from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.components import DRAWING_PATH, LEGACY_PATH
 from dfo_apis.v2.datasets import drawing_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
@@ -1626,6 +1627,27 @@ def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
     assert all(item["payload"]["rows"] for item in items)
     assert ["description" in item for item in items] == [True, False, False, False]
     assert len(waits) == 1
+
+
+def test_the_image_of_an_untitled_chart_has_the_title_of_its_dataset(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)
+    line = {"kind": "line", "source": {"dataset": rig.dataset}}
+    path = client.post(_PATH, json=line, headers=owner).headers["location"]
+    titles = []
+
+    def draw(body, *, dataset_title, **drawing):
+        titles.append(dataset_title)
+        return component_png(body, dataset_title=dataset_title, **drawing)
+
+    monkeypatch.setattr(components, "component_png", draw)
+    image = client.get(f"{path}?format=png")
+
+    assert image.status_code == 200, image.text
+    assert titles == [version["title"]] and version["title"]
 
 
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):

@@ -43,6 +43,7 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_names,
     codebook,
     encode_version_files,
+    enriched_chunks,
     read_codebook,
     write_version_files,
 )
@@ -50,6 +51,7 @@ from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
@@ -68,6 +70,7 @@ from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.v2.support import schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "unit", "provenance")
 _ROWS = [
@@ -88,7 +91,17 @@ _LABELS = {
 @pytest.mark.parametrize(
     ("unit", "basis", "label"),
     [
-        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "USD/current"),
+        ({"currency": "USD", "prices": "current"}, NativeBasis("current"), "Current US dollars"),
+        (
+            {
+                "currency": "EUR",
+                "prices": "constant",
+                "base_year": 2020,
+                "deflation_basis": "donor",
+            },
+            None,
+            "Constant 2020 euros, donor prices",
+        ),
         (
             {"currency": "USD", "prices": "current"},
             NativeBasis("current", currency="international"),
@@ -389,6 +402,22 @@ class TestBuildFields:
         fields = read_build_fields(EnrichmentLookup(graph), [DAC2A_BILATERAL], deadline=None)  # ty: ignore[invalid-argument-type]
 
         assert fields[DAC2A_BILATERAL]["label"] == DECLARED_COMPOSITES[DAC2A_BILATERAL].label
+
+    def test_a_source_has_the_name_its_citation_gives_it_in_the_rows_and_the_codebook(self):
+        source = "dc/base/WorldDevelopmentIndicators"
+        graph = _NamesGraph({source: ("WorldDevelopmentIndicators",)}, {})
+        listed = provenance_row(source, "base", name="World Development Indicators")
+        chunks = frame_chunks_of(_COLUMNS, [[(*_ROWS[0][:6], source)]])
+
+        with bound_catalogue(FakeCatalogue(provenances={source: listed})):
+            fields = read_build_fields(EnrichmentLookup(graph), [source], deadline=None)  # ty: ignore[invalid-argument-type]
+        enrichment = CsvEnrichment(fields=fields, code_index=None)
+        [table] = enriched_chunks(chunks(), enrichment)
+        [row] = table.rows
+        codes = read_codebook(codebook(chunks(), enrichment)).codes
+
+        assert row[table.columns.index("provenance_label")] == listed.name
+        assert {code.label for code in codes if code.code == source} == {listed.name}
 
     def test_a_graph_that_names_every_node_is_read_once(self):
         graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))

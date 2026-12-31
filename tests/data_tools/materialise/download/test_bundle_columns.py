@@ -73,6 +73,12 @@ def test_a_frame_and_its_rows_scan_to_the_same_facts(unit, unit_codes):
     assert not scan.coded("status")
 
 
+def test_the_years_of_a_change_are_those_at_both_its_ends():
+    table = Table(columns=("time_period", "value"), rows=(("2019/2023", 4.0),))
+
+    assert _scan(table).year_window == (2019, 2023)
+
+
 @pytest.mark.parametrize("cell", ["-negative", 7])
 def test_a_column_holding_a_cell_that_cannot_key_the_codes_table_is_not_coded(cell):
     table = Table(
