@@ -96,6 +96,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
+from dfo_data_tools.platform.vocabulary.place_names import place_name
 from dfo_data_tools.platform.vocabulary.whole_sets import QUANTIFIERS
 
 _CONFIRM_PROPERTIES = ("typeOf", "name")
@@ -216,7 +217,7 @@ _Listed = tuple[tuple[CandidateSummary, Matched], ...]
 
 
 def _candidate_name(candidate: CandidateSummary) -> str:
-    return candidate.canonical_name or candidate.entity_id
+    return place_name(candidate.entity_id, candidate.canonical_name or candidate.entity_id)
 
 
 def _confirmed_name(

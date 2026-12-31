@@ -73,11 +73,11 @@ def _run(coro):
     [
         ("Kenya", "country/KEN", "Kenya"),
         ("France", "country/FRA", "France"),
-        ("Türkiye", "country/TUR", "Turkey"),
+        ("Türkiye", "country/TUR", "Türkiye"),
         ("Côte d'Ivoire", "country/CIV", "Côte d'Ivoire"),
         ("Kenia", "country/KEN", "Kenya"),
         ("UK", "country/GBR", "United Kingdom"),
-        ("DRC", "country/COD", "Congo [DRC]"),
+        ("DRC", "country/COD", "Democratic Republic of the Congo"),
         # Both names include the article in resolvekit's country pack.
         ("the Gambia", "country/GMB", "Gambia"),
         ("the Netherlands", "country/NLD", "Netherlands"),
