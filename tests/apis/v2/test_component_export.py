@@ -2,6 +2,7 @@
 
 import csv
 import io
+from itertools import pairwise
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -376,3 +377,71 @@ def test_bars_of_ranks_drawn_from_rows_have_rank_1_first(monkeypatch):
     component_png({**selected, "payload": {"rows": rows, "ordinal": True}})
 
     assert placed["Kenya"] < placed["Uganda"] < placed["Ghana"]
+
+
+def _marks(monkeypatch, axis, values, *, kind="line"):
+    """The height of each number of the value axis, and of each point of the line, drawn with
+    `axis`."""
+    printed, points = {}, []
+    draw_text, draw_line = ImageDraw.ImageDraw.text, ImageDraw.ImageDraw.line
+
+    def text(self, xy, value, *args, **kwargs):
+        if kwargs.get("anchor") == "rm":
+            printed[value] = xy[1]
+        return draw_text(self, xy, value, *args, **kwargs)
+
+    def line(self, xy, *args, **kwargs):
+        if kwargs.get("width") == 3 and isinstance(xy, list):
+            points.extend(y for _, y in xy)
+        return draw_line(self, xy, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "line", line)
+    series = {
+        "id": "s_1",
+        "label": "Kenya",
+        "points": [{"period": str(2020 + at), "value": value} for at, value in enumerate(values)],
+    }
+    drawn = {"series": [series], "y_axis" if kind == "line" else "value_axis": axis}
+    chart = {"resolved_payload": {"component": drawn}}
+    component_png({"kind": kind, "payload": {"rows": [], "chart": chart}})
+    return printed, points
+
+
+def test_a_line_on_a_log_scale_has_powers_of_ten_at_equal_distances(monkeypatch):
+    printed, points = _marks(
+        monkeypatch, {"scale": "log", "range": {"min": None, "max": None}}, [10, 100, 1000, 10000]
+    )
+    assert list(printed) == ["10", "100", "1,000", "10,000"]
+    assert points == pytest.approx(list(printed.values()))
+    steps = [low - high for low, high in pairwise(printed.values())]
+    assert steps == pytest.approx([steps[0]] * 3) and steps[0] > 0
+
+
+@pytest.mark.parametrize(
+    ("scale", "bounds", "ends"),
+    [
+        ("linear", (None, None), ("0", "80")),
+        ("linear", (20, 100), ("20", "100")),
+        ("linear", (40, None), ("40", "80")),
+        ("log", (20, 200), ("20", "200")),
+    ],
+)
+def test_the_value_axis_of_a_line_ends_at_its_stated_range(monkeypatch, scale, bounds, ends):
+    axis = {"scale": scale, "range": dict(zip(("min", "max"), bounds, strict=True))}
+    printed, points = _marks(monkeypatch, axis, [40, 80])
+    bottom, top = 314, 102
+    assert (next(iter(printed)), list(printed)[-1]) == ends
+    assert (printed[ends[0]], printed[ends[1]]) == pytest.approx((bottom, top))
+    assert all(top <= y <= bottom for y in points)
+
+
+def test_a_source_card_names_its_sources_their_licences_and_its_citation_link(monkeypatch):
+    text = _drawn_text(monkeypatch)
+    sources = [{"source": f"Source {n}", "licence": f"Licence {n}"} for n in range(7)]
+    link = "https://developmentfinance.org/v/cv_1"
+    component_png({"kind": "source", "citation": sources[:2], "cite_as": link})
+    assert {"Source 0", "Licence 0", "Source 1", "Licence 1", link} <= set(text)
+    text.clear()
+    component_png({"kind": "source", "citation": sources, "cite_as": link})
+    assert text[-1] == "Showing 5 of 7 sources."

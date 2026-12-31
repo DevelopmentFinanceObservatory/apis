@@ -403,10 +403,38 @@ def _table(
     )
 
 
-def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callable[[float], float]:
+@dataclass(frozen=True, slots=True)
+class _ValueAxis:
+    """The scale and the bounds a chart states for its values, `None` for a bound that follows the
+    data."""
+
+    log: bool = False
+    low: float | None = None
+    high: float | None = None
+
+
+def _value_axis(chart: Mapping[str, Any]) -> _ValueAxis:
+    stated = chart.get("y_axis") or chart.get("value_axis") or {}
+    bounds = stated.get("range") or {}
+    return _ValueAxis(
+        log=stated.get("scale") == "log",
+        low=_number(bounds.get("min")),
+        high=_number(bounds.get("max")),
+    )
+
+
+def _axes(
+    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
+) -> Callable[[float], float]:
+    if axis.log:
+        return _log_axis(draw, values, font, axis=axis)
     left, top, right, bottom = _PLOT
-    scale = max(map(abs, values)) or 1.0
-    low, high = min(0.0, min(values) / scale), max(0.0, max(values) / scale)
+    ends = [
+        min(0.0, *values) if axis.low is None else axis.low,
+        max(0.0, *values) if axis.high is None else axis.high,
+    ]
+    scale = max(map(abs, ends)) or 1.0
+    low, high = (end / scale for end in ends)
     span = high - low or 1.0
     for number in range(5):
         fraction = number / 4
@@ -420,10 +448,35 @@ def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callab
             anchor="rm",
         )
     zero = bottom + (bottom - top) * low / span
-    if low < 0:
+    if low < 0 <= high:
         draw.line((left, zero, right, zero), fill=_DARK)
     draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
     return lambda value: bottom - (bottom - top) * (value / scale - low) / span
+
+
+def _log_axis(
+    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
+) -> Callable[[float], float]:
+    """The logarithmic value axis of `values`, which are all positive, as the drawing requires. A
+    bound that follows the data is the power of ten beyond it."""
+    left, top, right, bottom = _PLOT
+    low = math.log10(axis.low) if axis.low else math.floor(math.log10(min(values)))
+    high = math.log10(axis.high) if axis.high else math.ceil(math.log10(max(values)))
+    if high <= low:
+        low, high = low - 1, high + 1
+
+    def y(value: float) -> float:
+        return bottom - (bottom - top) * (math.log10(value) - low) / (high - low)
+
+    powers = range(math.ceil(low), math.floor(high) + 1)
+    marks = [10.0**power for power in powers[:: math.ceil(len(powers) / 6) or 1]]
+    if len(marks) < 3:
+        marks = [10 ** (low + (high - low) * number / 4) for number in range(5)]
+    for mark in marks:
+        draw.line((left, y(mark), right, y(mark)), fill=_GRID)
+        draw.text((left - 7, y(mark)), _axis_number(mark), fill=_DARK, font=font, anchor="rm")
+    draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
+    return y
 
 
 def _rank_axis(
@@ -470,6 +523,7 @@ def _lines(
     font: _Font,
     *,
     continuation: Continuation | None,
+    axis: _ValueAxis,
     ordinal: bool = False,
 ) -> str:
     periods = {_period(row.get(TIME_PERIOD_COLUMN)) for row in rows}
@@ -489,7 +543,7 @@ def _lines(
     values = [point.value for _, points in visible for point in points if point.value is not None]
     if not values:
         return "No dated values to plot."
-    y = (_rank_axis if ordinal else _axes)(draw, values, font)
+    y = _rank_axis(draw, values, font) if ordinal else _axes(draw, values, font, axis=axis)
     left, _, right, _ = _PLOT
     first, last = min(dated), max(dated)
 
@@ -523,6 +577,7 @@ def _bars(
     selected: str | None,
     font: _Font,
     *,
+    axis: _ValueAxis,
     ordinal: bool = False,
 ) -> str:
     values = [
@@ -535,8 +590,10 @@ def _bars(
     shown = values[:_BAR_MAX]
     if not shown:
         return "No values to plot."
-    y = _axes(draw, [value for _, value in shown], font)
-    left, _, right, _ = _PLOT
+    y = _axes(draw, [value for _, value in shown], font, axis=axis)
+    left, top, right, bottom = _PLOT
+    # A range with one stated bound can leave zero out, and the bars then start at its edge.
+    baseline = min(max(y(0.0), top), bottom)
     step = (right - left) / len(shown)
     ticks: list[tuple[float, str]] = []
     labels: set[str] = set()
@@ -545,7 +602,7 @@ def _bars(
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
     for index, (row, value) in enumerate(shown):
         center = left + step * (index + 0.5)
-        baseline, tip = y(0.0), y(value)
+        tip = y(value)
         draw.rectangle(
             (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
             fill=_ACCENT,
@@ -602,6 +659,29 @@ def _key_number(
         )
 
 
+_SOURCE_HEIGHT = 50
+_CITE_AS_TOP = 366
+
+
+def _sources(draw: ImageDraw.ImageDraw, component: Mapping[str, Any], *, top: int) -> str:
+    """Draw each source of a source card or a citation from `top` down, its name over its licence,
+    and the citation link under them."""
+    name_font, small_font = _font(16), _font(13)
+    named = list(
+        dict.fromkeys(
+            (each["source"], each.get("licence") or "Licence not stated")
+            for each in component.get("citation", ())
+        )
+    )
+    shown = named[: (_CITE_AS_TOP - top) // _SOURCE_HEIGHT]
+    for place, (name, licence) in enumerate(shown):
+        y = top + place * _SOURCE_HEIGHT
+        draw.text((30, y), _clip(name, 76), fill=_ACCENT, font=name_font)
+        draw.text((30, y + 22), _clip(licence, 92), fill=_DARK, font=small_font)
+    draw.text((30, _CITE_AS_TOP), component["cite_as"], fill=_DARK, font=small_font)
+    return f"Showing {len(shown)} of {len(named)} sources." if len(shown) < len(named) else ""
+
+
 def component_png(
     component: Mapping[str, Any], *, continuation: Continuation | None = None
 ) -> bytes:
@@ -652,24 +732,41 @@ def component_png(
             # title may say "latest year" and the image outlives the data it was drawn from.
             periods = {_cell_text(row, TIME_PERIOD_COLUMN) for row in rows}
             period = periods.pop() if kind == "bar" and len(periods) == 1 else ""
-            detail = " · ".join(part for part in (period, unit, *constants) if part)
+            axis = _value_axis(chart)
+            scale = "log scale" if axis.log and not ordinal else ""
+            detail = " · ".join(part for part in (period, unit, scale, *constants) if part)
             if detail:
                 draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
             footer = (
-                _bars(draw, rows, selected, small_font, ordinal=ordinal and not chart)
+                _bars(
+                    draw,
+                    rows,
+                    selected,
+                    small_font,
+                    axis=axis,
+                    ordinal=ordinal and not chart,
+                )
                 if kind == "bar"
                 else _lines(
-                    draw, rows, selected, small_font, continuation=continuation, ordinal=ordinal
+                    draw,
+                    rows,
+                    selected,
+                    small_font,
+                    continuation=continuation,
+                    axis=axis,
+                    ordinal=ordinal,
                 )
             )
     else:
-        text = component.get("text", "")
-        if kind == "page" and not text:
-            text = f"{len(component.get('items', []))} items"
-        lines = textwrap.wrap(text, width=70)
-        draw.multiline_text((30, 88), "\n".join(lines[:12]), font=text_font, fill=_DARK)
-        if len(lines) > 12:
+        cited = "cite_as" in component
+        room = 3 if cited else 12
+        lines = textwrap.wrap(component.get("text", ""), width=70)
+        draw.multiline_text((30, 88), "\n".join(lines[:room]), font=text_font, fill=_DARK)
+        if len(lines) > room:
             footer = "Text continues in the component."
+        if cited:
+            top = 88 + 24 * min(len(lines), room) + (16 if lines else 0)
+            footer = " ".join(filter(None, (_sources(draw, component, top=top), footer)))
     if footer:
         draw.text((30, 397), footer, fill=_DARK, font=small_font)
     out = io.BytesIO()
