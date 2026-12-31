@@ -124,7 +124,9 @@ async def base_answer(
         # The describe is served from a cache too, so its figures are decided on here.
         withdrawn = await deps.withdrawn_datasets.current()
         rows = deps.withdrawn_datasets.rows()
-        held = await off_the_loop(partial(withhold, resolution, withdrawn, rows=rows), withdrawn)
+        held = await off_the_loop(
+            partial(withhold, resolution, withdrawn, rows=rows), withdrawn, rows
+        )
         resolution = held.shown
     projected = await project_checked(resolution, context=context, named=named, checks=checks)
     # The part states its question beside its index and status, where a question part does.

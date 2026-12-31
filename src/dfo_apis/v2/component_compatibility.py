@@ -76,7 +76,12 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
 def saved_card_record(
     tx: Transaction, component_id: str, revision: int | None
 ) -> tuple[ComponentRevision | None, RevisionRecord]:
-    """Resolve the public mapping or require an exact revision of a never-mapped card.
+    """Resolve the public mapping, or require an exact revision of a card that has none.
+
+    A v1 card can't be deleted or change hands, so its mapping is behind only while the card has a
+    later revision. A move maps a card up to the revision its share shows, and the later ones may
+    never map. Each exact revision of such a card is then read from v1, unless its component was
+    withdrawn.
 
     Read the mapping and revision together. The caller must still check the
     stored frame against the datasets store before showing the data.
@@ -84,10 +89,15 @@ def saved_card_record(
     if component_id.startswith("cmp_"):
         canonical = current_alias(tx, component_id)
         if canonical is None:
-            if revision is None or tx.fetch_one(
-                "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s", (component_id,)
-            ):
+            if revision is None:
                 raise missing()
+            behind = tx.fetch_one(
+                "SELECT c.id, c.withdrawn_at FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = %s",
+                (component_id,),
+            )
+            if behind is not None and behind["withdrawn_at"] is not None:
+                raise withdrawn(cast(str, behind["id"]))
             original = read_revision_under(tx, component_id=component_id, revision=revision)
             if original is None:
                 raise missing()

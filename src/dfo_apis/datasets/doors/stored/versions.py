@@ -104,6 +104,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire import json_text
 from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
@@ -473,7 +474,7 @@ def _encode_cursor(binding: str, last: ListedVersion) -> str:
 def _decode_cursor(cursor: str, binding: str) -> VersionsPageKey:
     """The sort key of the last version the cursor's page listed."""
     try:
-        payload = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        payload = json_text.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (binascii.Error, UnicodeDecodeError, ValueError):
         raise VersionsRequestInvalid("/cursor", "the cursor does not decode") from None
     if not isinstance(payload, dict):

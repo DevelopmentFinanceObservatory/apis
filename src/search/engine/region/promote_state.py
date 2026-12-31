@@ -235,7 +235,8 @@ class _PromoteState:
     # definition_plan.
     facet_filter: Mapping[str, FacetAxisFilter] | None = None
     # The memoised opposite-role label lookup the materialised warnings were built with
-    # (`grounding.memoised_labels`). Grounding restates them through it.
+    # (`grounding.memoised_labels`). Grounding restates them through it. It holds the graph
+    # client and not this state, which would otherwise refer to itself.
     opposite_labels: Callable[[Sequence[str]], Sequence[str]] | None = None
     # Coverage, the headline and the preview read plan under `facet_filter` and the elected
     # units (`region.facets.filter_answer`). The plan also names the sources, dates each

@@ -40,11 +40,12 @@ import logging
 import threading
 import time
 from collections.abc import AsyncGenerator, Callable, Generator, Hashable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Protocol
 
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
@@ -198,7 +199,7 @@ class TaskCreatePool:
         capacity: int = TASK_CREATE_CAPACITY,
         name: str = "datasets-task-create",
     ) -> None:
-        self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix=name)
+        self._executor = ContextCarryingExecutor(max_workers=workers, thread_name_prefix=name)
         self._capacity = capacity
         self._name = name
         self._held = 0
@@ -207,19 +208,18 @@ class TaskCreatePool:
 
     def offer[T](self, create: Callable[[], T]) -> Future[T] | None:
         """Queue `create` and return its future, or return `None` when the pool already has
-        `capacity` creates or has shut down."""
+        `capacity` creates, has shut down or cannot start a thread for it. A refused create
+        never runs."""
         with self._idle:
             if self._closed or self._held >= self._capacity:
                 return None
             self._held += 1
 
-        def run_empty() -> T:
-            return contextvars.Context().run(create)
-
         try:
-            future = self._executor.submit(run_empty)
+            # The executor runs the create under the context it is submitted in.
+            future = contextvars.Context().run(self._executor.submit, create)
         except RuntimeError:
-            # Shut down between the check and the submit.
+            # Shut down between the check and the submit, or no thread can start.
             self._release()
             return None
         # Fires when the create returns and when shutdown drops it unrun.

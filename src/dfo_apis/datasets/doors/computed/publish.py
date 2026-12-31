@@ -181,7 +181,6 @@ import functools
 import json
 import logging
 import re
-import traceback
 import zlib
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
@@ -288,6 +287,7 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal, classify_refusal
@@ -1029,7 +1029,7 @@ def publish_job(
     except BaseException as exc:
         # The measuring inflation's frames have the body, and the seat goes back before the
         # refusal renders.
-        _clear_frames(exc)
+        clear_frames(exc)
         raise
     charge = pricing.publish(measured, text_bytes_per_byte=text.per_byte)
     class_cap = pricing.class_cap(ledger, caller=caller)
@@ -1065,7 +1065,7 @@ def publish_job(
         except RequestValidationError as exc:
             rejected = validation_problem(exc, model=reader.body_model)
         except BaseException as exc:
-            _clear_frames(exc)
+            clear_frames(exc)
             raise
         if published is None:
             assert rejected is not None
@@ -1194,21 +1194,6 @@ def _publish_stored(
     return _StoredPublish(stored=stored, request=published)
 
 
-def _clear_frames(exc: BaseException) -> None:
-    """Clear the locals of every finished frame in the tracebacks of `exc` and the exceptions
-    it chains, keeping the tracebacks' lines for the log."""
-    seen: set[int] = set()
-    pending: list[BaseException | None] = [exc]
-    while pending:
-        current = pending.pop()
-        if current is None or id(current) in seen:
-            continue
-        seen.add(id(current))
-        if current.__traceback__ is not None:
-            traceback.clear_frames(current.__traceback__)
-        pending.extend((current.__cause__, current.__context__))
-
-
 async def _serve_publish(
     request: Request, *, state: _PublishDoorState, reader: BodyReader
 ) -> Response:
@@ -1258,7 +1243,7 @@ async def _serve_publish(
             # refused leaves it in `sent`. The seat goes back before the refusal renders, so
             # the body must not outlive it. A cancelled request leaves its job running on
             # `sent`, so that one stays.
-            _clear_frames(exc)
+            clear_frames(exc)
             if not isinstance(exc, asyncio.CancelledError):
                 sent.clear()
             raise

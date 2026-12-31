@@ -20,6 +20,7 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import raise_if
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -162,11 +163,9 @@ def _resolve_standard_promote(
                 )
             if result is not None:
                 if result.status == "no_data" and result.no_data_reason == "no_observations":
-                    refusal = emptied_unit_refusal(
-                        _read_places(state), state.stat_var_dcids, emptied
+                    raise_if(
+                        emptied_unit_refusal(_read_places(state), state.stat_var_dcids, emptied)
                     )
-                    if refusal is not None:
-                        raise refusal
                 # Include timings from phases that returned early, the departures of the
                 # posted values the answer leaves unapplied (`with_requirement_departures`),
                 # and the departures raised beside the warnings the result keeps. A resubmit posts no words for any

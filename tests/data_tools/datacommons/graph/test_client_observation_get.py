@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
 import time
+import weakref
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -552,6 +554,23 @@ def test_a_front_door_refusal_isolates_the_refused_places_and_serves_the_rest(
     served = [place for place, facets in result["sv/A"].items() if facets]
     assert served == [p for p in places if p not in {places[3], places[12]}]
     assert client.blocked_observation_entities() == {places[3], places[12]}
+
+
+def test_a_get_read_is_freed_without_a_garbage_collection():
+    """The reader leads to the server through its transport."""
+
+    def read() -> weakref.ref[_Refusing]:
+        places = _places(16)
+        server = _Refusing({places[3]})
+        client = _client(server, budget=7_800)
+        client.observation_facets_batch_many(stat_vars=["sv/A"], entities=places)
+        return weakref.ref(server)
+
+    gc.disable()
+    try:
+        assert read()() is None
+    finally:
+        gc.enable()
 
 
 def test_blocked_places_are_left_out_up_front_until_the_generation_changes():

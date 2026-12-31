@@ -207,6 +207,48 @@ def test_each_role_reads_the_rows_the_roles_before_it_kept():
 _P = "provenance/P"
 
 
+def test_a_role_reads_no_null_period_row_of_a_total_the_role_before_it_cut():
+    """The G7 loses its row to Kenya, beside France, so its row to Ghana with a null period goes
+    too, though Ghana has no other provider: a trace names text periods alone. The G7's one
+    recipient left is then developing countries, a total the recipient role keeps."""
+    null_period = "1900"
+    frame = Frame.build(
+        role_keys=_ROLES,
+        rows=[
+            {
+                "stat_var": "dcid:SV",
+                _PROVIDER: provider,
+                _RECIPIENT: recipient,
+                "provenance": _P,
+                "time_period": period,
+                "value": 1.0,
+            }
+            for period, provider, recipient in (
+                ("2021", _FRANCE, _KENYA),
+                ("2021", _G7, _KENYA),
+                (null_period, _G7, _GHANA),
+                ("2022", _G7, _DEVELOPING),
+            )
+        ],
+    )
+    at = frame.columns.index("time_period")
+    periods = frame.table.column(at)
+    nulled = pc.if_else(pc.equal(periods, null_period), pa.scalar(None, pa.string()), periods)
+    frame = Frame(columns=frame.columns, table=frame.table.set_column(at, "time_period", nulled))
+
+    kept, trace = _kept(frame, identity={})
+
+    assert kept == {(_FRANCE, _KENYA), (_G7, _DEVELOPING)}
+    assert trace == [
+        {
+            "role": _PROVIDER,
+            "provenance": _P,
+            "entities": [_G7],
+            "kept_in": [_kept_in("2022", recipient=_DEVELOPING)],
+        }
+    ]
+
+
 def _kept_in(
     *periods: str, recipient: str, unit: object = None, stat_var: str = "dcid:SV"
 ) -> dict[str, object]:

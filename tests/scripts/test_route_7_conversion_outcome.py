@@ -67,6 +67,7 @@ _PART = DefinitePart.model_construct(
         definition=_DEFINITION,
         resolved=SimpleNamespace(
             scope=None,
+            served_variables=None,
             unit_conversion=_CONVERSION,
             facets={},
             price_bases=None,
@@ -281,6 +282,7 @@ def _slot_part(menu: dict[str, Any]) -> Any:
             definition=_DEFINITION,
             resolved=SimpleNamespace(
                 scope=None,
+                served_variables=None,
                 slots=[],
                 slot_options=[SlotOptions.model_validate(menu)],
                 facet_options=[],

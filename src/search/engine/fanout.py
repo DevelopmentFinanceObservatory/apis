@@ -621,7 +621,12 @@ async def run_parts(
         if progress.first_failure is not None:
             # Every leg finishes (or is cancelled above) before this fails loud,
             # matching `asyncio.gather(return_exceptions=True)`.
-            raise progress.first_failure
+            try:
+                raise progress.first_failure
+            finally:
+                # The failure's traceback refers to this frame, which would keep the legs'
+                # states until a garbage collection.
+                progress.first_failure = item = None
     except BaseException:
         # `out.regions` is never assigned on this path, so these handles
         # reach no caller. Cancelling every task and awaiting them stay two

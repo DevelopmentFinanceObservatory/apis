@@ -621,15 +621,20 @@ def _job_for(
                 priority="background" if guest else None,
             )
             transferred, slot = slot, None
-            if isinstance(transferred, Seat):
-                transferred.executor.submit_seated(
-                    transferred,
-                    lambda: _inline_build(runtime, run),
-                    refuse=lambda: class_full(WorkClass.build),
-                    on_done=run.finish,
-                )
-            else:
-                _start_inline(runtime, run)
+            try:
+                if isinstance(transferred, Seat):
+                    transferred.executor.submit_seated(
+                        transferred,
+                        lambda: _inline_build(runtime, run),
+                        refuse=lambda: class_full(WorkClass.build),
+                        on_done=run.finish,
+                    )
+                else:
+                    _start_inline(runtime, run)
+            except Exception:
+                # The row says `running`, and no thread here runs it.
+                _hand_off(runtime, job, priority=run.priority)
+                raise
             return job, run
         return _dispatched(runtime, job, written=inserted), None
     finally:
@@ -687,13 +692,14 @@ def _hand_off(
     waiting_on: str | None = None,
 ) -> None:
     """Hand `job`, the inline run's job or an input job its derived build runs, to the worker
-    from the build's own thread (`LiveJobStore.hand_off`, at the run's `priority`), and
-    dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A job `waiting_on`
-    another is left for that job's finish to dispatch, unless it has finished already. A refused
-    hand-off means another writer settled the job, and a job the hand-off failed at a cap is not
-    dispatched. When the job's input builds cannot be read, the caller's count leaves out only
-    the job `waiting_on` and those it waits on. A store that does not answer is logged, and the
-    job's lease lapses into its recovery."""
+    (`LiveJobStore.hand_off`, at the run's `priority`), and dispatch it when the hand-off left
+    it queued (`dispatch_job_if_due`). The build's own thread hands it off, or the request's
+    when the build's could not start. A job `waiting_on` another is left for that job's finish
+    to dispatch, unless it has finished already. A refused hand-off means another writer
+    settled the job, and a job the hand-off failed at a cap is not dispatched. When the job's
+    input builds cannot be read, the caller's count leaves out only the job `waiting_on` and
+    those it waits on. A store that does not answer is logged, and the job's lease lapses into
+    its recovery."""
     needs: Collection[tuple[str, str]] = ()
     try:
         needs = _input_needs(runtime, job.dataset, job.mode)

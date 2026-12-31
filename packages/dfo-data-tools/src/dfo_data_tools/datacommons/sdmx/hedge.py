@@ -144,6 +144,9 @@ class HedgedSender:
             winner.add_done_callback(
                 partial(self._settle_send, lease=winner_lease, place=winner_place)
             )
+            # A failed send's error holds this frame through its traceback, so a reference back
+            # would keep what the callers read in memory until a garbage collection.
+            del primary, winner, holds
 
     def _settle_losers(
         self,
@@ -277,19 +280,21 @@ class HedgedSender:
         future: Future[httpx.Response] = Future()
         context = contextvars.copy_context()
 
-        def run() -> None:
+        def run(sent: Future[httpx.Response]) -> None:
             try:
-                future.set_running_or_notify_cancel()
+                sent.set_running_or_notify_cancel()
                 try:
-                    future.set_result(context.run(send))
+                    sent.set_result(context.run(send))
                 except BaseException as exc:
-                    future.set_exception(exc)
+                    sent.set_exception(exc)
             finally:
+                # The send's error holds this frame through its traceback (`send`).
+                del sent
                 self._requests.end()
 
         self._requests.retain()
         try:
-            threading.Thread(target=run, name="sdmx-send", daemon=True).start()
+            threading.Thread(target=run, args=(future,), name="sdmx-send", daemon=True).start()
         except BaseException:
             self._requests.end()
             raise

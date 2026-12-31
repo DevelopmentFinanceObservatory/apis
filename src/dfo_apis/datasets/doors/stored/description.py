@@ -124,6 +124,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
+from dfo_data_tools.platform.wire import json_text
 from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
@@ -493,7 +494,7 @@ def _encode_cursor(binding: str, last: DimensionValue) -> str:
 def _decode_cursor(cursor: str, binding: str) -> tuple[int, str]:
     """The sort key (`_value_key`) of the last value the cursor's page returned."""
     try:
-        payload = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        payload = json_text.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (binascii.Error, UnicodeDecodeError, ValueError):
         raise DescriptionRequestInvalid("/cursor", "the cursor does not decode") from None
     if not isinstance(payload, dict):

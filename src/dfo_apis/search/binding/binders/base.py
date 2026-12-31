@@ -10,7 +10,7 @@ the rating takes one `StatedWordsRequest`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -97,6 +97,23 @@ class BindRequest:
     part: int | None = None
     pool: Pool | None = None
 
+    def without_policies(self) -> BindRequest:
+        """This request without the engine's two callbacks, for what a binder keeps past the
+        election. The callbacks read the part's state, and the state holds the bind's result,
+        so a result that held them would keep the state alive until a garbage collection."""
+        return replace(self, apply_policies=_no_policies, policy_chooses_on=None)
+
+
+def _no_policies(
+    pool: PolicyPool,
+    *,
+    ratings: Mapping[int, float] | None = None,
+    holds: Mapping[int, bool] | None = None,
+    drafts: Sequence[SlotBindingDraft] | None = None,
+) -> PolicyChoice:
+    """The house-policy step of a request whose election is over."""
+    raise PolicyContractError("the house policies ran after the election")
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BindResult:
@@ -117,7 +134,8 @@ class BindResult:
     the shape's reading states what the word names, for a binder that asks it in the bind;
     empty for one that does not. `redraft` drafts another menu shape, by index, from
     the existing bind answers, with the engine's rules applied, for a binder whose
-    answers cover every menu shape (Jev). None for one whose do not. `jev_ms` is the time
+    answers cover every menu shape (Jev). None for one whose do not. It reads the request
+    without its policy callbacks (`BindRequest.without_policies`). `jev_ms` is the time
     the call's Jev requests took, both rounds of a Jev bind and a failed request a fallback
     answered after, None when the call sent none.
     """

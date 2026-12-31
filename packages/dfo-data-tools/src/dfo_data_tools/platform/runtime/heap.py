@@ -18,6 +18,13 @@ service's thread, never on a request path:
   or once a swap on a request path or a cache clear has marked it due (`mark_refreeze_due`,
   `refreeze_if_due`).
 
+What requests cache after a freeze stays with the collector until the next refreeze, several
+hundred thousand objects in a process that has answered a few dozen searches, and a full
+collection of those stalls the event loop too. While the heap is frozen, one runs only after
+more than `YOUNGER_BEFORE_FULL` collections of the middle generation, and once the objects
+that outlived those number a quarter of what the last full collection left. Cyclic garbage
+that has outlived them waits longer, and each full collection has more to walk.
+
 Every object reachable at a refreeze is frozen, including the few that requests in flight reference. A frozen object that is not in a cycle is freed by reference counting as usual.
 Cyclic garbage among the frozen objects, such as a cyclic cache entry evicted after a
 freeze or a cycle a request referenced during one, lives until the next refreeze: at most
@@ -26,8 +33,9 @@ freeze or a cycle a request referenced during one, lives until the next refreeze
 The app freezes the heap at startup unless `FREEZE_HEAP_ENV` is ``false``, ``0``, ``no`` or
 ``off`` (`heap_freeze_enabled`). The freeze's collection walks the whole process heap, so a
 process that starts many apps over a large heap, as a test worker does, sets it off: there
-each startup's collection took 0.6 to 0.8 s. Each lifespan that froze releases its freeze at
-shutdown, and the last one out returns the frozen objects to the collector.
+each startup's collection took 0.6 to 0.8 s. With it off the thresholds stay as they were.
+Each lifespan that froze releases its freeze at shutdown, and the last one out returns the
+frozen objects to the collector.
 
 `_lock` is reentrant, so a finaliser that runs during a collection may call back in.
 `mark_refreeze_due` does not take any lock, so a request path never waits on a collection.
@@ -39,6 +47,7 @@ import gc
 import os
 import threading
 import time
+import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Final
@@ -51,6 +60,11 @@ _OFF_VALUES: Final = frozenset({"false", "0", "no", "off"})
 REFREEZE_SECONDS: Final = 3600.0
 """The longest time between refreezes, give or take a recheck interval."""
 
+YOUNGER_BEFORE_FULL: Final = 100
+"""The least third threshold of the collector while the heap is frozen, which Python sets to
+10. A higher one makes full collections rarer and lets more cyclic garbage gather between
+them."""
+
 _lock = threading.RLock()
 clock = time.monotonic
 # Lifespans that froze the heap and have not released their freeze.
@@ -59,6 +73,8 @@ freezers = 0
 last_freeze = 0.0
 # A swap on a request path or a cache clear left a refreeze for the next recheck tick.
 due = False
+# The collector's thresholds before the first freeze, for the last release to give back.
+_thresholds = gc.get_threshold()
 # Open `collection_paused` blocks, and whether the collector was on when the first opened.
 _pauses = 0
 _resume = False
@@ -90,20 +106,23 @@ def collection_paused() -> Generator[None]:
 
 
 def freeze_heap() -> None:
-    """Collect the startup garbage, then freeze every surviving object. Each call needs a
-    matching `unfreeze_heap`.
+    """Collect the startup garbage, then freeze every surviving object, and make full
+    collections rarer until the last release. Each call needs a matching `unfreeze_heap`.
 
     The collector is on again by then (`collection_paused`). `gc.freeze` does not need any
     pairing with `gc.disable`, which the Python docs advise for a process that forks."""
-    global freezers
+    global freezers, _thresholds
     with _lock:
-        freezers += 1
         _refreeze()
+        if not freezers:
+            _thresholds = gc.get_threshold()
+            gc.set_threshold(*_thresholds[:2], max(_thresholds[2], YOUNGER_BEFORE_FULL))
+        freezers += 1
 
 
 def unfreeze_heap() -> None:
     """Release one `freeze_heap`. The last release returns every frozen object to the
-    collector."""
+    collector, and the collector to the thresholds it had."""
     global freezers, due
     with _lock:
         if not freezers:
@@ -111,6 +130,7 @@ def unfreeze_heap() -> None:
         freezers -= 1
         if not freezers:
             gc.unfreeze()
+            gc.set_threshold(*_thresholds)
             due = False
 
 
@@ -148,3 +168,18 @@ def _refreeze() -> None:
     gc.collect()
     gc.freeze()
     last_freeze = clock()
+
+
+def clear_frames(exc: BaseException) -> None:
+    """Clear the locals of every finished frame in the tracebacks of `exc` and the exceptions
+    it chains, keeping the tracebacks' lines for the log."""
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [exc]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            traceback.clear_frames(current.__traceback__)
+        pending.extend((current.__cause__, current.__context__))

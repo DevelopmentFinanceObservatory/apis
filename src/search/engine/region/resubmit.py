@@ -51,25 +51,14 @@ logger = logging.getLogger(__name__)
 # The materialise-to-build_spec chain is synchronous, so callers can run it in `asyncio.to_thread`.
 
 
-def _with_nested_identity_pointer(exc: EngineInputError) -> EngineInputError:
-    """Translate legacy adapter pointers to the nested request contract."""
-    pointer = exc.pointer
+def _nested_identity_pointer(pointer: str | None) -> str | None:
+    """Translate a legacy adapter pointer to the nested request contract."""
     if pointer is None:
-        return exc
-    if pointer == "/input/slots" or pointer.startswith("/input/slots/"):
-        nested_pointer = pointer.replace("/input/slots", "/input/identity/slots", 1)
-    elif pointer == "/input/facets" or pointer.startswith("/input/facets/"):
-        nested_pointer = pointer.replace("/input/facets", "/input/identity/facets", 1)
-    else:
-        return exc
-    return EngineInputError(
-        str(exc),
-        code=exc.code,
-        status=exc.status,
-        pointer=nested_pointer,
-        alternatives=exc.alternatives,
-        cause=exc.cause,
-    )
+        return None
+    for part in ("slots", "facets"):
+        if pointer == f"/input/{part}" or pointer.startswith(f"/input/{part}/"):
+            return pointer.replace(f"/input/{part}", f"/input/identity/{part}", 1)
+    return pointer
 
 
 def composite_mint(
@@ -233,7 +222,10 @@ def resolve_spec_resubmit(
                 preview_years=_options.preview_years,
             )
     except EngineInputError as exc:
-        raise _with_nested_identity_pointer(exc) from exc
+        pointer = _nested_identity_pointer(exc.pointer)
+        if pointer is None or pointer == exc.pointer:
+            raise
+        raise exc.at_pointer(pointer) from exc
     result = with_un_unavailable_warning(result, un_blocked)
     # A read the promote swallowed marks the part degraded, so no cache stores it.
     return stating_lost_reads(result, lost)
