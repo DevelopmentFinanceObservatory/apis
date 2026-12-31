@@ -112,6 +112,7 @@ from dfo_apis.contract import document
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
 from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.api_keys import KeyedAccount
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
@@ -182,9 +183,10 @@ def share_of(tier: Tier) -> Share:
 
 
 class _DailyLimitSettings(BaseSettings):
-    """`DFO_V2_DAILY_LIMIT_SCALE` multiplies every daily limit of the contract, so a deployment
-    used for testing can allow more than the published limits. The per-minute rates, the largest
-    build and the model-spend ceiling keep their values."""
+    """`DFO_V2_DAILY_LIMIT_SCALE` multiplies every daily limit of the contract and the daily limit
+    set for an account, so a deployment used for testing can allow more than the published limits.
+    The per-minute rates, the largest build, the model-spend ceiling and the cap a holder puts on
+    one API key keep their values."""
 
     model_config = SettingsConfigDict(env_prefix="DFO_V2_", extra="ignore")
 
@@ -192,10 +194,15 @@ class _DailyLimitSettings(BaseSettings):
 
 
 @cache
+def _daily_scale() -> int:
+    return _DailyLimitSettings().daily_limit_scale
+
+
+@cache
 def tier_limits() -> dict[str, dict[str, dict[str, int]]]:
     """The limits this process applies, by tier and class: the contract's `x-limits` with each
     daily limit times `DFO_V2_DAILY_LIMIT_SCALE`, read once per process."""
-    scale = _DailyLimitSettings().daily_limit_scale
+    scale = _daily_scale()
     return {
         tier: {
             name: {
@@ -218,6 +225,11 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
     return limits.get(allowance(metered_class), {}).get("day")
 
 
+def _own_daily_limit(account: KeyedAccount) -> int | None:
+    """The daily `call` limit set for the account, or `None` when it has the published one."""
+    return None if account.daily_limit is None else account.daily_limit * _daily_scale()
+
+
 def account_limit(caller: V2Caller, published: int, *, window: str) -> int:
     """`published`, a limit of the caller's tier, for this caller. An account that may make more
     calls in `window` (`minute` or `day`) than the published `call` limit has each limit of the
@@ -225,7 +237,7 @@ def account_limit(caller: V2Caller, published: int, *, window: str) -> int:
     limit refuses first."""
     if caller.keyed is None:
         return published
-    own = caller.keyed.rate_limit if window == "minute" else caller.keyed.daily_limit
+    own = caller.keyed.rate_limit if window == "minute" else _own_daily_limit(caller.keyed)
     default = tier_limits()[caller.tier.value][CALL_CLASS][window]
     if own is None or own <= default:
         return published
@@ -751,7 +763,7 @@ class SpendLedger:
             return
         now = now or datetime.now(UTC)
         day = utc_day(now)
-        own = keyed.daily_limit
+        own = _own_daily_limit(keyed)
         limit = own if own is not None else daily_limit(caller.tier, CALL_CLASS)
         limits = [(keyed.account, limit)]
         if keyed.key_daily_limit is not None:

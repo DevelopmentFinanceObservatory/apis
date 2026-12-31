@@ -6,9 +6,10 @@ move here:
 
 - The client's address is the one `CF-Connecting-IP` names. Cloudflare writes that header on every
   request it forwards, and the load balancer refuses a request that did not come through
-  Cloudflare. Every `X-Forwarded-For` entry is dropped for it, so no entry a client wrote can
-  name the caller. A request without one well-formed `CF-Connecting-IP` has no address and
-  shares the bucket of callers that cannot be told apart.
+  Cloudflare. The service itself cannot tell who wrote the header, so its ingress must accept
+  the load balancer alone. Every `X-Forwarded-For` entry is dropped for it, so no entry a client
+  wrote can name the caller. A request without one well-formed `CF-Connecting-IP` has no address
+  and shares the bucket of callers that cannot be told apart.
 - A header that names a caller for somebody else (`x-dfo-caller`, `x-dfo-caller-principal` and
   `x-dfo-end-caller`) is taken off the request before any layer reads it, and put back once a
   verified service account with a grant is known to have sent it. A leaked relay secret then
