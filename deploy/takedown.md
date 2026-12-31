@@ -546,7 +546,7 @@ These shares have a card that does not say which version it shows, so the API ca
 
 #### `run datasets-maintenance admin map-components --drain`
 
-Run the command of step 5, point 5, then repeat the `command` of the takedown. `old_cards` is then 0. If it is not, `legacy_component_stays_on_v1` lines say why a chart was not moved. The command exits 1 when any chart of the environment was not moved, which need not be yours.
+Run the command of step 5, point 5, then repeat the `command` of the takedown. `old_cards` is then 0. If it is not, `legacy_component_stays_on_v1` lines say why a chart was not moved. The command exits 1 when any chart of the environment was not moved, which need not be yours. A live share with the code `version_withdrawn` waits, and repeating the command alone does not move it. It moves once its dataset is built again and the share was opened on v1, or once its owner takes the card off. Until then `old_cards` can stay above 0, and the API refuses the withdrawn figures.
 
 #### `repeat this command after components are on`
 

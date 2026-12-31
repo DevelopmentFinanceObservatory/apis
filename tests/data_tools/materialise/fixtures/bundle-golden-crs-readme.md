@@ -66,9 +66,8 @@ and this extract:
 
 No API key is needed.
 
-- This exact version: `curl -L "https://site.example/v/cv_5c9dfd37e657d3a3c7000cc6acf49c43"` returns its facts, with a link to each of its files.
-- If that version has expired: `curl -L -H 'Content-Type: application/json' -d '{"rebuild": "cv_5c9dfd37e657d3a3c7000cc6acf49c43"}' "https://site.example/v2/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/versions"` builds it again.
-- The latest version of the same dataset: `curl -L -H 'Content-Type: application/json' -d '{}' "https://site.example/v2/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/versions"`.
+- This exact version: `get this`.
+- The latest data as a CSV: `get latest`.
 
 ## Open the data
 

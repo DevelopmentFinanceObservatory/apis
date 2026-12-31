@@ -72,6 +72,7 @@ def _scope(
     unread_base_warned: bool = False,
     identity_version: IdentityVersion = "spec1",
     base_years_settled: bool = False,
+    counts_recent_parties: bool = False,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -99,6 +100,7 @@ def _scope(
             slot_menus_left_out=slot_menus_left_out,
             unread_base_warned=unread_base_warned,
             base_years_settled=base_years_settled,
+            counts_recent_parties=counts_recent_parties,
         ),
         identity_version=identity_version,
     )
@@ -428,6 +430,9 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         pytest.param("identity_version", _scope(identity_version=2), id="identity_version"),
         pytest.param(
             "base_years_settled", _scope(base_years_settled=True), id="base_years_settled"
+        ),
+        pytest.param(
+            "counts_recent_parties", _scope(counts_recent_parties=True), id="counts_recent_parties"
         ),
     ],
 )

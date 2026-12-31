@@ -40,6 +40,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
     SeriesSelection,
     ServedExtent,
     VariableCoverage,
+    YearCount,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.bits import (
     popcount64,
@@ -88,6 +89,7 @@ from dfo_data_tools.indexes.series_coverage.reads.latest import (
     series_missing,
     to_build_year,
     year_count,
+    year_parties,
 )
 from dfo_data_tools.indexes.series_coverage.reads.pair_rows import PairRows
 from dfo_data_tools.indexes.series_coverage.reads.rows import CoverageRows
@@ -993,33 +995,12 @@ class CoverageIndex:
         dates. `missing` reports the groups omitted from the cross-section
         (`missing_year`). `recent_years` always uses the index counts.
         """
-        rows = self._member_rows(variables=variables, bound=bound)
-        if served is not None and rows.num_rows:
-            rows = rows.filter(
-                pa.array(
-                    served_row_mask(
-                        rows,
-                        served,
-                        variable_codes=self._rows.variable_codes,
-                        facet_codes=self._rows.facet_codes,
-                    )
-                )
-            )
-        if (
-            rows.num_rows
-            and (
-                dropped := excluded_row_mask(
-                    rows, excluded, variable_codes=self._rows.variable_codes
-                )
-            ).any()
-        ):
-            rows = rows.filter(pa.array(~dropped))
-        if rows.num_rows == 0:
+        kept = self._kept_rows(
+            variables=variables, bound=bound, served=served, excluded=excluded, include=include
+        )
+        if kept is None:
             return None
-        rows = rows.combine_chunks()
-        rows, masks = self._cut.cut(rows, mask_matrix(rows, self._horizon), include)
-        if rows.num_rows == 0:
-            return None
+        rows, masks = kept
         if kept_years is not None:
             masks = masks & kept_masks(rows, kept_years, horizon=self._horizon)
         window = window_words(self._horizon, first_year=first_year, last_year=last_year)
@@ -1066,6 +1047,59 @@ class CoverageIndex:
             recent_years=recent_years,
             missing=missing,
         )
+
+    def year_counts(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles,
+        years: Collection[int],
+        include: frozenset[str],
+    ) -> dict[int, YearCount]:
+        """The counts of each of `years` in which a row of `variables` has data, read once.
+        `bound` and `include` select rows as in `headline`."""
+        kept = self._kept_rows(
+            variables=variables, bound=bound, served=None, excluded=(), include=include
+        )
+        if kept is None:
+            return {}
+        counts = (
+            year_count(*kept, year, horizon=self._horizon) for year in self._represented(years)
+        )
+        return {count.year: count for count in counts if count.series}
+
+    def year_parties(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles,
+        years: Collection[int],
+        served: Iterable[tuple[str, str, str | None, str | None]],
+        excluded: Iterable[tuple[str, Role, str]],
+        include: frozenset[str],
+        kept_years: KeptYears | None,
+    ) -> dict[int, dict[Role, frozenset[str]]]:
+        """The dcids each role has with data in each of `years`, read once, without the count of
+        observation groups `headline` makes. The other arguments select rows as they do there. A
+        year with no row has no entry."""
+        kept = self._kept_rows(
+            variables=variables, bound=bound, served=served, excluded=excluded, include=include
+        )
+        if kept is None:
+            return {}
+        rows, masks = kept
+        if kept_years is not None:
+            masks = masks & kept_masks(rows, kept_years, horizon=self._horizon)
+        return {
+            year: parties
+            for year in self._represented(years)
+            if (parties := year_parties(rows, masks, year, horizon=self._horizon))
+        }
+
+    def _represented(self, years: Collection[int]) -> list[int]:
+        """The years of `years` the horizon has."""
+        horizon = self._horizon
+        return [year for year in years if horizon.epoch_year <= year <= horizon.max_year]
 
     def missing_at(
         self,
@@ -1555,13 +1589,13 @@ class CoverageIndex:
         bound: BoundRoles,
         served: Iterable[tuple[str, str, str | None, str | None]] | None,
         excluded: Iterable[tuple[str, Role, str]],
-        admits: Callable[[str, str], bool] | None,
-        first_year: int | None,
-        last_year: int | None,
+        admits: Callable[[str, str], bool] | None = None,
+        first_year: int | None = None,
+        last_year: int | None = None,
         include: frozenset[str],
     ) -> tuple[pa.Table, np.ndarray] | None:
-        """The rows `_series_read` groups, in one chunk, with their `(rows, mask_words)` year
-        masks after `_cut`. None when no row has a year left."""
+        """The rows a count or `_series_read` reads, in one chunk, with their
+        `(rows, mask_words)` year masks after `_cut`. None when no row has a year left."""
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )

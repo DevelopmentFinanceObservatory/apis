@@ -30,7 +30,9 @@ def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_ro
     assert not re.fullmatch(patterns["dataset"], "healthz")
     assert not re.fullmatch(patterns["version"], "versions")
     assert not re.fullmatch(patterns["dataset"], "operations")
-    assert "/api/graph/schema/node/{ref+}" not in rows
+    assert rows["/api/graph/schema/node/{ref+}"]["next"] == [
+        {"method": "GET", "href": "/v2/graph/node/detail?id={ref}"}
+    ]
     for path in ("/api/datasets/{dataset}", "/api/datasets/{dataset}/{version}"):
         assert rows[path]["redirect"] is True
     assert rows["/api/graph/variables/table"]["redirect"] is False

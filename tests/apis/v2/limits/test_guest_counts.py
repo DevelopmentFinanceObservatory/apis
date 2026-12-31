@@ -5,7 +5,8 @@ import pytest
 from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.v2.api_keys import KeyedAccount
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, component_count_keys
+from dfo_apis.v2.limits import ledger as ledger_module
+from dfo_apis.v2.limits.ledger import ANSWER_CLASS, component_count_keys, tier_limits
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
 from tests.apis.v2.token_support import ADDRESS, GUEST
 
@@ -56,16 +57,20 @@ def test_component_writes_have_the_limits_of_the_authenticated_writer():
 
 
 @pytest.mark.parametrize(
-    ("daily_limit", "row", "components", "cites"),
+    ("daily_limit", "scale", "row", "components", "cites"),
     [
-        (25_000, keyed_count_key("account"), 1_250, 125),
-        (10_000, "account", 500, 50),
-        (None, "account", 500, 50),
+        (25_000, 1, keyed_count_key("account"), 1_250, 125),
+        (25_000, 100, keyed_count_key("account"), 125_000, 12_500),
+        (10_000, 1, "account", 500, 50),
+        (None, 1, "account", 500, 50),
     ],
 )
 def test_an_account_with_more_calls_counts_its_keys_writes_apart_under_raised_limits(
-    daily_limit, row, components, cites
+    monkeypatch, request, daily_limit, scale, row, components, cites
 ):
+    monkeypatch.setattr(ledger_module, "_daily_scale", lambda: scale)
+    tier_limits.cache_clear()
+    request.addfinalizer(tier_limits.cache_clear)
     keyed = KeyedAccount(key_id="k", account="account", daily_limit=daily_limit)
     caller = V2Caller(Tier.SIGNED_IN, "account", token=True, keyed=keyed)
     assert component_count_keys(caller, cite=True) == (

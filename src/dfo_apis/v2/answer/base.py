@@ -69,9 +69,10 @@ async def base_answer(
     stored definition and every id the projection mints, and every edit it offers is checked
     by `checks`, route 5's (`project_checked`).
 
-    Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
-    under `budget`, the request's one budget, which route 4 builds and enforces, and
-    `on_described` is called once it ends, before the projection.
+    Call inside `bound_search_deps`. `store` has the stored definitions. The answer waits
+    for the describe until the hard deadline of `budget`, the request's one budget, which route 4
+    builds and enforces. The describe runs under it too, or under that of the request whose
+    run it joins (`described_part`). `on_described` is called once it ends, before the projection.
 
     A base the id map lists under an old id is answered for the id the map gives, so the
     answer names the new id.

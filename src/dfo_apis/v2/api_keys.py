@@ -9,8 +9,9 @@ A key with a valid tag is looked up at the website by its SHA-256 hash (`HttpKey
 answers the key's id, its account and the account's limits, or that it knows no such key. Both
 answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. When the
 website fails, or does not answer within `ANSWER_SECONDS`, a key it last confirmed within
-`OUTAGE_SECONDS` keeps working, and any other answers `503 upstream_unavailable`. A keyed request
-is never served as an anonymous one.
+`OUTAGE_SECONDS` keeps working, and any other answers `503 upstream_unavailable`. Either outcome is
+reused for `RETRY_SECONDS` before the website is asked about that key again, so an outage does not
+hold every request to the deadline. A keyed request is never served as an anonymous one.
 
 `VerifyApiKey` runs the check ahead of the routes, off the event loop, and leaves the outcome on the
 request. A route that reads a credential raises a refusal, through the caller resolver
@@ -37,8 +38,7 @@ from base64 import urlsafe_b64encode
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
-from typing import Annotated, Protocol
+from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -75,7 +75,8 @@ OUTAGE_SECONDS = 600
 ANSWER_SECONDS = 3.0
 """The longest a request waits for its key's check: a thread, the ID token and the call."""
 RETRY_SECONDS = 5
-"""How long an outage answer is reused before the website is asked again."""
+"""How long a key's failed check, or the answer that stands in for it, is reused before the website
+is asked again."""
 _CACHE_MAX = 10_000
 _ISSUER_TIMEOUT_SECONDS = 3.0
 _ISSUER_THREADS = 8
@@ -133,6 +134,10 @@ class KeyIssuer(Protocol):
         Raises:
             IssuerUnavailable: the website did not give a usable answer.
         """
+        ...
+
+    def close(self) -> None:
+        """Release what the issuer holds. It is not asked again."""
         ...
 
 
@@ -211,7 +216,13 @@ class HttpKeyIssuer:
                 logger.warning("The API key issuer answered %s", response.status_code)
                 raise IssuerUnavailable
             reply = response.json()
-        except (CloudRunAuthError, httpx.HTTPError, ValueError, RecursionError) as exc:
+        except (
+            CloudRunAuthError,
+            httpx.HTTPError,
+            ValueError,
+            RecursionError,
+            RuntimeError,
+        ) as exc:
             logger.warning("The API key issuer gave no answer: %s", type(exc).__name__)
             raise IssuerUnavailable from None
         if not isinstance(reply, dict) or type(reply.get("known")) is not bool:
@@ -244,7 +255,8 @@ class ApiKeyVerifier:
     Requests with the same key share one call to the issuer. Each waits for it at most
     `answer_seconds`, and the call goes on without them, so a late answer serves the next request.
     An answer's age counts from when its call was asked for, so a revocation the call missed is
-    seen within `FRESH_SECONDS`.
+    seen within `FRESH_SECONDS`. `max_answers` bounds the answers and the failed checks kept, each
+    on its own, so failures displace no confirmed key.
     """
 
     secrets: tuple[str, ...] = field(repr=False)
@@ -253,6 +265,8 @@ class ApiKeyVerifier:
     max_answers: int = _CACHE_MAX
     answer_seconds: float = ANSWER_SECONDS
     _answers: OrderedDict[str, _Answer] = field(default_factory=OrderedDict)
+    _failed: OrderedDict[str, float] = field(default_factory=OrderedDict)
+    """When the website is asked again for each key whose check failed with no answer to stand in."""
     _asking: dict[str, asyncio.Task[KeyedAccount | None]] = field(default_factory=dict)
     _threads: CapacityLimiter = field(default_factory=lambda: CapacityLimiter(_ISSUER_THREADS))
 
@@ -270,6 +284,8 @@ class ApiKeyVerifier:
         if held is not None and self.clock() < held.retry_at:
             self._answers.move_to_end(hashed)
             return held.account
+        if self._failed_lately(hashed):
+            raise IssuerUnavailable
         task = self._asking.get(hashed)
         if task is None:
             task = asyncio.create_task(self._ask(hashed))
@@ -295,9 +311,22 @@ class ApiKeyVerifier:
             return held.account
         if held is None or held.account is None or now >= held.asked + OUTAGE_SECONDS:
             self._answers.pop(hashed, None)
+            if not self._failed_lately(hashed):
+                self._failed[hashed] = now + RETRY_SECONDS
+                _trim(self._failed, self.max_answers)
             raise IssuerUnavailable
         held.retry_at = min(now + RETRY_SECONDS, held.asked + OUTAGE_SECONDS)
         return held.account
+
+    def _failed_lately(self, hashed: str) -> bool:
+        """Whether the key's check failed within `RETRY_SECONDS`. An older failure is dropped."""
+        retry_at = self._failed.get(hashed)
+        if retry_at is None:
+            return False
+        if self.clock() < retry_at:
+            return True
+        del self._failed[hashed]
+        return False
 
     def _asked(self, hashed: str, task: asyncio.Task[KeyedAccount | None]) -> None:
         self._asking.pop(hashed, None)
@@ -310,9 +339,19 @@ class ApiKeyVerifier:
         account = await run_sync(self.issuer.introspect, hashed, limiter=self._threads)
         self._answers[hashed] = _Answer(account, asked, asked + FRESH_SECONDS)
         self._answers.move_to_end(hashed)
-        while len(self._answers) > self.max_answers:
-            self._answers.popitem(last=False)
+        _trim(self._answers, self.max_answers)
+        self._failed.pop(hashed, None)
         return account
+
+    def close(self) -> None:
+        """Close the issuer, once no request is served."""
+        self.issuer.close()
+
+
+def _trim(kept: OrderedDict[str, Any], most: int) -> None:
+    """Drop the oldest entries of `kept` past `most`."""
+    while len(kept) > most:
+        kept.popitem(last=False)
 
 
 def verifier_from(settings: ApiKeySettings) -> ApiKeyVerifier | None:
@@ -340,9 +379,8 @@ def verifier_from(settings: ApiKeySettings) -> ApiKeyVerifier | None:
     return ApiKeyVerifier(secrets, HttpKeyIssuer(origin))
 
 
-@lru_cache(maxsize=1)
 def api_key_verifier() -> ApiKeyVerifier | None:
-    """The process's verifier, read from the environment as `/v2` is built."""
+    """A verifier read from the environment, for the one `/v2` app that then closes it."""
     return verifier_from(ApiKeySettings())
 
 

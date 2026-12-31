@@ -59,6 +59,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.retrieval.units import departures
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.axes.basis import BASIS_RULE
@@ -1404,6 +1405,29 @@ def _slot_ref(identity: BaseIdentity, prop: str) -> str | None:
     """The code `identity` binds on `prop` as a value, None when it binds none."""
     binding = next((s.binding for s in identity.slots if s.property == prop), None)
     return binding.ref if isinstance(binding, IdentityBindingValue) else None
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_an_answer_counts_an_open_side_in_the_years_beside_its_own_where_its_profile_asks(
+    monkeypatch, named: bool
+):
+    """`/api` counts none, and neither does an answer that names its one side."""
+    basis._cover(monkeypatch, tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms))
+    entities = [ParsedEntity(text="United States", role_text="from")] if named else []
+    request = ResolveRequest(
+        input=ParsedInput(
+            parts=[ParsedPart(variable_text="aid", entities=entities, time_text="2019")]
+        )
+    )
+    plain = basis._resolve(request, "aid").resolved
+    with answering(AnswerProfile(counts_recent_parties=True)):
+        counted = basis._resolve(request, "aid").resolved
+
+    assert plain.headline is not None and counted.headline is not None
+    assert plain.headline.recent_parties is None
+    assert counted.headline.recent_parties == (
+        None if named else {year: {"origin": 1} for year in (2019, 2018, 2017)}
+    )
 
 
 @pytest.mark.parametrize("cell", ["donor-only-2019", "donor-only-2016", "donor-only-2010-2024"])

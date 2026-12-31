@@ -10,7 +10,6 @@ Markdown the caller means to render, so they keep their backticks.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date
 from typing import TYPE_CHECKING
@@ -131,12 +130,6 @@ def _query_url(base: str, options: Mapping[str, object]) -> str:
         for key, value in options.items()
     }
     return f"{base}?{urlencode(encoded, safe=',')}"
-
-
-def _post(url: str, body: Mapping[str, object]) -> str:
-    """The curl command that sends `body` to `url` as JSON, and again where a dataset that moved
-    answers `308`."""
-    return f"curl -L -H 'Content-Type: application/json' -d '{json.dumps(dict(body))}' \"{url}\""
 
 
 def composite_line(composite: CompositeNote) -> str:
@@ -437,7 +430,7 @@ def _get_again_section(
     reproducing_call: ReproducingCall | None,
     export: ComponentExport | None,
 ) -> str:
-    if context.links.version is None:
+    if context.links.version is None or (export is None and not context.get_again):
         return ""
     lines = ["## Get this data again", "", "No API key is needed.", ""]
     if export is not None:
@@ -454,17 +447,7 @@ def _get_again_section(
         )
         return "\n".join(lines)
 
-    lines.append(
-        # The link redirects to the version, so curl follows it.
-        f'- This exact version: `curl -L "{context.links.version}"` returns its facts, with a '
-        "link to each of its files."
-    )
-    if reproducing_call is not None:
-        rebuild = _post(site_path(context, reproducing_call.path), reproducing_call.options)
-        lines.append(f"- If that version has expired: `{rebuild}` builds it again.")
-    if context.links.latest is not None:
-        latest = _post(context.links.latest, {})
-        lines.append(f"- The latest version of the same dataset: `{latest}`.")
+    lines += [f"- {item}" for item in context.get_again]
     return "\n".join(lines)
 
 

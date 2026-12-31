@@ -6,13 +6,13 @@ from typing import cast
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.compute as pc
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import MissingYear, Role, YearCount
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     ROLE_COLUMNS,
     SERIES_COLUMNS,
+    decode_codes,
     dictionary_codes,
     keys_in,
     row_series,
@@ -164,6 +164,23 @@ def to_build_year(masks: np.ndarray, *, horizon: YearHorizon, build_year: int | 
     return masks & window_words(horizon, first_year=None, last_year=build_year)
 
 
+def year_parties(
+    rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHorizon
+) -> dict[Role, frozenset[str]]:
+    """The distinct provider and recipient dcids of `rows` with an observation in `year`, as
+    `year_count` counts them, without a role that has none. `rows` is in one chunk."""
+    active = year_only_words(masks, year, horizon).any(axis=1)
+    parties: dict[Role, frozenset[str]] = {}
+    for role, column in ROLE_COLUMNS.items():
+        dictionary = cast("pa.DictionaryArray", rows[column].chunk(0)).dictionary
+        held = np.zeros(len(dictionary), dtype=bool)
+        held[dictionary_codes(rows[column])[active]] = True
+        found = frozenset(decode_codes(dictionary, np.flatnonzero(held)))
+        if members := found - {ABSENT_ENTITY}:
+            parties[role] = members
+    return parties
+
+
 def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHorizon) -> YearCount:
     """`rows`' observation group, and their distinct provider and recipient dcids, with an
     observation in `year`, a year inside the horizon. `masks` is `rows`'
@@ -175,12 +192,14 @@ def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHor
         .aggregate([])
         .num_rows
     )
-    role_counts: dict[Role, int] = {}
-    for role, column in ROLE_COLUMNS.items():
-        found = set(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
-        if count := len(found - {ABSENT_ENTITY}):
-            role_counts[role] = count
-    return YearCount(year=year, observations=series, series=series, role_counts=role_counts)
+    role_members = year_parties(rows, masks, year, horizon=horizon)
+    return YearCount(
+        year=year,
+        observations=series,
+        series=series,
+        role_counts={role: len(members) for role, members in role_members.items()},
+        role_members=role_members,
+    )
 
 
 def elected_count(

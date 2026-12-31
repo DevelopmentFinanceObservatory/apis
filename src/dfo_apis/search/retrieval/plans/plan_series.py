@@ -115,10 +115,13 @@ def _window_key(years: PlanYears) -> _WindowKey:
 @dataclass(frozen=True)
 class PlanRoles:
     """A role-bearing read's bound roles in coverage terms (`bound`), and the graph role
-    each coverage role names on the wire (`role_names`), which the headline reads."""
+    each coverage role names on the wire (`role_names`), which the headline reads. `family`
+    has the variables the read confirmed its members from, those with no point in its years
+    included, which `coverage.neighbouring_parties` checks its counts of other years against."""
 
     bound: BoundRoles
     role_names: Mapping[CoverageRole, str]
+    family: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

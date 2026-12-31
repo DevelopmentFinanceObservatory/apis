@@ -40,17 +40,14 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
-    IdentityBindingSet,
-    IdentityBindingValue,
     IdentityFacetBinding,
-    IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
-from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
+from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage, bound_facet_ids
 from dfo_apis.search.retrieval.plans.elected_dataset import published
 from dfo_apis.search.retrieval.plans.facet_policy import (
     NO_DECLARED_POLICIES,
@@ -122,7 +119,6 @@ from search.engine.region.definition_request import (
     pinned_provenance_scope,
     plan_scoped_reads,
 )
-from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
     coverage_cut,
@@ -841,7 +837,7 @@ def _directional_options_set(
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
     for a party whose kind differs between them. With `with_years` every item's coverage
     is the first and last year of its rows within the window. It counts only the facets the
-    target's unit and method bindings admit (`_bound_facet_ids`) and the years the withheld-period
+    target's unit and method bindings admit (`bound_facet_ids`) and the years the withheld-period
     cut serves (`_held_back_include`). So an option is one whose edit, which keeps those
     bindings, has data. Where the definition leaves party totals out
     (`party_totals`), those years are the ones a build of the edit keeps, which binds `axis`
@@ -857,7 +853,7 @@ def _directional_options_set(
         bound=_directional_bound(target, axis=axis),
         first_year=first_year,
         last_year=last_year,
-        facets=_bound_facet_ids(target, coverage_snapshot) if with_years else None,
+        facets=bound_facet_ids(target.facets, coverage_snapshot.index) if with_years else None,
         include=_held_back_include(target.requested_window) if with_years else None,
     )
     if with_years and party_totals is not None and years:
@@ -869,7 +865,7 @@ def _directional_options_set(
             bound=_directional_bound(target, axis=axis),
             first_year=first_year,
             last_year=last_year,
-            facets=_bound_facet_ids(target, coverage_snapshot),
+            facets=bound_facet_ids(target.facets, coverage_snapshot.index),
             include=_held_back_include(target.requested_window),
             party_totals=party_totals,
         )
@@ -963,40 +959,6 @@ def _cut_axis_years(
         found_first, found_last = narrowed.get(dcid, (first, last))
         narrowed[dcid] = (min(first, found_first), max(last, found_last))
     return narrowed
-
-
-_KEPT_FACET_AXES = ("unit", "measurementMethod")
-"""The facet axes an entity edit on route 7 keeps bound. The provenance pin scopes every read
-already (`pinned_provenance_scope`)."""
-
-
-def _bound_facet_ids(
-    target: ResolvedOptionsTarget, coverage_snapshot: CoverageSnapshot
-) -> frozenset[str] | None:
-    """The coverage facet ids whose unit and method the target's ref, set and null-ref
-    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by).
-    It is `None` where neither axis has such a binding. A unit request or national-currency unit
-    converts across units and filters nothing."""
-    bindings = {
-        axis: binding
-        for axis, binding in (target.facets or {}).items()
-        if axis in _KEPT_FACET_AXES
-        and isinstance(
-            binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent
-        )
-    }
-    if not bindings:
-        return None
-    return frozenset(
-        facet_id
-        for facet_id, metadata in coverage_snapshot.index.facet_metadata.items()
-        if all(
-            binding_admits_value(
-                binding, metadata.unit if axis == "unit" else metadata.measurement_method
-            )
-            for axis, binding in bindings.items()
-        )
-    )
 
 
 def _held_back_include(window: RequestedWindow | None) -> frozenset[str]:

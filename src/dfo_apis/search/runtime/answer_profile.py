@@ -43,6 +43,9 @@ class AnswerProfile:
     unread_base_warned: bool = False
     """A posted `quantity.base` the part's words do not ground, so that no base is read from
     it (`phase_rank_bind._names_base`), carries a `query_qualifier_dropped` warning."""
+    counts_recent_parties: bool = False
+    """The headline counts the members with data in the years beside its own
+    (`Headline.recent_parties`), which only `/v2` states."""
 
     @property
     def lists_no_slot_menu(self) -> bool:
@@ -55,6 +58,7 @@ V2 = AnswerProfile(
     party_totals_left_out=True,
     unshown_left_out=True,
     base_years_settled=True,
+    counts_recent_parties=True,
 )
 """The profile `/v2` resolves a question or parts under."""
 
@@ -97,4 +101,5 @@ def description(*, option_coverage: bool, answer: bool) -> AnswerProfile:
         counts_bound_options=True,
         unshown_left_out=answer and not option_coverage,
         slot_menus_left_out=not option_coverage,
+        counts_recent_parties=answer,
     )

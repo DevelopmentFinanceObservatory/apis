@@ -8,7 +8,8 @@ import pytest
 
 from dfo_apis.contract import document
 from dfo_apis.presentation.shares import operations as shares
-from dfo_apis.presentation.wire.refusals import SHARE_STATUSES
+from dfo_apis.presentation.wire.refusals import _LOGGED_REASONS, SHARE_STATUSES
+from dfo_apis.v2 import stored_shares
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.stored_shares import _operation
 from dfo_data_tools.assembler.core.errors import (
@@ -20,11 +21,11 @@ from dfo_data_tools.assembler.core.errors import (
     SchemaInvalid,
 )
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
+from dfo_data_tools.platform.wire.caller import CallerUnresolved
 from tests.apis.presentation.wire.test_share_statuses import REFUSALS
 from tests.apis.v2.test_components_routes import _FIRST_PARTY, Store, _client
 
 _FRAME_STATUS = {
-    "expired": 503,
     "ops_unsupported": 503,
     "recipe_pending": 503,
     "busy": 503,
@@ -49,21 +50,22 @@ def _answer(monkeypatch: pytest.MonkeyPatch, refusal: Exception) -> tuple[int, d
 
 @pytest.mark.parametrize("reason", sorted(FRAME_UNAVAILABLE_OUTCOME))
 def test_a_frame_that_cannot_be_read_answers_why(
-    monkeypatch: pytest.MonkeyPatch, reason: str
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
     status, body = _answer(monkeypatch, FrameUnavailable(reason=reason, detail="gone"))
 
     assert status == _FRAME_STATUS.get(reason, 404), body
+    logged = [each for each in caplog.records if each.name == stored_shares.logger.name]
+    assert len(logged) == (reason in _LOGGED_REASONS)
 
 
-@pytest.mark.parametrize("reason", ["digest_mismatch", "io", "recipe_unreadable"])
-def test_a_damaged_stored_frame_is_logged(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str
+def test_a_service_that_cannot_name_its_caller_answers_a_logged_fault(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _answer(monkeypatch, FrameUnavailable(reason=reason, detail="object a1"))
+    status, body = _answer(monkeypatch, CallerUnresolved("no key"))
 
-    [record] = [r for r in caplog.records if r.name == "dfo_apis.v2.stored_shares"]
-    assert reason in record.getMessage() and "object a1" in record.getMessage()
+    assert (status, body["code"]) == (500, "internal_error")
+    assert [each for each in caplog.records if each.name == stored_shares.logger.name]
 
 
 def test_the_contract_lists_every_cause_a_share_refusal_sends(

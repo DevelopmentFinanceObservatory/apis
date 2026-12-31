@@ -725,13 +725,16 @@ def test_a_key_stops_at_its_cap_while_the_accounts_other_keys_work(ledger):
     assert ledger.calls_today(keys, now=_NOON + timedelta(days=1)) == {}
 
 
-def test_an_accounts_own_limit_refuses_every_key_and_spends_no_cap(ledger):
+@pytest.mark.parametrize("scale", [1, 2])
+def test_an_accounts_own_limit_refuses_every_key_and_spends_no_cap(ledger, monkeypatch, scale):
+    monkeypatch.setattr(ledger_module, "_daily_scale", lambda: scale)
     keys = [_keyed(daily_limit=1, key_daily_limit=5), _keyed("k2", daily_limit=1)]
-    ledger.count_call(keys[1], now=_NOON)
+    for _ in range(scale):
+        ledger.count_call(keys[1], now=_NOON)
     for key in keys:
         with pytest.raises(CountExhausted) as refused:
             ledger.count_call(key, now=_NOON)
-        assert (refused.value.window.limit, refused.value.window.used) == (1, 1)
+        assert (refused.value.window.limit, refused.value.window.used) == (scale, scale)
     assert ledger.calls_today([key_count_key("k1")], now=_NOON) == {}
 
     ledger.reset_calls(["account"], now=_NOON)

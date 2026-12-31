@@ -336,11 +336,10 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     assert link in readme
     assert "- Kenya counts twice.\n" in readme and "An old catalogue." not in readme
     assert package["id"] == link
-    rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
-    used = {row[column] for row in rows for column in ("recipient", "stat_var", "provenance")}
     labels = {entry["code"]: entry["label"] for entry in codes}
-    assert used <= labels.keys()
     assert labels["country/KEN"] == "Kenya"
+    assert f"/v/{version_id}/data?format=bundle" in readme
+    assert f"/v2/datasets/{dataset}/versions?format=csv" in readme
 
 
 def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(

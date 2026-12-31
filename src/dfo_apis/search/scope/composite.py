@@ -42,6 +42,7 @@ from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
     Headline,
     HeadlineYear,
+    PartiesByYear,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationSeries,
@@ -111,12 +112,13 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import PartySplit, part
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
     AXIS_COVERAGE_ROLES,
+    COVERAGE_ROLE_AXES,
     BoundRoles,
     Role,
+    YearCount,
 )
-from dfo_data_tools.indexes.series_coverage.coverage_types import Headline as CoverageHeadline
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
+from dfo_data_tools.indexes.series_coverage.reads.latest import HEADLINE_YEARS, elected_year
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
     KeptYears,
     SeriesYears,
@@ -690,6 +692,10 @@ class CompositeMint:
     # minter read no separate table, as with a same-shape merge.
     read: BaseIdentity | None = None
     read_populations: Mapping[str, RolePopulation] = field(default_factory=dict)
+    # The year counts read for the headline and the years beside it (`_headline_years`).
+    _read: dict[tuple[_ReadKey, tuple[str, ...]], dict[int, YearCount | None]] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     @cached_property
     def declaration(self) -> CompositeDeclaration:
@@ -738,6 +744,20 @@ class CompositeMint:
             )
 
     @cached_property
+    def counted_beside(self) -> Sequence[ServedComponent]:
+        """`served_in_every_year`, with the held-back years the identity's window opts in to
+        (`window_include`), so a year the headline counts under them is counted alike."""
+        document = self.identity.model_dump(mode="json", exclude_none=True)
+        include = sorted(window_include(document))
+        if self.identity.requested_window.kind == "all" or not include:
+            return self.served_in_every_year
+        with self._reading():
+            return served_components(
+                {**document, "requested_window": {"kind": "all", "include": include}},
+                facts=self.facts,
+            )
+
+    @cached_property
     def window(self) -> TimeWindow | None:
         """The window the served years span, None where no component serves a year."""
         years = self.years
@@ -755,7 +775,40 @@ class CompositeMint:
     def headline(self, stated: Headline | None) -> Headline | None:
         """The composite's headline (`_headline`), naming `stated`'s window."""
         with self._reading():
-            return _headline(self.served, stated, facts=self.facts)
+            counted = _headline_years(
+                self.served,
+                self.years[: -HEADLINE_YEARS - 1 : -1],
+                facts=self.facts,
+                read=self._read,
+            )
+        return _headline(counted, stated)
+
+    def recent_parties(self) -> PartiesByYear | None:
+        """The parties with data on each flow axis in each of three calendar years, over every
+        member of every component with the window removed: the years ending at the newest they
+        serve for a `latest` window, and at the newest the composite serves for any other. A
+        year no component serves has no entry. None where the snapshot does not settle a
+        component's members, whose parties no count has."""
+        beside = self.counted_beside
+        if not all(item.years.settled and item.members is not None for item in beside):
+            return None
+        latest = self.identity.requested_window.kind == "latest"
+        end = max(
+            (year for item in (beside if latest else self.served) for year in item.served),
+            default=None,
+        )
+        if end is None:
+            return {}
+        with self._reading():
+            counted = _headline_years(
+                beside, range(end, end - HEADLINE_YEARS, -1), facts=self.facts, read=self._read
+            )
+        return {
+            year.year: {
+                COVERAGE_ROLE_AXES[role]: frozenset(held) for role, held in year.parties.items()
+            }
+            for year in counted
+        }
 
     def parties(self, axis: RoleAxis) -> list[str] | None:
         """Return the parties and residual members on `axis` across the components' served
@@ -779,15 +832,16 @@ class CompositeMint:
             held[AXIS_COVERAGE_ROLES[axis]],
             axis=axis,
             parties=self.facts.index.parties,
-            datasets=self._datasets,
+            datasets=self.datasets,
         )
 
     @cached_property
-    def _datasets(self) -> list[str]:
+    def datasets(self) -> list[str]:
+        """The component tables, by ref."""
         return [recipe.dataset for recipe in self.declaration.components]
 
     @cached_property
-    def _role_names(self) -> dict[str, str]:
+    def role_names(self) -> dict[str, str]:
         """The roles the components' statistical variables declare by axis, as the coverage snapshot
         names them (`CoverageIndex.role_names`), from the first served `StatVar` it names.
         Empty where it names none."""
@@ -930,7 +984,7 @@ class CompositeMint:
         table's count. A warning is about `spec` where it is keyed to `spec` or to no Spec.
         One keyed to another reading, such as a flagged match or a suggestion beside the
         answer, counts that reading's parties and keeps its words. Each axis is named by the
-        noun of the role the components declare on it (`_role_names`). An axis on which `spec`
+        noun of the role the components declare on it (`role_names`). An axis on which `spec`
         has no counted role axis fact keeps its warning, as does every other warning."""
 
         counted = {
@@ -957,7 +1011,7 @@ class CompositeMint:
                 residual_count=residual_count,
                 bound_dcids=list(dict.fromkeys(self.identity.entities.get(opposite, ()))),
                 label_of=lambda dcids: [labels.get(dcid, dcid) for dcid in dcids],
-                role_names=self._role_names,
+                role_names=self.role_names,
             )
             return warning.model_copy(update={"message": message})
 
@@ -1234,45 +1288,40 @@ def _shared_licence(served: Sequence[ServedComponent]) -> DownloadLicence | None
     return first if all(licence == first for licence in licences) else None
 
 
-def _headline(
-    served: Sequence[ServedComponent],
-    stated: Headline | None,
-    *,
-    facts: ScopeFacts,
-) -> Headline | None:
-    """The composite's headline: the latest year any component serves, counted over the
+@dataclass(frozen=True, slots=True)
+class _CountedYear:
+    """One year of a composite's headline: its observation groups, the parties each role has
+    in it, and the graph names of those roles, None where the snapshot names none."""
+
+    year: int
+    series: int
+    parties: Mapping[Role, Collection[str]]
+    names: RoleNames | None
+
+    @property
+    def role_counts(self) -> dict[str, int]:
+        """How many parties each named role has, by its graph name. A role with none is left
+        out."""
+        if self.names is None:
+            return {}
+        dcids = {"donor": self.names.donor, "recipient": self.names.recipient}
+        return {
+            dcid: len(members)
+            for role, members in self.parties.items()
+            if members and (dcid := dcids.get(role)) is not None
+        }
+
+
+def _headline(counted: Sequence[_CountedYear], stated: Headline | None) -> Headline | None:
+    """The composite's headline from `counted`, the newest years it serves, newest first: the
+    latest year any component serves, counted over the
     rows of every component serving it, each under its places and the provenances it
-    pins (`_headline_year`), with the same counts for it and the two years before it among
+    pins (`_headline_years`), with the same counts for it and the two years before it among
     those the composite serves. A
     component reads its places, so one that binds its destinations to a population
     (`ComponentIdentity.populations`) counts that population alone. The named window is
     `stated`'s, the request's. None when no component serves a year or settles its
     members."""
-    coverage = facts.coverage.index
-    years = sorted({year for item in served for year in item.served}, reverse=True)[:3]
-    if any(item.kept is not None for item in served):
-        return _stated_headline(_kept_headline_years(served, years, facts=facts), stated)
-    counted: list[HeadlineYear] = []
-    for year in years:
-        reads: dict[_ReadKey, set[str]] = {}
-        for item in served:
-            if year in item.served and item.members is not None:
-                identity = item.component.identity
-                key = (
-                    tuple(sorted(bound_roles(identity).items())),
-                    _pins(identity, facts.index),
-                    window_include(identity),
-                )
-                reads.setdefault(key, set()).update(item.members)
-        found = _headline_year(coverage, reads, year)
-        if found is not None:
-            counted.append(found)
-    return _stated_headline(counted, stated)
-
-
-def _stated_headline(counted: list[HeadlineYear], stated: Headline | None) -> Headline | None:
-    """The headline whose newest years are `counted`, newest first, naming `stated`'s window.
-    None without a year."""
     if not counted:
         return None
     head = counted[0]
@@ -1280,42 +1329,107 @@ def _stated_headline(counted: list[HeadlineYear], stated: Headline | None) -> He
         year=head.year,
         year_named=stated.year_named if stated is not None else False,
         named_window=stated.named_window if stated is not None else None,
-        observations=head.observations,
+        observations=head.series,
         series=head.series,
         role_counts=head.role_counts,
-        recent_years=counted,
+        recent_years=[
+            HeadlineYear(
+                year=year.year,
+                observations=year.series,
+                series=year.series,
+                role_counts=year.role_counts,
+            )
+            for year in counted
+        ],
     )
 
 
-def _kept_headline_years(
-    served: Sequence[ServedComponent], years: Sequence[int], *, facts: ScopeFacts
-) -> list[HeadlineYear]:
+def _headline_years(
+    served: Sequence[ServedComponent],
+    years: Sequence[int],
+    *,
+    facts: ScopeFacts,
+    read: dict[tuple[_ReadKey, tuple[str, ...]], dict[int, YearCount | None]],
+) -> list[_CountedYear]:
+    """The counts of each of `years` some component of `served` serves, in their order. The
+    components that bind the same places under the same pins (`_ReadKey`) are read together,
+    once for all the years the same ones serve. `read` keeps each year read, None for one
+    with no row, and a year it has is not read again."""
+    if any(item.kept is not None for item in served):
+        return _kept_years(served, years, facts=facts)
+    members: dict[tuple[_ReadKey, int], set[str]] = {}
+    for item in served:
+        serving = item.served.intersection(years)
+        if item.members is None or not serving:
+            continue
+        identity = item.component.identity
+        key = (
+            tuple(sorted(bound_roles(identity).items())),
+            _pins(identity, facts.index),
+            window_include(identity),
+        )
+        for year in serving:
+            members.setdefault((key, year), set()).update(item.members)
+    reads: dict[tuple[_ReadKey, tuple[str, ...]], list[int]] = {}
+    for (key, year), held in members.items():
+        reads.setdefault((key, tuple(sorted(held))), []).append(year)
+    coverage = facts.coverage.index
+    found: dict[int, list[YearCount]] = {}
+    names: dict[int, RoleNames | None] = {}
+    for (key, variables), asked in reads.items():
+        counts = read.setdefault((key, variables), {})
+        if unread := [year for year in asked if year not in counts]:
+            places, pins, include = key
+            with pinned_reads(pins):
+                counted = coverage.year_counts(
+                    variables=variables, bound=dict(places), years=unread, include=include
+                )
+            counts.update({year: counted.get(year) for year in unread})
+        for year in asked:
+            if (count := counts[year]) is not None:
+                found.setdefault(year, []).append(count)
+                names.setdefault(year, coverage.role_names.get(variables[0]))
+    return [_counted_year(year, found[year], names[year]) for year in years if year in found]
+
+
+def _counted_year(year: int, found: Sequence[YearCount], names: RoleNames | None) -> _CountedYear:
+    """The counts of `year` over `found`, one for each group of components read together,
+    which have different statistical variables: their observation groups summed, and a party
+    of several counted once."""
+    parties: Mapping[Role, Collection[str]] = found[0].role_members
+    if len(found) > 1:
+        sides: tuple[Role, ...] = ("recipient", "donor")
+        parties = {
+            role: frozenset().union(*(count.role_members.get(role, ()) for count in found))
+            for role in sides
+        }
+    return _CountedYear(
+        year=year, series=sum(count.series for count in found), parties=parties, names=names
+    )
+
+
+def _kept_years(
+    served: Sequence[ServedComponent], years: Iterable[int], *, facts: ScopeFacts
+) -> list[_CountedYear]:
     """The counts of each of `years` over the rows a conversion keeps (`served_groups`), as
-    `_headline_year` counts those of a composite no conversion drops rows of. An observation
+    `_headline_years` counts those of a composite no conversion drops rows of. An observation
     group has one observation a year."""
     groups = [served_groups(item, facts) for item in served]
-    counted: list[HeadlineYear] = []
+    counted: list[_CountedYear] = []
     for year in years:
         serving = [held for held in groups if held.by_year.get(year)]
         if not serving:
             continue
-        observations = sum(held.by_year[year] for held in serving)
-        names = serving[0].role_names
         pairs = {pair for held in serving for pair, kept in held.pairs.items() if year in kept}
-        parties = {
-            names.recipient if names is not None else None: {pair[0] for pair in pairs},
-            names.donor if names is not None else None: {pair[1] for pair in pairs},
-        }
         counted.append(
-            HeadlineYear(
+            _CountedYear(
                 year=year,
-                observations=observations,
-                series=observations,
-                role_counts={
-                    role: count
-                    for role, held in parties.items()
-                    if role is not None and (count := len(held - {ABSENT_ENTITY}))
+                series=sum(held.by_year[year] for held in serving),
+                parties={
+                    "recipient": {pair[0] for pair in pairs} - {ABSENT_ENTITY},
+                    "donor": {pair[1] for pair in pairs} - {ABSENT_ENTITY},
                 },
+                names=serving[0].role_names,
             )
         )
     return counted
@@ -1335,74 +1449,3 @@ type _ReadKey = tuple[
 """The places a component binds, as sorted items of `bound_roles`, the provenances it pins
 (`_pins`) and the held-back years its window opts in to (`window_include`). The components
 of one key read their series together."""
-
-
-def _headline_year(
-    coverage: CoverageIndex, reads: Mapping[_ReadKey, set[str]], year: int
-) -> HeadlineYear | None:
-    """The counts of `year` over `reads`, the statistical variables of the components serving it grouped
-    by the places they bind and the provenances they pin (`_ReadKey`), each group read under
-    its pins alone (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`). That is `CoverageIndex.headline` of one
-    group. For several groups, which have different statistical variables, sum the observations
-    and observation groups, and count distinct parties per role across the groups for that year. None when no row has `year`."""
-    found: list[
-        tuple[CoverageHeadline, BoundRoles, frozenset[str] | None, frozenset[str], list[str]]
-    ] = []
-    for (places, pins, include), members in reads.items():
-        variables = sorted(members)
-        bound: BoundRoles = dict(places)
-        with pinned_reads(pins):
-            held = coverage.headline(
-                variables=variables,
-                bound=bound,
-                first_year=year,
-                last_year=year,
-                include=include,
-            )
-        if held is not None and held.year == year:
-            found.append((held, bound, pins, include, variables))
-    if not found:
-        return None
-    names = coverage.role_names.get(found[0][4][0])
-    role_dcids = {} if names is None else {"donor": names.donor, "recipient": names.recipient}
-    if len(found) == 1:
-        role_counts = found[0][0].role_counts
-    else:
-        role_counts = _distinct_parties(coverage, [(b, p, i, v) for _, b, p, i, v in found], year)
-    return HeadlineYear(
-        year=year,
-        observations=sum(held.observations for held, *_ in found),
-        series=sum(held.series for held, *_ in found),
-        role_counts={
-            dcid: count
-            for role, count in role_counts.items()
-            if (dcid := role_dcids.get(role)) is not None
-        },
-    )
-
-
-def _distinct_parties(
-    coverage: CoverageIndex,
-    reads: Sequence[tuple[BoundRoles, frozenset[str] | None, frozenset[str], list[str]]],
-    year: int,
-) -> dict[Role, int]:
-    """Count distinct providers and recipients with data in `year` under each read's bound
-    places, provenance pins (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`) and opt-ins. Omit roles without parties."""
-    parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
-    for bound, pins, include, variables in reads:
-        with pinned_reads(pins):
-            found = coverage.series_years(
-                variables=variables,
-                bound=bound,
-                first_year=year,
-                last_year=year,
-                include=include,
-            )
-        if found is None:
-            continue
-        series = found.keys()
-        for _variable, recipient, donor in series:
-            parties["recipient"].add(recipient)
-            parties["donor"].add(donor)
-    counts = {role: len(held - {ABSENT_ENTITY}) for role, held in parties.items()}
-    return {role: count for role, count in counts.items() if count}

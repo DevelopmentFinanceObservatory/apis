@@ -45,17 +45,20 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.entry.parsed_fields import purpose_qualifier
 from search.engine.fanout import _served_qualifiers
+from search.engine.withheld_previews import can_have_one
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
@@ -996,3 +999,39 @@ def test_a_scope_build_scans_each_family_once_however_many_options_ask(monkeypat
     assert isinstance(built, PartScope)
     assert [c.axis for c in built.choices] == ["sector", "measure_basis"]
     assert len(scans) == len(set(asks)) < len(asks)
+
+
+@pytest.mark.parametrize(
+    ("donor", "years"), [("country/DEU", [2019, 2017]), (_FRA, [2019, 2018, 2017])]
+)
+def test_a_closed_row_that_leaves_a_part_its_figures_counts_for_no_year_beside_its_own(
+    monkeypatch, donor: str, years: list[int]
+):
+    """An operator closes the rows of a health variable that has data in 2018 alone. A part about
+    2019 cannot show one, so it keeps its figures, and it counts no provider those rows alone
+    have: 2018 is left out where they have Germany."""
+    closed = _member_under("CRSPurposeCode122")
+    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
+    patch_coverage(
+        monkeypatch,
+        [
+            (closed, "crs", donor, _KEN, [2018]),
+            *((dcid, "crs", _FRA, _KEN, [2017, 2018, 2019]) for dcid in _MEMBERS if dcid != closed),
+        ],
+        role_names=dict.fromkeys(_MEMBERS, names),
+        facet_metadata={"crs": FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
+    )
+    part = ParsedPart(
+        variable_text="health aid",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
+        time_text="2019",
+    )
+    with answering(AnswerProfile(counts_recent_parties=True)):
+        spec = _resolve(ResolveRequest(input=ParsedInput(parts=[part])), "health aid")
+
+    rows = [WithheldRows(version_id="cv_closed", stat_var=closed)]
+    assert not can_have_one(spec.definition.identity, spec.resolved.served_variables, rows)
+    assert spec.resolved.headline is not None
+    assert spec.resolved.headline.recent_parties == {
+        year: {"origin": 1, "destination": 1} for year in years
+    }

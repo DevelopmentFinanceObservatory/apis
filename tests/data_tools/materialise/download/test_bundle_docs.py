@@ -189,6 +189,7 @@ def _crs_context(**changes: object) -> BundleContext:
             version=f"{_SITE}/v/{_CRS_VERSION}",
             latest=f"{_SITE}/v2/datasets/{_CRS_SPEC_ID}/versions",
         ),
+        get_again=("This exact version: `get this`.", "The latest data as a CSV: `get latest`."),
     )
     return dataclasses.replace(context, **changes)
 

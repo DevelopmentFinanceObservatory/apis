@@ -2790,6 +2790,62 @@ def test_a_part_of_one_year_states_the_years_its_series_hold(
     assert coverage.get("years_with_data") == stated
 
 
+@pytest.mark.parametrize("unsettled", [False, True])
+def test_a_part_of_one_year_counts_the_providers_of_the_years_beside_it(unsettled: bool) -> None:
+    counts = {
+        "2025": {"origin": 55, "destination": 1},
+        "2024": {"origin": 64, "destination": 1},
+        "2023": {"destination": 1},
+    }
+    coverage = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_parties": counts},
+            "role_axis_facts": [{"role": "origin", "member_count": 81}],
+            "scope": {"unsettled": "limit"} if unsettled else {},
+        }
+    )["coverage"]
+    assert coverage.get("recent_years") == (
+        None
+        if unsettled
+        else [
+            {"year": 2025, "providers": 55},
+            {"year": 2024, "providers": 64},
+        ]
+    )
+
+
+def test_a_part_open_on_both_sides_counts_both_beside_its_year() -> None:
+    counts = {"2025": {"origin": 3, "destination": 9}}
+    part = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_parties": counts},
+            "role_axis_facts": [{"role": role} for role in ("origin", "destination")],
+        }
+    )
+    assert part["coverage"]["recent_years"] == [{"year": 2025, "providers": 3, "recipients": 9}]
+
+
+def test_a_recorded_answer_states_no_recent_years() -> None:
+    """The v1 wire leaves `recent_parties` out, and its `role_counts` count the totals."""
+    counts = [{"year": 2025, "role_counts": {"financingProvider": 69}}]
+    part = _projected(
+        {
+            "coverage": _EXACT_COVERAGE,
+            "headline": {"recent_years": counts},
+            "role_axis_facts": [{"role": "origin", "member_count": 81}],
+        }
+    )
+    assert "recent_years" not in part["coverage"]
+
+
+def test_a_part_that_names_every_side_counts_none_beside_its_year() -> None:
+    counts = {"2025": {"origin": 1, "destination": 1}}
+    part = _projected({"coverage": _EXACT_COVERAGE, "headline": {"recent_parties": counts}})
+    assert "recent_years" not in part["coverage"]
+
+
 def _registry_group(group: dict[str, Any], registry: bool) -> str:
     """The node that names `group`: its graph node, or with `registry` the membership
     registry id it holds in place of one."""

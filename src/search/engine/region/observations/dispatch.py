@@ -243,10 +243,20 @@ def _attach_observations(
     # Observations belongs to ResolvedSpec. model_copy(update=...) does not validate field names.
     # `_build_observations` always returns a payload, including for empty previews.
     update: dict[str, object] = {"observations": observations}
-    if observations.headline is not None and spec.resolved.headline is not None:
+    planned, restated = spec.resolved.headline, observations.headline
+    if restated is not None and planned is not None:
         # No read included the year the plan elected, so the preview served the newest period
         # across the read, as a mint of the Spec does, and the headline states that period.
-        update["headline"] = observations.headline
+        # The counts of the years beside it stand but for those the read contradicts: the year
+        # it restates and, where it found the planned year empty, that one and any later than
+        # the period served.
+        beside = {
+            year: counts
+            for year, counts in (planned.recent_parties or {}).items()
+            if year not in (planned.year, restated.year)
+            and (year < restated.year or restated.year == planned.year)
+        }
+        update["headline"] = restated.model_copy(update={"recent_parties": beside or None})
     # Coverage is observed only when this payload includes at least one observation group.
     if observations.series and isinstance(spec.resolved.coverage, CoverageExact):
         update["coverage"] = spec.resolved.coverage.model_copy(update={"evidence": "observed"})
