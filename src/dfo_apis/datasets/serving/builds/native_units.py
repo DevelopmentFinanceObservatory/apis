@@ -172,6 +172,47 @@ def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | 
     return stated
 
 
+type MoneyParts = tuple[str | None, PriceBasis | None, int | None]
+"""The currency of a value, the prices it is at and the year whose prices constant ones are in."""
+
+_NO_MONEY: Final[MoneyParts] = (None, None, None)
+
+
+def unit_code(cell: UnitCell | None, basis: NativeBasis | None) -> str | None:
+    """The code of a `unit` cell: that of its node, of the currency of a converted unit, or of both
+    sides of a quotient with a slash between. `None` for a currency that has none."""
+    if cell is None:
+        return None
+    if isinstance(cell, ComposedUnit):
+        return "/".join(_side_code(side) for side in _sides(cell))
+    if isinstance(cell, str):
+        return cell
+    parts = native_parts(cell, basis)
+    return None if parts is None or parts.unit in _NOUNS else parts.unit
+
+
+def _side_code(side: UnitPart) -> str:
+    if isinstance(side, UnitRequest):
+        return f"Currency{side.currency}"
+    return bare_dcid(side.stat_var if isinstance(side, StatVarPart) else side)
+
+
+def money_parts(
+    cell: UnitCell | None, basis: NativeBasis | None, *, quotient_prices: PriceBasis | None
+) -> MoneyParts:
+    """What the value of a `unit` cell is in as money, of a quotient what its numerator is in, and
+    nothing of one that is a ratio."""
+    unit: object = cell
+    if isinstance(cell, ComposedUnit):
+        if is_ratio(cell, basis) or isinstance(cell.numerator, StatVarPart):
+            return _NO_MONEY
+        if basis is None and quotient_prices is not None:
+            basis = NativeBasis(quotient_prices)
+        unit = bare_dcid(cell.numerator) if isinstance(cell.numerator, str) else cell.numerator
+    parts = native_parts(unit, basis)
+    return _NO_MONEY if parts is None else (parts.currency, parts.price_basis, parts.base_year)
+
+
 def unit_words(
     cell: UnitCell | None,
     basis: NativeBasis | None,
@@ -339,11 +380,13 @@ __all__ = [
     "NativeBasis",
     "divided_by",
     "is_ratio",
+    "money_parts",
     "names_another_unit",
     "native_label",
     "native_parts",
     "quotient_label",
     "quotient_words",
     "stated_unit",
+    "unit_code",
     "unit_words",
 ]

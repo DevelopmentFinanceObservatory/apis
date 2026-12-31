@@ -179,7 +179,7 @@ def build_readme(
         _readme_heading(context, export),
         _warnings_section(context.warnings),
         _composites_section(composites),
-        _files_section(members, codes=codes, codes_path=codes_path),
+        _files_section(members, codes=codes, codes_path=codes_path, more=context.more_files),
         _variables_section(codes, codes_path=codes_path, files=len(members)),
         _columns_section(members, codes_path=codes_path),
         _licence_section(sources),
@@ -244,6 +244,7 @@ def _files_section(
     *,
     codes: Sequence[CodeEntry],
     codes_path: str | None,
+    more: Sequence[tuple[str, str]],
 ) -> str:
     rows: list[tuple[str, str]] = []
     for member in members:
@@ -255,6 +256,7 @@ def _files_section(
         ("SOURCES.md", "Who publishes the data, its licence, and each step the DFO applied"),
         ("CITATION.cff", "The citation, in a format reference managers read"),
         ("datapackage.json", "A machine-readable description (Frictionless Data Package 2.0)"),
+        *more,
     ]
     lines = ["## Files", "", "| File | Contents |", "| --- | --- |"]
     lines += [f"| {_code_cell(path)} | {contents} |" for path, contents in rows]

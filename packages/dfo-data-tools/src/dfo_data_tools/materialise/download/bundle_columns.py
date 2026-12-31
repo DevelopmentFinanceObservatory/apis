@@ -25,7 +25,7 @@ decides its client and deadline, and reports whether that read completed.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -100,6 +100,8 @@ _FIXED_COLUMNS: Mapping[str, tuple[str, str]] = {
     "currency": ("Currency", "The ISO 4217 code of the currency `value` is in."),
     "price_basis": ("Price basis", "Whether `value` is in `current` or `constant` prices."),
     "base_year": ("Base year", "The year whose prices a `constant` value is in."),
+    "part_value": ("Part", "The amount that the share in `value` divides."),
+    "whole_value": ("Whole", "The amount that the share in `value` divides by."),
     MEASUREMENT_METHOD_COLUMN: (
         column_title(MEASUREMENT_METHOD_COLUMN),
         "How the source measured the value.",
@@ -135,7 +137,18 @@ _ROLE_DESCRIPTIONS: Mapping[str, str] = {
     "entity": "An entity the value refers to.",
 }
 
+_CODE_COLUMNS: Mapping[str, tuple[str, str]] = {
+    "_code_system": (
+        "code list",
+        "The list the published code of the {noun} is in: `iso3166-1-alpha3` for ISO 3166, "
+        "`oecd-dac` for the lists of the OECD DAC, or `iati`.",
+    ),
+    "_code": ("published code", "The code the publisher or ISO 3166 gives the {noun}."),
+}
+"""The columns with a standard code of a node, by suffix, the longer one first."""
+
 _ENRICHMENT_COLUMNS: Mapping[str, tuple[str, str]] = {
+    **{suffix.removeprefix("_"): meaning for suffix, meaning in _CODE_COLUMNS.items()},
     "iso3": ("ISO3 code", "The ISO 3166-1 alpha-3 code of the {noun}."),
     "iso2": ("ISO2 code", "The ISO 3166-1 alpha-2 code of the {noun}."),
     "label": ("name", "The name of the {noun}."),
@@ -262,6 +275,17 @@ class TableScan:
             self._scan(chunk)
             yield chunk
 
+    def add(self, column: str, codes: Collection[str]) -> None:
+        """State that the file has the further coded `column`, or that the codes of one scanned are
+        `codes`, where the file has other cells than the scanned table."""
+        if column not in self.columns:
+            self.columns += (column,)
+        self._candidates |= {column}
+        self._uncoded.discard(column)
+        if codes:
+            self._filled.add(column)
+            self._values[column] = set(codes)
+
     def empty(self, column: str) -> bool:
         """Whether every cell of `column` is null or an empty string."""
         return column not in self._filled
@@ -369,10 +393,12 @@ def column_docs(
     *,
     code_system_names: Mapping[str, str],
     rendering: Rendering = _PLAIN_RENDERING,
+    columns: Sequence[str] | None = None,
 ) -> tuple[ColumnDoc, ...]:
     """One `ColumnDoc` per column of the scanned table, in file order, named by the header
     `formats.written_header` gives it under `rendering`, the one the data file was written with,
     so a pivot heading such as `-5 to 0` is documented as the escaped `'-5 to 0` it heads.
+    `columns` are those of a file with more columns than the scanned table.
 
     `code_system_names` maps a code system to its plain name (`CodeSystemDeclaration.plain_name`,
     such as `sector` for `crsPurpose`), which names the decoded axis columns: the long layout's
@@ -383,7 +409,7 @@ def column_docs(
     heading and no cell has it, so its description points to the codes table itself."""
     headings = frozenset(scan.headings)
     docs: list[ColumnDoc] = []
-    for column in scan.columns:
+    for column in scan.columns if columns is None else columns:
         if column in headings:
             title, description = column, _heading_description(scan)
         else:
@@ -399,7 +425,7 @@ def column_docs(
                 title=title,
                 description=description,
                 coded=scan.coded(column),
-                empty=scan.empty(column),
+                empty=column in scan.columns and scan.empty(column),
             )
         )
     return tuple(docs)
@@ -425,6 +451,9 @@ def _column_meaning(
         return plain.capitalize(), f"The {plain} of the variable, as a code."
     if (plain := code_system_names.get(column.removesuffix(_LABEL_SUFFIX))) is not None:
         return f"{plain.capitalize()} name", f"The {plain} of the variable, in words."
+    for suffix, (title, description) in _CODE_COLUMNS.items():
+        if (plain := code_system_names.get(column.removesuffix(suffix))) is not None:
+            return f"{plain.capitalize()} {title}", description.format(noun=plain)
     if column.startswith(f"{STAT_VAR_COLUMN}_"):
         plain = code_system_names.get(column.removeprefix(f"{STAT_VAR_COLUMN}_"))
         if plain is not None:
