@@ -746,6 +746,7 @@ def _commit_batch(
                 *(intent.component_id for intent in intents),
                 *v2_components.items_made_with(tx, withdrawn),
             ],
+            withdraws=bool(withdrawn),
         )
         for intent in intents:
             _check_commit(intent, components.get(intent.component_id), subjects)
@@ -1064,7 +1065,8 @@ def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: 
             intent.edit.legacy.created_at if intent.edit.legacy else None,
         ),
     )
-    for position, item in enumerate(intent.edit.items, start=1):
+    # Each row locks its item, in the id order of `lock_components`.
+    for position, item in sorted(enumerate(intent.edit.items, start=1), key=lambda at: at[1].id):
         tx.execute(
             """
             INSERT INTO presentation.v2_page_item

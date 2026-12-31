@@ -547,6 +547,56 @@ def test_owner_delete_releases_pending_draws_and_leaves_a_durable_marker(
     assert not any(_counts(store).values())
 
 
+def test_a_page_delete_leaves_an_item_that_another_page_is_taking(
+    presentation, store, copies, monkeypatch
+):
+    def page(number, **updates):
+        return _NOTE.model_copy(
+            update={
+                "component_id": f"comp_{number}".ljust(31, str(number)),
+                "dedup_key": f"page-{number}",
+                "editing_state": {"kind": "page", "published": True, "items": [item.component_id]},
+                "items": (PageItem(id=item.component_id),),
+                **updates,
+            }
+        )
+
+    item = _NOTE.model_copy(update={"component_id": "comp_" + "1" * 26, "dedup_key": "item"})
+    made = write.write_components(
+        presentation=presentation, datasets=store, copies=copies, edits=[item, page(2)]
+    )
+    taking, commit = Event(), Event()
+    apply = write._apply_edit
+
+    def parked(tx, intent, current):
+        revision = apply(tx, intent, current)
+        if intent.edit.actor_key == "user:b":
+            taking.set()
+            assert commit.wait(10)
+        return revision
+
+    monkeypatch.setattr(write, "_apply_edit", parked)
+    other = page(3, actor_key="user:b", owner=Owner(kind="user", subject="b"))
+    with ThreadPoolExecutor(2) as pool:
+        taken = pool.submit(_write, presentation, store, copies, other)
+        assert taking.wait(10)
+        deleted = pool.submit(
+            _write,
+            presentation,
+            store,
+            copies,
+            _patch(made[1], dedup_key="delete", operation="withdraw"),
+        )
+        with pytest.raises(TimeoutError):
+            deleted.result(1)
+        commit.set()
+        taken.result(10)
+        deleted.result(10)
+
+    assert _component(presentation, made[1].component_id)["withdrawn_at"] is not None
+    assert _component(presentation, item.component_id)["withdrawn_at"] is None
+
+
 def test_snapshot_items_keep_their_own_revision_and_frame(presentation, store, copies):
     plain = {"cite": None, "counts": (), "editing_state": {"kind": "source", "published": True}}
     first = _write(presentation, store, copies, _SOURCE.model_copy(update=plain))
