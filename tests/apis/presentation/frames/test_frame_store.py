@@ -99,7 +99,6 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.intents.bind import series_label
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
 from dfo_data_tools.assembler.mint.provenance import partial_period
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import (
     build_frame_doc,
@@ -163,6 +162,7 @@ from tests.data_tools.materialise._canonical_frame import (
 )
 from tests.data_tools.release.support import release_at_revision
 from tests.fixtures.provenance import arc_targets
+from tests.stored_components import create_component
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -6245,7 +6245,7 @@ def test_a_rolling_card_on_a_derived_frame_is_created_at_the_recipe_s_anchor():
         snapshots=snapshots, artifacts=artifacts, graph=graph, recipe_reader=recipes
     )
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": {

@@ -36,9 +36,7 @@ from dfo_data_tools.materialise.facets.candidates import (
 )
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_CLASSES
 
-# The two `kind`s the mint request's tagged union accepts
-# (dfo_apis.datasets.wire.models.mint.MintInput), and whether each is
-# dispatched by a live door.
+# The two mint input `kind`s the capability document lists, and whether it states each as live.
 _LIVE_MINT_INPUT_KINDS: frozenset[str] = frozenset({"statvar_set", "spec_id"})
 _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
 

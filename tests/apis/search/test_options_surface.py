@@ -49,7 +49,8 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import build_options_response
+from search.engine.options.surface import compute_options
+from search.engine.region.definition_request import options_definition_plan
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
@@ -238,13 +239,14 @@ def _options_response(
         else _materialise_graph_for(graph, arcs=population_arcs)
     )
     target = resolve_options_target(req, graph=graph, materialise_graph=materialise_graph)
-    return target, build_options_response(
+    return target, compute_options(
         req,
         target,
         graph=graph,
         deadline=time.monotonic() + 30.0,
         materialise_graph=materialise_graph,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
 
 
@@ -892,13 +894,14 @@ class TestObservationAboutFacetBoundMembership:
                 ),
             )
 
-        resp = build_options_response(
+        resp = compute_options(
             req,
             target,
             graph=graph,
             deadline=time.monotonic() + 30.0,
             materialise_graph=materialise_graph,
             coverage=empty_coverage_snapshot(),
+            plan=options_definition_plan(req.identity),
         )
 
         by_dcid = {i.value.ref.ref: i for i in resp.options.items}
@@ -1195,12 +1198,13 @@ def _directional_response(
     sdmx = FakeSdmxClient(observations={}, availability={})
     req = _directional_request(role=role, requested_window=requested_window)
     target = resolve_options_target(req, graph=graph, materialise_graph=_reader(_DIRECTIONAL_ARCS))
-    resp = build_options_response(
+    resp = compute_options(
         req,
         target,
         graph=graph,
         deadline=time.monotonic() + 30.0,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
+        plan=options_definition_plan(req.identity),
     )
     return target, resp, sdmx
 
@@ -1219,7 +1223,7 @@ class TestDirectionalOptions:
             role="destination", monkeypatch=monkeypatch, rows=rows
         )
 
-        (warning,) = [w for w in resp.diagnostics.warnings if w.code == UN_SYSTEM_UNAVAILABLE]
+        (warning,) = [w for w in resp.warnings if w.code == UN_SYSTEM_UNAVAILABLE]
         assert "country/XYZ" in warning.message
 
     def test_a_failed_un_read_is_named_without_a_label_read(self, monkeypatch):
@@ -1241,7 +1245,7 @@ class TestDirectionalOptions:
             role="destination", monkeypatch=monkeypatch, rows=rows
         )
 
-        (warning,) = [w for w in resp.diagnostics.warnings if w.code == UN_SYSTEM_UNAVAILABLE]
+        (warning,) = [w for w in resp.warnings if w.code == UN_SYSTEM_UNAVAILABLE]
         assert warning.params is not None
         assert warning.params["variable_labels"] == [""]
 
@@ -1419,10 +1423,10 @@ class TestFacetReadNoLongerBoundedByScopeMaxMembers:
         assert resp.options.items, "the candidate list must still be returned"
         # The probe ran, and real coverage attached.
         assert any(item.coverage is not None for item in resp.options.items)
-        assert OPTION_COVERAGE_PROBE_FAILED not in [w.code for w in resp.diagnostics.warnings]
+        assert OPTION_COVERAGE_PROBE_FAILED not in [w.code for w in resp.warnings]
 
     def test_deadline_is_threaded_into_the_facet_read(self):
-        """The deadline passed to build_options_response reaches
+        """The deadline passed to compute_options reaches
         observation_facets_via_materialise's chunked read."""
 
         class _DeadlineCapturingGraphReader(FakeGraphReader):
@@ -1456,13 +1460,14 @@ class TestFacetReadNoLongerBoundedByScopeMaxMembers:
         target = resolve_options_target(req, graph=graph, materialise_graph=materialise_graph)
 
         deadline = time.monotonic() + 30.0
-        build_options_response(
+        compute_options(
             req,
             target,
             graph=graph,
             deadline=deadline,
             materialise_graph=materialise_graph,
             coverage=empty_coverage_snapshot(),
+            plan=options_definition_plan(req.identity),
         )
 
         assert materialise_graph.deadlines, "the facet read must have been issued at all"

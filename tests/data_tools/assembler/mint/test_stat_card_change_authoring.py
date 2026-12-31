@@ -11,9 +11,10 @@ from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._pipeline_support import stat_card_intent
+from tests.stored_components import create_component
 
 
 def _zero_from_value_frame():
@@ -78,10 +79,8 @@ def _positive_from_value_frame():
 
 
 def _write(intent, *, frame_store, revision_store, release_registry):
-    return write_component(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -720,10 +719,9 @@ def test_a_revise_removing_a_left_out_change_writes_a_revision_without_the_warni
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"change": None},
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,

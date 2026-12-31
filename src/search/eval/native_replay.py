@@ -21,7 +21,7 @@ HEADERS = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
 class _V2Case:
     """The doubles route 4 writes to and reads from for one case: the definition rows, the
     spend ledger, and the dataset store a `base` body's definition is read from, and the
-    re-asks of the case's ambiguous names with v1's answer to each."""
+    re-asks of the case's ambiguous names with the engine's answer to each."""
 
     definitions: Any
     ledger: Any

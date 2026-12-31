@@ -37,8 +37,7 @@ calls no model.
 - `parts`, the same parts in the v1 snapshot form a reader that knows only v1 shares opens: the
   dataset id as `spec_id`, the version as `content_version` and `version`, and its CSV digest as
   `artifact_digest`. The member query the legacy engine reads (`DefinitionPlan.query`) is
-  `identity`. The v1 version, observations and files doors serve a v2 version by these
-  (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version its
+  `identity`. A live share's `parts` name the version its
   part named, else the version current at creation, which the share does not keep, so they open
   until it expires. A live part whose
   dataset has no servable version, and a definition with no legacy query (a derived

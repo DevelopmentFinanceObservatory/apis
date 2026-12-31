@@ -31,7 +31,6 @@ __all__ = [
     "FrameStore",
     "FrameUnavailable",
     "LeftOutSeries",
-    "PriorCreate",
     "ReleaseRegistry",
     "ResolvedFrame",
     "RevisionRecord",
@@ -40,11 +39,7 @@ __all__ = [
     "StructuralView",
     "VocabularySource",
     "WriteContext",
-    "WriteSubjectKind",
-    "WriteTokenInUse",
 ]
-
-type WriteSubjectKind = Literal["component", "composition"]
 
 
 @dataclass(frozen=True)
@@ -354,42 +349,19 @@ class DraftNotFound(Exception):
 class EditConflict(Exception): ...  # -> edit_conflict (vanished component/revision mid-flight)
 
 
-class WriteTokenInUse(Exception):
-    """A create's `write_token_sha256` already names a committed component.
-
-    Raised by `begin_write` on a create whose digest another create stored first, including one
-    that committed while this create waited on it. The write rolls back. `prior_create` then
-    names the component that has the digest."""
-
-    def __init__(self) -> None:
-        super().__init__("a component already stores this write-token digest")
-
-
-@dataclass(frozen=True)
-class PriorCreate:
-    """The component a write-token digest names, and the request hash its create stored.
-
-    `composition_id` is the composition the component joined at create, or `None`.
-    `create_request_sha256` is `None` when the create stored no request hash."""
-
-    component_id: str
-    composition_id: str | None
-    create_request_sha256: bytes | None
-
-
 class WriteContext(Protocol):
     # Entry locks the stored-intent row (SELECT ... FOR UPDATE).
     # `append` returns the new composition revision, or `None` if untouched.
     @property
-    def component_id(self) -> str: ...  # echoes begin_write's component_id, create or revise
+    def component_id(self) -> str: ...  # echoes begin_write's component_id
 
     @property
     def composition_id(
         self,
-    ) -> str | None: ...  # resolved id ("new" already minted), None when untouched
+    ) -> str | None: ...  # the component's composition, None when it has none
 
     @property
-    def current(self) -> RevisionRecord | None: ...  # None on create
+    def current(self) -> RevisionRecord | None: ...  # None when no revision is stored
 
     def append(
         self, *, record: RevisionRecord, composition_entry: CompositionAppend | None
@@ -399,8 +371,8 @@ class WriteContext(Protocol):
 
 
 class RevisionStore(Protocol):
-    """With a `cmp_` or `cps_` id grants read. The store keeps each draft's write-token
-    digest and hands it back, and the pipeline compares it, so the store checks no caller."""
+    """Reads and revises stored components. A `cmp_` or `cps_` id grants read, and the store
+    checks no caller."""
 
     def read_current(self, *, component_id: str) -> RevisionRecord | None: ...
 
@@ -410,55 +382,20 @@ class RevisionStore(Protocol):
 
     # An unknown `component_id` raises `DraftNotFound`. `None` means that revision is missing.
 
-    def allocate_component_id(self) -> str: ...
-
-    # Called before create's transaction so frame pinning runs outside the row lock.
-    # The store owns the `cmp_` + ULID format. Allocation does no I/O or locking.
-
     def composition_of(self, *, component_id: str) -> CompositionMembership | None: ...
 
     # An unknown `component_id` raises `DraftNotFound`. `None` means the component has no
     # composition.
 
-    def write_token_digest(
-        self, *, subject_kind: WriteSubjectKind, subject_id: str
-    ) -> bytes | None: ...
+    def begin_write(self, *, component_id: str) -> AbstractContextManager[WriteContext]: ...
 
-    # The SHA-256 digest of the subject's write token, stored once at creation and never
-    # changed. `None` means the subject predates write tokens. An unknown id raises
-    # `DraftNotFound`.
-
-    def prior_create(self, *, write_token_sha256: bytes) -> PriorCreate | None: ...
-
-    # The component whose create stored this write-token digest, read in its transaction,
-    # so it sees any create committed before the call. `None` means no component stores it.
-
-    def begin_write(
-        self,
-        *,
-        component_id: str,
-        is_create: bool,
-        composition_id: str | None,
-        write_token_sha256: bytes | None = None,
-        composition_write_token_sha256: bytes | None = None,
-        create_request_sha256: bytes | None = None,
-    ) -> AbstractContextManager[WriteContext]: ...
-
-    # `component_id` is allocated before create. `is_create` selects insert or revise.
-    # `composition_id="new"` mints `cps_`. An unknown composition id, or a revise of an
-    # unknown component id, raises `DraftNotFound`. A create stores `write_token_sha256` on
-    # the new component, and `composition_id="new"` stores `composition_write_token_sha256`
-    # on the new composition, and `create_request_sha256` on the new component. A revise
-    # ignores all three. An omitted write-token digest stores NULL, which leaves the draft
-    # read-only. A component write-token digest is unique: a create whose digest another
-    # component already stores raises `WriteTokenInUse`. If a pending create reserved the
-    # digest, wait for that create to finish first.
+    # Revises a stored component. An unknown `component_id` raises `DraftNotFound`.
     # Locks acquire composition before component.
 
 
 @dataclass(frozen=True)
 class CompositionAppend:
-    composition_id: str  # resolved id (post-"new"-minting)
+    composition_id: str
     actor: str  # "model" (provisional, no caller identity exists)
 
 

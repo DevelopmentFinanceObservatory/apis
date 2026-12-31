@@ -8,6 +8,8 @@ import pytest
 from search.eval.bank import Bank, BankError
 from search.eval.bank_cli import post_cases
 
+_QUESTION = {"input": {"kind": "raw_text", "query": "debt in SDR"}}
+
 
 def test_capability_refusal_is_an_answer_but_service_outage_is_not(tmp_path):
     async def run():
@@ -17,14 +19,14 @@ def test_capability_refusal_is_an_answer_but_service_outage_is_not(tmp_path):
         async with httpx.AsyncClient(
             base_url="http://eval", transport=httpx.MockTransport(lambda _: next(responses))
         ) as client:
-            answers = await post_cases(bank, client, {"refusal": {}}, concurrency=1)
+            answers = await post_cases(bank, client, {"refusal": _QUESTION}, concurrency=1)
             assert answers["refusal"] == {
                 "status": 501,
                 "degraded": False,
                 "answer": {"code": "facet_binding_unsupported"},
             }
             with pytest.raises(ExceptionGroup) as exc:
-                await post_cases(bank, client, {"outage": {}}, concurrency=1)
+                await post_cases(bank, client, {"outage": _QUESTION}, concurrency=1)
             assert isinstance(exc.value.exceptions[0], BankError)
 
     asyncio.run(run())

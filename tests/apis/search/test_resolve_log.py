@@ -37,7 +37,6 @@ from dfo_apis.search.models.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.reading.words.normalise import normalise_query
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.request_facets import RequestFacets, request_facets
 from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID
@@ -339,7 +338,6 @@ def test_the_resolve_line_reports_the_outcome_of_each_answer_family(
 
 
 _BOOM = RuntimeError("boom")
-_NOT_RAN = EngineInputError("no such door", code="door_not_implemented", status=501)
 
 
 def test_the_resolve_line_reports_the_sdmx_requests_and_processor_time_of_a_search():

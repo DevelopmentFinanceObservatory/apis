@@ -98,7 +98,6 @@ __all__ = [
     "answered_prepared",
     "prepare_analysis",
     "request_key",
-    "run_analysis",
     "run_prepared",
     "stored_answer",
     "stored_answered",
@@ -660,26 +659,4 @@ def _recorded_facts(
         subject_id=ref.spec_id,
         artifact_digest=stored.artifact_digest,
         written=True,
-    )
-
-
-def run_analysis(
-    request: AnalysisRequest,
-    *,
-    source: RootSource,
-    stores: AnalysisStores,
-    bounds: AnalysisBounds = DEFAULT_BOUNDS,
-    permit: Permit = nullcontext,
-    trace_id: str | None = None,
-) -> AnalysisResult:
-    """Prepare, compute and store `request`'s tree. See the module docstring.
-
-    Raises:
-        AnalysisRefused: The engine refuses the tree.
-        AnalysisPending: A root is still building.
-        SeveralMembers, FrameUnavailable, AnalysisTooLarge: As their docstrings say.
-    """
-    prepared = prepare_analysis(request, source=source, bounds=bounds, trace_id=trace_id)
-    return run_prepared(
-        prepared, source=source, stores=stores, bounds=bounds, permit=permit, trace_id=trace_id
     )

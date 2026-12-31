@@ -23,8 +23,7 @@ every place its facet covers. A place with no mapping keeps the facet in the pla
 are unions over places and claim no continuity at any one place.
 
 A request reads each variable's admitted facets once (`held_facets`), and its read targets
-(`HeldFacets.targets`), card (`build_availability`) and `facets` list items (`facet_items`) come
-from that one read. A profile miss is `availability: null` with a transient gap (`UNAVAILABLE`),
+(`HeldFacets.targets`) and card (`build_availability`) come from that one read. A profile miss is `availability: null` with a transient gap (`UNAVAILABLE`),
 so the response is not cached. A surface that reads no profiles by configuration, with no
 profile cache, leaves the permanent gap `NOT_SERVED`. A default place scope that fell back to
 countries is a permanent gap that names no cause.
@@ -35,7 +34,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import Enum, auto
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, Field
@@ -232,25 +230,6 @@ class Availability(ResponseModel):
     more_sources: int = Field(description="the sources past the first ten")
 
 
-class FacetItem(ResponseModel):
-    """One facet of a variable, as the `facets` list relation serves it. `ref` is the facet id,
-    which hashes the facet's metadata."""
-
-    model_config = ConfigDict(title="GraphFacetItem")
-
-    ref: str
-    label: None = None
-    source: AvailabilitySource
-    unit: NodeRef | None
-    measurement_method: NodeRef | None
-    observation_period: str | None
-    scaling: str | None
-    first_year: str | None
-    last_year: str | None
-    observations: int
-    places: int | None = Field(description="null for a role-bearing variable")
-
-
 @dataclass(frozen=True, slots=True)
 class AvailabilityRead:
     """A card's availability and the gaps it leaves. `transient` is true when a gap comes from
@@ -266,39 +245,6 @@ UNAVAILABLE = AvailabilityRead(availability=None, gaps=(AVAILABILITY_GAP,), tran
 
 NOT_SERVED = AvailabilityRead(availability=None, gaps=(NOT_SERVED_GAP,))
 """A card on a surface that reads no facet profiles by configuration."""
-
-
-class NoMethod(Enum):
-    """The `measurement_method` filter value that selects facets stating no method."""
-
-    NO_METHOD = auto()
-
-
-NO_METHOD = NoMethod.NO_METHOD
-
-
-@dataclass(frozen=True, slots=True)
-class FacetFilter:
-    """The `facets` relation's filters. `None` leaves an axis open, and `NO_METHOD` selects
-    the facets with no stated method."""
-
-    source: str | None = None
-    unit: str | None = None
-    measurement_method: str | NoMethod | None = None
-
-    def keeps(self, held: _Held) -> bool:
-        method = self.measurement_method
-        return (
-            (self.source is None or held.provenance == self.source)
-            and (self.unit is None or held.unit == self.unit)
-            and (
-                method is None
-                or held.measurement_method == (None if method is NO_METHOD else method)
-            )
-        )
-
-
-_OPEN = FacetFilter()
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,34 +356,6 @@ def build_availability(
     if profile.countries_fallback:
         return AvailabilityRead(availability=availability, gaps=(COUNTRIES_ONLY_GAP,))
     return AvailabilityRead(availability=availability)
-
-
-def facet_items(
-    *,
-    held: HeldFacets,
-    catalogue: Catalogue,
-    labels: Mapping[str, str],
-    where: FacetFilter = _OPEN,
-) -> list[FacetItem]:
-    """The admitted facets in `held` that `where` keeps, ordered by facet id: the items of the
-    `facets` list relation, read as `build_availability` reads them."""
-    names = _Names(catalogue=catalogue, labels=labels)
-    return [
-        FacetItem(
-            ref=facet.facet_id,
-            source=names.source(facet.provenance),
-            unit=names.unit(facet.unit),
-            measurement_method=names.method(facet.measurement_method),
-            observation_period=facet.period,
-            scaling=facet.scaling,
-            first_year=_year_text(facet.first_year),
-            last_year=_year_text(facet.last_year),
-            observations=facet.observations,
-            places=None if held.role_bearing else len(facet.reach),
-        )
-        for facet in held.facets
-        if where.keeps(facet)
-    ]
 
 
 # --- reading the facets ------------------------------------------------------------------------

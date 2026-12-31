@@ -635,7 +635,7 @@ Presentation service. No deploy runs it. A card revision stores the description 
 with, so a saved card keeps the earlier words until it is revised. The task selects each
 component whose head revision includes a description, and `--all` is required because the run
 covers every such card. It revises each through the write path an owner's revise takes, with an
-empty patch and no write token (`dfo_data_tools.assembler.pipeline.write.remint_component`), so
+empty patch (`dfo_data_tools.assembler.pipeline.write.remint_component`), so
 the description is composed again from today's records by the one description builder. A card
 the release leaves as it was comes out unchanged in everything a reader sees and writes nothing
 (`presentation_card_remint_unchanged`). Without `--apply` each revision is minted in the write

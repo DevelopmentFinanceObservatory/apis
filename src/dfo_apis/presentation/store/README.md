@@ -39,15 +39,15 @@ Component and composition identifiers use 26-character Crockford Base32 Universa
 
 Each ULID contains a 48-bit big-endian millisecond timestamp and 80 bits of cryptographic entropy (`os.urandom`).
 
-- Component IDs (`mint_component_id`): `cmp_` prefix (e.g. `cmp_01ARYZ6S41YYYYYYYYYYYYYYYY`).
-- Composition IDs (`mint_composition_id`): `cps_` prefix (e.g. `cps_01ARYZ6S41ZZZZZZZZZZZZZZZZ`).
+- Component IDs (`mint_v2_component_id`): `comp_` prefix. A v1 card's id has the prefix `cmp_` (e.g. `cmp_01ARYZ6S41YYYYYYYYYYYYYYYY`).
+- Composition IDs: a v1 composition's id has the prefix `cps_` (e.g. `cps_01ARYZ6S41ZZZZZZZZZZZZZZZZ`).
 - Share IDs (`mint_share_id`): 8 characters drawn uniformly from the case-sensitive `[A-Za-z0-9]` alphabet with `secrets.choice` (e.g. `k3Qx8vTa`), the shape of the website's `/s/<id>` links. Shares imported from the website keep their ids in the same space, and `presentation.share`'s primary key is the collision check (see Shares below). `v2_components.mint_share_code` gives each v2 page a code of the same shape (`v2_component.share_code`), unique by its index and checked against `presentation.share`. A page made from a v1 share takes the share's id in place of a new code, and `component_of_share_code` leaves that id to the share and its map row. Whoever has a page's code can read the page, as with a v1 share's id, so a published page is as hard to guess as a v1 share, about 47 bits, and not as its ULID. An unpublished page is refused at its code too.
 
 An id grants read of its draft. The 80 random bits keep ids from being guessed or enumerated. An id that names no row raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
 
-A write token grants write. `component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of each draft's token, written by the create that inserts the row and never updated. `write_token_digest()` returns the digest, or `None` for a row created before migration 0007, and `dfo_data_tools.assembler.pipeline.write.write_component` compares it with the token the caller sent. The store checks no caller or session itself.
+`component.write_token_sha256` and `composition.write_token_sha256` have the SHA-256 digest of a v1 draft's write token, and `component.create_request_sha256` the SHA-256 of its create request, as the create stored them. No code here reads or writes them. The store checks no caller or session itself.
 
-A component write token is also the idempotency key of the create that stored it. A unique index, `component_write_token_sha256_key`, has one component per digest, and `component.create_request_sha256` has the SHA-256 of the create request, passed to `begin_write` as `create_request_sha256`. `prior_create(write_token_sha256=...)` returns `dfo_data_tools.assembler.core.ports.PriorCreate` (`component_id`, `composition_id`, `create_request_sha256`) for the component with a digest, or `None`, reading in its transaction so it sees every committed create.
+A unique index, `component_write_token_sha256_key`, has one component per digest.
 
 ---
 
@@ -110,11 +110,7 @@ Environment variables:
 `LivePresentationStore.begin_write` coordinates a single-transaction context manager (`_LiveWriteContext`):
 
 ```python
-with store.begin_write(
-    component_id=component_id,
-    is_create=True,
-    composition_id="new",
-) as ctx:
+with store.begin_write(component_id=component_id) as ctx:
     ctx.append(record=revision_record, composition_entry=composition_append)
 ```
 
@@ -122,20 +118,17 @@ with store.begin_write(
 
 Write operations follow a set sequence:
 
-1. `allocate_component_id()` mints component IDs before opening the transaction, so a card's description can name its component.
+1. `begin_write(component_id=...)` revises a stored component. No store method creates one.
 2. Lock acquisition follows a strict hierarchy: composition rows first, then component rows. When modifying an existing composition, a `SELECT ... FOR UPDATE` locks the composition row.
-3. A `composition_id` other than `"new"` that names no composition, or a revise of a component id that names no component, raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
-4. A create whose `write_token_sha256` another component already stores raises `dfo_data_tools.assembler.core.ports.WriteTokenInUse`, and the transaction rolls back, including any composition it minted. When the other create has inserted but not committed, Postgres has this insert until that transaction ends: a commit raises `WriteTokenInUse` here, a rollback lets this create proceed. The store tells the two apart by the constraint name pg8000 reports with `SQLSTATE 23505`.
-5. Any other duplicate freshly generated component or composition ID (`SQLSTATE 23505`) raises `GeneratedIdCollision`. Retrying creates a new ID.
-6. Inserting into `component_revision` enforces uniqueness on `(component_id, revision)`. Duplicate key violations (`SQLSTATE 23505`) map to `dfo_data_tools.assembler.core.ports.EditConflict`.
-7. When attaching to a composition, the store updates `blocks` for existing components or appends new entries to `presentation.composition_revision`.
+3. A component id that names no component raises `dfo_data_tools.assembler.core.ports.DraftNotFound`.
+4. Inserting into `component_revision` enforces uniqueness on `(component_id, revision)`. Duplicate key violations (`SQLSTATE 23505`) map to `dfo_data_tools.assembler.core.ports.EditConflict`.
+5. A component in a composition updates its entry in `blocks`, in a new row of `presentation.composition_revision`.
 
 ### Shares
 
 `LiveShareStore` (`dfo_apis.presentation.store.shares`) implements `ShareStore` over the share tables. Each method runs in one transaction.
 
 - `create_share(kind, mode, title, write_token_sha256, cards)` inserts the share under a minted id with `INSERT ... ON CONFLICT (id) DO NOTHING RETURNING id`, minting again while the id is taken, by a share made here or one imported from the website, up to five times before `GeneratedIdCollision(subject_kind="share")`. It then writes revision 1 with slot n with the nth `ShareCard`.
-- `replace_share(share_id, revision, cards)` locks the share row (`FOR UPDATE`), refuses a snapshot with `ShareNotReplaceable` and a share whose latest revision is not `revision` with `EditConflict`, and writes the next revision with `max(len(cards), slots of the latest revision)` slots, slot n with the nth card and every further slot empty.
 - `delete_share(share_id)` sets `deleted_at`.
 - `read_share(share_id)` returns the `ShareRecord` at its latest revision, with its slots and stored token digest.
 
@@ -203,21 +196,20 @@ Store operations map driver and infrastructure exceptions into structured domain
 Exception
 ├── PresentationStoreError (Base)
 │   └── PresentationStoreConfigError      # Configuration parsing and environment errors
-├── GeneratedIdCollision                  # Retryable fresh component, composition, or share ID collision
+├── GeneratedIdCollision                  # Retryable fresh share ID collision
 ├── ShareNotFound                         # No share at the id, or it was taken down
 └── PresentationStoreUnavailable          # Database or connection failures during transactions
 ```
 
 `PresentationStoreUnavailable` formats messages using `safe_diagnostics(exc)`, logging only the qualified exception class and PostgreSQL SQLSTATE code. Error messages omit query text and parameter values. It includes the failing driver exception's SQLSTATE code as `sqlstate` (`None` for a failure with no SQLSTATE at all). `dfo_apis.presentation.wire.drawing_refusal.classify_components_exception` splits on `dfo_data_tools.platform.wire.store_errors.store_failure_is_permanent(sqlstate)`: a permanent class (malformed statement, violated constraint, unsupported feature) maps to `internal_error`, HTTP 500, not retryable; every other class, including `None`, maps to `service_unavailable`, HTTP 503, retryable. It also includes `connection_broken`, true when `dataset_store.connection.default_is_broken` judged the driver failure a dead connection; the shared pool's `store_errors.is_broken` reads it and closes that connection.
 
-`GeneratedIdCollision` applies when a generated component or composition primary key collides. `classify_components_exception` maps it to retryable `service_unavailable`. Other integrity violations remain `PresentationStoreUnavailable` and non-retryable.
+`GeneratedIdCollision` applies when a generated share primary key collides. The refusal mapper maps it to retryable `service_unavailable`. Other integrity violations remain `PresentationStoreUnavailable` and non-retryable.
 
 Domain mappings translate PostgreSQL errors into `dfo_data_tools.assembler.core.ports` exceptions:
 
 - `DraftNotFound`: No component or composition exists at the requested id.
-- `WriteTokenInUse`: A create's component write-token digest collided on `component_write_token_sha256_key` (`SQLSTATE 23505`). `prior_create` names the component that has it.
 - `EditConflict`: Duplicate revision insert (`SQLSTATE 23505`), or a revised component whose stored composition row is missing.
-- `GeneratedIdCollision`: A newly minted component or composition ID collided (`SQLSTATE 23505`). Retrying allocates another ID.
+- `GeneratedIdCollision`: A newly minted share ID collided (`SQLSTATE 23505`). Retrying allocates another ID.
 - `FrameUnavailable`: Frame is revoked, missing, expired from working tier, or unreachable due to storage errors.
 
 ---

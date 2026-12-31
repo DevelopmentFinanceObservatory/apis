@@ -22,8 +22,6 @@ from dfo_data_tools.platform.runtime.config import env_validation_error_message
 __all__ = [
     "PRESENTATION_COMPONENTS_MAX_CONCURRENCY",
     "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS",
-    "PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY",
-    "PRESENTATION_FRAMES_MAX_CONCURRENCY",
     "PRESENTATION_FRAMES_TIMEOUT_SECONDS",
     "PresentationSettings",
 ]
@@ -42,18 +40,11 @@ class PresentationDefaults(BaseSettings):
     # variable, such as a `PRESENTATION_SESSION_HEADER` left on a deployment, is ignored.
     model_config = SettingsConfigDict(env_prefix="PRESENTATION_")
 
-    # One executor shared by the components door's create, revise, and read routes.
+    # Threads of the executor every share operation runs on.
     components_max_concurrency: int = Field(default=4, ge=1)
 
     # Bounds the executor wait. A timeout does not stop its worker thread.
     components_timeout_seconds: int = Field(default=30, ge=1)
-
-    # Separate capacity keeps frame reads independent of component writes.
-    frames_max_concurrency: int = Field(default=4, ge=1)
-
-    # A bare `spec_id` read can rebuild its dataset, so it has its executor and pair reads
-    # keep theirs.
-    frames_bare_max_concurrency: int = Field(default=2, ge=1)
 
     frames_timeout_seconds: int = Field(default=30, ge=1)
 
@@ -65,8 +56,6 @@ except ValidationError as exc:
 
 PRESENTATION_COMPONENTS_MAX_CONCURRENCY: int = _defaults.components_max_concurrency
 PRESENTATION_COMPONENTS_TIMEOUT_SECONDS: int = _defaults.components_timeout_seconds
-PRESENTATION_FRAMES_MAX_CONCURRENCY: int = _defaults.frames_max_concurrency
-PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY: int = _defaults.frames_bare_max_concurrency
 PRESENTATION_FRAMES_TIMEOUT_SECONDS: int = _defaults.frames_timeout_seconds
 
 

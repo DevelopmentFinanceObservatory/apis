@@ -129,7 +129,6 @@ With an audience configured, request logs show `principal_source`, the grants us
 | `DATASETS_PIN_OPEN_DAILY_MAX` | Integer | `2000` | The part of that budget open to callers without the pin grant. |
 | `DATASETS_PIN_DAILY_ALLOWANCE` | Integer | `100` | New pinned copies one caller without the pin grant may make a UTC day. A guest's component counts under the guest's address. |
 | `DATASETS_SHARE_DAILY_ALLOWANCE` | Integer | `250` | Shares one caller may write a UTC day. Past it a share refuses `allowance_exhausted`. |
-| `DATASETS_CARD_DAILY_ALLOWANCE` | Integer | `500` | A daily limit that nothing spends. |
 | `DFO_CALLER_PRINCIPAL` | String | Empty | The secret the website sends in `x-dfo-caller-principal` beside `x-dfo-caller`. Empty trusts no `x-dfo-caller`. |
 | `DFO_CALLER_HMAC_KEY` | String | Empty | Keys the digest of a caller named by address. It must equal the website's `CALLER_HMAC_KEY`. |
 | `DFO_TRUSTED_PROXY_HOPS` | Integer | `0` | `X-Forwarded-For` entries that the proxies in front append after the client's. |

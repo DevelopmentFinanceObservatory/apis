@@ -13,20 +13,18 @@ from typing import Any
 
 import pytest
 
-from scripts.sentence_golden import spec_dicts
 from search.eval.cases import CheckName
-from search.eval.checks import CHECKS, PART_CHECKS, ScoreContext, Verdict, WireSchema
+from search.eval.checks import CHECKS, PART_CHECKS, ScoreContext, Verdict
 from search.eval.gate import Observation, Outcome, judge
 from tests.eval.checks.conftest import (
     IDS,
+    failing_members,
     make_case,
-    no_members_door,
     panel,
-    panel_members,
-    refusing_members_door,
-    response_schema,
-    schema_listing_members,
-    serve,
+    panel_context,
+    panel_datasets,
+    redefine,
+    refusing_members,
 )
 
 PASS, FAIL, NA, U = Verdict.PASS, Verdict.FAIL, Verdict.NA, Verdict.UNVERIFIABLE
@@ -43,40 +41,51 @@ CRS_032_TOTAL = {
     "or_total": "country/BRA",
 }
 OECD_CRS = "provenance/OECDCreditorReportingSystem"
-CRS_032_FIRST_STAT_VAR = (
-    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421"
-    "_CRSPurposeCode23230_Nominal"
-)
 
 
-def answer(kind: str, **fields: Any) -> dict[str, Any]:
-    return {"kind": kind, "scope": {}, "diagnostics": {"warnings": []}, **fields}
+def answer(kind: str, *, code: str = "out_of_scope") -> dict[str, Any]:
+    """An answer with no part: a declined one refused with `code`, or a catalogue one."""
+    if kind == "catalogue":
+        step = {"method": "GET", "href": "/v2/graph/node?kind=source"}
+        refusal: dict[str, Any] = {"code": "catalogue_question", "action": "fix", "next": [step]}
+    else:
+        refusal = {"code": code, "action": "stop"}
+    return {"status": "declined", "parts": [], "refusal": refusal}
 
 
-def with_spec_identity(row_id: str, **identity: Any) -> dict[str, Any]:
-    """A recorded definite response with its first spec's identity fields replaced."""
+def with_definition(row_id: str, **changes: Any) -> dict[str, Any]:
+    """A recorded definite answer whose dataset's definition has `changes`."""
     response = panel(row_id)
-    response["parts"][0]["spec"]["definition"]["identity"].update(identity)
+    redefine(response["parts"][0], **changes)
     return response
 
 
-def with_group_total(
-    row_id: str, role: str, total: str, bound: list[str], **group: Any
-) -> dict[str, Any]:
-    """A recorded response whose group on ``role`` is read as ``total``, with ``bound`` there
-    and the group's fields replaced by ``group``."""
+def with_party(row_id: str, role: str, bound: list[str], **stated: Any) -> dict[str, Any]:
+    """A recorded definite answer whose dataset binds `bound` on `role`, each named there with
+    the group members `stated` gives it (``member_of`` or ``total_of``)."""
     response = panel(row_id)
-    for part in response["parts"]:
-        for spec in spec_dicts(part):
-            spec["definition"]["identity"]["entities"][role] = bound
-            spec["resolved"]["entity_groups"][role].update(group, total=total)
+    part = response["parts"][0]
+    roles = panel_datasets(part["dataset"]["id"])["definition"]["roles"]
+    redefine(part, roles={**roles, role: bound})
+    part["names"] = [name for name in part["names"] if name["kind"] != role] + [
+        {"kind": role, "node": node, "label": node, "origin": "asked", **stated} for node in bound
+    ]
     return response
 
 
-def with_operations(row_id: str, operations: list[dict[str, Any]]) -> dict[str, Any]:
+def with_steps(row_id: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     response = panel(row_id)
-    response["parts"][0]["operations"] = operations
+    response["parts"][0]["steps"] = steps
     return response
+
+
+def _slots(definition: dict[str, Any], *, open_slots: Sequence[str]) -> dict[str, Any]:
+    """The definition's shape with every slot bound but `open_slots`."""
+    shape = definition["shape"]
+    slots = {
+        slot: binding if slot in open_slots else "X" for slot, binding in shape["slots"].items()
+    }
+    return {**shape, "slots": slots}
 
 
 def with_listing(
@@ -86,30 +95,28 @@ def with_listing(
     groups: Sequence[str] = (),
     whole: Sequence[str] = (),
     bound_slots: bool = False,
-    operations: Sequence[dict[str, Any]] = (),
+    steps: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """A recorded definite response that echoes `operations` and whose spec opens
-    `open_roles` (dropping their entities), reads a group's members on each role of
-    `groups` and a group whole on each role of `whole`, and, with `bound_slots`, binds
-    every slot."""
+    """A recorded definite answer that echoes `steps` and whose dataset opens `open_roles`
+    (dropping their entities), binds a group's members on each role of `groups` and a group's
+    total on each role of `whole`, and, with `bound_slots`, binds every slot."""
     response = panel(row_id)
     part = response["parts"][0]
-    part["operations"] = list(operations)
-    identity = part["spec"]["definition"]["identity"]
+    part["steps"] = list(steps)
+    definition = panel_datasets(part["dataset"]["id"])["definition"]
+    roles = {role: refs for role, refs in definition["roles"].items() if role not in open_roles}
+    changes: dict[str, Any] = {}
     if open_roles:
-        identity["open_roles"] = sorted(open_roles)
-        for role in open_roles:
-            identity["entities"].pop(role, None)
-    if groups or whole:
-        group = {"label": "Africa", "ref": "africa"}
-        whole_group = {"total": "DACOfficialDonors", "whole_of": ["official"]}
-        part["spec"]["resolved"]["entity_groups"] = {
-            **dict.fromkeys(groups, group),
-            **dict.fromkeys(whole, whole_group),
-        }
+        changes["open_roles"] = sorted(open_roles)
     if bound_slots:
-        for slot in identity["slots"]:
-            slot["binding"] = {"state": "value", "ref": "X"}
+        changes["shape"] = _slots(definition, open_slots=())
+    for role in groups:
+        roles[role] = ["country/KEN"]
+        part["names"].append({"kind": role, "node": "country/KEN", "member_of": "africa"})
+    for role in whole:
+        roles[role] = ["DACOfficialDonors"]
+        part["names"].append({"kind": role, "node": "DACOfficialDonors", "total_of": "groups/DAC"})
+    redefine(part, roles=roles, **changes)
     return response
 
 
@@ -120,21 +127,22 @@ def with_route(
     open_slots: Sequence[str] | None = None,
     window: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A recorded response routed to Studio at `mode`, which, with `open_slots`, binds every
-    slot but those, and, with `window`, reads that requested window."""
+    """A recorded answer routed to Studio at `mode`, whose dataset, with `open_slots`, binds
+    every slot but those, and, with `window`, asks for that window."""
     response = panel(row_id)
-    response["route"] = {"target": "studio", "mode": mode, "probability": 0.9}
-    identity = response["parts"][0]["spec"]["definition"]["identity"]
+    response["route"] = {"mode": mode}
+    part = response["parts"][0]
+    definition = panel_datasets(part["dataset"]["id"])["definition"]
+    changes: dict[str, Any] = {}
     if open_slots is not None:
-        for slot in identity["slots"]:
-            if slot["property"] not in open_slots:
-                slot["binding"] = {"state": "value", "ref": "X"}
+        changes["shape"] = _slots(definition, open_slots=open_slots)
     if window is not None:
-        identity["requested_window"] = window
+        changes["window"] = window
+    redefine(part, **changes)
     return response
 
 
-_EVERY_PROVIDER = {"kind": "open_role", "binding_ref": "origin:", "text": "every provider"}
+_EVERY_PROVIDER = {"code": "open_role", "about": "origin:", "detail": "every provider"}
 
 
 def with_assumptions(row_id: str, assumptions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -147,8 +155,7 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 _WORLD_BANK_WARNING = {
     "code": "query_qualifier_dropped",
     "severity": "degraded",
-    "message": "m",
-    "spec_id": "s",
+    "detail": "m",
     "params": {
         "exclusion": "excluding the World Bank",
         "organisations": ["World Bank"],
@@ -159,18 +166,15 @@ _WORLD_BANK_WARNING = {
 
 
 def with_exclusions(
-    row_id: str,
-    *,
-    datasets: Sequence[str] = (),
-    mentions: Sequence[dict[str, Any]] = (),
-    warnings: Sequence[dict[str, Any]] = (),
+    row_id: str, *, excluded: Sequence[str] = (), warnings: Sequence[dict[str, Any]] = ()
 ) -> dict[str, Any]:
-    """A recorded response whose first part leaves out `datasets` and the excluding
-    `mentions` of its restatement, and carries `warnings`."""
+    """A recorded answer whose first part leaves out the sources `excluded` and carries
+    `warnings`."""
     response = panel(row_id)
     part = response["parts"][0]
-    part["asked"] = {**(part.get("asked") or {}), "excluded_datasets": list(datasets)}
-    part["restatement"] = {**(part.get("restatement") or {}), "sources": list(mentions)}
+    part["names"] += [
+        {"kind": "source", "node": node, "label": node, "origin": "excluded"} for node in excluded
+    ]
     part["warnings"] = [*part.get("warnings", []), *warnings]
     return response
 
@@ -181,96 +185,58 @@ def with_departures(row_id: str, departures: list[dict[str, Any]]) -> dict[str, 
     return response
 
 
-def with_swapped_provenance(row_id: str) -> dict[str, Any]:
-    """A recorded candidates response with its two candidates' provenance facets swapped."""
-    response = panel(row_id)
-    first, second = (
-        spec["resolved"]["facets"] for spec in response["parts"][0]["candidates"]["specs"]
-    )
-    first["provenance"], second["provenance"] = second["provenance"], first["provenance"]
-    return response
-
-
-def with_provenance_of(row_id: str, source_id: str) -> dict[str, Any]:
-    """A recorded definite response carrying another response's first provenance facet."""
-    response = panel(row_id)
-    donor = panel(source_id)["parts"][0]["candidates"]["specs"][0]["resolved"]["facets"]
-    response["parts"][0]["spec"]["resolved"]["facets"]["provenance"] = donor["provenance"]
-    return response
-
-
-def with_ids_provenance(row_id: str) -> dict[str, Any]:
-    """A recorded definite response whose provenance facet names IDS."""
-    response = panel(row_id)
-    facet = response["parts"][0]["spec"]["resolved"]["facets"]["provenance"]
-    facet["ref"] = IDS
-    facet["data_commons"]["id"] = "dfo"
-    return response
-
-
-def with_bound_provenance(response: dict[str, Any]) -> dict[str, Any]:
-    """``response`` with its first spec's identity binding the provenance its facets name."""
-    spec = response["parts"][0]["spec"]
-    ref = spec["resolved"]["facets"]["provenance"]["ref"]
-    facets = spec["definition"]["identity"].setdefault("facets", {})
-    facets["provenance"] = {"state": "value", "ref": ref}
-    return response
-
-
-def as_candidates(row_id: str, *, second_dataset: str | None = None) -> dict[str, Any]:
-    """A recorded definite response recast as a candidates part: its spec, then a copy that
-    serves only ``Other_StatVar``, carrying ``second_dataset`` as its provenance when given."""
+def with_source(row_id: str, node: str, *, bound: bool = False) -> dict[str, Any]:
+    """A recorded definite answer served from the source `node`, which its dataset's definition
+    pins when `bound`."""
     response = panel(row_id)
     part = response["parts"][0]
-    spec = part.pop("spec")
-    second = copy.deepcopy(spec)
-    second["spec_id"] = second["definition"]["spec_id"] = f"{spec['spec_id']}_other"
-    serve(second["spec_id"], ["Other_StatVar"])
-    if second_dataset is not None:
-        second["resolved"]["facets"]["provenance"]["ref"] = second_dataset
-    part["status"] = response["status"] = "candidates"
-    part["candidates"] = {"specs": [spec, second]}
+    part["names"] = [name for name in part["names"] if name["kind"] != "source"] + [
+        {"kind": "source", "node": node, "label": node, "origin": "served"}
+    ]
+    if bound:
+        redefine(part, facets={"provenance": node})
     return response
 
 
-def candidates_of(*readings: tuple[str, int]) -> dict[str, Any]:
-    """A candidates response whose readings are recorded Specs. Each ``(row id, index)``
-    names the Spec at ``index`` among the specs of that row's first part (`spec_dicts`)."""
-    specs = [
-        copy.deepcopy(spec_dicts(panel(row_id)["parts"][0])[index]) for row_id, index in readings
-    ]
-    part = {"status": "candidates", "candidates": {"specs": specs}, "warnings": []}
-    return {"kind": "resolution", "status": "candidates", "parts": [part], "diagnostics": {}}
+def as_candidates(*readings: tuple[str, int]) -> dict[str, Any]:
+    """A candidates answer whose readings are recorded datasets. Each ``(row id, index)`` names
+    the dataset at ``index`` among those that row's first part offers."""
+    offered = []
+    for row_id, index in readings:
+        part = panel(row_id)["parts"][0]
+        offered.append((part.get("candidates") or [part])[index]["dataset"])
+    part = {
+        "status": "candidates",
+        "candidates": [{"dataset": dataset} for dataset in offered],
+        "candidates_total": len(offered),
+    }
+    return {"status": "candidates", "parts": [part]}
 
 
 # A WDI GDP reading beside an IMF GDP and an IMF GDP per capita reading.
-GDP_READINGS = candidates_of(("weo-002", 0), ("weo-004", 0), ("weo-034", 1))
+GDP_READINGS = as_candidates(("weo-002", 0), ("weo-004", 0), ("weo-034", 1))
 
 
-def no_data(**body: Any) -> dict[str, Any]:
-    part = {"status": "no_data", "no_data": body}
-    return {"kind": "resolution", "status": "no_data", "parts": [part], "diagnostics": {}}
+def with_sources(response: dict[str, Any], *nodes: str) -> dict[str, Any]:
+    """A copy of a candidates answer whose readings' definitions pin the sources `nodes`."""
+    response = copy.deepcopy(response)
+    for candidate, node in zip(response["parts"][0]["candidates"], nodes, strict=True):
+        redefine(candidate, facets={"provenance": node})
+    return response
 
 
-def unsupported(code: str) -> dict[str, Any]:
-    identity = {
-        "identity_version": "spec1",
-        "shape": {"kind": "statvar_schema", "population_type": "FinancialFlow"},
-        "slots": [{"property": "crsPurpose", "binding": {"state": "unbound"}}],
-        "entities": {"origin": ["country/FRA"]},
-        "requested_window": {"kind": "all"},
-        "facets": {"unit": {"state": "value", "request": {"currency": "XDR", "prices": "current"}}},
-    }
-    part = {
-        "status": "unsupported",
-        "unsupported": {
-            "code": code,
-            "pointer": "/identity/facets/unit",
-            "detail": "not supported",
-            "definition": {"schema_version": 1, "identity": identity},
-        },
-    }
-    return {"kind": "resolution", "status": "unsupported", "parts": [part], "diagnostics": {}}
+SOURCED_GDP_READINGS = with_sources(
+    GDP_READINGS,
+    "dc/base/WorldDevelopmentIndicators",
+    "provenance/IMFWorldEconomicOutlook",
+    "provenance/IMFWorldEconomicOutlook",
+)
+
+
+def refused(status: str, code: str) -> dict[str, Any]:
+    """A no-data or unsupported answer refused with `code`."""
+    part = {"status": status, "refusal": {"code": code, "action": "stop"}}
+    return {"status": status, "parts": [part]}
 
 
 WDI_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
@@ -385,12 +351,12 @@ ROWS = [
         panel("crs-032"),
         FAIL,
     ),
-    # A slot the identity leaves out excludes every member asserting it, so it is not open.
+    # A definition that names no family does not say whether it leaves an unstated slot open.
     (
         "measure",
         {"definite": {"measure": {"shape": {"population_type": "FinancialFlow"}, "open": ["sex"]}}},
         panel("crs-001"),
-        FAIL,
+        U,
     ),
     # A set binding matches in any order.
     (
@@ -434,26 +400,14 @@ ROWS = [
         PASS,
     ),
     ("measure", {"definite": {"measure": {"stat_vars": ["Count_Person"]}}}, panel("weo-033"), FAIL),
-    # weo-014's identity marks the PerCapita denominator unresolved, and the dcid is resolved.
-    (
-        "measure",
-        {"definite": {"measure": {"shape": {"measurement_denominator": "PerCapita"}}}},
-        panel("weo-014"),
-        PASS,
-    ),
+    # weo-014's definition states that its denominator is unresolved.
     (
         "measure",
         {"definite": {"measure": {"shape": {"measurement_denominator": "Count_Person"}}}},
         panel("weo-014"),
-        FAIL,
+        U,
     ),
-    (
-        "measure",
-        {"definite": {"measure": {"shape": {"measurement_denominator": None}}}},
-        panel("weo-014"),
-        FAIL,
-    ),
-    # A resolved denominator reads from the identity's ref.
+    # A resolved denominator reads from the definition's ref.
     (
         "measure",
         {"candidates": {"measure": {"shape": {"measurement_denominator": "Count_Person"}}}},
@@ -520,7 +474,7 @@ ROWS = [
         GDP_READINGS,
         FAIL,
     ),
-    # An unsupported part's definition carries the identity, without StatVars.
+    # An unsupported or no-data part that names no dataset gives no measure to read.
     (
         "measure",
         {
@@ -528,21 +482,14 @@ ROWS = [
                 "measure": {"shape": {"population_type": "FinancialFlow"}, "open": ["crsPurpose"]}
             }
         },
-        unsupported("unit_request_unsupported"),
-        PASS,
+        refused("unsupported", "unit_request_unsupported"),
+        U,
     ),
-    (
-        "measure",
-        {"unsupported": {"measure": {"stat_vars": ["X"]}}},
-        unsupported("unit_request_unsupported"),
-        FAIL,
-    ),
-    # A no-data part without a flagged match carries no measure.
     (
         "measure",
         {"no_data": {"measure": {"family": "crs.disbursement_gross"}}},
         panel("crs-013"),
-        NA,
+        U,
     ),
     # entities: the exact (dcid, role) set; a group read as members.
     ("entities", {"definite": {"entities": CRS_032_ENTITIES}}, panel("crs-032"), PASS),
@@ -579,12 +526,14 @@ ROWS = [
         panel("crs-006"),
         FAIL,
     ),
-    # weo-036 records G20 with no graph node: a label names it, case and spaces aside.
+    # A label names the membership registry's group, case and spaces aside.
     (
         "entities",
         {
             "definite": {
-                "entities": [{"label": " g20 ", "role": "observationAbout", "expands": True}]
+                "entities": [
+                    {"label": " group of twenty ", "role": "observationAbout", "expands": True}
+                ]
             }
         },
         panel("weo-036"),
@@ -602,7 +551,7 @@ ROWS = [
         panel("weo-036"),
         FAIL,
     ),
-    # weo-036 records G20's membership registry id: a group_id names it exactly.
+    # weo-036 names G20's membership registry id: a group_id names it exactly.
     (
         "entities",
         {
@@ -625,7 +574,7 @@ ROWS = [
         panel("weo-036"),
         FAIL,
     ),
-    # crs-006 records the EU's graph node and no registry id.
+    # crs-006 names the EU's graph node and no registry id.
     (
         "entities",
         {
@@ -682,6 +631,7 @@ ROWS = [
         panel("crs-032"),
         PASS,
     ),
+    # A role bound to another place than the accepted total states no group.
     (
         "entities",
         {
@@ -690,7 +640,7 @@ ROWS = [
             }
         },
         panel("crs-032"),
-        FAIL,
+        U,
     ),
     # A group read as its total passes only when or_total names that total and it alone is bound.
     *(
@@ -704,7 +654,7 @@ ROWS = [
                     ]
                 }
             },
-            with_group_total("crs-006", "origin", "EUTotal", bound),
+            with_party("crs-006", "provider", bound, total_of="EuropeanUnion"),
             verdict,
         )
         for accepted, bound, verdict in (
@@ -727,42 +677,22 @@ ROWS = [
                     ]
                 }
             },
-            with_group_total("crs-006", "origin", "XTotal", ["XTotal"], ref=None, **named),
+            with_party("crs-006", "provider", ["XTotal"], total_of="groups/X"),
             verdict,
         )
-        for named in ({"group_id": "groups/X"}, {"label": "Group X"})
+        for named in ({"group_id": "groups/X"},)
         for accepted, verdict in (
             ({"or_total": "XTotal"}, PASS),
             ({"or_total": "OtherTotal"}, FAIL),
             ({}, FAIL),
         )
     ),
-    # A label never matches a group the graph holds a node for.
-    (
-        "entities",
-        {
-            "definite": {
-                "entities": [
-                    {"label": "European Union", "role": "origin", "expands": True},
-                    {"dcid": "country/ETH", "role": "destination"},
-                ]
-            }
-        },
-        panel("crs-006"),
-        FAIL,
-    ),
+    # An unsupported part that names no dataset binds no entity.
     (
         "entities",
         {"unsupported": {"entities": [{"dcid": "country/FRA", "role": "origin"}]}},
-        unsupported("x"),
-        PASS,
-    ),
-    # An unsupported answer records no group.
-    (
-        "entities",
-        {"unsupported": {"entities": [{"dcid": "country/FRA", "role": "origin", "expands": True}]}},
-        unsupported("x"),
-        FAIL,
+        refused("unsupported", "x"),
+        U,
     ),
     ("entities", {"definite": {}}, panel("crs-032"), NA),
     # provenance: the family's, or an override.
@@ -785,31 +715,24 @@ ROWS = [
         panel("crs-032"),
         FAIL,
     ),
-    ("provenance", {"candidates": {"provenance": {"origin": "dfo"}}}, panel("weo-034"), PASS),
+    ("provenance", {"candidates": {"provenance": {"origin": "dfo"}}}, panel("weo-034"), U),
     (
         "provenance",
         {"definite": {"measure": {"shape": {"population_type": "FinancialFlow"}}}},
         panel("crs-032"),
         NA,
     ),
-    ("provenance", {"unsupported": {"provenance": {"origin": "dfo"}}}, unsupported("x"), NA),
-    # With several families, the provenance is the one of the family the answer matches.
+    # Neither a candidate nor an unsupported part attributes its source.
     (
         "provenance",
-        {"candidates": {"measure": {"family": ["wdi.gdp_per_capita", "weo.gdp_per_capita"]}}},
-        panel("weo-034"),
-        PASS,
-    ),
-    (
-        "provenance",
-        {"candidates": {"measure": {"family": ["wdi.gdp_per_capita", "weo.gdp_per_capita"]}}},
-        with_swapped_provenance("weo-034"),
-        FAIL,
+        {"unsupported": {"provenance": {"origin": "dfo"}}},
+        refused("unsupported", "x"),
+        U,
     ),
     (
         "provenance",
         {"definite": {"measure": {"family": ["crs.disbursement_gross", "wdi.gdp_per_capita"]}}},
-        with_provenance_of("crs-032", "weo-034"),
+        with_source("crs-032", "dc/base/WorldDevelopmentIndicators"),
         FAIL,
     ),
     # On a definite part a family pairs only when its StatVar pin matches too.
@@ -820,37 +743,13 @@ ROWS = [
                 "measure": {"family": ["crs.disbursement_gross", "ids.disbursement_unserved"]}
             }
         },
-        with_ids_provenance("crs-032"),
-        FAIL,
-    ),
-    # Under candidates, measure passes through the IDS family's pin, and the OECD
-    # provenance belongs to a family whose pin fails.
-    (
-        "provenance",
-        {
-            "candidates": {
-                "measure": {"family": ["crs.disbursement_unserved", "ids.disbursement_served"]}
-            }
-        },
-        as_candidates("crs-032"),
-        FAIL,
-    ),
-    # The candidate serving the IDS family's pin carries OECD; the IDS candidate does not
-    # serve it.
-    (
-        "provenance",
-        {
-            "candidates": {
-                "measure": {"family": ["crs.disbursement_unserved", "ids.disbursement_served"]}
-            }
-        },
-        as_candidates("crs-032", second_dataset=IDS),
+        with_source("crs-032", IDS),
         FAIL,
     ),
     (
         "provenance",
         {"candidates": {"measure": {"family": "crs.disbursement_pin_unconfirmed"}}},
-        as_candidates("crs-032"),
+        as_candidates(("crs-032", 0)),
         U,
     ),
     (
@@ -859,28 +758,7 @@ ROWS = [
         panel("crs-032"),
         U,
     ),
-    # A block's own provenance replaces the family's: the IDS candidate must be the measure.
-    (
-        "provenance",
-        {
-            "candidates": {
-                "measure": {
-                    "shape": {"population_type": "FinancialFlow"},
-                    "stat_vars": [CRS_032_FIRST_STAT_VAR],
-                },
-                "provenance": {"dataset": IDS},
-            }
-        },
-        as_candidates("crs-032", second_dataset=IDS),
-        FAIL,
-    ),
-    (
-        "provenance",
-        {"unsupported": {"measure": {"family": "crs.flow"}}},
-        unsupported("x"),
-        NA,
-    ),
-    # bound reads the identity's provenance facet; a block naming only bound keeps the
+    # bound reads the definition's provenance facet; a block naming only bound keeps the
     # family's origin and dataset.
     (
         "provenance",
@@ -902,13 +780,13 @@ ROWS = [
                 "provenance": {"bound": True},
             }
         },
-        with_bound_provenance(panel("crs-032")),
+        with_source("crs-032", OECD_CRS, bound=True),
         PASS,
     ),
     (
         "provenance",
         {"definite": {"provenance": {"origin": "dfo", "bound": False}}},
-        with_bound_provenance(panel("crs-032")),
+        with_source("crs-032", OECD_CRS, bound=True),
         FAIL,
     ),
     (
@@ -919,7 +797,7 @@ ROWS = [
                 "provenance": {"bound": True},
             }
         },
-        with_bound_provenance(with_ids_provenance("crs-032")),
+        with_source("crs-032", IDS, bound=True),
         FAIL,
     ),
     # A family whose slots are unconfirmed pairs as unverifiable.
@@ -930,7 +808,7 @@ ROWS = [
                 "measure": {"family": ["crs.disbursement_gross", "ids.disbursement_unconfirmed"]}
             }
         },
-        with_ids_provenance("crs-032"),
+        with_source("crs-032", IDS),
         U,
     ),
     # An answer matching no family is held to any family's provenance.
@@ -953,19 +831,19 @@ ROWS = [
     (
         "request",
         {"definite": {"unit": UNIT_EUR}},
-        with_spec_identity("crs-032", facets={"unit": {"state": "value", "request": UNIT_EUR}}),
+        with_definition("crs-032", unit=UNIT_EUR),
         PASS,
     ),
     (
         "request",
         {"definite": {"unit": {**UNIT_EUR, "currency": "USD"}}},
-        with_spec_identity("crs-032", facets={"unit": {"state": "value", "request": UNIT_EUR}}),
+        with_definition("crs-032", unit=UNIT_EUR),
         FAIL,
     ),
     (
         "request",
         {"definite": {"unit": "none"}},
-        with_spec_identity("crs-032", facets={"unit": {"state": "value", "request": UNIT_EUR}}),
+        with_definition("crs-032", unit=UNIT_EUR),
         FAIL,
     ),
     ("request", {"definite": {"unit": UNIT_EUR}}, panel("crs-032"), FAIL),
@@ -973,7 +851,7 @@ ROWS = [
     (
         "request",
         {"definite": {"unit": {"currency": "EUR"}}},
-        with_spec_identity("crs-032", facets={"unit": {"state": "value", "request": UNIT_EUR}}),
+        with_definition("crs-032", unit=UNIT_EUR),
         PASS,
     ),
     ("request", {"definite": {}}, panel("crs-032"), NA),
@@ -982,64 +860,62 @@ ROWS = [
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
-        with_operations("crs-032", [{"verb": "rank", "phrase": "top donors", "over": "origin"}]),
+        with_steps("crs-032", [{"verb": "rank", "phrase": "top donors", "over": "origin"}]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank"}]}},
-        with_operations("crs-032", [{"verb": "rank", "phrase": "top", "over": "origin"}]),
+        with_steps("crs-032", [{"verb": "rank", "phrase": "top", "over": "origin"}]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "destination"}]}},
-        with_operations("crs-032", [{"verb": "rank", "phrase": "top", "over": "origin"}]),
+        with_steps("crs-032", [{"verb": "rank", "phrase": "top", "over": "origin"}]),
         FAIL,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "forecast", "target_year": 2030}]}},
-        with_operations(
-            "crs-032", [{"verb": "forecast", "phrase": "in 2030", "target_year": 2031}]
-        ),
+        with_steps("crs-032", [{"verb": "forecast", "phrase": "in 2030", "period": 2031}]),
         FAIL,
     ),
     (
         "operations",
         {"definite": {"operations": []}},
-        with_operations("crs-032", [{"verb": "growth", "phrase": "change"}]),
+        with_steps("crs-032", [{"verb": "growth", "phrase": "change"}]),
         FAIL,
     ),
     # A reader that echoes none meets a rank by the axis the answer lists.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
-        with_listing("crs-032", open_roles=["origin"]),
+        with_listing("crs-032", open_roles=["provider"]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
-        with_listing("crs-032", groups=["origin"]),
+        with_listing("crs-032", groups=["provider"]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "destination"}]}},
-        with_listing("crs-032", open_roles=["origin"]),
+        with_listing("crs-032", open_roles=["provider"]),
         FAIL,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "place"}]}},
-        with_listing("crs-032", groups=["observationAbout"]),
+        with_listing("crs-032", groups=["place"]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "place"}]}},
-        with_listing("crs-032", groups=["destination"]),
+        with_listing("crs-032", groups=["recipient"]),
         FAIL,
     ),
     # A rank over category is met by a Studio route beside the open dimension the case
@@ -1084,7 +960,7 @@ ROWS = [
                 "operations": [{"verb": "rank", "over": "category", "dimension": "crsPurpose"}]
             }
         },
-        with_operations("crs-032", [{"verb": "rank", "phrase": "top", "over": "category"}]),
+        with_steps("crs-032", [{"verb": "rank", "phrase": "top", "over": "category"}]),
         PASS,
     ),
     (
@@ -1096,7 +972,7 @@ ROWS = [
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank"}]}},
-        with_listing("crs-032", open_roles=["destination"], bound_slots=True),
+        with_listing("crs-032", open_roles=["recipient"], bound_slots=True),
         PASS,
     ),
     (
@@ -1108,46 +984,46 @@ ROWS = [
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
-        with_listing("crs-032", open_roles=["origin"], operations=[{"verb": "growth"}]),
+        with_listing("crs-032", open_roles=["provider"], steps=[{"verb": "growth"}]),
         FAIL,
     ),
     # A group read whole lists no member, so it meets no rank.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
-        with_listing("crs-032", whole=["origin"], bound_slots=True),
+        with_listing("crs-032", whole=["provider"], bound_slots=True),
         FAIL,
     ),
     # [] asserts no echoed operation; a breakdown or a group's members are none.
     (
         "operations",
         {"definite": {"operations": []}},
-        with_listing("crs-032", open_roles=["origin"]),
+        with_listing("crs-032", open_roles=["provider"]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": []}},
-        with_listing("crs-032", groups=["destination"], whole=["origin"]),
+        with_listing("crs-032", groups=["recipient"], whole=["provider"]),
         PASS,
     ),
     # open_roles: the sides every answer opens, as a set.
     (
         "operations",
         {"definite": {"operations": [], "open_roles": ["origin"]}},
-        with_listing("crs-032", open_roles=["origin"]),
+        with_listing("crs-032", open_roles=["provider"]),
         PASS,
     ),
     (
         "operations",
         {"definite": {"open_roles": ["origin"]}},
-        with_listing("crs-032", whole=["origin"]),
+        with_listing("crs-032", whole=["provider"]),
         FAIL,
     ),
     (
         "operations",
         {"definite": {"open_roles": []}},
-        with_listing("crs-032", open_roles=["origin"]),
+        with_listing("crs-032", open_roles=["provider"]),
         FAIL,
     ),
     # A Studio route meets growth beside a series of years, and explain and report when
@@ -1162,15 +1038,13 @@ ROWS = [
     (
         "operations",
         {"definite": {"operations": [{"verb": "growth"}]}},
-        with_route("crs-032", "offer", window={"kind": "range", "start_year": 2010}),
+        with_route("crs-032", "offer", window={"kind": "range", "from": 2010}),
         PASS,
     ),
     (
         "operations",
         {"definite": {"operations": [{"verb": "growth"}]}},
-        with_route(
-            "crs-032", "offer", window={"kind": "range", "start_year": 2023, "end_year": 2023}
-        ),
+        with_route("crs-032", "offer", window={"kind": "range", "from": 2023, "to": 2023}),
         FAIL,
     ),
     (
@@ -1226,27 +1100,14 @@ ROWS = [
         {"definite": {"exclusions": {"sources": [_CRS], "organisation_warnings": []}}},
         with_exclusions(
             "crs-032",
-            datasets=[_CRS],
-            mentions=[{"text": "CRS", "ref": _CRS, "polarity": "exclude"}],
-        ),
-        PASS,
-    ),
-    (
-        "exclusions",
-        {"definite": {"exclusions": {"sources": ["dc/s/WorldBank"]}}},
-        with_exclusions(
-            "crs-032",
-            mentions=[
-                {"text": "the World Bank", "ref": "dc/s/WorldBank", "polarity": "exclude"},
-                {"text": "CRS", "ref": _CRS, "polarity": "include"},
-            ],
+            excluded=[_CRS],
         ),
         PASS,
     ),
     (
         "exclusions",
         {"definite": {"exclusions": {"sources": [_CRS]}}},
-        with_exclusions("crs-032", datasets=[_CRS, "provenance/OECDDAC2A"]),
+        with_exclusions("crs-032", excluded=[_CRS, "provenance/OECDDAC2A"]),
         FAIL,
     ),
     (
@@ -1312,10 +1173,8 @@ ROWS = [
         "warnings",
         {"no_data": {"warnings": ["un_system_unavailable"]}},
         {
-            **no_data(reason="no_observations"),
-            "diagnostics": {
-                "warnings": [{"code": "un_system_unavailable", "severity": "warn", "message": "m"}]
-            },
+            **refused("no_data", "no_observations"),
+            "warnings": [{"code": "un_system_unavailable", "severity": "warn", "detail": "m"}],
         },
         PASS,
     ),
@@ -1332,43 +1191,43 @@ ROWS = [
     (
         "refusal",
         {"no_data": {"reason": "no_observations", "category": "absent"}},
-        no_data(reason="no_observations", category="absent"),
+        refused("no_data", "no_observations"),
         PASS,
     ),
     (
         "refusal",
         {"no_data": {"category": "unresolved"}},
-        no_data(reason="no_observations", category="absent"),
+        refused("no_data", "no_observations"),
         FAIL,
     ),
     (
         "refusal",
         {"no_data": {"gate": "no_member_has_data_at_place"}},
-        no_data(reason="no_observations", category="absent"),
+        refused("no_data", "no_observations"),
         FAIL,
     ),
     (
         "refusal",
         {"unsupported": {"code": "unit_request_unsupported"}},
-        unsupported("unit_request_unsupported"),
+        refused("unsupported", "unit_request_unsupported"),
         PASS,
     ),
     (
         "refusal",
         {"unsupported": {"code": "unit_request_unsupported"}},
-        unsupported("facet_binding_unsupported"),
+        refused("unsupported", "facet_binding_unsupported"),
         FAIL,
     ),
     (
         "refusal",
         {"kind": "declined", "declined": {"reason": "out_of_scope"}},
-        answer("declined", reason="out_of_scope"),
+        answer("declined", code="out_of_scope"),
         PASS,
     ),
     (
         "refusal",
         {"kind": "declined", "declined": {"reason": "out_of_scope"}},
-        answer("declined", reason="requires_analysis"),
+        answer("declined", code="requires_analysis"),
         FAIL,
     ),
     (
@@ -1415,12 +1274,13 @@ ROWS = [
         problem("facet_binding_unsupported"),
         UNREACHED,
     ),
-    # candidates: every family pairs with its own candidate.
+    # candidates: every family pairs with its own candidate. weo-034 states neither its
+    # World Bank denominator nor the source of either reading.
     (
         "candidates",
         {"candidates": {"include_families": ["wdi.gdp_per_capita", "weo.gdp_per_capita"]}},
         panel("weo-034"),
-        PASS,
+        U,
     ),
     (
         "candidates",
@@ -1435,11 +1295,11 @@ ROWS = [
         panel("weo-034"),
         FAIL,
     ),
-    # GDP_READINGS offers two IMF readings, so both IMF families pair.
+    # SOURCED_GDP_READINGS offers two IMF readings, so both IMF families pair.
     (
         "candidates",
         {"candidates": {"include_families": ["weo.gdp_per_capita", "weo.gdp_any"]}},
-        GDP_READINGS,
+        SOURCED_GDP_READINGS,
         PASS,
     ),
     (
@@ -1488,7 +1348,7 @@ ROWS = [
             "declined": {"reason": "out_of_scope"},
             "parts": [{"definite": {}}, {"definite": {}}],
         },
-        answer("declined", reason="out_of_scope"),
+        answer("declined", code="out_of_scope"),
         NA,
     ),
 ]
@@ -1504,28 +1364,9 @@ def test_check_verdicts(check, expect, response, verdict, ctx: ScoreContext):
     assert result.verdict == verdict, result.detail
 
 
-@pytest.mark.parametrize(("listed", "verdict"), [(True, PASS), (False, FAIL)])
-def test_an_app_listing_its_members_on_the_wire_is_scored_from_them(listed: bool, verdict):
-    """An app with no members door is scored from the StatVars its own wire lists, so the
-    base side of a paired run reads no door it lacks."""
-    response = panel("weo-033")
-    spec = response["parts"][0]["spec"]
-    served = panel_members(spec["spec_id"], spec["definition"])
-    spec["resolved"]["stat_vars"]["items"] = [
-        {"ref": stat_var} for stat_var in (served if listed else ["Count_Person"])
-    ]
-    ctx = ScoreContext(schema=schema_listing_members(), members=no_members_door)
-
-    result = CHECKS["measure"](
-        make_case({"definite": {"measure": {"stat_vars": served}}}), response, ctx
-    )
-
-    assert result.verdict == verdict, result.detail
-
-
 @pytest.mark.parametrize(
     ("door", "verdict", "infra"),
-    [(no_members_door, U, True), (refusing_members_door, FAIL, False)],
+    [(failing_members, U, True), (refusing_members, FAIL, False)],
     ids=["failed_read", "refused_definition"],
 )
 @pytest.mark.parametrize(
@@ -1534,7 +1375,7 @@ def test_an_app_listing_its_members_on_the_wire_is_scored_from_them(listed: bool
         (
             "candidates",
             {"candidates": {"include_families": ["crs.disbursement_unserved"]}},
-            as_candidates("crs-032"),
+            as_candidates(("crs-032", 0)),
         ),
         ("measure", {"definite": {"measure": {"stat_vars": ["Count_Person"]}}}, panel("weo-033")),
     ],
@@ -1545,9 +1386,7 @@ def test_a_members_read_that_fails_is_infrastructure_and_one_refused_fails_the_a
 ):
     """StatVars pair only through the members door here. A door that answers 404 makes the
     check an infrastructure loss, and one refusing the definition fails the answer."""
-    ctx = ScoreContext(
-        schema=WireSchema.from_document({"response": response_schema()}), members=door
-    )
+    ctx = panel_context(members=door)
 
     result = CHECKS[check](make_case(expect), response, ctx)
 
@@ -1576,11 +1415,9 @@ def test_every_check_has_pass_fail_and_na_rows():
         assert verdicts <= {v for c, v in covered if c == check}, check
 
 
-def test_unit_none_passes_when_the_wire_omits_the_unit_facet(ctx: ScoreContext):
-    """`exclude_none` drops the identity's facets map; the schema still declares it, so the
-    read is None and `unit: none` holds."""
+def test_unit_none_passes_when_the_definition_states_no_unit(ctx: ScoreContext):
     response = panel("crs-032")
-    assert "facets" not in response["parts"][0]["spec"]["definition"]["identity"]
+    assert "unit" not in panel_datasets(response["parts"][0]["dataset"]["id"])["definition"]
     case = make_case({"definite": {"unit": "none"}})
     assert CHECKS["request"](case, response, ctx).verdict == PASS
 
@@ -1608,7 +1445,7 @@ def test_a_failure_names_the_part_and_the_field(ctx: ScoreContext):
 def test_a_shared_field_applies_under_each_accepted_status(ctx: ScoreContext):
     case = make_case({"entities": CRS_032_ENTITIES, "definite": {}, "no_data": {}})
     assert CHECKS["entities"](case, panel("crs-032"), ctx).verdict == PASS
-    assert CHECKS["entities"](case, panel("crs-013"), ctx).verdict == NA
+    assert CHECKS["entities"](case, panel("crs-013"), ctx).verdict == U
 
 
 COMMITMENT = {"measure": {"family": "crs.commitment"}}
@@ -1722,7 +1559,10 @@ def test_an_unpaired_part_is_unreached_only_for_a_check_its_blocks_assert(check,
     check alone, on the same unpaired answer, reads n/a."""
     status = next(iter(ASSERTING[check]))
     # A definite answer meets a candidates-only expectation, so a no-data one is unpaired.
-    unpaired = {"definite": panel("weo-034"), "candidates": no_data()}.get(status, panel("crs-032"))
+    unpaired = {
+        "definite": panel("weo-034"),
+        "candidates": refused("no_data", "no_observations"),
+    }.get(status, panel("crs-032"))
     other = {"entities": CRS_032_ENTITIES} if check == "warnings" else {"warnings": []}
     assert CHECKS[check](make_case(ASSERTING[check]), unpaired, ctx).verdict == UNREACHED
     assert CHECKS[check](make_case({status: other}), unpaired, ctx).verdict == NA

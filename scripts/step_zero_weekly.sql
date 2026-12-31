@@ -1,4 +1,5 @@
 -- Run in the project's linked Log Analytics dataset. Keep dev and production separate.
+-- The lines of `/v2` requests have no `route`, so they fall in one group with a null route.
 CREATE TEMP TABLE requests AS
 SELECT timestamp, DATE(timestamp) AS day, json_payload AS p,
   JSON_VALUE(json_payload.instance_id) AS instance,
