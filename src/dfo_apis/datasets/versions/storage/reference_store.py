@@ -41,6 +41,9 @@ PIN_REFERENCE_KIND = "pin"
 # keyed on references keeps an export's pinned copy.
 EXPORT_REFERENCE_KIND = "export"
 
+# `admin backfill-cited-frames` writes `live_share` for the frame a live share slot shows.
+LIVE_SHARE_REFERENCE_KIND = "live_share"
+
 # Alerts use this marker when a pinned copy succeeds but its reference write fails. A retry writes
 # the reference without copying again. Keep the marker stable for alert policies.
 ARTIFACT_REFERENCE_WRITE_FAILED_MARKER = "artifact_reference_write_failed"
@@ -299,8 +302,9 @@ class LiveArtifactReferenceWriter:
             with self._store.transaction() as tx:
                 row = tx.fetch_one(
                     "SELECT 1 FROM datasets.artifact_reference "
-                    "WHERE subject_id = %s AND content_version = %s LIMIT 1",
-                    (subject_id, content_version),
+                    "WHERE subject_id = %s AND content_version = %s "
+                    "AND reference_kind <> %s LIMIT 1",
+                    (subject_id, content_version, LIVE_SHARE_REFERENCE_KIND),
                 )
         except Exception as exc:
             failure = (

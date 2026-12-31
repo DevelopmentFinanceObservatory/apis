@@ -52,7 +52,7 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 
 It also repairs `live_unpinned`: a live share slot serves the pair, no v2 version can stand for it
 (a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is not
-pinned for the slot's card. The slot falls back to the figures its card was made with once
+pinned. The slot falls back to the figures its card was made with once
 `WORKING_TIER_RETENTION` has passed and no `/api` check stores the frame again.
 
 A pair is excluded, by rule, as:
@@ -153,9 +153,8 @@ from dfo_apis.maintenance.pin_migration import (
     record_basis,
     spec_v1_mappings,
 )
-from dfo_apis.maintenance.references import revoking_ids
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
-from dfo_apis.maintenance.upkeep import MaintenanceSettings
+from dfo_apis.maintenance.upkeep import MaintenanceSettings, revoking_ids
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -260,19 +259,19 @@ type AcceptEntry = tuple[str, str, str]
 class CitingReference(NamedTuple):
     """A live reference: the pair it draws and the holder of its own `hold` row, the card's
     `component` holder for a card head and the slot's holder (`share_holds.slot_holder`) for a
-    live share slot. `None` names no holder. `shown_by` is the component of the card in a live
-    share slot that serves the pair and has no holder of its own."""
+    live share slot. `None` names no holder. `shown` says that a live share slot with no holder of
+    its own serves the pair."""
 
     pair: FramePair
     holder: Holder | None = None
-    shown_by: str | None = None
+    shown: bool = False
 
 
 @dataclass
 class Sources:
     """Which sources name a pair: a pin with a live holder, a pin with none, the live
-    references, the roles the export gives it, the live holders of its pins, and the components
-    of the live share slots that serve it (`CitingReference.shown_by`)."""
+    references, the roles the export gives it, the live holders of its pins, and whether a live
+    share slot serves it (`CitingReference.shown`)."""
 
     held_pin: bool = False
     orphan_pin: bool = False
@@ -280,7 +279,7 @@ class Sources:
     roles: frozenset[Role] = frozenset()
     pin_holders: frozenset[Holder] = frozenset()
     reference_holders: tuple[Holder | None, ...] = ()
-    shown_by: frozenset[str] = frozenset()
+    shown: bool = False
 
     @property
     def live(self) -> bool:
@@ -570,8 +569,7 @@ def cited_sources(
         named = sources.setdefault(cited.pair, Sources())
         named.referenced = True
         named.reference_holders = (*named.reference_holders, cited.holder)
-        if cited.shown_by is not None:
-            named.shown_by = named.shown_by | {cited.shown_by}
+        named.shown = named.shown or cited.shown
     for pair in exported:
         named = sources.setdefault(pair.pair, Sources())
         named.roles = named.roles | pair.roles
@@ -830,16 +828,15 @@ def _judge_read(
 
 _LIVE_UNPINNED = (
     GateClass.LIVE_UNPINNED,
-    "a live share shows its frame, which is not pinned for each card that does",
+    "a live share shows its frame, and only the working bucket has it",
 )
 
 
 def _shown_unpinned(
     store: DatasetStore, spec_id: str, old_id: str, named: Sources, *, snapshots: SnapshotReader
 ) -> bool:
-    """Whether a live share slot can draw the pair's frame and the frame is not pinned for the
-    slot's card. A frame that is withdrawn or has expired is drawn by no slot."""
-    if not named.shown_by or (revoked_under := revoking_ids(store, spec_id)) is None:
+    """Whether a live share slot can draw the pair's frame and the frame is not pinned. A frame that is withdrawn or has expired is drawn by no slot."""
+    if not named.shown or (revoked_under := revoking_ids(store, spec_id)) is None:
         return False
     now = datetime.now(UTC)
     try:
@@ -853,10 +850,7 @@ def _shown_unpinned(
     except (SnapshotNotFound, SnapshotInputsUnknown, SnapshotRevoked):
         return False
     frame = servable_frame_location(found.servable, now=now)
-    if frame is None:
-        return False
-    pinned_for = {holder.id for holder in named.pin_holders if holder.kind == "component"}
-    return frame.tier != Tier.pinned.value or not named.shown_by <= pinned_for
+    return frame is not None and frame.tier != Tier.pinned.value
 
 
 def _aged_out(

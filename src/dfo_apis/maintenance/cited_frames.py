@@ -113,8 +113,8 @@ source does not correct the frame. `--accept-blocked` takes one such pair by nam
 are compared with the withdrawn ones.
 
 A pair a live share slot serves that no v2 version can stand for (`live_unpinned`) is pinned on
-`/api` for the component of the slot's card, without the versions it was computed from: the slot
-draws the frame alone. The action is `pinned`.
+`/api` alone, without the versions it was computed from, since the slot draws only the frame
+(`presentation.frames.pins.keep_shown`). The action is `pinned`.
 
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
@@ -231,7 +231,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.reads.live import LiveFrames
@@ -407,7 +407,7 @@ def backfill_cited_frames(
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
-    pin_shown: Callable[[FramePair, str], object] | None = None,
+    pin_shown: Callable[[FramePair], object] | None = None,
     accepts: Mapping[FramePair, str] | None = None,
     accept_shortfalls: Collection[str] = (),
     accept_blocked: Mapping[FramePair, str] | None = None,
@@ -423,7 +423,7 @@ def backfill_cited_frames(
     `recover` task dispatches them. `settle` settles the share slot a `share` holder names
     (`slot_pass.settle_slot`), so a slot's `hold` row is written only under the slot's lock, on
     the version the slot serves then; a pass job it inserts goes to `dispatch`. `pin_shown` pins a
-    `live_unpinned` pair for a component, and `None` leaves it failing. `accepts` maps
+    `live_unpinned` pair, and `None` leaves it failing. `accepts` maps
     each pair the operator accepts to its reason, and `accept_shortfalls` names the classes
     the operator accepts (`run_outcome.shortfall_codes`). The run records the baselines it
     could not establish over the final classes (`cited_gate.baseline_refusals`). `accept_blocked`
@@ -471,13 +471,9 @@ def backfill_cited_frames(
                 )
             elif judged.gate_class is GateClass.LIVE_UNPINNED:
                 if pin_shown is not None:
-                    components = sorted(named.shown_by)
                     if not dry_run:
-                        for component_id in components:
-                            pin_shown(pair, component_id)
-                            named.pin_holders |= {Holder(kind="component", id=component_id)}
-                    listed = ", ".join(key_digest("component", each) for each in components)
-                    action, detail = Action.PINNED, f"pinned for component digest {listed}"
+                        pin_shown(pair)
+                    action = Action.PINNED
             elif judged.gate_class in RECOVERABLE:
                 action, detail, placed = keep_stored(pair, named)
                 backfill.holds_placed += placed
@@ -666,7 +662,7 @@ def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
 
 
 @contextmanager
-def shown_pins() -> Generator[Callable[[FramePair, str], object]]:
+def shown_pins() -> Generator[Callable[[FramePair], object]]:
     """The backfill's `pin_shown`, over a frame store that is built at the first pin and spends no
     limit, since an operator runs it."""
     from dfo_apis.presentation.config import PresentationSettings
@@ -674,14 +670,12 @@ def shown_pins() -> Generator[Callable[[FramePair, str], object]]:
 
     live: LiveFrames | None = None
 
-    def pin(pair: FramePair, component_id: str) -> object:
+    def pin(pair: FramePair) -> object:
         nonlocal live
         if live is None:
             live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
-        return live.unmetered_frame_store.pin(
-            frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1]),
-            component_id=component_id,
-            with_roots=False,
+        return live.unmetered_frame_store.keep_shown(
+            frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1])
         )
 
     try:

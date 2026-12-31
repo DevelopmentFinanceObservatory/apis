@@ -104,6 +104,8 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )
+from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
+from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.maintenance import conversation_export, overlaps
 from dfo_apis.maintenance.capped_place_lists import run_recheck_place_lists
 from dfo_apis.maintenance.edge import (
@@ -195,7 +197,7 @@ from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
-from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_apis.stores.specs.reader import LiveSpecReader, read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
@@ -211,6 +213,20 @@ from dfo_data_tools.platform.telemetry.job_output import (
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.release.serving.service import Release, get_release_service
+
+
+def revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
+    """The ids whose revocation withdraws a pair naming `spec_id`, as
+    `dfo_apis.presentation.frames.frame_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
+    binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
+    such as an `ops_` op-spec. `None` when `spec_id` or a served id bound to it is quarantined,
+    which no read of the pair answers."""
+    try:
+        return served_subject_ids(spec_id, spec_reader=LiveSpecReader(store=datasets))
+    except SpecNotFound:
+        return ()
+    except IdentityQuarantined:
+        return None
 
 
 class MaintenanceSettings(BaseSettings):

@@ -50,13 +50,18 @@ from dfo_apis.datasets.admission.retention_admission import (
 from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
+from dfo_apis.datasets.versions.storage.reference_store import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.presentation.frames import locate
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
-from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import (
+    ArtifactNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+)
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.caller import Caller
@@ -64,6 +69,7 @@ from dfo_data_tools.platform.wire.caller import Caller
 __all__ = [
     "PRESENTATION_PIN_REFERENCE_KIND",
     "PRESENTATION_PRINCIPAL_PREFIX",
+    "keep_shown",
     "pin",
     "pin_frame",
     "recipe_roots",
@@ -84,6 +90,8 @@ presentation component referencing a frame is a different fact from a
 first-party principal pinning an artifact for its own retention."""
 
 
+_SHOWN_PRINCIPAL = "maintenance:cited-frames"
+
 PRESENTATION_PRINCIPAL_PREFIX = "presentation:"
 """`pin()`'s own `datasets.artifact_reference.principal` prefix for a
 `PRESENTATION_PIN_REFERENCE_KIND` reference -- the full principal is
@@ -100,13 +108,11 @@ def pin(
     component_id: str,
     caller: Caller | None = None,
     holder: Holder | None = None,
-    with_roots: bool = True,
 ) -> bool:
     """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
     recipe names, through every derived root down to the datasets. Returns whether any
     reference was created or reactivated. A v2 version is kept for `holder`, the component
-    when `None`. `with_roots=False` pins the frame alone, which is all a card draws, and reads
-    no recipe.
+    when `None`.
 
     Each frame or root not pinned yet is copied through
     `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
@@ -136,7 +142,7 @@ def pin(
         CopyClaimUnsettled: The copy ran out of lease before it began.
         AllowanceExhausted: `caller`'s `pin` limit is spent.
     """
-    roots = root_closure(deps, frame_ref) if with_roots else ()
+    roots = root_closure(deps, frame_ref)
     changed = pin_frame(deps, frame_ref, component_id=component_id, caller=caller, holder=holder)
     for root in roots:
         try:
@@ -275,36 +281,7 @@ def pin_frame(
         canonical = locate.drawable_frame(found, now=now)
     else:
         _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
-    if canonical.tier != Tier.pinned.value:
-        try:
-            copy_to_pinned(
-                deps.artifacts,
-                canonical.artifact_digest,
-                source=(canonical.bucket, canonical.object_name),
-                allowances=deps.allowances,
-                caller=caller,
-                clock=deps.now,
-            )
-        except (
-            PinBudgetExhausted,
-            OpenPinBudgetExhausted,
-            PinUnitHeld,
-            CopyClaimUnsettled,
-            AllowanceExhausted,
-        ):
-            raise
-        except ArtifactNotFoundError as exc:
-            raise FrameUnavailable(
-                reason="expired",
-                detail=(
-                    f"artifact_digest {canonical.artifact_digest!r} aged out of the working "
-                    "tier before it could be pinned"
-                ),
-            ) from exc
-        except Exception as exc:
-            # Ledger, copy-side write or inventory failure -- see `io_failure`.
-            raise io_failure(action="pinning", digest=canonical.artifact_digest, exc=exc) from None
-
+    _copy(deps, canonical, caller=caller)
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     try:
         claim = getattr(deps.reference_writer, "claim_reference_unless_revoked", None)
@@ -334,6 +311,56 @@ def pin_frame(
         # A re-render replaced the link after its working copy aged out during the copy.
         raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
     return write.changed
+
+
+def keep_shown(deps, frame_ref: FrameRef) -> None:
+    """Pin the v1 frame a live share slot shows, for no component and without its recipe's roots.
+    The reference is written first, so a pinned copy always has one."""
+    revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
+    _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
+    deps.reference_writer.record_reference_unless_revoked(
+        principal=_SHOWN_PRINCIPAL,
+        artifact_digest=canonical.artifact_digest,
+        subject_id=frame_ref.spec_id,
+        content_version=frame_ref.content_version,
+        reference_kind=LIVE_SHARE_REFERENCE_KIND,
+        now=deps.now(),
+        revoked_under=revoked_under,
+    )
+    _copy(deps, canonical, caller=None)
+
+
+def _copy(deps, canonical: StoredArtifactLocation, *, caller: Caller | None) -> None:
+    """Copy the frame at `canonical` to pinned, unless it is there."""
+    if canonical.tier != Tier.pinned.value:
+        try:
+            copy_to_pinned(
+                deps.artifacts,
+                canonical.artifact_digest,
+                source=(canonical.bucket, canonical.object_name),
+                allowances=deps.allowances,
+                caller=caller,
+                clock=deps.now,
+            )
+        except (
+            PinBudgetExhausted,
+            OpenPinBudgetExhausted,
+            PinUnitHeld,
+            CopyClaimUnsettled,
+            AllowanceExhausted,
+        ):
+            raise
+        except ArtifactNotFoundError as exc:
+            raise FrameUnavailable(
+                reason="expired",
+                detail=(
+                    f"artifact_digest {canonical.artifact_digest!r} aged out of the working "
+                    "tier before it could be pinned"
+                ),
+            ) from exc
+        except Exception as exc:
+            # Ledger, copy-side write or inventory failure -- see `io_failure`.
+            raise io_failure(action="pinning", digest=canonical.artifact_digest, exc=exc) from None
 
 
 def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:

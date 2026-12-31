@@ -416,7 +416,7 @@ that is not kept for its citers, an import included, is then kept from its store
 copied to the pinned bucket, and the version takes a `hold` row for each pin holder and each live
 reference's own holder, and for the `pin` holder `cited-frames` for a conversation or a reference
 with no holder of its own, which no door releases. A frame that a live share slot serves and no v2
-version can stand for is pinned on `/api` for the slot's card. A card head's holder is its
+version can stand for is pinned on `/api`. A card head's holder is its
 component. A live share slot cites the pair it serves under the slot's holder while the slot pass keeps the slot, and
 under `cited-frames` otherwise, since a settle then ends every hold of that holder; a slot serving a
 frame other than its card's also cites the card's frame under the card's component, since a read

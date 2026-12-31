@@ -118,7 +118,7 @@ def _backfill(
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
-    pin_shown: Callable[[tuple[str, str], str], object] | None = None,
+    pin_shown: Callable[[tuple[str, str]], object] | None = None,
     accepts: Mapping[tuple[str, str], str] | None = None,
     accept_blocked: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
@@ -283,43 +283,25 @@ def _shown_unmapped(store, rig: _Rig) -> tuple[str, str]:
     [(_shown_calculation, "derived_frame"), (_shown_unmapped, "dataset_unmapped")],
     ids=["calculation", "unmapped"],
 )
-def test_a_frame_only_a_live_share_shows_is_pinned_for_its_card(
-    store, tmp_path: Path, record, after
-):
+def test_a_frame_only_a_live_share_shows_is_pinned(store, tmp_path: Path, record, after):
     rig = _rig(store, tmp_path)
     shown = record(store, rig)
-    tried: list[str] = []
-    broken = {"cmp_b"}
+    pins: list[tuple[str, str]] = []
 
-    def pin(pair, component_id):
-        assert pair == shown
-        tried.append(component_id)
+    def pin(pair):
+        pins.append(pair)
         _sql("UPDATE datasets.artifact_location SET tier = 'pinned', bucket = 'pinned'")
-        if component_id in broken:
-            raise RuntimeError("the reference write failed")
-        _sql(
-            "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
-            "content_version, reference_kind, created_at) SELECT %s, artifact_digest, subject_id, "
-            "content_version, 'presentation_draft', now() FROM datasets.version_artifact "
-            "WHERE (subject_id, content_version) = (%s, %s) ON CONFLICT DO NOTHING",
-            f"presentation:{component_id}",
-            *shown,
-        )
 
     def run(**options):
-        references = [CitingReference(shown, shown_by=c) for c in ("cmp_b", "cmp_a")]
+        references = [CitingReference(shown), CitingReference(shown, shown=True)]
         return _done(_backfill(store, rig, _empty_ai(tmp_path), inventory=references, **options))
 
     assert run() == [("none", "live_unpinned")]
     assert run(pin_shown=pin, dry_run=True) == [("pinned", "live_unpinned")]
-    assert tried == []
-    # A frame pinned for one of its cards alone is not done.
-    assert run(pin_shown=pin) == [("error", "live_unpinned")]
-    broken.clear()
-    tried.clear()
+    assert pins == []
     assert run(pin_shown=pin) == [("pinned", after)]
     assert run(pin_shown=pin) == [("none", after)]
-    assert "cmp_b" in tried
+    assert pins == [shown]
 
 
 @pytest.mark.parametrize(
@@ -341,7 +323,7 @@ def test_a_shown_frame_is_not_pinned_once_expired_or_before_the_id_map_is_loaded
         store,
         rig,
         _empty_ai(tmp_path),
-        inventory=[CitingReference(shown, shown_by="cmp_a")],
+        inventory=[CitingReference(shown, shown=True)],
         pin_shown=lambda *_: pytest.fail("pinned"),
     )
 
@@ -352,9 +334,7 @@ def test_the_command_opens_presentations_frame_store_at_its_first_pin_and_closes
     calls: list[object] = []
     live = SimpleNamespace(
         unmetered_frame_store=SimpleNamespace(
-            pin=lambda *, frame_ref, component_id, with_roots: calls.append(
-                (frame_ref.spec_id, component_id, with_roots)
-            )
+            keep_shown=lambda *, frame_ref: calls.append(frame_ref.spec_id)
         ),
         graph=SimpleNamespace(close=lambda: calls.append("closed")),
     )
@@ -368,15 +348,9 @@ def test_the_command_opens_presentations_frame_store_at_its_first_pin_and_closes
         pass
     assert calls == []
     with cited_frames.shown_pins() as pin:
-        pin(("ops_a", "ocv_a"), "cmp_a")
-        pin(("ops_b", "ocv_b"), "cmp_b")
-    assert calls == [
-        "built",
-        ("ops_a", "cmp_a", False),
-        ("ops_b", "cmp_b", False),
-        "closed",
-        "returned",
-    ]
+        pin(("ops_a", "ocv_a"))
+        pin(("ops_b", "ocv_b"))
+    assert calls == ["built", "ops_a", "ops_b", "closed", "returned"]
 
 
 def test_a_pin_migrate_pins_kept_is_already_kept_with_no_ai_object_read(store, tmp_path: Path):

@@ -30,10 +30,8 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.serving.builds.frame_record import V2Frame, resolve_frame
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
-from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
-from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.maintenance.frame1_backfill import card_load_frame1_max_bytes
-from dfo_apis.maintenance.upkeep import MaintenanceSettings
+from dfo_apis.maintenance.upkeep import MaintenanceSettings, revoking_ids
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -44,8 +42,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     read_servable_version,
 )
-from dfo_apis.stores.specs.errors import IdentityQuarantined
-from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.description.records.stored import (
     CONTENT_VERSION_PATTERN,
     VERSION_ID_PATTERN,
@@ -94,20 +90,6 @@ class FrameReferenceDisposition(StrEnum):
 
 
 _DERIVED_SPEC_PREFIX = "ops_"
-
-
-def revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
-    """The ids whose revocation withdraws a pair naming `spec_id`, as
-    `dfo_apis.presentation.frames.frame_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
-    binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
-    such as an `ops_` op-spec. `None` when `spec_id` or a served id bound to it is quarantined,
-    which no read of the pair answers."""
-    try:
-        return served_subject_ids(spec_id, spec_reader=LiveSpecReader(store=datasets))
-    except SpecNotFound:
-        return ()
-    except IdentityQuarantined:
-        return None
 
 
 type ObjectHeld = Callable[[str, str], bool]
@@ -649,8 +631,7 @@ def reference_citers(
       only while the slot pass keeps the slot (`share_holds.slot_pass_keeps` over the card's
       frame, the predicate `slot_pass.settle_slot` keeps by); otherwise a settle ends every
       `hold` row of that holder, so the reference names no holder and needs
-      `CITED_FRAMES_HOLDER`. It then names the card's component (`CitingReference.shown_by`),
-      whose pin keeps a frame that no v2 version can stand for.
+      `CITED_FRAMES_HOLDER`. It is then `CitingReference.shown`.
     - A slot whose served frame is not the frame its card revision records also cites the
       recorded frame, under the card's `component` holder: a read draws it `stale` when the
       served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
@@ -680,7 +661,7 @@ def reference_citers(
         citers[
             CitingReference(served, slot_holder(slot.share_id, slot.slot))
             if kept
-            else CitingReference(served, shown_by=slot.component_id)
+            else CitingReference(served, shown=True)
         ] = None
         if served != recorded:
             component = Holder(kind="component", id=slot.component_id)
