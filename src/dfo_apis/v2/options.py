@@ -691,8 +691,8 @@ async def _entity_roles(identity: BaseIdentity, *, deps: SearchDeps) -> list[str
             await role_target(request, deps)
         except EngineInputError:
             return False
-        except (EngineInfraError, TimeoutError):
-            return True
+        except (EngineInfraError, TimeoutError) as exc:
+            log_event(logger, logging.ERROR, ENGINE_INFRA_ERROR_EVENT, exc_info=exc, axis=role)
         return True
 
     roles = list(ENGINE_ROLES)
