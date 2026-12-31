@@ -11,8 +11,9 @@ from dfo_data_tools.assembler.catalogue.limits import PER_DIMENSION_LISTING_CAP
 from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
+from tests.stored_components import create_component
 
 _SPEC_ID = "spec_" + "b" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
@@ -74,7 +75,8 @@ def _intent(frame, *, member, recipients, **fields):
 def write(frame_store, revision_store, release_registry):
     def _write(frame, intent, **kwargs):
         frame_store.put(resolved_frame=frame)
-        return write_component(
+        written = write_revision if "component_id" in kwargs else create_component
+        return written(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,
@@ -215,7 +217,6 @@ def test_a_revise_keeps_order_through_a_select_change_and_null_clears_it(write, 
         frame,
         {"select": {"stat_var": _STAT_VAR, "recipient": ["country/GHA", "country/KEN"]}},
         component_id=created.component_id,
-        write_token=created.write_token,
     )
     assert _labels(narrowed) == ["Kenya", "Ghana"]
 
@@ -223,7 +224,6 @@ def test_a_revise_keeps_order_through_a_select_change_and_null_clears_it(write, 
         frame,
         {"order": None},
         component_id=created.component_id,
-        write_token=created.write_token,
     )
     assert cleared.revision == 3
     assert _labels(cleared) == ["Ghana", "Kenya"]

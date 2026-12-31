@@ -21,7 +21,6 @@ import pyarrow.compute as pc
 from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
 from dfo_apis.search.models.options import (
     OptionsRequest,
-    OptionsResponse,
     OptionsSet,
 )
 from dfo_apis.search.models.parts.envelope import (
@@ -104,11 +103,9 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
 )
-from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.facet_refusals import (
     RELEVANT_FACET_AXES,
     facet_satisfies_bindings,
@@ -122,7 +119,6 @@ from search.engine.region.convertibility import (
 )
 from search.engine.region.definition_request import (
     _source_dcids_from_facets_provenance,
-    options_definition_plan,
     pinned_provenance_scope,
     plan_scoped_reads,
 )
@@ -1118,31 +1114,3 @@ def _refused_while_serving(places: tuple[str, ...]) -> bool:
     refused set (`Catalogue.un_blocked_places`). Such a refusal was found while serving
     and may be a stray one, so the result is transient."""
     return bool(places) and not set(places) <= current_catalogue().un_blocked_places
-
-
-def build_options_response(
-    req: OptionsRequest,
-    target: ResolvedOptionsTarget,
-    *,
-    graph: EngineGraphClient,
-    deadline: float,
-    materialise_graph: GraphReader | None = None,
-    materialise_sdmx: MaterialiseSdmxClient | None = None,
-    coverage: CoverageSnapshot,
-) -> OptionsResponse:
-    """`compute_options` in the response envelope, under the definition plan of
-    `req.identity` (`definition_request.options_definition_plan`). The diagnostics time this
-    call alone. `timing_by_step` is empty."""
-    start_ms = now_ms()
-    computed = compute_options(
-        req,
-        target,
-        graph=graph,
-        deadline=deadline,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        coverage=coverage,
-        plan=options_definition_plan(req.identity),
-    )
-    diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
-    return OptionsResponse(diagnostics=diagnostics, for_=req.for_, options=computed.options)

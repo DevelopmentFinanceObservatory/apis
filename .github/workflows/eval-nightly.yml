@@ -40,7 +40,7 @@ name: Eval nightly
 #
 # Native v2 samples the served release from /v2 and needs proof of the served
 # origin catalogue to skip. The service document currently omits that build.
-# Each mode restores its own fingerprint and date of its last judged full run.
+# A run restores the saved fingerprint and the date of the last judged full run.
 # A scheduled core day takes the full tier after 7 UTC days without a judged
 # full run. A run on dev that exits 0 or 1 saves its fingerprint.
 
@@ -240,11 +240,9 @@ jobs:
 
           # v2 does not report the served origin catalogue. A pointer is not proof
           # that every instance has loaded it, so an unknown served build runs.
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            ids="$(served "$now" catalogue)"
-            if [ -z "$ids" ] || [ "$(wc -l <<< "$ids" | tr -d ' ')" -ne 1 ]; then
-              run "the served origin catalogue is unknown."
-            fi
+          ids="$(served "$now" catalogue)"
+          if [ -z "$ids" ] || [ "$(wc -l <<< "$ids" | tr -d ' ')" -ne 1 ]; then
+            run "the served origin catalogue is unknown."
           fi
           if [ "$EVENT" != schedule ]; then run "a $EVENT run never skips."; fi
           if [ "$TIER" != core ]; then run "the scheduled $TIER run never skips."; fi

@@ -6,7 +6,6 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 
 import pytest
-from pydantic import ValidationError
 
 from dfo_apis.datasets.identities.adapter import (
     MemberReadBounds,
@@ -19,7 +18,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
-from dfo_apis.datasets.wire.models.mint import StatVarSetInput
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -286,20 +284,6 @@ def test_a_walk_past_its_deadline_raises_the_transient_deadline():
         0,
         CANDIDATE_CAP,
     )
-
-
-@pytest.mark.parametrize(
-    ("ref", "accepted"),
-    [("dcid:Count_Person_Female", True), ("Count_Person_Female", False)],
-)
-def test_statvar_set_takes_the_dcid_form(ref: str, accepted: bool):
-    body = {"statvars": [ref]}
-
-    if accepted:
-        assert StatVarSetInput.model_validate(body).statvars == [ref]
-    else:
-        with pytest.raises(ValidationError):
-            StatVarSetInput.model_validate(body)
 
 
 def test_truncated_unproven_page_with_one_confirmed_member_still_refuses_over_ceiling():

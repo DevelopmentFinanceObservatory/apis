@@ -722,7 +722,7 @@ def leave_party_totals_out(
 
     The cut result reads the cut frame alone: its chunks, hash and `content_version`, its
     coverage counts and refs, its `series_statistics`, counted with the continuations its trace
-    records as v1 counts a derived version's (`serve.derived_statistics_file`), and its output
+    records, and its output
     profile. Every other member describes the materialisation's reads, which the cut leaves as
     they were. A frame with no rows, or no total to cut, is `result` itself with no entries."""
     first = next(iter(result.frame_chunks()), None)

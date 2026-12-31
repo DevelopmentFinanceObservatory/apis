@@ -43,7 +43,6 @@ from dfo_apis.datasets.analysis.runner import answers, computing, planning, reco
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
-    run_analysis,
     run_prepared,
     stored_answer,
 )
@@ -90,6 +89,7 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._deps_doubles import Unwired
 from tests.apis.datasets._description_doubles import read_record, store_as_frame1_era
 from tests.apis.datasets._frame_doubles import (

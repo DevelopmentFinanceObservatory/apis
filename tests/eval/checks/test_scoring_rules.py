@@ -11,15 +11,14 @@ from pydantic import ValidationError
 
 from search.eval.assertable_warnings import warning_violations
 from search.eval.cases import asserted_checks
-from search.eval.checks import CHECKS, ScoreContext, Verdict, WireSchema
-from tests.eval.checks.conftest import make_case, panel, panel_members, response_schema
+from search.eval.checks import CHECKS, ScoreContext, Verdict
+from tests.eval.checks.conftest import make_case, panel, panel_members
 
 PASS, FAIL, NA = Verdict.PASS, Verdict.FAIL, Verdict.NA
 
 
 def _served(row_id: str) -> list[str]:
-    spec = panel(row_id)["parts"][0]["spec"]
-    return panel_members(spec["spec_id"], spec["definition"])
+    return panel_members(panel(row_id)["parts"][0]["dataset"]["id"], {})
 
 
 WEO_033_STAT_VAR = _served("weo-033")[0]
@@ -134,9 +133,7 @@ WEO_033_DEPARTURE = "modelled_values"
 
 def with_warning(row_id: str, code: str) -> dict[str, Any]:
     response = panel(row_id)
-    response["parts"][0]["warnings"] = [
-        {"code": code, "severity": "info", "message": "m", "spec_id": "s"}
-    ]
+    response["parts"][0]["warnings"] = [{"code": code, "severity": "info", "detail": "m"}]
     return response
 
 
@@ -202,9 +199,7 @@ def test_warnings_absent(expect: dict, verdict: Verdict, ctx: ScoreContext):
 
 def test_a_request_level_warning_counts_as_carried(ctx: ScoreContext):
     response = panel("weo-033")
-    response["diagnostics"]["warnings"] = [
-        {"code": "slot_defaulted", "severity": "info", "message": "m"}
-    ]
+    response["warnings"] = [{"code": "slot_defaulted", "severity": "info", "detail": "m"}]
     case = make_case({"definite": {"warnings_absent": ["slot_defaulted"]}})
 
     assert CHECKS["warnings"](case, response, ctx).verdict == FAIL
@@ -249,16 +244,9 @@ def test_an_absent_warning_follows_the_assertable_warnings_allowlist(door: str, 
 TOTAL = {"definite": {"total": True}}
 
 
-def with_stat_vars(row_id: str, **stat_vars: Any) -> dict[str, Any]:
-    """A recorded definite response with ``resolved.stat_vars`` fields replaced; a None
-    value drops the field, as the wire omits it."""
+def without_served_count(row_id: str) -> dict[str, Any]:
     response = panel(row_id)
-    resolved = response["parts"][0]["spec"]["resolved"]["stat_vars"]
-    for key, value in stat_vars.items():
-        if value is None:
-            resolved.pop(key, None)
-        else:
-            resolved[key] = value
+    del response["parts"][0]["members"]["served"]
     return response
 
 
@@ -269,12 +257,10 @@ def with_stat_vars(row_id: str, **stat_vars: Any) -> dict[str, Any]:
         (panel("weo-033"), PASS),
         (panel("crs-032"), FAIL),
         # A declared composite sums or splices its components into one total.
-        (with_stat_vars("crs-032", sums_components=True), PASS),
-        (with_stat_vars("crs-032", splices_components=True), PASS),
+        (with_warning("crs-032", "sums_components"), PASS),
+        (with_warning("crs-032", "splices_components"), PASS),
         (with_warning("weo-033", "family_total_absent"), FAIL),
-        # A null count reads the members door: one StatVar for weo-033, 14 for crs-032.
-        (with_stat_vars("weo-033", served_count=None), PASS),
-        (with_stat_vars("crs-032", served_count=None), FAIL),
+        (without_served_count("weo-033"), Verdict.UNVERIFIABLE),
     ],
 )
 def test_a_total_question_is_answered_by_one_total(
@@ -283,25 +269,13 @@ def test_a_total_question_is_answered_by_one_total(
     assert CHECKS["total"](make_case(TOTAL), response, ctx).verdict == verdict
 
 
-def test_a_null_count_with_no_members_door_is_unverifiable():
-    ctx = ScoreContext(schema=WireSchema.from_document({"response": response_schema()}))
-    response = with_stat_vars("weo-033", served_count=None)
-
-    assert CHECKS["total"](make_case(TOTAL), response, ctx).verdict == Verdict.UNVERIFIABLE
-
-
 def test_a_total_failure_names_the_count(ctx: ScoreContext):
     detail = CHECKS["total"](make_case(TOTAL), panel("crs-032"), ctx).detail
 
     assert detail == "parts[0]: total: the answer serves 1268 StatVars, expected one total"
 
 
-NO_DATA = {
-    "kind": "resolution",
-    "status": "no_data",
-    "parts": [{"status": "no_data", "no_data": {}}],
-    "diagnostics": {},
-}
+NO_DATA = {"status": "no_data", "parts": [{"status": "no_data"}]}
 
 
 @pytest.mark.parametrize(

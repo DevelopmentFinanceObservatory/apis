@@ -24,7 +24,9 @@ a post or a check's read failed on infrastructure and nothing else failed. A pos
 failed on infrastructure is a known failure on a case whose `known_failure.checks` lists
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
-``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them.
+``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them. The nightly also exits 3 when
+``RECORDS_PRINCIPAL``, which reads the datasets' members, is unset, or when the app serves
+another graph release.
 
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
 trial per case run, scored by ``answer`` and tagged with its case file. Its id is
@@ -73,7 +75,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 import httpx
 from dfo_evals.langfuse_sink import (
@@ -142,10 +144,8 @@ from search.eval.runner import (
     CaseRun,
     Sample,
     build_request,
-    members_door_reader,
     native_release_mismatch,
     run_cases,
-    run_v2_cases,
 )
 
 if TYPE_CHECKING:
@@ -155,6 +155,8 @@ DATASET_PREFIX = "search-"
 _SOURCE_KEY = "source"
 _NIGHTLY_CONCURRENCY = 8
 _NIGHTLY_SAMPLES: Final = 1
+# The API version the nightly posts to and scores.
+_API_VERSION: Final = 2
 _SCHEMA_TIMEOUT_S = 30.0
 # Each case is one trial, its modal answer, so the record lists trial 1 of every case.
 _TRIAL: Final = 1
@@ -291,7 +293,6 @@ class NightlyCase:
     file: str
     run: CaseRun | None = None
     results: dict[str, Result] | None = None
-    api_version: Literal[1, 2] = 1
 
     def modal_answer(self) -> ModalAnswer:
         """Group each case once, after retries and the vote over samples."""
@@ -302,7 +303,7 @@ class NightlyCase:
 
     def judgements(self) -> dict[str, Judgement]:
         """Each check judged as the gate judges a new case on one head sample, except that
-        v2 leaves some checks unverifiable by design, which is no failure here."""
+        some checks are unverifiable by design, which is no failure here."""
         known = _known(self.case)
         sample = self.run.modal if self.run is not None else None
         judgements = {}
@@ -327,7 +328,6 @@ class NightlyCase:
                 known_task_failure="task_outcome" in known,
                 new_case=True,
                 has_base=False,
-                api_version=self.api_version,
             )
         return judgements
 
@@ -415,35 +415,27 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
         async def task(inputs: CaseInputs) -> ScoredAnswer:
             """Post one case once and score its answer."""
             case, stem = by_id[inputs.case_id]
-            state = states[case.id] = NightlyCase(case, stem, api_version=ctx.api_version)
-            if ctx.api_version == 2:
-                runs = await run_v2_cases(
-                    [case],
-                    url=url,
-                    samples=_NIGHTLY_SAMPLES,
-                    concurrency=1,
-                    gate=gate,
-                    principal=ctx.first_party_principal,
-                    observer_url=ctx.parser_observer,
-                )
-            else:
-                runs = await run_cases(
-                    [case], url=url, samples=_NIGHTLY_SAMPLES, concurrency=1, gate=gate
-                )
+            state = states[case.id] = NightlyCase(case, stem)
+            runs = await run_cases(
+                [case],
+                url=url,
+                samples=_NIGHTLY_SAMPLES,
+                concurrency=1,
+                gate=gate,
+                principal=ctx.first_party_principal,
+                observer_url=ctx.parser_observer,
+            )
             state.run = runs[case.id]
-            if ctx.api_version == 2:
-                _check_native_samples(state.run.samples, current_release().release_id)
+            _check_native_samples(state.run.samples, current_release().release_id)
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
             # The checks read the graph under the bound catalogue and release, so the scoring
             # thread runs in a copy of this context.
             context = contextvars.copy_context()
-            scoring_ctx = ctx.for_case()
-            if scoring_ctx.api_version == 2:
-                scoring_ctx = replace(
-                    scoring_ctx, parser_calls=modal.parser_calls if modal else None
-                )
+            scoring_ctx = replace(
+                ctx.for_case(), parser_calls=modal.parser_calls if modal else None
+            )
             state.results = await loop.run_in_executor(
                 scorers,
                 functools.partial(context.run, score_with_answer, case, body, scoring_ctx),
@@ -516,9 +508,8 @@ def nightly_markdown(
     record: Path | None,
     push_error: str | None = None,
     tier: Tier = FULL_TIER,
-    api_version: int = 1,
 ) -> str:
-    """The nightly summary: unmarked failures, infrastructure losses and, on v2, the checks
+    """The nightly summary: unmarked failures, infrastructure losses and the checks
     the eval could not verify, check by check, then where the run went and the tokens it used.
 
     Args:
@@ -528,7 +519,6 @@ def nightly_markdown(
         record: The run record's directory, or None when none was written.
         push_error: Why the push did not complete, or None.
         tier: The tier the run took.
-        api_version: The API version the run scored, which the heading names.
     """
     failures, infra, unverifiable = [], [], []
     for state in states:
@@ -544,12 +534,11 @@ def nightly_markdown(
                 (failures if judgement.blocks else unverifiable).append(
                     f"- {where} `{check}`: {detail}" + (f" (trace `{trace}`)" if trace else "")
                 )
-    unverified = f"; {len(unverifiable)} checks unverifiable" if api_version == 2 else ""
     lines = [
-        f"## Nightly Search eval of API v{api_version}",
+        f"## Nightly Search eval of API v{_API_VERSION}",
         "",
         f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
-        f"{len(infra)} checks lost to infrastructure{unverified}.",
+        f"{len(infra)} checks lost to infrastructure; {len(unverifiable)} checks unverifiable.",
         degradation_summary(state.modal_answer() for state in states),
     ]
     for title, entries in (
@@ -658,15 +647,15 @@ class _InfraError(Exception):
     """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
 
 
-def _schema(url: str, *, api_version: int = 1) -> tuple[Any, str]:
-    """The search schema the app at ``url`` serves, and the commit its response names.
+def _schema(url: str) -> tuple[Any, str]:
+    """The OpenAPI document the app at ``url`` serves, and the commit its response names.
 
     The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
     it has a comma, which a pushed run's revision cannot contain.
     """
     try:
         response = httpx.get(
-            f"{url.rstrip('/')}{'/v2/openapi.json' if api_version == 2 else SCHEMA_PATH}",
+            f"{url.rstrip('/')}{SCHEMA_PATH}",
             timeout=_SCHEMA_TIMEOUT_S,
             headers=EVAL_HEADERS,
             auth=apis_auth(),
@@ -761,8 +750,6 @@ def _run_nightly(
     url: str,
     schema: Mapping[str, Any],
     release: Release,
-    *,
-    api_version: Literal[1, 2] = 1,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -773,27 +760,22 @@ def _run_nightly(
     # requests they build and the scoring threads inherit both bindings.
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
-        principal = os.environ.get("RECORDS_PRINCIPAL", "")
         first_party = os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", "")
-        if api_version == 2 and not first_party:
+        if not first_party:
             print(
                 "::warning::DATASETS_FIRST_PARTY_PRINCIPAL is unset, so the questions count as "
                 "one guest's, whose daily model spend stops the run part way."
             )
         ctx = ScoreContext(
-            schema=WireSchema.from_openapi(schema)
-            if api_version == 2
-            else WireSchema.from_document(schema),
+            schema=WireSchema.from_openapi(schema),
             graph=clients.graph,
             sdmx=clients.sdmx,
             coverage=clients.coverage,
             catalogue=catalogue,
-            api_version=api_version,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
-            source_url=url if api_version == 2 else None,
-            records_principal=principal,
+            source_url=url,
+            records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
             first_party_principal=first_party,
-            members=members_door_reader(url) if api_version == 1 else None,
         )
         return nightly(by_file, url=url, ctx=ctx)
 
@@ -806,8 +788,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--api-version",
         type=int,
-        choices=(1, 2),
-        default=2,
+        choices=(_API_VERSION,),
+        default=_API_VERSION,
         help="Search API version for the nightly",
     )
     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
@@ -898,15 +880,12 @@ def _nightly_with(
     started_at = datetime.now(UTC)
     try:
         # The app's schema loads first, so an outage of the app reads as one.
-        schema, revision = (
-            _schema(args.nightly, api_version=2) if args.api_version == 2 else _schema(args.nightly)
-        )
+        schema, revision = _schema(args.nightly)
         release = _open_release()
         # Only the tier's cases run. The sync and the push read every case.
         cases = cases_in_tier(by_file, args.tier)
-        if args.api_version == 2:
-            _check_native_target(args.nightly, schema, release.release_id)
-            _check_native_resubmits(cases, url=args.nightly, release=release)
+        _check_native_target(args.nightly, schema, release.release_id)
+        _check_native_resubmits(cases, url=args.nightly, release=release)
         sync_crash: Exception | None = None
         if langfuse is not None:
             try:
@@ -926,11 +905,7 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = (
-            _run_nightly(cases, args.nightly, schema, release, api_version=2)
-            if args.api_version == 2
-            else _run_nightly(cases, args.nightly, schema, release)
-        )
+        run = _run_nightly(cases, args.nightly, schema, release)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
@@ -982,7 +957,6 @@ def _nightly_with(
         record=path,
         push_error=push_error,
         tier=args.tier,
-        api_version=args.api_version,
     )
     print(markdown)
     if args.summary:

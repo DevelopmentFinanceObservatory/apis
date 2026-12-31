@@ -1,10 +1,10 @@
-"""Recorded responses, a wire schema, and case builders for the check tests.
+"""Recorded answers, the served answer schema, and case builders for the check tests.
 
-Responses come from the sentence panel golden (`tests/fixtures/sentence_panel`), which
-keeps each part's status, warnings and specs but drops the envelope; `panel` restores the
-root `kind` and `status` the checks read. The schema is the one `GET /api/search/json-schema`
-serves. A Spec's served StatVars are the members the golden stores beside it
-(`sentence_facts`), which `panel_members` answers as the members door would.
+Answers are the sentence panel golden (`tests/fixtures/sentence_panel`) as the route projects
+them (`dfo_apis.v2.answer.projection.project_named`). `panel_datasets` answers each dataset an
+answer names with the definition the projection gives it, as `GET /v2/datasets/{id}` does, and
+`panel_members` the StatVars the golden stores beside it (`sentence_facts`), as the records
+read does. `redefine` names a dataset with another definition.
 """
 
 from __future__ import annotations
@@ -13,19 +13,27 @@ import copy
 import functools
 import gzip
 import json
+from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
-from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
-from scripts.sentence_golden import spec_dicts
+from dfo_apis.search.models.response import Resolution
+from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.v2 import edit_checks
+from dfo_apis.v2.answer.base import ProjectionContext
+from dfo_apis.v2.answer.projection import project_named
+from scripts.sentence_golden import golden_parts, spec_dicts
 from search.eval.cases import Case, Family, Gl, validate_case
 from search.eval.checks import ScoreContext, WireSchema
 from search.eval.checks.base import MembersRefused
 
-PANEL_DIR = Path(__file__).parents[2] / "fixtures" / "sentence_panel"
+ROOT = Path(__file__).parents[3]
+PANEL_DIR = ROOT / "tests" / "fixtures" / "sentence_panel"
 
 IDS = "provenance/InternationalDebtStatistics"
 
@@ -118,6 +126,14 @@ FAMILIES = {
 }
 
 
+CONTEXT = ProjectionContext(release="9" * 64, as_of=date(2026, 12, 14))
+
+DEFINITIONS: dict[str, dict[str, Any]] = {}
+"""The public definition of every dataset an answer here names, by id."""
+MEMBERS: dict[str, list[str]] = {}
+"""The StatVars each of those datasets serves, by id."""
+
+
 @functools.cache
 def _panel_rows() -> dict[str, dict[str, Any]]:
     rows = {}
@@ -129,41 +145,59 @@ def _panel_rows() -> dict[str, dict[str, Any]]:
     return rows
 
 
-# The served StatVars of Specs a test builds beside the recorded ones, by spec id.
-_BUILT_MEMBERS: dict[str, list[str]] = {}
-
-
 @functools.cache
-def _recorded_members() -> dict[str, list[str]]:
-    return {
-        spec["spec_id"]: [member["ref"] for member in spec["sentence_facts"]["members"]]
-        for row in _panel_rows().values()
-        for part in row["parts"]
-        for spec in spec_dicts(part)
-    }
-
-
-def serve(spec_id: str, members: list[str]) -> None:
-    """Have `panel_members` answer `spec_id`, a Spec a test built, with `members`."""
-    _BUILT_MEMBERS[spec_id] = members
-
-
-def panel_members(spec_id: str, definition: dict[str, Any]) -> list[str]:
-    """The StatVars a recorded Spec serves, or those `serve` gave a built one: a members
-    door over the golden."""
-    return _BUILT_MEMBERS.get(spec_id) or _recorded_members()[spec_id]
+def _projected(row_id: str) -> dict[str, Any]:
+    row = _panel_rows()[row_id]
+    resolution = Resolution.model_validate(
+        {
+            "query_echo": {
+                "entry_path": "raw_text",
+                "raw_query": row["query"],
+                "extract_skipped": False,
+            },
+            "diagnostics": {"engine_build": "panel", "trace_id": "panel", "warnings": []},
+            "kind": "resolution",
+            "parts": [part.model_dump(mode="json") for part in golden_parts(row["parts"])],
+            "rendered_sentence": row["rendered_sentence"],
+            "sentence_plan": row["sentence_plan"],
+        }
+    )
+    with edit_checks.unchecked():
+        projected = project_named(resolution, context=CONTEXT)
+    for dataset_id, named in projected.named.rows_of(projected.answer).items():
+        DEFINITIONS[dataset_id] = public_definition(named.definition)
+    for part in row["parts"]:
+        for spec in spec_dicts(part):
+            MEMBERS[spec["spec_id"]] = [m["ref"] for m in spec["sentence_facts"]["members"]]
+    return projected.answer
 
 
 def panel(row_id: str) -> dict[str, Any]:
-    """The recorded response for a sentence-panel query, with its root restored."""
-    parts = copy.deepcopy(_panel_rows()[row_id]["parts"])
-    statuses = {part["status"] for part in parts}
-    return {
-        "kind": "resolution",
-        "status": statuses.pop() if len(statuses) == 1 else "mixed",
-        "parts": parts,
-        "diagnostics": {"warnings": []},
-    }
+    """The recorded answer for a sentence-panel query."""
+    return copy.deepcopy(_projected(row_id))
+
+
+def panel_datasets(dataset_id: str) -> dict[str, Any]:
+    """The public dataset document of a dataset an answer here names."""
+    return {"id": dataset_id, "kind": "base", "definition": DEFINITIONS[dataset_id]}
+
+
+def panel_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
+    """The StatVars a dataset an answer here names serves."""
+    return MEMBERS[dataset_id]
+
+
+def redefine(
+    named: dict[str, Any], *, members: list[str] | None = None, **changes: Any
+) -> dict[str, Any]:
+    """Point `named`, a part or a candidate, at a new dataset: the one it names with `changes`
+    to its definition, serving `members` when given."""
+    source = named["dataset"]["id"]
+    dataset_id = f"spec_built_{len(DEFINITIONS)}"
+    DEFINITIONS[dataset_id] = {**copy.deepcopy(DEFINITIONS[source]), **changes}
+    MEMBERS[dataset_id] = MEMBERS[source] if members is None else members
+    named["dataset"] = {"id": dataset_id}
+    return named
 
 
 def make_case(expect: dict[str, Any], *, door: str = "raw_text") -> Case:
@@ -173,35 +207,49 @@ def make_case(expect: dict[str, Any], *, door: str = "raw_text") -> Case:
     return validate_case({**raw, "expect": expect}, families=FAMILIES)
 
 
-def response_schema() -> dict[str, Any]:
-    return RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
+@functools.cache
+def _contract() -> dict[str, Any]:
+    return json.loads((ROOT / "src/dfo_apis/v2/openapi.json").read_text(encoding="utf-8"))
 
 
-def schema_listing_members() -> WireSchema:
-    """The current response schema with an `items` array added to `ResolvedStatVars`, as an
-    app built before the members door lists the StatVars a Spec serves. The current wire
-    carries `member_count` and `served_count` there and no list."""
-    schema = copy.deepcopy(response_schema())
-    schema["$defs"]["ResolvedStatVars"]["properties"]["items"] = {
-        "type": "array",
-        "items": {"type": "object", "properties": {"ref": {"type": "string"}}},
-    }
-    return WireSchema.from_document({"response": schema})
+def answer_contract() -> dict[str, Any]:
+    """The served OpenAPI document, to change."""
+    return copy.deepcopy(_contract())
 
 
-def no_members_door(spec_id: str, definition: dict[str, Any]) -> list[str]:
-    """The members door of an app built before it: every read answers 404."""
-    request = httpx.Request("POST", f"http://base/api/datasets/{spec_id}/members")
+class PanelCatalogue:
+    """An origin catalogue in which `dc/base/` sources are base Data Commons and every other
+    source is DFO's."""
+
+    def provenance(self, node: str) -> Any:
+        origin = "base" if node.startswith("dc/base/") else "dfo"
+        return SimpleNamespace(data_commons=SimpleNamespace(id=origin))
+
+
+def failing_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
+    """A records read that fails."""
+    request = httpx.Request("GET", f"http://app/v2/datasets/{dataset_id}")
     raise httpx.HTTPStatusError("404", request=request, response=httpx.Response(404))
 
 
-def refusing_members_door(spec_id: str, definition: dict[str, Any]) -> list[str]:
-    """A members door that refuses every definition as one it will not mint."""
-    raise MembersRefused(code="member_not_resolvable", detail=f"{spec_id} did not resolve")
+def refusing_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
+    """A records read that refuses every dataset as one whose members do not resolve."""
+    raise MembersRefused(code="member_not_resolvable", detail=f"{dataset_id} did not resolve")
+
+
+def panel_context(**fields: Any) -> ScoreContext:
+    """The context that scores a recorded answer, with `fields` replaced."""
+    return ScoreContext(
+        **{
+            "schema": WireSchema.from_openapi(_contract()),
+            "datasets": panel_datasets,
+            "members": panel_members,
+            "catalogue": PanelCatalogue(),
+            **fields,
+        }
+    )
 
 
 @pytest.fixture
 def ctx() -> ScoreContext:
-    return ScoreContext(
-        schema=WireSchema.from_document({"response": response_schema()}), members=panel_members
-    )
+    return panel_context()

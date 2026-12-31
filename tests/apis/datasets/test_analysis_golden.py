@@ -11,7 +11,6 @@ import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
-from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.maintenance.job_budget import job_budget_bytes
@@ -32,6 +31,7 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
+from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._frame_doubles import link_frame1_only, spy_on_requests
 
 _CASES = cases(Path(__file__).parents[2] / "fixtures" / "analysis_golden")

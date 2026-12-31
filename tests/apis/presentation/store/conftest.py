@@ -22,7 +22,6 @@ class FakePresentationState:
     components: dict[str, dict] = field(default_factory=dict)
     component_revisions: dict[str, list[dict]] = field(default_factory=dict)
     compositions: set[str] = field(default_factory=set)
-    composition_write_token_digests: dict[str, bytes | None] = field(default_factory=dict)
     composition_revisions: dict[str, list[dict]] = field(default_factory=dict)
     # `presentation.share` rows by id, `share_revision` rows by share id, and `share_slot` rows
     # by (share id, revision). `share_slot_check` rows by (share id, slot, component id,
@@ -39,7 +38,6 @@ class FakePresentationState:
             components=copy.deepcopy(self.components),
             component_revisions=copy.deepcopy(self.component_revisions),
             compositions=set(self.compositions),
-            composition_write_token_digests=dict(self.composition_write_token_digests),
             composition_revisions=copy.deepcopy(self.composition_revisions),
             shares=copy.deepcopy(self.shares),
             share_revisions=copy.deepcopy(self.share_revisions),
@@ -52,7 +50,6 @@ class FakePresentationState:
         self.components = other.components
         self.component_revisions = other.component_revisions
         self.compositions = other.compositions
-        self.composition_write_token_digests = other.composition_write_token_digests
         self.composition_revisions = other.composition_revisions
         self.shares = other.shares
         self.share_revisions = other.share_revisions
@@ -107,41 +104,11 @@ class FakeTransaction:
             return []
 
         if sql.startswith("INSERT INTO presentation.composition ("):
-            composition_id, write_token_sha256 = params
-            if composition_id in s.compositions:
-                raise _unique_violation("composition_pkey")
+            (composition_id,) = params
+            assert "ON CONFLICT (composition_id) DO NOTHING" in sql
             s.compositions.add(composition_id)
-            s.composition_write_token_digests[composition_id] = write_token_sha256
             s.composition_revisions.setdefault(composition_id, [])
             return []
-
-        if sql.startswith("SELECT write_token_sha256 FROM presentation.composition WHERE"):
-            (composition_id,) = params
-            if composition_id not in s.compositions:
-                return []
-            return [{"write_token_sha256": s.composition_write_token_digests.get(composition_id)}]
-
-        if sql.startswith(
-            "SELECT component_id, composition_id, create_request_sha256 "
-            "FROM presentation.component WHERE write_token_sha256 = %s"
-        ):
-            (write_token_sha256,) = params
-            return [
-                {
-                    "component_id": component_id,
-                    "composition_id": component["composition_id"],
-                    "create_request_sha256": component["create_request_sha256"],
-                }
-                for component_id, component in s.components.items()
-                if component["write_token_sha256"] == write_token_sha256
-            ]
-
-        if sql.startswith("SELECT write_token_sha256 FROM presentation.component WHERE"):
-            (component_id,) = params
-            component = s.components.get(component_id)
-            if component is None:
-                return []
-            return [{"write_token_sha256": component["write_token_sha256"]}]
 
         if "FROM presentation.composition WHERE" in sql:
             (composition_id,) = params
@@ -155,19 +122,10 @@ class FakeTransaction:
             )
 
         if sql.startswith("INSERT INTO presentation.component ("):
-            component_id, composition_id, write_token_sha256, create_request_sha256 = params
+            component_id, composition_id = params
             if component_id in s.components:
                 raise _unique_violation("component_pkey")
-            if write_token_sha256 is not None and any(
-                component["write_token_sha256"] == write_token_sha256
-                for component in s.components.values()
-            ):
-                raise _unique_violation("component_write_token_sha256_key")
-            s.components[component_id] = {
-                "composition_id": composition_id,
-                "write_token_sha256": write_token_sha256,
-                "create_request_sha256": create_request_sha256,
-            }
+            s.components[component_id] = {"composition_id": composition_id}
             s.component_revisions.setdefault(component_id, [])
             return []
 
@@ -354,40 +312,6 @@ class FakeTransaction:
                     }
                 ]
             )
-
-        if sql.startswith("SELECT s.id, s.kind, s.mode, s.created_at, (SELECT count(*)"):
-            # In id order, not random, so a test reads which shares a limit keeps.
-            assert "WHERE s.deleted_at IS NULL" in sql and "ORDER BY random() LIMIT %s" in sql
-            bounds = list(params[:-1])
-            after = bounds.pop(0) if "s.created_at >= %s" in sql else None
-            before = bounds.pop(0) if "s.created_at < %s" in sql else None
-            sampled = []
-            for share_id in sorted(s.shares):
-                row = s.shares[share_id]
-                created_at = row["created_at"]
-                if row["deleted_at"] is not None:
-                    continue
-                if after is not None and created_at < after:
-                    continue
-                if before is not None and created_at >= before:
-                    continue
-                revisions = s.share_revisions.get(share_id, [])
-                latest = max((r["revision"] for r in revisions), default=None)
-                shown = [
-                    slot
-                    for slot in s.share_slots.get((share_id, latest), [])
-                    if slot["component_id"] is not None
-                ]
-                sampled.append(
-                    {
-                        "id": share_id,
-                        "kind": row["kind"],
-                        "mode": row["mode"],
-                        "created_at": created_at,
-                        "slots": len(shown),
-                    }
-                )
-            return sampled[: cast(int, params[-1])]
 
         if sql.startswith("SELECT s.id, r.revision, sl.slot, sl.component_id, "):
             # `dfo_apis.presentation.store.shares.live_share_frames`.

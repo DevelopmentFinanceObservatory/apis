@@ -25,10 +25,10 @@ from tests.eval.checks.test_materialisation import (
     _IDS,
     _IDS_SV,
     Coverage,
-    _bilateral_response,
     _facet,
-    _headline_response,
     _ids_coverage,
+    bilateral_definition,
+    headline_definition,
 )
 from tests.eval.checks.test_v2_core import context
 from tests.eval.conftest import StubGraphClient
@@ -219,8 +219,7 @@ def _bilateral_composite(
     rows=_DAC2A_ROWS,
     role_names=("financingProvider", "financingRecipient"),
 ):
-    identity = _bilateral_response(count)["parts"][0]["spec"]["definition"]["identity"]
-    definition = public_definition({**identity, "identity_version": 2})
+    definition = bilateral_definition()
     if unit is not None:
         definition["unit"] = unit
     snapshot = _ids_coverage(
@@ -343,9 +342,10 @@ def test_composite_zero_fills_distinct_covered_cells_with_proved_templates(
     assert detail in result.detail
 
 
-def test_spliced_composite_counts_component_periods_outside_the_stated_window():
-    identity = _headline_response(65)["parts"][0]["spec"]["definition"]["identity"]
-    definition = public_definition({**identity, "identity_version": 2})
+@pytest.mark.parametrize(("bound", "verdict"), [(66, Verdict.PASS), (65, Verdict.FAIL)])
+def test_spliced_composite_counts_component_periods_outside_the_stated_window(bound, verdict):
+    """The headline composite counts Japan's 58 net years to 2017 and the 8 grant-equivalent
+    years from 2018. The 8 net years from 2018 are no component's."""
     snapshot = _ids_coverage(
         stamp=current_release().release_id,
         rows=_HEADLINE_ROWS,
@@ -356,11 +356,11 @@ def test_spliced_composite_counts_component_periods_outside_the_stated_window():
     members = [row[0] for row in _HEADLINE_ROWS]
     result = _check(
         exact=False,
-        count=65,
+        count=bound,
         served=2,
         snapshot=snapshot,
-        overrides=definition,
+        overrides=headline_definition(),
         membership=lambda _key, _definition: members,
     )
-    assert result.verdict == Verdict.FAIL, result.detail
+    assert result.verdict == verdict, result.detail
     assert "rows=66" in result.detail

@@ -1,7 +1,6 @@
-"""Create and envelope validity, then revise, no-op retry, and idempotent
-retry after a simulated transport failure -- exercised through
-`write_component` alone over the in-memory fakes, the way a door
-eventually will call it, rather than any of its private stages directly.
+"""Mint and envelope validity, then revise, no-op retry, and idempotent retry after a simulated
+transport failure, through `write_revision` over the in-memory fakes. `create_component`
+(`tests/stored_components.py`) mints each first revision with `build_candidate` and stores it.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import (
     series_coordinates_equal,
     series_coordinates_for_storage,
-    write_component,
+    write_revision,
 )
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.assembler.testing.frames import (
@@ -37,6 +36,7 @@ from dfo_data_tools.assembler.testing.frames import (
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.data_tools.assembler._pipeline_support import malaria_intent
+from tests.stored_components import create_component
 
 # -- create / envelope validity -----------------------------------------------
 
@@ -82,10 +82,8 @@ def test_create_line_chart_from_the_worked_intent_validates_against_schemas(
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -112,10 +110,8 @@ def test_the_line_chart_schema_refuses_a_span_period(
     two rows differ only in that one period."""
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -208,10 +204,8 @@ def test_a_span_frame_binds_the_span_as_its_one_period(
     frame = _span_frame()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=_span_intent(frame, member=member, recipient=recipient, window=window),
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -239,10 +233,8 @@ def test_a_day_span_table_binds_with_its_coverage_as_the_window(
         start, end = frame.structural_view.coverage
         window = {"start": start, "end": end}
 
-    reply = write_component(
+    reply = create_component(
         intent=_span_intent(frame, member="table", window=window),
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -283,10 +275,8 @@ def test_a_span_frame_refuses_binding_invalid_where_it_cannot_bind(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=_span_intent(frame, **intent_fields),
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -306,20 +296,16 @@ def test_a_span_line_chart_refusal_names_the_dimension_a_bar_chart_compares(
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=_span_intent(frame, member="line_chart", recipient=None),
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
         )
     assert "draws one bar per 'recipient' value" in excinfo.value.detail
 
-    reply = write_component(
+    reply = create_component(
         intent=_span_intent(frame, member="bar_chart", recipient=None),
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -364,10 +350,8 @@ def test_a_span_refusal_names_a_bar_chart_select_that_resolves_several_series(
     intent = {**_span_intent(frame, member=member), "select": {"stat_var": "dcid:GrantsA"}}
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -375,10 +359,8 @@ def test_a_span_refusal_names_a_bar_chart_select_that_resolves_several_series(
     listed = {"stat_var": ["dcid:GrantsA", "dcid:GrantsB"]}
     assert json.dumps(listed) in excinfo.value.detail
 
-    reply = write_component(
+    reply = create_component(
         intent={**intent, "type": "bar_chart", "select": listed},
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -394,10 +376,8 @@ def test_a_select_lists_its_values_as_a_set(frame_store, revision_store, release
     frame_store.put(resolved_frame=frame)
     intent = {**_span_intent(frame, member="table", recipient=None)}
     replies = [
-        write_component(
+        create_component(
             intent={**intent, "select": {"stat_var": values}},
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -434,10 +414,8 @@ def test_a_span_refusal_with_nothing_to_compare_offers_a_table_and_a_stat_card(
     intent = {**_span_intent(frame, member="line_chart"), "select": {"stat_var": "dcid:GrantsA"}}
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -451,7 +429,7 @@ def test_create_with_manifest_warnings_translates_into_envelope_provenance_warni
     frame_store, revision_store, release_registry
 ):
     """A frame manifest carrying warnings (`{code, severity, message}`, the
-    datasets materialiser's own shape) must not break `write_component` --
+    datasets materialiser's own shape) must not break `write_revision` --
     the pipeline's mint boundary translates them into the envelope's
     `{kind, code, detail}` warnings, `kind` from its closed vocabulary, before the
     write is validated and persisted.
@@ -492,10 +470,8 @@ def test_create_with_manifest_warnings_translates_into_envelope_provenance_warni
     }
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -529,10 +505,8 @@ def test_line_chart_resolves_linear_scale_and_unbounded_range_when_the_intent_om
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -551,20 +525,16 @@ def test_revise_title_mints_revision_2_byte_identical_outside_the_write_set(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "Revised title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -592,20 +562,16 @@ def test_no_op_patch_returns_same_revision_and_nothing_minted(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    no_op = write_component(
+    no_op = write_revision(
         intent={"title": "Malaria grant disbursements to Ethiopia"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -634,10 +600,8 @@ def test_revise_under_a_new_catalogue_release_mints_a_new_revision_under_it(
     release_x = release_registry.pinned()
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -652,11 +616,9 @@ def test_revise_under_a_new_catalogue_release_mints_a_new_revision_under_it(
     )
     registry_y = FakeReleaseRegistry(release=release_y)
 
-    revised = write_component(
+    revised = write_revision(
         intent={"title": intent["title"]},  # already the stored value
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=registry_y,
@@ -702,46 +664,6 @@ def test_revise_under_a_new_catalogue_release_mints_a_new_revision_under_it(
     assert previous["fact_summary"]["series"][0]["first_value"] == "412"
 
 
-def test_an_idempotent_create_replay_formats_with_revision_1s_stored_profile(
-    frame_store, revision_store, release_registry
-):
-    """A replay on an instance pinning another release reads revision 1's stored profile."""
-    release_x = release_registry.pinned()
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-    create_write_token = "cmw_" + "a" * 22
-    created = write_component(
-        intent=intent,
-        component_id=None,
-        composition_id=None,
-        create_write_token=create_write_token,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
-
-    release_y = dataclasses.replace(
-        release_x,
-        catalog_version="2026.9.0",
-        schema_version=release_x.schema_version + 1,
-        formatter_profile={**release_x.formatter_profile, "significant_digits": 6},
-    )
-    replayed = write_component(
-        intent=intent,
-        component_id=None,
-        composition_id=None,
-        create_write_token=create_write_token,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=FakeReleaseRegistry(release=release_y),
-    )
-
-    assert replayed.component_id == created.component_id
-    assert replayed.catalog_version == release_x.catalog_version
-    # 412.3 formats as 412 at X's 3 significant digits and 412.3 at Y's 6.
-    assert replayed.fact_summary["series"][0]["first_value"] == "412"
-
-
 def _release_at(release, catalog_version: str):
     return dataclasses.replace(release, catalog_version=catalog_version)
 
@@ -753,7 +675,7 @@ def test_a_revise_on_an_older_instance_refuses_and_the_head_keeps_its_release(
     release = release_registry.pinned()
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -761,10 +683,9 @@ def test_a_revise_on_an_older_instance_refuses_and_the_head_keeps_its_release(
     )
 
     with pytest.raises(ReleaseMismatch) as excinfo:
-        write_component(
+        write_revision(
             intent={"title": "Older instance"},
             component_id=created.component_id,
-            write_token=created.write_token,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=FakeReleaseRegistry(release=_release_at(release, "2026.9.0")),
@@ -799,7 +720,7 @@ def test_a_revise_refuses_when_a_newer_release_moves_the_head_during_the_write(
     release = release_registry.pinned()
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -807,20 +728,18 @@ def test_a_revise_refuses_when_a_newer_release_moves_the_head_during_the_write(
     )
 
     def newer_write() -> None:
-        write_component(
+        write_revision(
             intent={"title": "Newer instance"},
             component_id=created.component_id,
-            write_token=created.write_token,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=FakeReleaseRegistry(release=_release_at(release, "2099.1.0")),
         )
 
     with pytest.raises(ReleaseMismatch):
-        write_component(
+        write_revision(
             intent={"title": "Older instance"},
             component_id=created.component_id,
-            write_token=created.write_token,
             frame_store=_NewerWriteOnLoadFrameStore(inner=frame_store, newer_write=newer_write),
             revision_store=revision_store,
             release_registry=release_registry,
@@ -836,21 +755,17 @@ def test_identical_retry_after_simulated_transport_failure_is_idempotent(
 ):
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
     patch = {"title": "Retried title"}
-    first = write_component(
+    first = write_revision(
         intent=patch,
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -858,11 +773,9 @@ def test_identical_retry_after_simulated_transport_failure_is_idempotent(
     assert first.revision == 2
 
     # Simulate a lost response followed by the same patch, without an idempotency key.
-    retry = write_component(
+    retry = write_revision(
         intent=patch,
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -887,7 +800,7 @@ def test_source_card_revise_with_empty_patch_is_a_no_op_and_still_resolves_the_f
 
     monkeypatch.setattr(frame_store, "load", _counting_load)
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "source_card",
             "frame_ref": {
@@ -895,19 +808,15 @@ def test_source_card_revise_with_empty_patch_is_a_no_op_and_still_resolves_the_f
                 "content_version": frame.frame_ref.content_version,
             },
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
     assert len(load_calls) == 1
 
-    revised = write_component(
+    revised = write_revision(
         intent={},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -922,7 +831,7 @@ def test_source_card_revise_naming_frame_ref_refuses(frame_store, revision_store
     frame = malaria_ethiopia_resolved_frame()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "source_card",
             "frame_ref": {
@@ -930,15 +839,13 @@ def test_source_card_revise_naming_frame_ref_refuses(frame_store, revision_store
                 "content_version": frame.frame_ref.content_version,
             },
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        write_revision(
             intent={
                 "frame_ref": {
                     "spec_id": "spec_" + "9" * 32,
@@ -946,8 +853,6 @@ def test_source_card_revise_naming_frame_ref_refuses(frame_store, revision_store
                 }
             },
             component_id=created.component_id,
-            write_token=created.write_token,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,

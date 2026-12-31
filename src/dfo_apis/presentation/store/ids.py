@@ -1,4 +1,4 @@
-"""Mint `cmp_` and `cps_` ULIDs without a dependency, and 8-character share ids.
+"""Mint `comp_` ULIDs without a dependency, and 8-character share ids.
 
 Each ULID encodes a 48-bit millisecond timestamp and 80 random bits as 26 Crockford Base32
 characters. The big-endian timestamp keeps lexical order chronological. Randomness removes the
@@ -20,8 +20,6 @@ import time
 
 __all__ = [
     "SHARE_ID_PATTERN",
-    "mint_component_id",
-    "mint_composition_id",
     "mint_share_id",
     "mint_v2_component_id",
     "new_ulid",
@@ -56,17 +54,9 @@ def new_ulid(*, now_ms: int | None = None) -> str:
     return _encode_crockford32(timestamp_bytes + randomness)
 
 
-def mint_component_id() -> str:
-    return f"cmp_{new_ulid()}"
-
-
 def mint_v2_component_id() -> str:
     """Mint a component id for the v2 surface."""
     return f"comp_{new_ulid()}"
-
-
-def mint_composition_id() -> str:
-    return f"cps_{new_ulid()}"
 
 
 def mint_share_id() -> str:
