@@ -442,8 +442,10 @@ def _typed_detail(node: NodeResponse) -> dict[str, Any]:
         relation = _LINK_RELATIONS.get(key)
         if relation is None:
             continue
-        query = urlencode({"id": node.ref, "relation": relation})
-        links[key] = f"{_PATH}/members?{query}"
+        params = {"id": node.ref, "relation": relation}
+        if key == "countries":
+            params["projection"] = DEFAULT_PROJECTION.value
+        links[key] = f"{_PATH}/members?{urlencode(params)}"
     detail["links"] = links
     if isinstance(node, SourceNode | DatasetNode | ProvenanceNode):
         query = urlencode({"id": node.ref})

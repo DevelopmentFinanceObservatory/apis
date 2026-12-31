@@ -1,6 +1,7 @@
 """A refusal of a name offers the places the name may mean, or the country the place is in."""
 
 import asyncio
+import dataclasses
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -8,7 +9,7 @@ import pytest
 
 from dfo_apis.search.models.request import ParsedEntity, ParsedPart
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, NotFound
+from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, NotFound, NotHeld
 from search.engine import conjoin
 from search.engine.region.result import AmbiguousEntity, RegionResult, RoleNotAdmittedEntity
 from search.engine.region.state import ResolveState
@@ -130,6 +131,12 @@ def test_every_refused_name_is_answered_by_one_option_or_none():
     ]
     # The graph lacks the one place left, so the question would be refused again.
     assert not offered(unknown)
+    # "Narnia" is no reason to offer Denmark.
+    assert not offered(dataclasses.replace(kenya, only_alike=True))
+    # Nor is one offered beside a name refused for another reason.
+    for other in (NotHeld(dcid="country/XXX", name="Kenyaland"), None):
+        near = {"Gaza": gaza, "Kenia": other, "DR Congo": ambiguous}
+        assert not _options(refused, near=near)
 
 
 @pytest.mark.parametrize("asks", [{"excluded": True}, {"members": True}])

@@ -877,3 +877,16 @@ def test_runtime_failures_have_transport_independent_kinds():
     assert runtime_failure(DcpExecutorSaturated()) is RuntimeFailure.BUSY
     assert runtime_failure(DcpExecutorShutDown()) is RuntimeFailure.SHUTTING_DOWN
     assert runtime_failure(ValueError("unrelated")) is None
+
+
+def test_a_regions_countries_link_lists_the_countries_its_block_counts(graph_client) -> None:
+    client, _, _ = graph_client
+
+    (region,) = client.get(NODES_PATH, params={"id": "oceania"}, headers=_FIRST_PARTY).json()[
+        "items"
+    ]
+
+    links = region["detail"]["links"]
+    listed = client.get(links["countries"])
+    everywhere = client.get(f"{_PATH}/members", params={"id": "oceania", "relation": "includes"})
+    assert 0 < listed.json()["count"] < everywhere.json()["count"]

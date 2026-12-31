@@ -417,6 +417,8 @@ def _mint(context: _Context, target: str) -> MintedSource:
     if isinstance(parties, str):
         return grey(parties)
     entities, groups, open_roles = parties
+    if _leaves_out_parties(context, groups):
+        caveats.append("concept_narrower")
 
     document = _document(
         context,
@@ -768,7 +770,8 @@ def _parties(
     `target`'s containing total there (`whole_totals.with_containing_total`). A
     region's total `target` does not publish reads as its members and the residuals the
     total counts beside them that `target` publishes (`region.published_residuals`), where
-    the total sums its members and `target` publishes one of them. Members it does not publish
+    the total sums its members, or is a recipients' one that nearly does
+    (`_leaves_out_parties`), and `target` publishes one of them. Members it does not publish
     stay in the list, as in a first answer, which names those without data. Otherwise the side
     greys `role_not_published`, or `no_data` where `target` publishes no member."""
     index = context.index
@@ -792,7 +795,8 @@ def _parties(
         if group is not None and group.total is not None and read == [group.total]:
             total = index.parties.get(group.total)
             if total is None or not total.publishes(axis, (target,)):
-                if total is None or not total.sums_members or not group.members:
+                summed = total is not None and (total.sums_members or axis == "destination")
+                if total is None or not summed or not group.members:
                     return "role_not_published"
                 residuals = published_residuals(total, datasets=(target,), index=index)
                 if not residuals and not any(
@@ -816,6 +820,20 @@ def _parties(
         return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]
     return entities, groups, open_roles
+
+
+def _leaves_out_parties(context: _Context, groups: Mapping[EntityRoleKey, EntityGroup]) -> bool:
+    """Whether a side reads the members of a total that counts others beside them, as the least
+    developed countries' total counts Laos."""
+    held = context.origin.entity_groups or {}
+    return any(
+        group.total is None
+        and (named := held.get(key)) is not None
+        and named.total is not None
+        and (total := context.index.parties.get(named.total)) is not None
+        and not total.sums_members
+        for key, group in groups.items()
+    )
 
 
 def _document(

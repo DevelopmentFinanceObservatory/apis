@@ -10,7 +10,8 @@ from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
-from dfo_data_tools.indexes.entity_resolution.resolver import NotFound
+from dfo_data_tools.indexes.entity_resolution.resolver import Ambiguous, NotFound
+from search.engine.region.phase_intake import is_oversized_group
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 
@@ -51,18 +52,24 @@ async def with_suggested_places(result: RegionResult, state: ResolveState) -> Re
 
 
 async def _near_places(result: RegionResult, state: ResolveState) -> _Places:
-    """The near matches the graph has of each name the resolver did not find. An ambiguous name
-    is left as it is, to be asked again."""
+    """The near matches the graph has of each name the resolver did not find, none for a name
+    refused otherwise. An ambiguous name is left as it is, to be asked again."""
     resolutions = state.rcl.resolutions if state.rcl is not None else {}
+    if any(is_oversized_group(found) for found in resolutions.values()):
+        return {}
     near = {
-        name: found.near_matches
+        name: found.near_matches if isinstance(found, NotFound) else ()
         for name in result.unresolved_entity_names
-        if isinstance(found := resolutions.get(name), NotFound)
+        if not isinstance(found := resolutions.get(name), Ambiguous)
     }
     dcids = sorted({place.dcid for places in near.values() for place in places})
     held = await asyncio.to_thread(state.graph.node_types_batch, dcids) if dcids else {}
     return {
-        name: tuple((place.dcid, place.name) for place in places if held.get(place.dcid))
+        name: tuple(
+            (place.dcid, place.name)
+            for place in places
+            if held.get(place.dcid) and not place.only_alike
+        )
         for name, places in near.items()
     }
 

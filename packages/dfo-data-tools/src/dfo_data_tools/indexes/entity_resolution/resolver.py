@@ -48,7 +48,7 @@ from dataclasses import dataclass, field, replace
 
 from cachetools import TLRUCache
 from resolvekit import ResolutionContext, ResolutionStatus
-from resolvekit.core.model.result import CandidateSummary
+from resolvekit.core.model.result import CandidateSummary, MatchTier
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
@@ -252,7 +252,7 @@ def near_matches(
     """Return up to `_MAX_NEAR_MATCHES` rejected candidates, ordered by confidence then ID and
     deduplicated by dcid. Attach these suggestions to `NotFound`. The graph confirms none of
     them, so `graph_types` is empty; a candidate with no dcid is left out. Each takes its kind
-    by `_unconfirmed_kind`."""
+    by `_unconfirmed_kind`. `Entity.only_alike` marks those that share no word."""
     survivor_ids = {candidate.entity_id for candidate in survivors}
     rejected = sorted(
         (candidate for candidate in candidates if candidate.entity_id not in survivor_ids),
@@ -268,6 +268,7 @@ def near_matches(
             name=_candidate_name(candidate),
             kind=_unconfirmed_kind(policy, code_index, dcid=dcid, candidate=candidate),
             graph_types=(),
+            only_alike=candidate.match_tier == MatchTier.FUZZY,
         )
         if len(matches) == _MAX_NEAR_MATCHES:
             break

@@ -705,15 +705,17 @@ def test_trailing_period_typo_recovers_via_the_article_and_punctuation_retry(sha
 
 
 @pytest.mark.parametrize(
-    ("text", "near_matches"),
+    ("text", "near_matches", "alike"),
     [
-        ("Lagos", ("Laos",)),
+        ("Lagos", ("Laos",), False),
+        ("Gaza", ("State of Palestine",), False),
+        ("Narnia", ("Denmark",), True),
         # The alias index matches exactly, so a code no row stores stays unmatched.
-        ("0915", ("European Union (15 members, 1995\u20132004)",)),
+        ("0915", ("European Union (15 members, 1995\u20132004)",), True),
     ],
 )
 def test_gate_invariant_near_match_reported_but_never_wins(
-    shared_resolver, text: str, near_matches: tuple[str, ...]
+    shared_resolver, text: str, near_matches: tuple[str, ...], alike: bool
 ):
     """A rejected candidate is reported as a near match, not returned as the result."""
     graph = FakeGraphLookup()
@@ -723,6 +725,7 @@ def test_gate_invariant_near_match_reported_but_never_wins(
 
     assert isinstance(result, NotFound)
     assert _labels(result) == near_matches
+    assert all(place.only_alike is alike for place in result.near_matches)
 
 
 def test_every_stored_name_keeps_its_owner_past_the_gate(shared_resolver):
