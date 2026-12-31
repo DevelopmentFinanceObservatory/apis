@@ -77,7 +77,6 @@ from dfo_apis.search.runtime.errors import (
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.issued import IdentityVersion, admitting
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
-from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -667,7 +666,6 @@ def _request_scope(
         bound_catalogue(catalogue.snapshot()),
         bound_served_release(release),
         bound_conversion_catalogue(conversion),
-        interactive_graph_reads(),
         # Search stores no election, so a tie an unread breadth would have decided falls
         # back to the unit's name and marks the answer degraded.
         bound_variable_breadth(

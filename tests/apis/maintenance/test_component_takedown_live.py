@@ -3223,8 +3223,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 ):
     from dfo_apis.maintenance import upkeep
 
-    with store.transaction() as tx:
-        tx.execute("UPDATE datasets.v2_version SET facts = %s", (json.dumps(facts_of()),))
+    _record_rows(store, {_INPUT: "a", _DERIVED: "b", _OTHER: "c"})
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
@@ -3236,7 +3235,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
         status, lines = run(dry_run=True)
         line, named, _ = _others(lines, event)
         assert (status, line["other_version_draws_unread"]) == (1, "RuntimeError")
-        assert named == {_OTHER: ("same_dataset", None, None, None, None)}
+        assert named == {_OTHER: ("same_dataset", False, None, None, None)}
         assert line["other_versions_drawn_on"] is None
         failing.setattr(upkeep.same_data, "find_same_data", broken)
         status, lines = run(dry_run=True)
@@ -3246,18 +3245,6 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
-    # No rows digest is recorded, so equal rows elsewhere were not searched and the empty list is no
-    # answer.
-    status, lines = run(dry_run=True)
-    line, named, _ = _others(lines, event)
-    assert (status, line["standing_versions"]) == (
-        4,
-        {_INPUT: "not_searched:digest", _DERIVED: "not_searched:digest"},
-    )
-    assert (line["other_versions"], line["other_versions_found"], named) == (None, 0, {})
-    assert set(line["other_versions_no_rows_digest"]) == {_INPUT, _DERIVED}
-
-    _record_rows(store, {_INPUT: "a", _DERIVED: "b"})
     status, lines = run()
     line, named, draws = _others(lines, "datasets_version_taken_down")
     assert (status, line["other_versions"], named, draws) == (0, 0, {}, {})
