@@ -105,9 +105,7 @@ def calculation_sentence(
         return code_noun(index, word) if axis is None else GENERIC_ROLE_WORDING.noun(axis)
 
     vocabulary = words.vocabulary
-    names = StepNames(
-        name=lambda ref: vocabulary.label(ref) or ref, nouns={word: noun(word) for word in columns}
-    )
+    names = StepNames(label=vocabulary.label, nouns={word: noun(word) for word in columns})
     first = texts[steps[-1]["as"]]
     return CalculationSentence(
         title=first,

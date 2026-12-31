@@ -6,7 +6,7 @@
    "detail": "the analysis holds 9 nodes, over the ceiling of 8",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -21,7 +21,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": [
    "ERROR",
@@ -40,7 +40,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": [
    "ERROR",
@@ -59,7 +59,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "WARNING",
@@ -78,7 +78,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": [
    "ERROR",
@@ -97,7 +97,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": [
    "ERROR",
@@ -115,7 +115,7 @@
    "detail": "too many bytes",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -129,7 +129,7 @@
    "detail": "pairs",
    "status": 422,
    "title": "Scope too broad",
-   "type": "https://docs.developmentfinance.org/codes/scope_too_broad"
+   "type": "https://developmentfinance.org/codes/scope_too_broad"
   },
   "log": null,
   "retryable": false,
@@ -143,7 +143,7 @@
    "detail": "no such slot",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -157,7 +157,7 @@
    "detail": "composite 'c' serves a range of years or every year; a latest window could elect a different year for each of its components",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -171,7 +171,7 @@
    "detail": "stat_var 'A' does not declare role 'donor', named by a unit request's role-shaped currency",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -186,7 +186,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -204,7 +204,7 @@
    "detail": "no default",
    "status": 422,
    "title": "Default facet undefined",
-   "type": "https://docs.developmentfinance.org/codes/default_facet_undefined"
+   "type": "https://developmentfinance.org/codes/default_facet_undefined"
   },
   "log": null,
   "retryable": false,
@@ -218,7 +218,7 @@
    "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
    "status": 422,
    "title": "Member not resolvable",
-   "type": "https://docs.developmentfinance.org/codes/member_not_resolvable"
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
   },
   "log": null,
   "retryable": false,
@@ -232,7 +232,7 @@
    "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
    "status": 422,
    "title": "Member not resolvable",
-   "type": "https://docs.developmentfinance.org/codes/member_not_resolvable"
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
   },
   "log": null,
   "retryable": true,
@@ -246,7 +246,7 @@
    "detail": "No such role.",
    "status": 422,
    "title": "Role signature incompatible",
-   "type": "https://docs.developmentfinance.org/codes/role_signature_incompatible"
+   "type": "https://developmentfinance.org/codes/role_signature_incompatible"
   },
   "log": null,
   "retryable": false,
@@ -261,7 +261,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -279,7 +279,7 @@
    "detail": "The origin registry does not admit the data A has at the requested places. It is held under: p.",
    "status": 422,
    "title": "Excluded by registry",
-   "type": "https://docs.developmentfinance.org/codes/excluded_by_registry"
+   "type": "https://developmentfinance.org/codes/excluded_by_registry"
   },
   "log": null,
   "retryable": false,
@@ -293,7 +293,7 @@
    "detail": "no such binding",
    "status": 422,
    "title": "Facet binding unsupported",
-   "type": "https://docs.developmentfinance.org/codes/facet_binding_unsupported"
+   "type": "https://developmentfinance.org/codes/facet_binding_unsupported"
   },
   "log": null,
   "retryable": false,
@@ -307,7 +307,7 @@
    "detail": "no such facet",
    "status": 422,
    "title": "Facet not available",
-   "type": "https://docs.developmentfinance.org/codes/facet_not_available"
+   "type": "https://developmentfinance.org/codes/facet_not_available"
   },
   "log": null,
   "retryable": false,
@@ -321,7 +321,7 @@
    "detail": "The data has figures of A (A) for  that differ from the source's own. Every figure asked for is one of them, so none is served.",
    "status": 422,
    "title": "Excluded by registry",
-   "type": "https://docs.developmentfinance.org/codes/excluded_by_registry"
+   "type": "https://developmentfinance.org/codes/excluded_by_registry"
   },
   "log": null,
   "retryable": false,
@@ -335,7 +335,7 @@
    "detail": "too many to fold",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -349,7 +349,7 @@
    "detail": "too long",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -364,7 +364,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -383,7 +383,7 @@
    "retry_after": 1,
    "status": 504,
    "title": "Deadline exceeded",
-   "type": "https://docs.developmentfinance.org/codes/deadline_exceeded"
+   "type": "https://developmentfinance.org/codes/deadline_exceeded"
   },
   "log": null,
   "retryable": true,
@@ -398,7 +398,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": [
    "ERROR",
@@ -417,7 +417,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -435,7 +435,7 @@
    "detail": "no such axis",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -449,7 +449,7 @@
    "detail": "spec id 'spec_1' is collision-quarantined; registration is refused until the quarantine is resolved",
    "status": 409,
    "title": "Identity quarantined",
-   "type": "https://docs.developmentfinance.org/codes/identity_quarantined"
+   "type": "https://developmentfinance.org/codes/identity_quarantined"
   },
   "log": [
    "ERROR",
@@ -467,7 +467,7 @@
    "detail": "stat_var 'A' does not declare role 'donor'",
    "status": 422,
    "title": "Invalid role ref",
-   "type": "https://docs.developmentfinance.org/codes/invalid_role_ref"
+   "type": "https://developmentfinance.org/codes/invalid_role_ref"
   },
   "log": null,
   "retryable": false,
@@ -481,7 +481,7 @@
    "detail": "member(s) did not resolve to exactly one registered shape: ('A',); more members disagreed than are named here",
    "status": 422,
    "title": "Member not resolvable",
-   "type": "https://docs.developmentfinance.org/codes/member_not_resolvable"
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
   },
   "log": null,
   "retryable": false,
@@ -495,7 +495,7 @@
    "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
    "status": 422,
    "title": "Member not resolvable",
-   "type": "https://docs.developmentfinance.org/codes/member_not_resolvable"
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
   },
   "log": null,
   "retryable": true,
@@ -510,7 +510,7 @@
    "retry_after": 1,
    "status": 504,
    "title": "Deadline exceeded",
-   "type": "https://docs.developmentfinance.org/codes/deadline_exceeded"
+   "type": "https://developmentfinance.org/codes/deadline_exceeded"
   },
   "log": null,
   "retryable": true,
@@ -524,7 +524,7 @@
    "detail": "2 StatVar(s) in a rejected SDMX fetch have no node in the knowledge graph: ['A', 'B']. Other StatVars this definition names may also be absent.",
    "status": 422,
    "title": "Member not resolvable",
-   "type": "https://docs.developmentfinance.org/codes/member_not_resolvable"
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
   },
   "log": [
    "ERROR",
@@ -543,7 +543,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": null,
   "retryable": true,
@@ -558,7 +558,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": null,
   "retryable": true,
@@ -573,7 +573,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -591,7 +591,7 @@
    "detail": "not a currency",
    "status": 422,
    "title": "Facet binding unsupported",
-   "type": "https://docs.developmentfinance.org/codes/facet_binding_unsupported"
+   "type": "https://developmentfinance.org/codes/facet_binding_unsupported"
   },
   "log": null,
   "retryable": false,
@@ -605,7 +605,7 @@
    "detail": "Too many rows.",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -620,7 +620,7 @@
    "pointer": "/set/window",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -634,7 +634,7 @@
    "detail": "past its 10-byte bound",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -649,7 +649,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Upstream version changed",
-   "type": "https://docs.developmentfinance.org/codes/upstream_version_changed"
+   "type": "https://developmentfinance.org/codes/upstream_version_changed"
   },
   "log": null,
   "retryable": true,
@@ -664,7 +664,7 @@
    "detail": "gap",
    "status": 422,
    "title": "Rate coverage gap",
-   "type": "https://docs.developmentfinance.org/codes/rate_coverage_gap"
+   "type": "https://developmentfinance.org/codes/rate_coverage_gap"
   },
   "log": null,
   "retryable": false,
@@ -678,7 +678,7 @@
    "detail": "no USD anchor",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -693,7 +693,7 @@
    "detail": "none",
    "status": 422,
    "title": "Recipe not declared",
-   "type": "https://docs.developmentfinance.org/codes/recipe_not_declared"
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
   },
   "log": null,
   "retryable": false,
@@ -708,7 +708,7 @@
    "detail": "two",
    "status": 422,
    "title": "Recipe not declared",
-   "type": "https://docs.developmentfinance.org/codes/recipe_not_declared"
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
   },
   "log": null,
   "retryable": false,
@@ -723,7 +723,7 @@
    "detail": "none",
    "status": 422,
    "title": "Recipe not declared",
-   "type": "https://docs.developmentfinance.org/codes/recipe_not_declared"
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
   },
   "log": null,
   "retryable": false,
@@ -737,7 +737,7 @@
    "detail": "stat_var 'A' pins role 'donor' to 'x'; scope.entities cannot rebind it",
    "status": 422,
    "title": "Role incompatible",
-   "type": "https://docs.developmentfinance.org/codes/role_incompatible"
+   "type": "https://developmentfinance.org/codes/role_incompatible"
   },
   "log": null,
   "retryable": false,
@@ -751,7 +751,7 @@
    "detail": "spec 'spec_1' enumerates members disagreeing on declared_roles: {'A': ('x',), 'B': ('y',)}",
    "status": 422,
    "title": "Role signature incompatible",
-   "type": "https://docs.developmentfinance.org/codes/role_signature_incompatible"
+   "type": "https://developmentfinance.org/codes/role_signature_incompatible"
   },
   "log": null,
   "retryable": false,
@@ -766,7 +766,7 @@
    "pointer": "/options/groupby",
    "status": 422,
    "title": "Rollup not summable",
-   "type": "https://docs.developmentfinance.org/codes/rollup_not_summable"
+   "type": "https://developmentfinance.org/codes/rollup_not_summable"
   },
   "log": null,
   "retryable": false,
@@ -780,7 +780,7 @@
    "detail": "the SDMX read was aborted after 11 rows, past its cap of 10 rows",
    "status": 422,
    "title": "Too many rows",
-   "type": "https://docs.developmentfinance.org/codes/too_many_rows"
+   "type": "https://developmentfinance.org/codes/too_many_rows"
   },
   "log": null,
   "retryable": false,
@@ -795,7 +795,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -814,7 +814,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": [
    "ERROR",
@@ -833,7 +833,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -852,7 +852,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -870,7 +870,7 @@
    "detail": "no values",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -885,7 +885,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": [
    "ERROR",
@@ -903,7 +903,7 @@
    "detail": "SDMX request failed with status 400: four roles",
    "status": 400,
    "title": "Request invalid",
-   "type": "https://docs.developmentfinance.org/codes/request_invalid"
+   "type": "https://developmentfinance.org/codes/request_invalid"
   },
   "log": null,
   "retryable": false,
@@ -918,7 +918,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": [
    "ERROR",
@@ -937,7 +937,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",
@@ -950,12 +950,12 @@
  },
  "SpecNotExportable": {
   "body": {
-   "action": "fix",
-   "code": "scope_too_broad",
+   "action": "stop",
+   "code": "population_empty",
    "detail": "No StatVar.",
    "status": 422,
-   "title": "Scope too broad",
-   "type": "https://docs.developmentfinance.org/codes/scope_too_broad"
+   "title": "Population empty",
+   "type": "https://developmentfinance.org/codes/population_empty"
   },
   "log": null,
   "retryable": false,
@@ -976,7 +976,7 @@
    ],
    "status": 404,
    "title": "Dataset unknown",
-   "type": "https://docs.developmentfinance.org/codes/dataset_unknown"
+   "type": "https://developmentfinance.org/codes/dataset_unknown"
   },
   "log": null,
   "retryable": false,
@@ -991,7 +991,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": null,
   "retryable": true,
@@ -1006,7 +1006,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": null,
   "retryable": true,
@@ -1021,7 +1021,7 @@
    "retry_after": 1,
    "status": 502,
    "title": "Upstream error",
-   "type": "https://docs.developmentfinance.org/codes/upstream_error"
+   "type": "https://developmentfinance.org/codes/upstream_error"
   },
   "log": [
    "ERROR",
@@ -1040,7 +1040,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Upstream version changed",
-   "type": "https://docs.developmentfinance.org/codes/upstream_version_changed"
+   "type": "https://developmentfinance.org/codes/upstream_version_changed"
   },
   "log": null,
   "retryable": true,
@@ -1055,7 +1055,7 @@
    "retry_after": 1,
    "status": 503,
    "title": "Service unavailable",
-   "type": "https://docs.developmentfinance.org/codes/service_unavailable"
+   "type": "https://developmentfinance.org/codes/service_unavailable"
   },
   "log": [
    "WARNING",
@@ -1074,7 +1074,7 @@
    "retry_after": 1,
    "status": 500,
    "title": "Internal error",
-   "type": "https://docs.developmentfinance.org/codes/internal_error"
+   "type": "https://developmentfinance.org/codes/internal_error"
   },
   "log": [
    "ERROR",

@@ -1492,15 +1492,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "85f8673980f37e0612ab2b30d49fbb94047d84d44947068ff9b89b71076c6b22",
+        "c463c2c3f6a274814942728409da7066a4b00fccff9453b3c72c6ee85dfa9cf6",
         "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "7d0f1568bdb0ff0aeed33a396eaea98e61a66e6d5b4bad81e80b4fd411227c0d",
+        "15cfba7e22d57a58a20ff8196c69fd327d052ae40b081bad3afb794c45b1160a",
         "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "1fd6328cc9c4f0fb981f48a0cf7351abf4c6b03203d32fe1e6b69fffc359d330",
+        "e1ea7feea03cfda931c27ad50d6fe77cbe70321eaefdec7a162bffa643efb890",
         "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }

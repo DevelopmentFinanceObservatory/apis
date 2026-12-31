@@ -11,7 +11,7 @@ prose. This module needs only the standard library and `dfo_spec_kit`, which kee
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, get_args
@@ -164,6 +164,18 @@ def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
     if noun is None:
         return f"{'one' if count == 1 else f'{count:,}'} with no name"
     return f"{count:,} {noun.singular if count == 1 else noun.plural} with no name"
+
+
+def named(
+    label: Callable[[str], str | None], refs: Iterable[str], *, noun: RoleNoun | None
+) -> list[str]:
+    """What a sentence calls the members `refs`: the `label` of each, and after them how many
+    have none (`unnamed_text`), each a `noun`."""
+    labels = [label(ref) for ref in refs]
+    names = [each for each in labels if each]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
+    return names
 
 
 PLACE_NOUN = RoleNoun("place", "places", preposition="in")

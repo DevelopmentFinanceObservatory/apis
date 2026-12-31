@@ -212,24 +212,24 @@ _PRINTED = {
     "ratio": (["Ratio"], ["Ratio"], [("Ratio", None, True)]),
     "restated-side": (
         [
-            "Current PPP international dollars per Total population",
-            "Current PPP international dollars per Person",
+            "Current PPP international dollars per person",
+            "Current PPP international dollars per person",
             "Current PPP international dollars per SV_Unnamed",
         ],
         [
-            "Current PPP international dollars per Total population",
-            "Current PPP international dollars per Person",
+            "Current PPP international dollars per person",
+            "Current PPP international dollars per person",
             "Current PPP international dollars per SV_Unnamed",
         ],
         [
             (
-                "Current PPP international dollars per Total population",
-                ("Current PPP international dollars", "Total population"),
+                "Current PPP international dollars per person",
+                ("Current PPP international dollars", "person"),
                 False,
             ),
             (
-                "Current PPP international dollars per Person",
-                ("Current PPP international dollars", "Person"),
+                "Current PPP international dollars per person",
+                ("Current PPP international dollars", "person"),
                 False,
             ),
             (
@@ -241,22 +241,22 @@ _PRINTED = {
     ),
     "calculated-side": (
         ["Current PPP international dollars per ops_aaaaaaaaaaaa"],
-        ["Current PPP international dollars per Person"],
+        ["Current PPP international dollars per person"],
         [
             (
-                "Current PPP international dollars per Person",
-                ("Current PPP international dollars", "Person"),
+                "Current PPP international dollars per person",
+                ("Current PPP international dollars", "person"),
                 False,
             )
         ],
     ),
     "calculated-side-with-rows": (
-        ["Current PPP international dollars per Person", None],
-        ["Current PPP international dollars per Person", None],
+        ["Current PPP international dollars per person", None],
+        ["Current PPP international dollars per person", None],
         [
             (
-                "Current PPP international dollars per Person",
-                ("Current PPP international dollars", "Person"),
+                "Current PPP international dollars per person",
+                ("Current PPP international dollars", "person"),
                 False,
             ),
             None,
@@ -268,7 +268,11 @@ _PRINTED = {
         [None],
         ["In constant 2024 donor prices"],
     ),
-    "other-quotient": ([None, None, None], [None, None, None], [None, None, None]),
+    "other-quotient": (
+        ["Current US dollars per person", None, None],
+        ["Current US dollars per person", None, None],
+        [("Current US dollars per person", ("Current US dollars", "person"), False), None, None],
+    ),
     "variables-at-other-prices": (
         ["Current PPP international dollars", "People", "Current US dollars", "People"],
         ["USDollar", "USDollar", "People", "People"],
@@ -397,8 +401,8 @@ def test_a_stored_label_stays_when_the_graph_renames_the_unit() -> None:
         (_Case((("SV_A", "Unheard"),), NativePrices()), None, "Tonnes"),
         (
             _Case((("SV_A", _over("USDollar", "Unheard")),), _money(_PPP), calculated=True),
-            "Current PPP international dollars per Unheard",
-            "Current PPP international dollars per Tonne",
+            "Current PPP international dollars per unheard",
+            "Current PPP international dollars per tonne",
         ),
     ],
     ids=["native", "quotient"],
