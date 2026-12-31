@@ -14,6 +14,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
@@ -208,6 +209,15 @@ def test_the_search_group_refuses_to_start_with_an_unpriced_configured_model(
     _search_checked_by_fake_graph(monkeypatch)
     monkeypatch.delitem(PRICES, search_config.settings().engine_model)
     with pytest.raises(UnpricedModel), TestClient(composed()):
+        pass
+
+
+def test_the_search_group_refuses_to_start_with_a_caller_fraction_out_of_bounds(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _search_checked_by_fake_graph(monkeypatch)
+    monkeypatch.setenv("DFO_SPEND_CALLER_FRACTION", "1.5")
+    with pytest.raises(ValidationError, match="caller_fraction"), TestClient(composed()):
         pass
 
 

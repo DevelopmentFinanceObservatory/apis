@@ -265,7 +265,7 @@ class ScoreContext:
     records_principal: str = field(default="", repr=False)
     first_party_principal: str = field(default="", repr=False)
     """The credential the app under measure answers at the first-party rate, sent with every v2
-    question. Empty asks as a guest, as against a deployed app. The records credential proves
+    question. Empty asks as a guest, which a daily cap on model spend stops. The records credential proves
     no first-party caller (``Principals.resolve``)."""
 
     members: MembersReader | None = None

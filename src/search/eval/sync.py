@@ -25,8 +25,10 @@ failed on infrastructure is a known failure on a case whose `known_failure.check
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them. The nightly also exits 3 when
-``RECORDS_PRINCIPAL``, which reads the datasets' members, is unset, or when the app serves
-another graph release.
+``RECORDS_PRINCIPAL``, which reads the datasets' members, or
+``DATASETS_FIRST_PARTY_PRINCIPAL``, which asks the questions, is unset, or when the app serves
+another graph release. It stops with 3, and writes no record, at the first answer the app did not
+count at the first-party rate: another caller's daily model spend would end the run part way.
 
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
 trial per case run, scored by ``answer`` and tagged with its case file. Its id is
@@ -142,9 +144,9 @@ from search.eval.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
     CaseRun,
-    Sample,
     build_request,
     native_release_mismatch,
+    refused_as_first_party,
     run_cases,
 )
 
@@ -410,10 +412,11 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                 samples=_NIGHTLY_SAMPLES,
                 concurrency=1,
                 gate=gate,
+                principal=ctx.first_party_principal,
                 observer_url=ctx.parser_observer,
             )
             state.run = runs[case.id]
-            _check_native_samples(state.run.samples, current_release().release_id)
+            _check_native_run(state.run, current_release().release_id)
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
@@ -651,9 +654,13 @@ def _schema(url: str) -> tuple[Any, str]:
     return response.json(), revision
 
 
-def _check_native_samples(samples: Sequence[Sample], expected: str) -> None:
-    if any(native_release_mismatch(sample, expected) for sample in samples):
+def _check_native_run(run: CaseRun, expected: str) -> None:
+    if any(native_release_mismatch(sample, expected) for sample in run.samples):
         raise _InfraError("native answer release is missing or differs from the evaluator release")
+    if any(refused_as_first_party(run.request, sample) for sample in run.samples):
+        raise _InfraError(
+            "the app did not count a question as a first-party caller's, so its proof was refused"
+        )
 
 
 def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> None:
@@ -662,6 +669,8 @@ def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> 
 
     if not os.environ.get("RECORDS_PRINCIPAL"):
         raise _InfraError("RECORDS_PRINCIPAL is required for native membership reads")
+    if not os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL"):
+        raise _InfraError("DATASETS_FIRST_PARTY_PRINCIPAL is required to ask as a first party")
     try:
         check_native_routes(schema)
         response = httpx.get(
@@ -751,6 +760,7 @@ def _run_nightly(
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url,
             records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
+            first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
         )
         return nightly(by_file, url=url, ctx=ctx)
 
