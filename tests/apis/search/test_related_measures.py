@@ -15,7 +15,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -25,6 +25,7 @@ import pytest
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.models.spec.resolved_facts import (
     RelatedMeasure,
 )
@@ -728,9 +729,16 @@ class _FailingSubjects(FakeGraph):
         raise GraphInfraError("the reverse read failed")
 
 
-class _SlowSubjects(FakeGraph):
+class _HeldSubjects(FakeGraph):
+    """Holds its reverse read until `answered` is set, so the read outlasts the answer
+    however long the machine stalls."""
+
+    def __init__(self, answered: threading.Event) -> None:
+        super().__init__()
+        self._answered = answered
+
     def node_subjects_many(self, *args, **kwargs) -> dict[str, SubjectsPage]:
-        time.sleep(0.3)
+        self._answered.wait(60)
         return super().node_subjects_many(*args, **kwargs)
 
 
@@ -760,27 +768,40 @@ def test_a_resubmit_whose_related_read_failed_is_degraded(graph_type, degraded: 
 
 @pytest.mark.related_read_threads
 @pytest.mark.parametrize(
-    ("graph_type", "timeout_s", "level"),
+    ("graph_for", "timeout_s", "level"),
     [
-        (_FailingSubjects, 60.0, logging.WARNING),
-        (_SlowSubjects, 0.05, logging.WARNING),
-        (_BrokenSubjects, 60.0, logging.ERROR),
+        (lambda _answered: _FailingSubjects(), 60.0, logging.WARNING),
+        (_HeldSubjects, 0.05, logging.WARNING),
+        (lambda _answered: _BrokenSubjects(), 60.0, logging.ERROR),
     ],
     ids=["fails", "late", "raises"],
 )
 def test_a_failed_or_late_read_leaves_the_answer_definite_with_null_related_measures(
-    graph_type, timeout_s: float, level, search_settings, caplog
+    graph_for: Callable[[threading.Event], FakeGraph],
+    timeout_s: float,
+    level: int,
+    search_settings,
+    caplog,
 ):
     """A graph failure or a timeout logs a warning; any other exception in the read is a
     defect, logged at error with its traceback, and still leaves the answer standing.
 
-    Only the late read meets its deadline. A failing read ends when the graph raises, so its
-    budget is one no stalled worker reaches: under a 0.05 s budget, a thread started late
-    on a loaded runner timed out before the graph raised, and logged the timeout's warning."""
+    Only the late read meets its deadline. It is held until the answer has returned, and
+    released inside `asyncio.run`, which waits for its thread. A failing read ends when the
+    graph raises, so its budget is one no stalled worker reaches: under a 0.05 s budget, a
+    thread started late on a loaded runner timed out before the graph raised, and logged the
+    timeout's warning."""
     search_settings(related_measures_timeout_s=timeout_s)
+    answered = threading.Event()
+
+    async def answer() -> ResolveResponse:
+        try:
+            return await _first_answer(graph_for(answered))
+        finally:
+            answered.set()
 
     with caplog.at_level(logging.WARNING, logger=related_read.__name__):
-        [part] = offline_resolve(make_request("population of Kenya"), graph=graph_type()).parts
+        [part] = asyncio.run(answer()).parts
 
     assert part.status == "definite"
     assert part.spec.resolved.related_group is None
@@ -829,11 +850,11 @@ def test_an_offline_read_stalled_past_its_deadline_is_still_stated(
     assert spec.resolved.related_group.ref == group
 
 
-def _first_answer() -> Coroutine[Any, Any, object]:
+def _first_answer(graph: FakeGraph | None = None) -> Coroutine[Any, Any, ResolveResponse]:
     return resolve_async(
         make_request("population of Kenya"),
         identity_version="spec1",
-        graph=FakeGraph(),
+        graph=FakeGraph() if graph is None else graph,
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(),
     )

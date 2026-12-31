@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -15,8 +16,16 @@ import pytest
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.coverage import YearsWithData
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
-from dfo_apis.search.retrieval.download import composite_facts, composite_years
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+)
+from dfo_apis.search.retrieval.download import (
+    composite_facts,
+    composite_recent_parties,
+    composite_years,
+)
 from dfo_apis.search.retrieval.units.conversion import (
     UNDECIDED,
     CountedConversion,
@@ -27,12 +36,18 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from dfo_apis.search.scope.composite import CompositeMint, served_components
+from dfo_apis.search.scope.composite import (
+    CompositeMint,
+    _counted_year,
+    served_components,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.convertibility import composite_omission_departure
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import MATERIALISE_BASE_URL, offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_promote_shape_sample import SampleReader
@@ -147,6 +162,107 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
     )
     assert kept[2024] == whole[2024]
     assert (kept[2022].observations, whole[2022].observations) == (1, 2)
+
+
+def _beside(mint: CompositeMint) -> dict[int, dict[str, int]] | None:
+    """The counts `build_spec` states beside `mint`'s headline."""
+    return composite_recent_parties(mint, conversion=None, catalogue=_CATALOGUE)
+
+
+def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
+    """Taiwan keeps no row in 2022, so a dollar answer counts Germany alone there."""
+    for base_year, counts in ((2020, [2, 1, 2]), (None, [2, 2, 2])):
+        beside = _beside(_headline(_GERMANY, _TAIWAN, base_year=base_year, window=(2023, 2023)))
+        assert beside is not None
+        assert list(beside) == [2023, 2022, 2021]
+        assert [year["origin"] for year in beside.values()] == counts
+
+
+def _held_from(first: int, *, window: tuple[int, int] | None) -> CompositeMint:
+    """The OECD headline of three donors with data from `first`, of which Germany alone has
+    2025."""
+    donors = (_GERMANY, _TAIWAN, _AZERBAIJAN)
+    facts = provider._dac1_facts(
+        extra=[
+            (member, donor, range(first, 2026 if donor == _GERMANY else 2025))
+            for member in (_NET, _GRANT_EQUIVALENT)
+            for donor in donors
+        ]
+    )
+    identity = provider._dac1_identity(
+        provider._DAC1_TOTAL_ODA, donors, window=window, headline=True
+    )
+    document = identity.model_dump(mode="json", exclude_none=True)
+    return CompositeMint(
+        identity=identity,
+        spec_id=identity_spec_id(identity),
+        served=tuple(served_components(document, facts=facts)),
+        facts=facts,
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "window", "origins"),
+    [
+        pytest.param(2015, None, {2025: 1, 2024: 3, 2023: 3}, id="latest"),
+        pytest.param(2024, None, {2025: 1, 2024: 3}, id="a-year-no-component-has"),
+        pytest.param(2015, (2024, 2024), {2024: 3, 2023: 3, 2022: 3}, id="named-year"),
+    ],
+)
+def test_a_composite_counts_the_years_beside_its_own_that_a_component_has(
+    monkeypatch, first, window, origins
+):
+    """One component serves them all, so one read counts them and the headline's."""
+    mint = _held_from(first, window=window)
+    coverage = mint.facts.coverage.index
+    spy = Mock(wraps=coverage.year_counts)
+    monkeypatch.setattr(coverage, "year_counts", spy)
+    beside = _beside(mint)
+    headline = mint.headline(None)
+    assert headline is not None and headline.year == max(origins)
+    assert spy.call_count == 1
+    assert beside is not None
+    assert {year: counts["origin"] for year, counts in beside.items()} == origins
+
+
+def test_a_composite_with_a_component_of_unknown_members_counts_no_year_beside_its_own(
+    monkeypatch,
+):
+    mint = _held_from(2015, window=(2024, 2024))
+    known, *rest = mint.counted_beside
+    monkeypatch.setitem(mint.__dict__, "counted_beside", [replace(known, members=None), *rest])
+    assert _beside(mint) is None
+
+
+@pytest.mark.parametrize("axis", ["unit", "measurementMethod"])
+def test_a_composite_of_a_named_unit_or_method_counts_no_year_beside_its_own(axis):
+    """The components' counts read every unit and method."""
+    mint = _held_from(2015, window=(2024, 2024))
+    facets = {**(mint.identity.facets or {}), axis: IdentityBindingValue(ref="named")}
+    named = replace(mint, identity=mint.identity.model_copy(update={"facets": facets}))
+    assert _beside(mint) is not None
+    assert _beside(named) is None
+
+
+def test_a_composite_s_year_counts_a_party_of_two_reads_once():
+    """Two components read apart share Germany, counted once. The recipients come first in the
+    answer's JSON."""
+    coverage = build_coverage_index(
+        [
+            ("V1", "f1", _GERMANY, "country/KEN", [2024]),
+            ("V1", "f1", _TAIWAN, "country/KEN", [2024]),
+            ("V2", "f2", _GERMANY, "country/KEN", [2024]),
+            ("V2", "f2", _AZERBAIJAN, "country/KEN", [2024]),
+        ],
+        role_names=dict.fromkeys(("V1", "V2"), RoleNames(donor="creditor", recipient="debtor")),
+    )
+    found = [
+        coverage.year_counts(variables=[sv], bound={}, years=[2024], include=frozenset())[2024]
+        for sv in ("V1", "V2")
+    ]
+    counted = _counted_year(2024, found, coverage.role_names["V1"])
+    assert counted.series == 4
+    assert list(counted.role_counts.items()) == [("debtor", 1), ("creditor", 3)]
 
 
 def test_an_entity_left_no_row_names_the_years_its_deflators_lack():

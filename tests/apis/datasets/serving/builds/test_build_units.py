@@ -592,7 +592,9 @@ def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_i
 def _derived_job_over_gone_input(monkeypatch, *, inputs):
     """Runs `_derived_outcome` of a rebuild whose only input's fixed version cannot be
     reproduced, with the input read left to `_recorded_versions`, and returns the stored
-    problems."""
+    problems. A job that ends before its build has recorded its row estimate."""
+    from contextlib import nullcontext
+
     from dfo_apis.datasets.execution import v2_jobs
 
     def input_gone(*_args, **_kwargs):
@@ -601,7 +603,9 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
     store = SimpleNamespace(transaction=lambda **_: nullcontext(None))
     monkeypatch.setattr(
-        v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)
+        v2_jobs,
+        "_inputs_estimate",
+        lambda *_args, **_kwargs: SimpleNamespace(estimate=SimpleNamespace(rows=12)),
     )
     monkeypatch.setattr(v2_jobs, "ceiling_problem", lambda _estimate: None)
     monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
@@ -609,8 +613,14 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
     monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
     job = SimpleNamespace(
-        id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None, options={}
+        id="job_d",
+        dataset="ds_derived",
+        attempt_count=1,
+        waiting_on=None,
+        options={},
+        estimate=SimpleNamespace(rows=0),
     )
+    written = _ProgressStore(owns=True)
 
     outcome = v2_jobs._derived_outcome(
         job,  # ty: ignore[invalid-argument-type]
@@ -619,11 +629,12 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         deps=None,  # ty: ignore[invalid-argument-type]
         services=SimpleNamespace(store=store),  # ty: ignore[invalid-argument-type]
-        progress=None,  # ty: ignore[invalid-argument-type]
+        progress=JobProgress(job=job, job_store=written, memory=lambda: 0.0),  # ty: ignore[invalid-argument-type]
         inline=False,
         stop=None,
     )
     assert outcome is None
+    assert [write["rows_estimated"] for write in written.writes] == [12]
     return jobs.problems
 
 

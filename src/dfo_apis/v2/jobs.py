@@ -147,14 +147,15 @@ def job_result(
 
 def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[str, Any]:
     """The contract's `Job` for `job`, read by the caller of key `caller`, whose failed job's
-    problem is the one that caller reads (`jobs.problem_for`)."""
+    problem is the one that caller reads (`jobs.problem_for`). `rows_estimated` is null until the
+    build is estimated, which is stored as 0."""
     body: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
         "dataset": dataset_ref(job.dataset),
         "status": job.status,
         "done": job.status in ("succeeded", "failed"),
-        "progress": {"rows_written": job.rows_written, "rows_estimated": job.estimate.rows},
+        "progress": {"rows_written": job.rows_written, "rows_estimated": job.estimate.rows or None},
         "created_at": wire_time(job.created_at),
     }
     if job.status == "succeeded" and job.result_version is not None:

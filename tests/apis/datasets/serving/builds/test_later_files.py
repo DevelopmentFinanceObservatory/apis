@@ -1,8 +1,14 @@
 """`later_files` and the codebook (`files.codebook`) over stored files built in memory."""
 
 import csv
+import hashlib
 import io
+import json
+import zipfile
+from collections.abc import Mapping
+from datetime import UTC, datetime
 
+import frictionless
 import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -11,11 +17,19 @@ from dfo_frame_grammar.frame import Frame
 
 from dfo_apis.datasets.serving.builds.files import (
     NO_ENRICHMENT,
+    CsvEnrichment,
     codebook,
     encode_version_files,
     read_codebook,
 )
-from dfo_apis.datasets.serving.builds.later_files import csv_table_schema, write_xlsx
+from dfo_apis.datasets.serving.builds.later_files import (
+    BundleInputs,
+    csv_table_schema,
+    write_bundle,
+    write_xlsx,
+)
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.download.bundle_columns import (
     TableScan,
     column_docs,
@@ -132,3 +146,120 @@ def test_a_codebook_documents_the_frame_as_a_scan_of_its_rows_does():
     kinds = {entry.code: (entry.label, entry.kind) for entry in stored.codes}
     assert kinds["dcid:Org_A"] == ("Org A", "organisation")
     assert kinds["dcid:country/KEN"] == ("Kenya", "place")
+
+
+class _Files:
+    """`later_files.StoredFiles` over files in memory."""
+
+    def __init__(self, stored: Mapping[FileFormat, bytes]) -> None:
+        self._stored = stored
+
+    def read(self, file_format: FileFormat) -> bytes:
+        return self._stored[file_format]
+
+    def open(self, file_format: FileFormat) -> io.BytesIO:
+        return io.BytesIO(self._stored[file_format])
+
+
+def _row(stat_var: str, provider: str, **cells: object) -> dict[str, object]:
+    return {
+        "stat_var": stat_var,
+        "financingProvider": provider,
+        "financingRecipient": "country/KEN",
+        "time_period": "2020",
+        "value": 1.0,
+        "unit": "CurrencyUSD",
+        "measurementMethod": None,
+        "provenance": "provenance/CRS",
+        **cells,
+    }
+
+
+_CODED = {"stat_var", "financingProvider", "financingRecipient", "provenance"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "coded"),
+    [
+        pytest.param(
+            [
+                _row("dcid:Aid_Health", "country/FRA", measurementMethod="GrantEquivalent"),
+                _row("dcid:Aid_Unnamed", "dac/Donor_1"),
+            ],
+            _CODED | {"unit", "measurementMethod"},
+            id="source-units",
+        ),
+        pytest.param(
+            [
+                _row(
+                    "dcid:Aid_Health",
+                    "country/FRA",
+                    unit={"numerator": "CurrencyUSD", "denominator": {"stat_var": "dcid:People"}},
+                ),
+            ],
+            _CODED,
+            id="composed-unit",
+        ),
+    ],
+)
+def test_every_relation_a_bundle_declares_joins_the_csv_in_it(tmp_path, rows, coded):
+    """frictionless reads the unpacked bundle as its README recommends, and checks the sizes, the
+    hashes and each foreign key from the data to the codes table."""
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+    fields = {
+        "Aid_Health": {"label": "Aid for health"},
+        "country/KEN": {"label": "Kenya", "type": "Country"},
+    }
+    stored = encode_version_files(
+        lambda: iter((frame,)),
+        enrichment=CsvEnrichment(fields=fields, code_index=None),
+        formats=("parquet", "csv", "codes"),
+    )
+    at = datetime(2026, 12, 31, tzinfo=UTC)
+    version = Version(
+        version_id="cv_" + "c" * 32,
+        dataset_id="spec_" + "d" * 32,
+        built_at=at,
+        read_at=at,
+        release="r1",
+        release_read_at=at,
+        facts={},
+        files={
+            name: RecordedFile(
+                object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+            )
+            for name, data in stored.items()
+        },
+    )
+    sink = io.BytesIO()
+
+    write_bundle(
+        version,
+        files=_Files(stored),
+        inputs=BundleInputs(
+            definition=StoredDefinition(
+                spec_id=version.dataset_id,
+                schema_version=1,
+                identity={},
+                identity_bytes=b"{}",
+                identity_digest="0" * 64,
+            ),
+            set_aside=False,
+            site_url="https://site.test",
+            data_built_at=None,
+        ),
+        sink=sink,
+    )
+
+    with zipfile.ZipFile(sink) as bundle:
+        bundle.extractall(tmp_path)
+    package = json.loads((tmp_path / "datapackage.json").read_text())
+    [data] = [entry for entry in package["resources"] if entry["name"] != "codes"]
+    assert {key["fields"][0] for key in data["schema"]["foreignKeys"]} == coded
+    report = frictionless.validate(str(tmp_path / "datapackage.json"))
+    assert report.valid, report.flatten(["type", "note"])
+    codes = list(csv.DictReader(io.StringIO((tmp_path / "data/codes.csv").read_text())))
+    labels = {entry["code"]: entry["label"] for entry in codes}
+    assert list(labels) == sorted(labels)
+    assert labels["Aid_Health"] == "Aid for health"
+    assert labels.get("Aid_Unnamed", "Aid_Unnamed") == "Aid_Unnamed"

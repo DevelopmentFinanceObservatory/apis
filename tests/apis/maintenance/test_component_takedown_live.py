@@ -1802,6 +1802,18 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     elif change == "owner":
         assert mapping.reconcile_owners(presentation, {old_id: "account"}) == 1
 
+    if gone == "withdrawn" and mode == "live" and change != "owner":
+        # A stored page would show the card closed for good, so each run lists the share again.
+        for _ in range(2):
+            outcomes = map_fixtures._map(presentation, store, copies).outcomes
+            waiting = [(each.old_id, each.code) for each in outcomes if each.result == "deferred"]
+            assert waiting == [(old_id, "version_withdrawn")]
+        # The old link stays on v1, and a page stored before gains nothing.
+        assert mapping.mapped_component_id(presentation, old_id) is None
+        if page is not None:
+            assert writer_fixtures._component(presentation, page)["current_revision"] == 1
+        return
+
     assert map_fixtures._map(presentation, store, copies).deferred == 0
     assert map_fixtures._map(presentation, store, copies) == mapping.Mapped(0, 0, None)
     mapped = mapping.mapped_component_id(presentation, old_id)

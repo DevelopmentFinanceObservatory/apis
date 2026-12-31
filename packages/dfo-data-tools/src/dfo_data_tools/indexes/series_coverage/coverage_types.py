@@ -89,12 +89,14 @@ class YearCount:
     """Counts for one calendar year: the observation group with an observation in it
     and the distinct provider and recipient dcids those observation groups include. `observations`
     equals `series`, because each row has at most one observation per year, and a
-    year with no data counts zero everywhere."""
+    year with no data counts zero everywhere. `role_members` names the parties
+    `role_counts` counts, for a reader that tells their kinds apart."""
 
     year: int
     observations: int
     series: int
     role_counts: Mapping[Role, int]
+    role_members: Mapping[Role, frozenset[str]] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

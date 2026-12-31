@@ -58,6 +58,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
+from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.scope import composite as scope_composite
 from dfo_apis.search.scope.axes import provider, provider_options
 from dfo_apis.search.scope.compile import Refusal
@@ -1076,20 +1077,17 @@ def test_an_inclusive_answer_counts_the_recipients_of_both_lines(
     """A fresh inclusive answer's scope, role axis fact and defaulted-scope warning count the
     recipients of the bilateral and imputed lines together, as its headline and the mint's
     frame do: the table identity it was resolved for reads total ODA alone, which holds no row
-    to Kenya."""
+    to Kenya. The counts beside its year, which `/v2` states, read both lines too."""
     patched_coverage(monkeypatch, IMPUTED_ONLY)
 
-    part = definite_part(
-        offline_resolve(
-            SCENARIOS["H2"](),
-            graph=graph_with_parties(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=fake_sdmx(IMPUTED_ONLY),
-        )
-    )
+    with answering(AnswerProfile(counts_recent_parties=True)):
+        part = resolve_fresh("H2", held=IMPUTED_ONLY)
 
     resolved = part.spec.resolved
     assert resolved.headline is not None
+    beside = resolved.headline.recent_parties
+    assert beside is not None
+    assert beside[resolved.headline.year]["destination"] == 2
     assert resolved.headline.role_counts["financingRecipient"] == 2
     assert resolved.scope is not None
     assert [member.ref for member in resolved.scope.members] == [ETH, KEN]

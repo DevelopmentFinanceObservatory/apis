@@ -34,6 +34,7 @@ from dfo_apis.v2.callers import (
     Tier,
     address_caller,
     component_caller,
+    publishes,
     v2_caller,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -705,6 +706,20 @@ def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(relay, refu
     headers = [(name.encode(), value.encode()) for name, value in sent.items()]
     request = Request({"type": "http", "headers": headers})
     assert _outcome(Site.ROUTE, request, _PRINCIPALS) == refusal
+
+
+def test_a_relayed_visitor_has_no_first_party_answer_options():
+    granted = {"x-dfo-service-token": caller_cases.SERVICE_TOKEN}
+    relay = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+
+    def publishing(sent: dict[str, str]) -> bool:
+        headers = [(name.encode(), value.encode()) for name, value in sent.items()]
+        request = Request({"type": "http", "headers": headers})
+        caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
+        return publishes(request, caller, principals=_PRINCIPALS)
+
+    assert publishing(granted)
+    assert not publishing({**granted, **relay})
 
 
 @pytest.mark.parametrize("operation", ["restore", "share"])

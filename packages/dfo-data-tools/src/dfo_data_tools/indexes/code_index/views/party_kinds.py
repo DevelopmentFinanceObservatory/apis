@@ -89,3 +89,19 @@ def party_split(
     if not kept and not residuals:
         kept = tuple(ordered)
     return PartySplit(parties=kept, residuals=residuals)
+
+
+def party_counts(
+    members: Mapping[RoleAxis, Collection[str]],
+    *,
+    parties: Mapping[str, PartyRow],
+    datasets: Collection[str],
+) -> dict[RoleAxis, int]:
+    """How many of `members` each axis has, as `party_split` counts them: without the group
+    totals, or the totals where the axis has nothing else. An axis with no member is left
+    out, so no count is 0."""
+    return {
+        axis: party_split(held, axis=axis, parties=parties, datasets=datasets).member_count
+        for axis, held in members.items()
+        if held
+    }

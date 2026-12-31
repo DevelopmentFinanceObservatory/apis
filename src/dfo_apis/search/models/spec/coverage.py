@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.entity import is_none
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
+from dfo_apis.search.models.terms.vocab import RoleAxis
 
 # ---------------------------------------------------------------------------
 # Coverage arms
@@ -166,6 +175,10 @@ Coverage = Annotated[
 ]
 
 
+type PartiesByYear = Mapping[int, Mapping[RoleAxis, frozenset[str]]]
+"""The parties with data on each flow axis, by calendar year."""
+
+
 class HeadlineYear(StrictModel):
     """The exact counts for one calendar year of a role-bearing answer's served
     population: observations and series with an observation in it, and how many
@@ -294,6 +307,32 @@ class Headline(StrictModel):
             "series holds `year` and for a named window"
         ),
     )
+    recent_parties: SkipJsonSchema[dict[int, dict[RoleAxis, int]] | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "how many members each flow axis has with data in each of three calendar years, "
+            "by year, newest first, counted over every pair the answer's variables have at "
+            "its places, whether or not its window reaches the year: for a latest window "
+            "ending at the newest year with data, otherwise at `year`. Each year counts its "
+            "members as `RoleAxisFact.member_count` does, without the group totals, or the "
+            "totals alone where it has nothing else. A year beside `year` in which the dataset "
+            "has a member the count lacks has no entry, nor has a year or an axis with no "
+            "known member, so no count is 0. None where they were not counted. Only the "
+            "engine sets it, and a dump carries it only under the `ROW_IDENTITY_CONTEXT` "
+            "serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.recent_parties is not None and info.context and info.context.get(ROW_IDENTITY):
+            data["recent_parties"] = {
+                str(year): dict(counts) for year, counts in self.recent_parties.items()
+            }
+        return data
 
     @model_validator(mode="after")
     def _named_window_only_when_a_year_was_named(self) -> Headline:

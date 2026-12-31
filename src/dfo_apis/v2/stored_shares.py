@@ -35,7 +35,6 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.platform.wire.caller import CallerUnresolved
 from dfo_data_tools.platform.wire.problem import log_problem
 
 logger = logging.getLogger(__name__)
@@ -78,8 +77,6 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         raise ProblemError("not_found", cause="share_not_found") from None
     except DatasetNotCarriedOver as exc:
         raise not_carried_over(exc.dataset_id) from None
-    except CallerUnresolved:
-        raise ProblemError("service_unavailable") from None
     except PathParamInvalid as exc:
         raise ProblemError("request_invalid", parameter=exc.name) from None
     except Exception as exc:
@@ -88,12 +85,16 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             raise
         log_problem(failure, exc, logger=logger, context="Stored share refused")
         code = failure.code
-        if failure.cause and failure.cause.code == "revoked":
+        reason = failure.cause.code if failure.cause else None
+        if reason == "revoked":
             code = "version_withdrawn"
         elif code.startswith("write_token_"):
             code = "forbidden"
         elif code == "frame_expired":
             code = "version_expired"
+        elif reason == "expired":
+            # The website then shares a canvas or a conversation with the figures the page holds.
+            code = "not_found"
         elif code in _REDRAW_REFUSALS:
             code = "request_invalid"
         elif code not in code_rules():
@@ -104,8 +105,8 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             else:
                 code = "request_invalid"
         params = {}
-        if failure.cause:
-            params["frame_reason"] = failure.cause.code
+        if reason:
+            params["frame_reason"] = reason
         if failure.issues:
             params["share_issues"] = [
                 issue.model_dump(include={"pointer", "member"}, exclude_none=True)

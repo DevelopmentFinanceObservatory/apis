@@ -33,7 +33,7 @@ is the version's Parquet file, before anything is downloaded (`too_many_rows`).
 
 The bundle is a zip of the CSV under `data/`, the documents v1's pure renderers write from
 plain arguments (`bundle.assemble_bundle`: `README.md`, `SOURCES.md`, `CITATION.cff`,
-`datapackage.json` and `data/codes.csv`, every code the rows use with its label), the
+`datapackage.json` and `data/codes.csv`, every code the CSV's rows use with its label), the
 definition (`definition.json`) and the request that reproduces the version (`request.json`).
 `CITATION.cff`, the README and `datapackage.json` link the version by its citation link
 (`citations.cite_as`) under the public site origin. The README also has the version's warnings
@@ -81,8 +81,9 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
     read_codebook,
+    served_codes,
 )
-from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
+from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     FileKind,
@@ -303,6 +304,31 @@ def reproducing_request(version: Version) -> dict[str, object]:
     }
 
 
+def _get_again_lines(version: Version, *, site: str, latest: bool) -> tuple[str, ...]:
+    """What the README says on getting the data again: the command that downloads this bundle, and
+    the one that downloads the latest data as a CSV, where the dataset has a `latest`.
+
+    Both follow redirects (`-L`) to the signed file and save it under the name the server gives
+    it (`-OJ`). The second sends its body with `-d` and no `-X POST`, which would make curl repeat
+    the POST at the `303`, and quotes the body as every shell reads it."""
+    this = (
+        f'This exact version: `curl -fLOJ "{cite_as(version.version_id, site=site)}/data'
+        '?format=bundle"` downloads this bundle again. A version that no saved work uses is '
+        f"removed after {VERSION_LIFETIME.days} days, and the request in `{REQUEST_MEMBER}` then "
+        "rebuilds it."
+    )
+    if not latest:
+        return (this,)
+    versions = f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions"
+    return (
+        this,
+        'The latest data for the same definition: `curl -fLOJ -H "Content-Type: '
+        f'application/json" -d "{{}}" "{versions}?format=csv"` downloads a CSV. When the data '
+        "take long to build, it saves a file named `versions` that describes the build. Run it "
+        "again once the build is done.",
+    )
+
+
 class _Hashing:
     """A write-only stream that passes every write on to `sink` and counts and hashes it."""
 
@@ -384,7 +410,7 @@ def write_bundle(
     """Write the bundle of `version` from its stored `files`, as the module docstring
     describes."""
     codebook = read_codebook(files.read("codes"))
-    scan, codes = codebook.scan, codebook.codes
+    scan, codes = codebook.scan, served_codes(codebook.codes)
     sources = _sources(version.facts)
     slug = sources_slug([source.name for source in sources])
     sentence = version.facts.get("sentence")
@@ -435,6 +461,7 @@ def write_bundle(
                 warnings=tuple(
                     str(warning["detail"]) for warning in reader_warnings(version.facts)
                 ),
+                get_again=_get_again_lines(version, site=site, latest=not inputs.set_aside),
             ),
             codes=codes,
         )

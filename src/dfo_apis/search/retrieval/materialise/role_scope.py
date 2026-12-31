@@ -692,7 +692,7 @@ def _read_scope(
             coverage_index, variables=read, bound=bound, role_names=role_names, years=years
         ),
         member_probes=lambda read: member_probes(coverage_index, variables=read, bound=bound),
-        roles=PlanRoles(bound=bound, role_names=role_names),
+        roles=PlanRoles(bound=bound, role_names=role_names, family=tuple(surviving_svs)),
         declared=declared,
         elect=plan_election(coverage_index),
     )

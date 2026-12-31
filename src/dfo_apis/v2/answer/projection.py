@@ -1291,7 +1291,8 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
     settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
     is stated, and `from` and `to` come from a stated window alone, since the served members'
-    dates are the countries' only. `years_with_data` is left out there for the same reason."""
+    dates are the countries' only. `years_with_data` and `recent_years` are left out there for
+    the same reason."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1315,8 +1316,26 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "held_back_runs": [run_entry(run) for run in runs],
             "gaps_known": years.get("gaps_known"),
             "years_with_data": {} if _unsettled(res) else _years_with_data(years),
+            "recent_years": [] if _unsettled(res) else _recent_years(res),
         }
     )
+
+
+_SIDES = {"origin": "providers", "destination": "recipients"}
+
+
+def _recent_years(res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """How many members each open side of the part (`_entity_axes`) has with data in each
+    of three recent years, newest first, from the engine's `Headline.recent_parties`, counted
+    as the member count of the axis is. A side or a year the engine did not count is left out."""
+    open_axes = {axis["role"] for axis in _entity_axes(res)}
+    years = (res.get("headline") or {}).get("recent_parties") or {}
+    sides = {axis: side for axis, side in _SIDES.items() if ROLES[axis] in open_axes}
+    return [
+        {"year": int(year), **stated}
+        for year, counts in years.items()
+        if (stated := {side: counts[axis] for axis, side in sides.items() if axis in counts})
+    ]
 
 
 def _years_with_data(years: Mapping[str, Any]) -> dict[str, Any]:
