@@ -94,12 +94,14 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _composite_doubles as composite_mint
 from tests.apis.datasets import _party_totals_doubles as party_fixture
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._materialise_doubles import _swapping_release
 from tests.apis.datasets._stored_description_doubles import family_description
 from tests.apis.datasets.serving.builds._support import (
@@ -1318,12 +1320,12 @@ def _party_deps(store) -> Any:
     )
 
 
-def _build_with(store, jobs, objects, job: Job) -> Job:
-    """`_build` over the party fixture's deps (`_party_deps`)."""
+def _build_with(store, jobs, objects, job: Job, *, deps: Any = None) -> Job:
+    """`_build` over `deps`, by default the party fixture's (`_party_deps`)."""
     run_build_job(
         job=job,
         job_store=jobs,
-        deps=_party_deps(store),
+        deps=deps or _party_deps(store),
         services=BuildServices(store=store, objects=objects),
     )
     final = jobs.get(job.id)
@@ -1419,8 +1421,19 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {
+            "open_roles": ["provider"],
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        },
+        {"shape": {"variable": party_fixture._MEMBER}},
+    ],
+    ids=["an-open-party", "a-variable-with-a-party-unstated"],
+)
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
-    store, jobs, objects, v2_identity
+    store, jobs, objects, v2_identity, asked
 ):
     definition = {
         "facets": {
@@ -1429,10 +1442,9 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
             "unit": "USD",
         },
         "identity_version": 2,
-        "open_roles": ["provider"],
         "roles": {"recipient": [party_fixture._KENYA]},
-        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
         "window": {"kind": "all"},
+        **asked,
     }
     versions = {}
     for totals in ("kept", "left_out"):
@@ -1489,6 +1501,60 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert again.problem is not None
     assert again.problem["code"] == "version_withdrawn"
     assert kept.version_id in str(again.problem["detail"])
+
+
+@pytest.mark.parametrize(
+    ("totals", "left_out", "held_back"),
+    [
+        ("kept", [("Italy", 2017), ("EUTotal", 2015)], "2015 to 2017 (latest year of 2 series)"),
+        ("left_out", [("Italy", 2017)], "2017 (latest year of 1 series)"),
+    ],
+)
+def test_a_latest_version_states_the_series_its_year_leaves_out(
+    store, jobs, objects, v2_identity, totals, left_out, held_back
+):
+    dataset = _store_v2(
+        store,
+        {
+            "facets": {
+                "measurement_method": "GrantEquivalent",
+                "provenance": party_fixture._PROVENANCE,
+                "unit": "USD",
+            },
+            "identity_version": 2,
+            "open_roles": ["provider"],
+            "party_totals": totals,
+            "roles": {"recipient": [party_fixture._KENYA]},
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+            "window": {"kind": "latest"},
+        },
+    )
+    deps = replace(
+        _party_deps(store),
+        enrichment=EnrichmentLookup(
+            FakeMintGraphReader(arcs={"country/ITA": {"name": ("Italy",)}})
+        ),
+        coverage=party_fixture._coverage_service({"country/ITA": 2017, "EUTotal": 2015}),
+        code_index=party_fixture._code_index(
+            parties=(
+                PartyRow(
+                    dcid="EUTotal", kind="total", published=((party_fixture._PROVENANCE, "origin"),)
+                ),
+            )
+        ),
+    )
+
+    final = _build_with(store, jobs, objects, _claimed(jobs, dataset), deps=deps)
+
+    assert final.result_version is not None, final.problem
+    version = _version(store, final.result_version)
+    assert version.facts["coverage"]["held_back"] == [held_back]
+    assert "held_back_runs" not in version.facts["coverage"]
+    assert served_periods(version.resolved_periods) == {
+        "period": "2020",
+        "rule": "latest",
+        "left_out": [{"label": label, "last_year": year} for label, year in left_out],
+    }
 
 
 # The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,

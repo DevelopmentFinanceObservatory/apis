@@ -120,6 +120,22 @@ class LatestRead:
         return np.where(keys_in(keys, self.read), holding, indexed)
 
 
+@dataclass(frozen=True, slots=True)
+class MissingGroups:
+    """The observation groups that `missing_year` counts: their `keys`, one row each, and the
+    `latest` year of each before the year served."""
+
+    keys: pa.Table
+    latest: np.ndarray
+
+    def counted(self) -> MissingYear:
+        return MissingYear(
+            series=len(self.latest),
+            start_year=int(self.latest.min()),
+            end_year=int(self.latest.max()),
+        )
+
+
 def missing_year(
     keys: pa.Table,
     masks: np.ndarray,
@@ -145,17 +161,30 @@ def missing_year(
     per-pair preview includes successful dispatches and its bulk preview
     includes the pairs it dispatched.
     """
+    found = missing_groups(keys, masks, latest_read=latest_read, year=year, horizon=horizon)
+    return None if found is None else found.counted()
+
+
+def missing_groups(
+    keys: pa.Table,
+    masks: np.ndarray,
+    *,
+    latest_read: LatestRead | None,
+    year: int,
+    horizon: YearHorizon,
+) -> MissingGroups | None:
+    """The groups that `missing_year` counts, `None` when it counts none."""
     if not keys.num_rows:
         return None
     indexed = year_only_words(masks, year, horizon).any(axis=1)
     holding = indexed if latest_read is None else latest_read.holding(keys, indexed)
     before = masks[~holding] & window_words(horizon, first_year=None, last_year=year - 1)
-    lacking = before[before.any(axis=1)]
-    if not len(lacking):
+    dated = before.any(axis=1)
+    if not dated.any():
         return None
-    latest = year_bounds(lacking, horizon)[1]
-    return MissingYear(
-        series=len(lacking), start_year=int(latest.min()), end_year=int(latest.max())
+    return MissingGroups(
+        keys=keys.filter(pa.array(~holding)).filter(pa.array(dated)),
+        latest=year_bounds(before[dated], horizon)[1],
     )
 
 

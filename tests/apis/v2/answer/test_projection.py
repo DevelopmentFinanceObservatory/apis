@@ -2747,6 +2747,7 @@ def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
             "partial": partial,
             "served": served,
             "source": run["source"],
+            "source_name": run["source_name"],
         }
         for partial, served in [(False, False), (True, True)]
     ]

@@ -280,6 +280,37 @@ def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient
     assert response.json()["definition"]["party_totals"] == "left_out"
 
 
+def test_party_totals_of_a_variable_speak_of_the_parties_it_does_not_name(client: TestClient):
+    between = get_index().statvars[0].dcid
+    kenya = {"recipient": ["country/KEN"]}
+    left_out = {}
+    for name, variable, roles in (
+        ("flow", between, {}),
+        ("one-party", between, kenya),
+        ("two-parties", between, {**kenya, "provider": ["country/FRA"]}),
+        ("places", "Test_AtPlaces", {}),
+        ("a-place", "Test_AtPlaces", {"place": ["country/KEN"]}),
+    ):
+        base = _stored(client, {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}})
+        edit = {"base": base, "set": {"party_totals": "left_out"}}
+        posted = {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}}
+        ids = [
+            client.post("/v2/datasets", json=body).json()["id"]
+            for body in (edit, {"definition": {**posted, "party_totals": "left_out"}})
+        ]
+        assert ids[0] == ids[1]
+        stated = client.get(f"/v2/datasets/{ids[0]}").json()["definition"].get("party_totals")
+        left_out[name] = stated if ids[0] != base else None
+
+    assert left_out == {
+        "flow": "left_out",
+        "one-party": "left_out",
+        "two-parties": None,
+        "places": None,
+        "a-place": None,
+    }
+
+
 def test_a_restore_stores_as_written_without_the_family_requirement(client: TestClient):
     refused = client.post("/v2/datasets", json={"definition": _FLOW})
     assert "test-flow" in _problem(refused, 400, "request_invalid")["detail"]
@@ -623,10 +654,12 @@ def _share(source: str, of: str, by: str | None = None, name: str = "shared") ->
 
 
 def _doubled(source: str, times: int) -> list[dict]:
-    """Steps that each compare the step before with itself, so the tree doubles each time."""
+    """Steps that each compare the step before with a year of it, so the tree doubles each time."""
     steps, previous = [], source
     for n in range(times):
-        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": previous})
+        year = {"column": "period", "in": ["2020"]}
+        steps.append({"as": f"y{n}", "op": "filter", "input": previous, "where": year})
+        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": f"y{n}"})
         previous = f"d{n}"
     return steps
 
@@ -1385,9 +1418,12 @@ def test_a_definition_no_version_of_which_can_build_is_refused(
 
 def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
     single = _stored(client, _V2_DEFINITION)
     steps = [
-        _share("f", "f", by="provider", name="keyed"),
+        _share("f", "r", by="provider", name="keyed"),
         {"as": "total", "op": "aggregate", "input": "f", "by": "period"},
         _share("f", "total", by="provider", name="pooled"),
         {**_share("f", "k", by="provider", name="stated"), "match": "pooled"},
@@ -1395,7 +1431,7 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
         {"as": "all", "op": "join", "input": "both", "of": "stated", "by": "provider"},
     ]
 
-    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
+    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single, "r": recent}, steps))
 
     assert stored.status_code == 201, stored.text
     definition = stored.json()["definition"]
@@ -1419,8 +1455,11 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
 
 def test_a_stored_compare_on_every_key_column_states_no_by(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
-    step = {"as": "c", "op": "compare", "input": "f", "of": "f", "operation": "sum"}
-    posted = _derive({"f": flow}, [{**step, "by": {"provider": "provider"}}])
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
+    step = {"as": "c", "op": "compare", "input": "f", "of": "r", "operation": "sum"}
+    posted = _derive({"f": flow, "r": recent}, [{**step, "by": {"provider": "provider"}}])
 
     definition = client.post("/v2/datasets", json=posted).json()["definition"]
 

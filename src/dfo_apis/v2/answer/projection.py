@@ -29,7 +29,11 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
-from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
+from dfo_apis.datasets.serving.builds.years_not_final import (
+    run_entry,
+    stated_missing,
+    stated_run,
+)
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
@@ -1316,8 +1320,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     runs = cov.get("held_back") or []
     held = [stated_run(run) for run in runs]
     if missing := head.get("missing_year"):
-        span = _span(missing["start_year"], missing["end_year"])
-        held.append(f"{span} (latest year of {missing['series']} series)")
+        held.append(stated_missing(**missing))
     years = res.get("years_with_data") or {}
     return _compact(
         {
