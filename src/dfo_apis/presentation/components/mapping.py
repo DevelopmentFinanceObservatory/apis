@@ -204,28 +204,50 @@ def current_card_projection(tx: Transaction, component_id: str) -> bool:
     return len(matches) == 1 and current_alias(tx, cast(str, matches[0]["old_id"])) == component_id
 
 
-def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None]) -> int:
-    """Apply a signed-in share owner export to v1 rows still under legacy authority."""
-    changed = 0
+def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None]) -> Counter[str]:
+    """Store the owner that a website export gives each v1 share, and count the shares by result.
+
+    - `named`: the share had another owner or none.
+    - `kept`: it had this owner, and its page, if it has one, has it too.
+    - `page_waits`: it had this owner, and its page has another until the share is mapped again.
+    - `edited`: its page is edited on `/v2`, which decides its owner from then on.
+    - `account_closed`: the account was deleted after the export.
+    - `absent`: no share that is up has this id."""
+    counts: Counter[str] = Counter()
     for old_id, owner in sorted(owners.items()):
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             v2_components.lock_legacy(tx, [old_id])
-            taken = tx.fetch_one(
+            share = tx.fetch_one(
                 """
-                SELECT 1 FROM presentation.v2_component_map
-                WHERE authority = 'v2' AND (old_id = %s OR starts_with(old_id, %s)) LIMIT 1
+                SELECT s.owner IS NOT DISTINCT FROM %s AS same,
+                       EXISTS (SELECT 1 FROM presentation.v2_component_map m
+                               WHERE m.authority = 'v2'
+                                 AND (m.old_id = s.id OR starts_with(m.old_id, s.id || ':')))
+                           AS edited,
+                       EXISTS (SELECT 1 FROM presentation.v2_component_map m
+                               WHERE m.old_id = s.id AND m.legacy_owner IS DISTINCT FROM %s)
+                           AS page_waits,
+                       EXISTS (SELECT 1 FROM presentation.component_subject a
+                               WHERE a.owner_kind = 'user' AND a.owner = %s
+                                 AND a.state <> 'active') AS account_closed
+                FROM presentation.share s WHERE s.id = %s AND s.deleted_at IS NULL
                 """,
-                (old_id, old_id + ":"),
+                (owner, owner, owner, old_id),
             )
-            if taken is not None:
-                continue
-            row = tx.fetch_one(
-                "UPDATE presentation.share SET owner = %s "
-                "WHERE id = %s AND owner IS DISTINCT FROM %s RETURNING id",
-                (owner, old_id, owner),
-            )
-            changed += row is not None
-    return changed
+            if share is None:
+                counts["absent"] += 1
+            elif share["edited"]:
+                counts["edited"] += 1
+            elif share["account_closed"]:
+                counts["account_closed"] += 1
+            elif share["same"]:
+                counts["page_waits" if share["page_waits"] else "kept"] += 1
+            else:
+                tx.execute(
+                    "UPDATE presentation.share SET owner = %s WHERE id = %s", (owner, old_id)
+                )
+                counts["named"] += 1
+    return counts
 
 
 def _store_outage(exc: Exception) -> bool:
