@@ -767,8 +767,10 @@ class _Mapper:
 
     def follows_calculations(self, source: _Source) -> bool:
         """Whether `source` is a live share, whose saved cards can keep the calculation they were
-        made on. Where it shows a calculation, all that its head shows is compared before a card
-        is stored, since a card stored without an intent is of no use to a share that stays on v1.
+        made on. All that its head shows is compared before a card is stored where it shows a
+        calculation, since a card stored without an intent is of no use to a share that stays on
+        v1, and where an earlier revision is due too, since a page stored for that one would leave
+        its live slots while the head waits.
 
         Raises:
             MappingDeferred: `/v2` does not draw a card as v1 shows it now.
@@ -783,7 +785,8 @@ class _Mapper:
             for slot in slots
             if slot["component_id"] is not None and (frame := _frame(slot))
         ]
-        if not any(_calculated(frame) for _, *frames in shown for frame in frames):
+        only_head = source.mapped_revision + 1 == source.head
+        if only_head and not any(_calculated(frame) for _, *frames in shown for frame in frames):
             return True
         for slot, saved, served in shown:
             record, kind = self.saved_card(
@@ -1349,7 +1352,7 @@ class _Mapper:
         the component draws now."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one(
-                "SELECT c.id, r.revision, c.drawn_on, "
+                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version, "
                 f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
@@ -1518,12 +1521,17 @@ class _Mapper:
         """
         calculation = self.calculation(frame)
         # A page that a stopped run left unstored is compared again, except where v1 has no
-        # drawing left to compare.
+        # drawing left and the slot draws the version it was compared on.
         if (
             calculation is not None
             and (calculation.withdrawn or not slot.off_page)
             and (moved := self.moved_to(slot, calculation.dataset_id))
-            and self.stored_drawing(slot.old_id, "slot", record.component_id, record.revision)
+            and (
+                stored := self.stored_drawing(
+                    slot.old_id, "slot", record.component_id, record.revision
+                )
+            )
+            and (not slot.off_page or stored["drawn_version"] == moved.version_id)
         ):
             drawn = kind in INTENT_FIELDS
             return moved, mapped_intent(kind, record.stored_intent) if drawn else None

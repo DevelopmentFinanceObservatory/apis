@@ -1924,6 +1924,34 @@ def _slot(presentation):
     return slot
 
 
+def _pass(presentation, store, copies, slot, version):
+    """Move the slot to `version` as the component pass does."""
+    owner = Owner(kind="user", subject="account")
+    write_component(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        edit=Edit(
+            actor_key="system:component-pass",
+            dedup_key="switch",
+            component_id=slot,
+            base_seq=writer_fixtures._component(presentation, slot)["state_seq"],
+            operation="switch",
+            owner=owner,
+            expected_owner=owner,
+            source_dataset=_DATASET,
+            drawn_on=version,
+        ),
+    )
+
+
+def _page_revision(presentation):
+    """The share revision that the page of the live share has, or `None` without a page."""
+    with presentation.transaction() as tx:
+        page = mapping._current(tx, "liveOneA")
+    return page and page["legacy_revision"]
+
+
 def _subscriptions(store):
     """The version that each component follows its dataset from (`component_live`)."""
     with store.transaction() as tx:
@@ -1939,15 +1967,16 @@ def _subscriptions(store):
 @pytest.mark.parametrize(
     ("before", "saved_again"),
     [
-        ("first-move", False),
-        ("slot-closed", False),
-        ("slot-closed", True),
-        ("slot-open", False),
-        ("slot-open", True),
-        ("page-closed", True),
-        ("page-open", True),
-        ("page-emptied", True),
-        ("page-behind-open", False),
+        ("first-move", 0),
+        ("slot-closed", 0),
+        ("slot-closed", 1),
+        ("slot-open", 0),
+        ("slot-open", 1),
+        ("page-closed", 1),
+        ("page-closed", 2),
+        ("page-open", 1),
+        ("page-emptied", 1),
+        ("page-behind-open", 0),
     ],
 )
 def test_a_share_waits_with_a_withdrawn_card_until_v1_refreshes_it(
@@ -1955,7 +1984,8 @@ def test_a_share_waits_with_a_withdrawn_card_until_v1_refreshes_it(
 ):
     """V1 shows the card on the version taken down. The share did not move `before`, or its move
     stopped at the page with the slot open, which the takedown closed or left open, or the share
-    has a page, whose slot can be empty since, or ahead of it."""
+    has a page, whose slot can be empty since, or ahead of it. Its owner then saved it again
+    `saved_again` times."""
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
 
@@ -1982,13 +2012,15 @@ def test_a_share_waits_with_a_withdrawn_card_until_v1_refreshes_it(
             cause=f"takedown:{_OTHER}",
             by="operator",
         )
-    if saved_again:
-        head = 3 if before == "page-emptied" else 2
-        _share(presentation, "liveOneA", revision=head, version=_OTHER)
+    head = 2 if before == "page-emptied" else 1
+    for revision in range(head + 1, head + 1 + saved_again):
+        _share(presentation, "liveOneA", revision=revision, version=_OTHER)
+    page = _page_revision(presentation)
 
     waits = ("deferred", "version_withdrawn")
     assert _outcome(presentation, store, copies, dry_run=True) == waits
     assert [_outcome(presentation, store, copies) for _ in range(2)] == [waits] * 2
+    assert _page_revision(presentation) == page
     if before.endswith("open"):
         assert writer_fixtures._component(presentation, first)["withdrawn_at"] is None
     _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
@@ -2139,20 +2171,27 @@ def test_a_share_waits_with_a_withdrawn_calculation(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-@pytest.mark.parametrize("card_revision", [1, 2], ids=["same-card", "saved-again"])
+@pytest.mark.parametrize(
+    ("card_revision", "passed"),
+    [(1, False), (2, False), (1, True)],
+    ids=["same-card", "saved-again", "moved-by-the-pass"],
+)
 @pytest.mark.parametrize("on_page", [False, True])
 def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
-    presentation, store, copies, monkeypatch, on_page, card_revision
+    presentation, store, copies, monkeypatch, on_page, card_revision, passed
 ):
     saved = _calculation(store, "1")
     _prove(store)
-    _latest(store, _OTHER)
+    _latest(store, _DERIVED if passed else _OTHER)
     _card_revision(presentation, 1, saved[1], dataset=saved[0])
     shared = {"mode": "live", "dataset": saved[0], "version": saved[1]}
     _share(presentation, "liveOneA", **shared)
     with nullcontext() if on_page else _stopping_at_the_page(monkeypatch):
         assert _map(presentation, store, copies, after="cmp_z").deferred == (not on_page)
     slot = _slot(presentation)
+    if passed:
+        _latest(store, _OTHER)
+        _pass(presentation, store, copies, slot, _OTHER)
     _take_down(store, _INPUT, blocked=False)
     if card_revision == 2:
         _card_revision(presentation, 2, saved[1], dataset=saved[0])
@@ -2163,8 +2202,10 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
 
     [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
     assert (outcome.result, outcome.code) == ("mapped", None)
-    # Only a card that the slot has not shown is compared.
-    assert outcome.stated == (("warnings_differ",) if card_revision == 2 else ())
+    # A card is compared that the slot has not shown, or that no run compared on this version
+    # before the page was stored.
+    compared = card_revision == 2 or (passed and not on_page)
+    assert outcome.stated == (("warnings_differ",) if compared else ())
     assert _page_items(presentation, "liveOneA") == [slot]
     component = writer_fixtures._component(presentation, slot)
     assert (component["drawn_on"], component["withdrawn_at"]) == (_OTHER, None)
@@ -2199,23 +2240,7 @@ def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stay
     assert _subscriptions(store) == {slot: _OTHER}
 
     # The pass moves the slot, and v1 cannot refresh its own card while the dataset is blocked.
-    owner = Owner(kind="user", subject="account")
-    write_component(
-        presentation=presentation,
-        datasets=store,
-        copies=copies,
-        edit=Edit(
-            actor_key="system:component-pass",
-            dedup_key="switch",
-            component_id=slot,
-            base_seq=current["state_seq"],
-            operation="switch",
-            owner=owner,
-            expected_owner=owner,
-            source_dataset=_DATASET,
-            drawn_on=_DERIVED,
-        ),
-    )
+    _pass(presentation, store, copies, slot, _DERIVED)
     assert _subscriptions(store) == {slot: _DERIVED}
     differ = ("deferred", "values_differ")
     assert _outcome(presentation, store, copies, dry_run=True, check=differs) == differ
