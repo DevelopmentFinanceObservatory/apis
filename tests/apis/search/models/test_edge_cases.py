@@ -239,7 +239,7 @@ class TestCandidateSetMinTwoSpecs:
         with pytest.raises(ValidationError):
             # minimal_spec returns a contract-valid Spec dict that Pydantic coerces.
             CandidateSet(
-                ordering="broadest_first",
+                ordering="intent_rank",
                 max_candidates=5,
                 specs=[minimal_spec("s1")],  # ty: ignore[invalid-argument-type]
                 truncated=False,
@@ -247,7 +247,7 @@ class TestCandidateSetMinTwoSpecs:
 
     def test_two_specs_validates(self):
         cs = CandidateSet(
-            ordering="broadest_first",
+            ordering="intent_rank",
             max_candidates=5,
             # minimal_spec returns a contract-valid Spec dict that Pydantic coerces.
             specs=[minimal_spec("s1"), minimal_spec("s2")],  # ty: ignore[invalid-argument-type]

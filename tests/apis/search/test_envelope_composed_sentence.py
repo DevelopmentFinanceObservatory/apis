@@ -1,7 +1,5 @@
-"""Pins composed sentence fields and text across entry paths and HTTP transports.
-
-Issue #598 covers unresolved or disagreeing parts. Issue #593 covers two definite parts with
-matching qualifiers, exercised through dataset resubmit because no raw-text fixture reaches that case.
+"""Pins composed sentence fields and text across entry paths and HTTP transports, for parts
+that are unresolved or disagree.
 """
 
 from __future__ import annotations
@@ -11,16 +9,9 @@ import json
 import pytest
 
 from dfo_apis.search.models.parts.envelope import QueryEcho
-from dfo_apis.search.models.request import ResubmitIdentityEntry
-from dfo_apis.search.models.terms.grammar import Slot
 from search.engine.assemble import build_no_data_part
 from search.engine.core import _quick_no_data
 from search.engine.envelope import make_diagnostics, make_response, now_ms
-from tests.apis.search.support._base_identity import (
-    GDP_SHAPE,
-    make_identity,
-    subject_entity,
-)
 from tests.apis.search.support._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._harness import (
     make_request,
@@ -77,44 +68,8 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
 
 
 # One test per ResolveResponse construction site funnelling through
-# make_response: raw_text N=1, raw_text N>=2, resubmit, and the three
+# make_response: raw_text N=1, raw_text N>=2, a describe, and the three
 # single-part no-data shortcuts.
-
-
-def _gdp_resubmit_request() -> dict:
-    """Build a definite GDP resubmit request."""
-    entities = [subject_entity("country/IND")]
-    return {
-        "input": {
-            "kind": "dataset_resubmit",
-            "entries": [
-                {
-                    "entry_kind": "identity",
-                    "variable_text": "a resubmitted identity",
-                    "identity": make_identity(
-                        GDP_SHAPE,
-                        [
-                            Slot.model_validate(
-                                {
-                                    "key": {
-                                        "axis": "how",
-                                        "property": {
-                                            "ref": "activitySource",
-                                            "label": "activity source",
-                                        },
-                                        "label": "activity source",
-                                    },
-                                    "binding": {"kind": "unbound"},
-                                }
-                            )
-                        ],
-                        entities=entities,
-                    ).model_dump(mode="json"),
-                }
-            ],
-        },
-        "response_options": {},
-    }
 
 
 def test_quick_no_data_shortcut_envelope_sentence():
@@ -200,34 +155,3 @@ _FERTILITY_BRAZIL_RENDERED_SENTENCE = (
     "Brazil's total population, 1960 to 2024. Brazil's female fertility rate, "
     "1960 to 2023. World Development Indicators."
 )
-
-
-# Golden: two definite parts whose qualifier axes fully agree -- the
-# hoisting branch of the binary rule, reached through dataset_resubmit since
-# no raw_text fixture in this bank produces two AGREEING definite parts (see
-# this module's own docstring on why).
-
-
-def _india_gdp_identity_entry() -> ResubmitIdentityEntry:
-    """Build a definite India GDP identity with an unbound `activitySource` slot."""
-    entities = [subject_entity("country/IND")]
-    identity = make_identity(
-        GDP_SHAPE,
-        [
-            Slot.model_validate(
-                {
-                    "key": {
-                        "axis": "how",
-                        "property": {"ref": "activitySource", "label": "activity source"},
-                        "label": "activity source",
-                    },
-                    "binding": {"kind": "unbound"},
-                }
-            )
-        ],
-        entities=entities,
-    )
-    return ResubmitIdentityEntry(
-        variable_text="GDP",
-        identity=identity,
-    )

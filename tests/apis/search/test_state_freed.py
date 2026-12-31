@@ -15,12 +15,6 @@ from dfo_apis.search.binding.binders.base import Binder, BindRequest
 from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-)
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevResponse
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -38,8 +32,9 @@ from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support import _harness
 from tests.apis.search.support._binders import FakeAsk
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_entry
+from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_identity
 
 type _States = list[weakref.ref[ResolveState | _PromoteState]]
 
@@ -128,8 +123,7 @@ def test_a_search_frees_its_states(
 
 
 def test_a_resubmit_frees_its_state(states: _States) -> None:
-    entry = gdp_entry(_INDIA, "GDP")
-    response = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+    response = offline_resolve(describe_request(gdp_identity(_INDIA)))
     assert response.status == "definite"
     assert states
     assert _left(states) == []
@@ -167,19 +161,16 @@ def test_a_refused_resubmit_frees_its_state(
     facets: dict[str, IdentityBindingValue] | None,
     code: str,
 ) -> None:
-    entry = gdp_entry(place, "GDP")
-    identity = entry.identity.model_copy(update={"facets": facets})
-    refused = entry.model_copy(update={"identity": identity})
+    identity = gdp_identity(place).model_copy(update={"facets": facets})
     monkeypatch.setattr(_harness, "resolve_async", _error_text)
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[refused]))
-    assert offline_resolve(request) == code
+    assert offline_resolve(describe_request(identity)) == code
     assert states
     assert _left(states) == []
 
 
 async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
-    """The problem the route serves for the refusal `resolve_async` raises, caught inside the
-    event loop as `_error_text` catches it."""
+    """The problem served for the refusal `resolve_async` raises, caught inside the event loop as
+    `_error_text` catches it."""
     try:
         await resolve_async(*args, **kwargs)
     except EngineInputError as exc:
@@ -187,26 +178,11 @@ async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
     return None
 
 
-@pytest.mark.parametrize(
-    ("candidates", "pointer", "served"),
-    [
-        (False, None, None),
-        (True, None, None),
-        (False, "/input/entity_groups", "/input/entries/0/entity_groups"),
-        (True, "/input/entity_groups", "/input/entries/0/candidates/0/entity_groups"),
-        (False, "/input/facets/unit", "/input/entries/0/identity/facets/unit"),
-    ],
-    ids=["identity", "candidates", "identity-field", "candidates-field", "nested-field"],
-)
+@pytest.mark.parametrize("pointer", [None, "/input/entity_groups"], ids=["no-field", "field"])
 def test_a_refusal_keeps_its_fields_and_frees_its_state(
-    states: _States,
-    monkeypatch: pytest.MonkeyPatch,
-    candidates: bool,
-    pointer: str | None,
-    served: str | None,
+    states: _States, monkeypatch: pytest.MonkeyPatch, pointer: str | None
 ) -> None:
-    """One naming a field is served at the entry's own pointer, and one naming none leaves
-    each entry as it was raised. Everything else it states is served as raised."""
+    """Everything it states is served as raised."""
     stated = {
         "code": "request_invalid",
         "status": 422,
@@ -220,18 +196,8 @@ def test_a_refusal_keeps_its_fields_and_frees_its_state(
 
     monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
     monkeypatch.setattr(_harness, "resolve_async", _served_refusal)
-    entry = gdp_entry(_INDIA, "GDP")
-    if candidates:
-        others = [gdp_entry(place, "GDP").identity for place in (_INDIA, "country/KEN")]
-        entry = ResubmitCandidatesEntry(
-            variable_text="GDP",
-            ordering="intent_rank",
-            truncated=False,
-            candidates=[ResubmitCandidate(identity=identity) for identity in others],
-        )
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
-    assert offline_resolve(request) == ProblemSpec(
-        detail="the members share no shape", pointer=served, **stated
+    assert offline_resolve(describe_request(gdp_identity(_INDIA))) == ProblemSpec(
+        detail="the members share no shape", pointer=pointer, **stated
     )
     assert states
     assert _left(states) == []

@@ -362,7 +362,6 @@ def spec_departure_facts(
     operations: Sequence[Operation],
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
-    named_sides: Collection[RoleAxis] | None = None,
 ) -> list[DepartureFact]:
     """The departures read off `spec` and the `operations` its part includes: operations
     not run, entities the data has no values for, members the one group the answer reads
@@ -374,10 +373,8 @@ def spec_departure_facts(
     departs nothing. A side read whole (`EntityGroup.whole_of`) departs as
     `whole_total_read`, which names the population and the way back to its members, in the
     question's words where the part's door asks for members in them (`members_in_words`),
-    and states that nothing was named on it where the request named nothing on the side: a
-    side absent from `named_sides` on a part the dataset_resubmit door rebuilt from its
-    question record (`RegionResult.named_sides`), else one whose population the request
-    has no words for. An
+    and states that nothing was named on it where the request has no words for its
+    population. An
     `aggregate` over that side still departs as not run: it may filter its members, which
     the total does not answer. With no `spec`, only the operations not run.
 
@@ -386,7 +383,7 @@ def spec_departure_facts(
     members or including members without values, is described in the request's words for
     it: `entity_words` maps each entity name the request gave to those words
     (`RegionResult.entity_words`), and a group absent from it is asked by its label. A door
-    that has no words for any entity (a resubmit, `entity_words` `None`) reads none, and its
+    that has no words for any entity (a described dataset, `entity_words` `None`) reads none, and its
     part states its departures without them (`without_request_words`)."""
     year_facts = _year_facts(spec, operations=operations) if spec is not None else []
     stated_years = {fact.requested_years for fact in year_facts}
@@ -421,7 +418,6 @@ def spec_departure_facts(
                     words=words,
                     request_words=entity_words is not None,
                     members_in_words=members_in_words,
-                    named_sides=named_sides,
                 )
             )
             continue
@@ -501,26 +497,22 @@ def _whole_total_fact(
     words: Mapping[str, str],
     request_words: bool,
     members_in_words: bool,
-    named_sides: Collection[RoleAxis] | None = None,
 ) -> DepartureFact:
     """`whole_total_read` for `role`, which reads `group`'s whole population. The request's
     words for it (`words`, keyed by the group's label) are `asked`; with none on a door that
     has the request's words (`request_words`), the request named nothing on the side, so
-    the fact is `inferred`; where `named_sides` is given, a rebuilt part's, it is `inferred`
-    only for a side absent from it, since the population's label can differ on the dataset
-    the part now reads. A union of totals (`EntityGroup.total` `None`) names each by its
+    the fact is `inferred`. A union of totals (`EntityGroup.total` `None`) names each by its
     code index label, as the group names a single total. `side_classes` is the group's
     (`spec_build.with_side_classes`). `members_in_words` is whether the door asks for the
     side's members in the question's words."""
     asked = words.get(group.label)
     parties = get_index().parties
-    axis = role_key_axis(role)
     totals = [entity.ref for entity in spec.resolved.entities if entity.role == role]
     return DepartureFact(
         code="whole_total_read",
         binding_ref=role_ref(role),
         asked=asked,
-        over=axis,
+        over=role_key_axis(role),
         group=group.label,
         entities=()
         if group.total is not None
@@ -530,9 +522,7 @@ def _whole_total_fact(
         ),
         whole_of=tuple(group.whole_of or ()),
         side_classes=tuple(group.side_classes or ()),
-        inferred=asked is None
-        and request_words
-        and (named_sides is None or axis not in named_sides),
+        inferred=asked is None and request_words,
         members_in_words=members_in_words,
     )
 

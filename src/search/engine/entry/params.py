@@ -44,7 +44,7 @@ class EntryParams:
     # It uses the same clock as now_ms(), so every stage compares it directly.
     deadline: float
 
-    # Shared candidate cap for raw_text and dataset_resubmit.
+    # Candidate cap of every entry path.
     max_candidates: int
 
     # Place-as-constraint flag uses the config default across parsed and raw-text inputs.

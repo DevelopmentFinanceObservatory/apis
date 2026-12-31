@@ -18,13 +18,11 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.models.response import (
     ResolveResponse,
@@ -54,7 +52,9 @@ from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import is_storable, to_entry
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._binders import KeyedBinder
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     make_request,
@@ -149,13 +149,9 @@ async def _test_inactive_when_cache_is_none(base: ResolveResponse):
     await _assert_inactive_noop(make_scope(None), base)
 
 
-async def _test_inactive_for_a_dataset_resubmit(base: ResolveResponse):
-    resubmit_request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[ResubmitParsedEntry(part=ParsedPart(variable_text="gdp"))]
-        )
-    )
-    await _assert_inactive_noop(make_scope(_new_cache(), request=resubmit_request), base)
+async def _test_inactive_for_a_describe(base: ResolveResponse):
+    described = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
+    await _assert_inactive_noop(make_scope(_new_cache(), request=described), base)
 
 
 async def _test_full_miss_then_store_then_layer1_hit_carries_the_new_wording(base: ResolveResponse):
@@ -614,7 +610,7 @@ def test_inactive_when_cache_is_none():
 
 
 def test_inactive_for_a_dataset_resubmit():
-    asyncio.run(_test_inactive_for_a_dataset_resubmit(_base_response()))
+    asyncio.run(_test_inactive_for_a_describe(_base_response()))
 
 
 def test_full_miss_then_store_then_layer1_hit_carries_the_new_wording():

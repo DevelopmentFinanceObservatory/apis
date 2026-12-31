@@ -14,11 +14,9 @@ from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.entry.dataset_entries import confirm_and_interpret as dataset_door_confirm
 from search.engine.entry.parsed import (
     _entity_roles_for_part,
     _role_query_for_part,
-    confirm_and_interpret,
     interpret_parts,
 )
 from search.engine.region.pipeline import resolve_variable
@@ -117,11 +115,9 @@ class TestParsedDoorCarriesEveryOccurrence:
         assert roles == {"Kenya": [DoorRole(axis="origin", span="Kenya")]}
 
 
-class TestDatasetEntriesDoorCarriesEveryOccurrence:
-    def test_the_resubmit_door_reads_the_same_channel(self):
-        """The dataset door confirms and interprets its parts through the parsed door's
-        `confirm_and_interpret`, which reads `interpret_parts`."""
-        assert dataset_door_confirm is confirm_and_interpret
+class TestInterpretedPartsCarryEveryOccurrence:
+    def test_interpret_parts_reads_the_same_channel(self):
+        """`interpret_parts` keeps the axis of each mention of one place."""
         part = ParsedPart(
             variable_text="aid",
             entities=[
@@ -129,7 +125,7 @@ class TestDatasetEntriesDoorCarriesEveryOccurrence:
                 ParsedEntity(text="Kenya", role_text="recipient"),
             ],
         )
-        (interpreted,) = interpret_parts([part], pointer_prefixes=["/input/entries/0/part"]).parts
+        (interpreted,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
         roles = interpreted.entity_roles
         assert roles == {
             "Kenya": [

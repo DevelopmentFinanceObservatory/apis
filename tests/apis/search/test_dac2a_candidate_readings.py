@@ -298,9 +298,7 @@ def test_each_candidate_converts_the_years_its_resubmit_does(
         candidates = answered(asked)
         assert isinstance(candidates, CandidatesPart), candidates
         specs = candidates.candidates.specs
-        again = [
-            answered(resubmit_request(spec.definition.identity, scope_entries=[])) for spec in specs
-        ]
+        again = [answered(resubmit_request(spec.definition.identity)) for spec in specs]
 
     assert len(specs) == 2
     for spec, posted in zip(specs, again, strict=True):

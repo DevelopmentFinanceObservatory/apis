@@ -21,7 +21,6 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     ParsedInput,
     ResolveOptions,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     CandidatesPart,
@@ -103,6 +102,7 @@ from tests.apis.search.test_minted_sources import (
     listing,  # noqa: F401  # fixture
 )
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.answer.recorded import engine_answer
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import make_resolver
 
@@ -232,7 +232,7 @@ def _resolutions(document: object) -> Iterator[Resolution]:
     if isinstance(document, dict):
         if document.get("kind") == "resolution" and isinstance(document.get("parts"), list):
             with suppress(ValueError):
-                yield Resolution.model_validate(document)
+                yield Resolution.model_validate(engine_answer(document))
             return
         document = list(document.values())
     if isinstance(document, list):
@@ -255,26 +255,26 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
 
 
 def _with_source_ids(response: Resolution) -> Resolution:
-    """`response` with the identity the engine gives each source row that states years, and its
-    id, which no recording holds: the part's own on the current row, else the one it posts."""
+    """`response` with the id of each source row that states years and the identity the engine
+    serves under it, which no recording holds: the part's own on the current row, else the
+    row's."""
 
-    def named(row: PartSource, index: int, part: DefinitePart | NoDataPart) -> PartSource:
-        entry = row.request.entries[index] if row.request else None
+    def named(row: PartSource, part: DefinitePart | NoDataPart) -> PartSource:
         if row.years is None:
             return row
         if row.current and isinstance(part, DefinitePart):
             served = part.spec.definition.identity
             return row.model_copy(update={"spec_id": part.spec.spec_id, "served": served})
-        assert isinstance(entry, ResubmitIdentityEntry)
+        assert row.identity is not None
         return row.model_copy(
-            update={"spec_id": identity_spec_id(entry.identity), "served": entry.identity}
+            update={"spec_id": identity_spec_id(row.identity), "served": row.identity}
         )
 
     parts = [
-        part.model_copy(update={"sources": [named(row, index, part) for row in part.sources]})
+        part.model_copy(update={"sources": [named(row, part) for row in part.sources]})
         if isinstance(part, DefinitePart | NoDataPart)
         else part
-        for index, part in enumerate(response.parts)
+        for part in response.parts
     ]
     return response.model_copy(update={"parts": parts})
 
@@ -897,15 +897,15 @@ _UNRELATED = frozenset({"spec_" + "f" * 32})
 
 
 def _pick(spec: Spec, pick: Pick) -> Spec:
-    """The answer the search door gives when `pick` of `spec` is posted."""
+    """The answer the search door gives when `pick` of `spec` is described."""
     axis, value = pick
     if axis != "scope":
         binding = SlotBinding(slot=axis, state="value", refs=[value])
-        return provider._resubmit(
-            apply_binding(spec.definition.identity, binding, (), identity_version="spec1"), None
+        return provider._described_edit(
+            apply_binding(spec.definition.identity, binding, (), identity_version="spec1")
         )
     choice = provider._provider(spec)
-    return provider._resubmit(
+    return provider._described_edit(
         provider._scope(spec).base.identity, [provider._switch(value, choice)]
     )
 

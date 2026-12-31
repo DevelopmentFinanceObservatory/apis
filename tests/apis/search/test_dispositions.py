@@ -16,12 +16,10 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.models.response import (
     CatalogueAnswer,
@@ -450,21 +448,14 @@ def test_a_repeated_declined_question_is_a_layer1_hit():
 _UNRECORDED_PART = ParsedPart(variable_text="zzq unrecorded measure")
 
 
-@pytest.mark.parametrize(
-    "request_input",
-    [
-        ParsedInput(parts=[_UNRECORDED_PART]),
-        DatasetResubmitInput(entries=[ResubmitParsedEntry(part=_UNRECORDED_PART)]),
-    ],
-    ids=["parsed", "dataset_resubmit"],
-)
-def test_the_parsed_and_resubmit_doors_always_resolve(request_input):
-    """Neither door reads the query, so an LLM that would decline everything is never asked."""
+def test_the_parsed_door_always_resolves():
+    """The door does not read the query, so an LLM that would decline everything is never
+    asked."""
     llm = ReadingOnlyLLM(reading("out_of_scope"))
 
     response = asyncio.run(
         resolve_async(
-            ResolveRequest(input=request_input),
+            ResolveRequest(input=ParsedInput(parts=[_UNRECORDED_PART])),
             identity_version="spec1",
             graph=FakeGraph(),
             resolver=StubResolver(),

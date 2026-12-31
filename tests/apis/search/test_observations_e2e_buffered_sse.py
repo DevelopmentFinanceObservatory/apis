@@ -9,11 +9,9 @@ import threading
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
@@ -27,6 +25,7 @@ from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
 )
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     materialise_double_from_obs,
@@ -263,16 +262,8 @@ def test_resubmit_buffered_gets_inline_observations():
     assert base.status == "definite"
     spec = base.spec
 
-    resubmit_req = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="a resubmitted identity",
-                    identity=spec.definition.identity,
-                )
-            ]
-        ),
-        response_options=ResolveOptions(include_observations=True),
+    resubmit_req = describe_request(
+        spec.definition.identity, ResolveOptions(include_observations=True)
     )
     r = run_pinned(
         resolve_async(

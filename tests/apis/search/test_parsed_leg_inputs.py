@@ -1,6 +1,4 @@
-"""A part posted to the parsed door and the same part resubmitted as a `dataset_resubmit`
-parsed entry reach `resolve_variable` with the same inputs (`interpreted.InterpretedPart`).
-"""
+"""What the parsed door hands `resolve_variable` for a part (`interpreted.InterpretedPart`)."""
 
 from __future__ import annotations
 
@@ -10,21 +8,18 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ParsedQuantity,
     ParsedUnit,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._harness import offline_resolve
 
-# A restatement carrying every field a resubmit used to drop before the fan-out: coded and
-# dropped qualifiers (a method, a grant type, an edition), a negated qualifier, a quantity,
-# a posted unit, and scope words in its measure.
+# A part carrying coded and dropped qualifiers (a method, a grant type, an edition), a negated
+# qualifier, a quantity, a posted unit, and scope words in its measure.
 _PART = ParsedPart(
     variable_text="net bilateral aid per person",
     entities=[ParsedEntity(text="Kenya")],
@@ -33,9 +28,9 @@ _PART = ParsedPart(
     unit=ParsedUnit(currency="USD"),
 )
 
-# Inputs that differ by how a door runs its legs, not by what it reads: the request's
-# clients and options, the event sink, the step timing, and the entities resolved ahead of
-# the leg, which a one-part parsed request resolves inside it.
+# Inputs that say how the leg runs, not what it reads: the request's clients and options, the
+# event sink, the step timing, and the entities resolved ahead of the leg, which a one-part
+# request resolves inside it.
 _RUN_ONLY = {
     "graph",
     "resolver",
@@ -77,28 +72,15 @@ def _resolve_variable_inputs(request: ResolveRequest) -> tuple[dict[str, Any], A
     }, part
 
 
-@pytest.mark.parametrize(
-    "door",
-    [
-        ResolveRequest(input=ParsedInput(parts=[_PART])),
-        ResolveRequest(input=DatasetResubmitInput(entries=[ResubmitParsedEntry(part=_PART)])),
-    ],
-    ids=["parsed", "dataset_resubmit"],
-)
-def test_a_resubmitted_part_reads_as_the_parsed_door_reads_it(door: ResolveRequest) -> None:
-    """Both doors interpret the part through `interpret_parts` and run it through
-    `run_parts`, so the resubmit keeps its qualifiers, exclusions, quantity, unit reading
-    and stated scope, and the fan-out finishes its region with the same warnings and
-    restatement."""
-    parsed, parsed_part = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[_PART])))
-    inputs, part = _resolve_variable_inputs(door)
-    assert inputs == parsed
-    assert [w.code for w in part.warnings] == [w.code for w in parsed_part.warnings]
-    assert part.restatement == parsed_part.restatement
-    assert parsed_part.restatement is not None
-    assert parsed["qualifiers"] or parsed["dropped_qualifier_phrases"]
-    assert parsed["posted_quantity"] == _PART.quantity
-    assert parsed["unit_text_best_effort"] is True
+def test_a_parsed_part_hands_every_field_to_its_leg() -> None:
+    """The part's qualifiers, exclusions, quantity and unit reading reach the leg, and the part
+    the response states restates them."""
+    inputs, part = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[_PART])))
+
+    assert part.restatement is not None
+    assert inputs["qualifiers"] or inputs["dropped_qualifier_phrases"]
+    assert inputs["posted_quantity"] == _PART.quantity
+    assert inputs["unit_text_best_effort"] is True
 
 
 @pytest.mark.parametrize(

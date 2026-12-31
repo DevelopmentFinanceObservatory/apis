@@ -378,7 +378,7 @@ def _compiled_identity(
         edited = True
     if stored and not edited:
         return base, base_spec_id
-    # Every other base is read, edited or not: a dataset_resubmit's posted base may lack its
+    # Every other base is read, edited or not: a merge's posted base may lack its
     # table's invariants, and compile cannot tell it from a fresh answer's canonical one.
     # The family query `canonical_identity` reads is memoised per index.
     document = identity.model_dump(mode="json", exclude_none=True)

@@ -358,7 +358,7 @@ def check_not_composite(identity: BaseIdentity, *, pointer: str) -> None:
 def check_described_arm(shape: IdentityShape, *, pointer: str = "/input/shape") -> None:
     """Refuse a pinned-ask shape (`kind="stat_var"`) posted to a Search door.
 
-    Search doors (a dataset_resubmit identity entry, options) resolve described
+    Search doors (a described dataset, options) resolve described
     asks only -- the pin arm is Datasets' statvar_set identity, never a Search
     input. `pointer` defaults to the resubmit path's identity shape
     (`ResubmitIdentityPayload.identity.shape`). A caller whose posted value is under a

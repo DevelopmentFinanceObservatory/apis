@@ -421,8 +421,7 @@ def stating_wholes[R: RegionResult](
     (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
     shows in its place (`RegionResult.alternate_match`) and the match it flags. The providers
     each Spec's dataset leaves out (`withheld_donors`, read from `coverage`) are kept by
-    `spec_id` (`RegionResult.withheld_donors`). A rebuilt part names no population here: its
-    question record restores them (`asked.restored_question`)."""
+    `spec_id` (`RegionResult.withheld_donors`)."""
     shown = (
         *result.specs,
         *([result.alternate_match] if result.alternate_match else []),

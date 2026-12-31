@@ -25,13 +25,10 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    PartOrigin,
     ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.response import (
@@ -101,11 +98,13 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.engine import core as search_core
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
 from search.engine.entry import dataset_resubmit
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import pipeline
+from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import RegionResult
 from search.engine.region.scope_decision import (
     ScopeDecision,
@@ -116,6 +115,7 @@ from search.engine.region.scope_decision import (
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope._axes import carried, explicit, switch
 from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -124,6 +124,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events, offline_resolve
+from tests.apis.search.support._merged import answered_together
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph
 
@@ -212,23 +213,11 @@ def _ask(message: str, *, time: str | None, identity_version: IdentityVersion = 
     )
 
 
-def _resubmit(
-    identity: BaseIdentity, entries: list[Entry] | None, *, excluded_sources: Sequence[str] = ()
-) -> Spec:
-    return _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid",
-                        identity=identity,
-                        scope_entries=entries,
-                        excluded_sources=list(excluded_sources),
-                    )
-                ]
-            )
-        )
-    )
+def _described_edit(identity: BaseIdentity, entries: Sequence[Entry] = ()) -> Spec:
+    """The Spec a describe answers for `identity` edited with `entries`."""
+    edited = edited_scope(identity, entries)
+    assert isinstance(edited, PartScope), edited
+    return _resolve(describe_request(edited.compiled.identity))
 
 
 def _scope(spec: Spec) -> PartScope:
@@ -382,12 +371,12 @@ def test_the_provider_default_rule(
         assert entry.option_id == active
     else:
         assert entry is None
-    # A resubmit matches no convention: it holds the option the search settled, posted as
-    # the identity or chosen by a switch, under the option's own rule.
+    # A describe matches no convention: it holds the option the search settled, stored as the
+    # identity or chosen by a switch, under the option's own rule.
     own = _SCOPE_RULE[active]
-    again = _provider(_resubmit(spec.definition.identity, []))
+    again = _provider(_described_edit(spec.definition.identity))
     assert (again.active, again.rule) == (active, own)
-    chosen = _provider(_resubmit(_scope(spec).base.identity, [_switch(active, choice)]))
+    chosen = _provider(_described_edit(_scope(spec).base.identity, [_switch(active, choice)]))
     assert (chosen.active, chosen.rule) == (active, own)
 
 
@@ -472,15 +461,17 @@ def test_a_window_the_imputed_table_covers_in_part_is_offered_shortened_and_swit
         start_year=2005, end_year=2024
     )
 
-    switched = _resubmit(scope.base.identity, [_switch("provider:inclusive", choice)])
+    switched = _described_edit(scope.base.identity, [_switch("provider:inclusive", choice)])
     assert _source(switched) == _INCLUSIVE_SOURCE
     assert switched.definition.identity.requested_window == IdentityWindowRange(
         start_year=2011, end_year=2024
     )
     assert _provider(switched).active == "provider:inclusive"
-    assert _scope(switched).base.spec_id == first.spec_id
+    edited = edited_scope(scope.base.identity, [_switch("provider:inclusive", choice)])
+    assert isinstance(edited, PartScope), edited
+    assert edited.base.spec_id == first.spec_id
 
-    back = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert back.spec_id == first.spec_id
 
 
@@ -580,23 +571,26 @@ def test_a_stated_inclusive_scope_beside_the_exclusion_is_dropped(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("echo", [True, False], ids=["echoed", "not-echoed"])
-def test_a_resubmit_echoing_the_exclusion_offers_what_the_search_offered(monkeypatch, echo):
-    """A switch posted over the part's base with its `excluded_sources` echoed withholds the
-    composite as the search did, and an echoed identity binding the composite is served the
-    CRS line it stacks on. Without the echo the switch offers it, as for any posted identity."""
+@pytest.mark.parametrize("excluding", [True, False], ids=["excluded", "not-excluded"])
+def test_a_scope_with_the_searchs_exclusion_offers_what_the_search_offered(
+    monkeypatch, excluding: bool
+):
+    """The part's base compiled under the sources its search excluded withholds the composite
+    as the search did. Without them the scope offers it."""
     _cover(monkeypatch, _ALL_YEARS)
     part = _excluding(_IMPUTED_NAME)
-    composite = _ask("total health aid from the United States to Kenya, 2015", time="2015")
-    assert _source(composite) == _INCLUSIVE_SOURCE
-    excluded = part.excluded_sources if echo else []
 
-    switched = _resubmit(_scope(part.spec).base.identity, [], excluded_sources=excluded)
-    posted = _resubmit(composite.definition.identity, None, excluded_sources=excluded)
+    scope = edited_scope(
+        _scope(part.spec).base.identity, excluded=part.excluded_sources if excluding else ()
+    )
 
-    assert _provider_options(switched)["provider:inclusive"] == (_WITHHELD if echo else _OFFERED)
-    # Served the bilateral line it stacks on, the CRS family with no pin.
-    assert _source(posted) == (None if echo else _INCLUSIVE_SOURCE)
+    assert isinstance(scope, PartScope), scope
+    (choice,) = (c for c in scope.choices if c.axis == "provider")
+    options = {o.option_id: o.availability for o in choice.options}
+    inclusive = options["provider:inclusive"]
+    assert (inclusive.status, inclusive.code, inclusive.detail) == (
+        _WITHHELD if excluding else _OFFERED
+    )
 
 
 def test_two_parts_excluding_different_tables_read_their_own_provider_tables():
@@ -663,9 +657,9 @@ def test_a_stated_inclusive_scope_the_imputed_table_covers_in_part_serves_its_ye
         ("year_unavailable", "when:", text)
     ]
 
-    again = _resubmit(scope.base.identity, list(scope.entries))
+    again = _described_edit(scope.base.identity, list(scope.entries))
     assert again.spec_id == spec.spec_id
-    back = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert back.spec_id == bilateral.spec_id
 
 
@@ -824,14 +818,6 @@ def test_multilateral_oda_words_on_crs_parts_a_merge_folds_warn_from_the_merged_
         assert [
             (w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"
         ] == ([stated_warning] if states else [])
-        # Its question record holds the entries its own words stated, which a resubmit of
-        # its entry judges again.
-        assert part.asked is not None and part.asked.question is not None
-        assert [
-            (e.option_id, (e.origin.text, e.origin.start, e.origin.end))
-            for e in part.asked.question.stated_scope or ()
-            if isinstance(e.origin, TextOrigin)
-        ] == ([(stated_row[0], stated_row[3])] if states else [])
 
 
 def _health_part(request: ResolveRequest) -> DefinitePart:
@@ -846,42 +832,6 @@ def _health_part(request: ResolveRequest) -> DefinitePart:
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
-
-
-def _health_entries(*entries: ResubmitIdentityEntry) -> list[DefinitePart]:
-    """The definite parts the dataset_resubmit door answers for `entries`."""
-    response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=list(entries))),
-        graph=_graph("health aid", _CRS_MEMBERS),
-        llm=_PickingLLM(),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    assert isinstance(response, Resolution), response
-    assert all(isinstance(part, DefinitePart) for part in response.parts), response.parts
-    return cast(list[DefinitePart], list(response.parts))
-
-
-def _health_entry(message: str, time: str) -> ResubmitIdentityEntry:
-    """The entry of the first answer to `message`, US health aid to Kenya over `time`."""
-    part = _health_part(
-        ResolveRequest(
-            input=ParsedInput(
-                parts=[
-                    ParsedPart(
-                        variable_text="health aid",
-                        entities=[
-                            ParsedEntity(text="United States", role_text="from"),
-                            ParsedEntity(text="Kenya", role_text="to"),
-                        ],
-                        time_text=time,
-                    )
-                ],
-                user_message=message,
-            )
-        )
-    )
-    assert isinstance(part.entry, ResubmitIdentityEntry)
-    return part.entry
 
 
 # The imputed table covers 2011 on, so "including multilateral" over 2005 to 2010 is left out.
@@ -905,17 +855,9 @@ def _stated_rows(part: DefinitePart) -> list[tuple[str, str]]:
     ]
 
 
-def _with_window(entry: ResubmitIdentityEntry, start: int, end: int) -> ResubmitIdentityEntry:
-    window = IdentityWindowRange(start_year=start, end_year=end)
-    return entry.model_copy(
-        update={"identity": entry.identity.model_copy(update={"requested_window": window})}
-    )
-
-
-def test_a_shared_entry_states_the_stated_choice_its_first_answer_left_out(monkeypatch):
-    """The first answer records the stated entry it left out in its question record, and its
-    entry, posted verbatim as a share replays it, answers the same Spec, carries the record
-    back and states the same warning, with its row."""
+def test_an_answer_states_the_stated_choice_it_left_out(monkeypatch):
+    """An answer that leaves out the option its words state warns with the option's cause, and
+    its scope has the row."""
     _cover(monkeypatch, _FROM_2011)
     first = _health_part(
         ResolveRequest(
@@ -934,105 +876,8 @@ def test_a_shared_entry_states_the_stated_choice_its_first_answer_left_out(monke
             )
         )
     )
-    assert first.asked is not None and first.asked.question is not None
-    assert [
-        (e.option_id, e.origin.text if isinstance(e.origin, TextOrigin) else None)
-        for e in first.asked.question.stated_scope or ()
-    ] == [("provider:inclusive", "including multilateral")]
     assert _stated_rows(first) == [("provider:inclusive", "imputed_coverage")]
-    assert isinstance(first.entry, ResubmitIdentityEntry)
-
-    (replayed,) = _health_entries(first.entry)
-
-    assert replayed.spec.spec_id == first.spec.spec_id
-    assert _stated(replayed) == _stated(first) != []
-    assert _stated_rows(replayed) == _stated_rows(first)
-    assert replayed.asked is not None and replayed.asked.question is not None
-    assert replayed.asked.question.stated_scope == first.asked.question.stated_scope
-
-
-def test_a_date_edit_judges_a_stated_choice_again_and_a_switch_to_it_clears_it(monkeypatch):
-    """A date edit into years the imputed table covers makes the stated inclusive scope
-    available while the part holds the bilateral one, so the part warns again with
-    `not_served`. A switch to the stated option serves it, so it has no row and no warning,
-    and the record still holds it, so a switch back warns again."""
-    _cover(monkeypatch, _FROM_2011)
-    dated = _with_window(_health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010"), 2015, 2020)
-
-    (edited,) = _health_entries(dated)
-
-    assert _stated_rows(edited) == [("provider:inclusive", "not_served")]
-    assert [params["cause"] for _, params in _stated(edited) if params] == ["not_served"]
-    scope = edited.spec.resolved.scope_choices
-    assert scope is not None
-    to_inclusive = switch("provider:inclusive")
-
-    (switched,) = _health_entries(
-        dated.model_copy(update={"scope_entries": [*scope.entries, to_inclusive]})
-    )
-
-    assert _provider(switched.spec).active == "provider:inclusive"
-    assert _stated_rows(switched) == []
-    assert _stated(switched) == []
-    assert switched.asked is not None and switched.asked.question is not None
-    assert [e.option_id for e in switched.asked.question.stated_scope or ()] == [
-        "provider:inclusive"
-    ]
-
-
-def test_a_sibling_edit_keeps_a_parts_stated_choice_warning(monkeypatch):
-    """A request editing one part posts every other part's entry verbatim, so the part
-    whose words stated an option its answer left out still says so."""
-    _cover(monkeypatch, _FROM_2011)
-    stated = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    sibling = _health_entry("health aid from the United States to Kenya, 2015 to 2020", "2015-2020")
-    (alone,) = _health_entries(stated)
-
-    kept, edited = _health_entries(stated, _with_window(sibling, 2016, 2018))
-
-    assert _stated(kept) == _stated(alone) != []
-    assert _stated(edited) == []
-
-
-def test_an_entry_whose_record_holds_no_stated_scope_states_none(monkeypatch):
-    """An entry whose question record holds no stated entry, as one stored before the
-    record held them, states no warning and, posting no scope entry, no scope."""
-    _cover(monkeypatch, _FROM_2011)
-    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    assert entry.asked is not None and entry.asked.question is not None
-    question = entry.asked.question.model_copy(update={"stated_scope": None})
-    bare = entry.model_copy(update={"asked": entry.asked.model_copy(update={"question": question})})
-
-    (part,) = _health_entries(bare)
-
-    assert _stated(part) == []
-    assert part.spec.resolved.scope_choices is None
-
-
-@pytest.mark.parametrize("record", ["origin", "entry"])
-def test_a_kept_origins_record_alone_decides_the_stated_choice(monkeypatch, record):
-    """A part that keeps its origin returns the origin's question record, so it states
-    `stated_choice_not_applied` only where that record holds the stated entry, whatever
-    the entry's own `asked` holds."""
-    _cover(monkeypatch, _FROM_2011)
-    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    assert entry.asked is not None and entry.asked.question is not None
-    question = entry.asked.question.model_copy(update={"stated_scope": None})
-    bare = entry.asked.model_copy(update={"question": question})
-    holding, empty = (entry.asked, bare) if record == "origin" else (bare, entry.asked)
-    origin = PartOrigin(identity=entry.identity, entity_groups=entry.entity_groups, asked=holding)
-
-    (part,) = _health_entries(entry.model_copy(update={"asked": empty, "origin": origin}))
-
-    assert part.origin is not None
-    assert part.asked is not None and part.asked.question is not None
-    assert part.asked.question.stated_scope == holding.question.stated_scope
-    assert [params["cause"] for _, params in _stated(part) if params] == (
-        ["imputed_coverage"] if record == "origin" else []
-    )
-    assert _stated_rows(part) == (
-        [("provider:inclusive", "imputed_coverage")] if record == "origin" else []
-    )
+    assert [(params or {}).get("cause") for _, params in _stated(first)] == ["imputed_coverage"]
 
 
 def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(monkeypatch):
@@ -1104,25 +949,16 @@ def test_a_latest_window_elects_the_latest_year_both_tables_cover_and_switches_b
     assert download is not None
     assert (download.rows, download.series, download.window) == (None, None, None)
 
-    to_bilateral = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    to_bilateral = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert _source(to_bilateral) is None
     assert to_bilateral.spec_id == bilateral.spec_id
 
-    back = _resubmit(scope.base.identity, [_switch("provider:inclusive", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:inclusive", choice)])
     assert back.spec_id == spec.spec_id
-    assert _resubmit(scope.base.identity, []).spec_id == spec.spec_id
-    # Posted with no scope entries, the composite still reads the year both tables cover.
-    posted = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(variable_text="health aid", identity=scope.base.identity)
-                ]
-            )
-        )
-    )
-    assert posted.definition.identity.requested_window == latest_year
-    assert posted.spec_id == spec.spec_id
+    # With no scope entries, the composite still reads the year both tables cover.
+    unedited = _described_edit(scope.base.identity)
+    assert unedited.definition.identity.requested_window == latest_year
+    assert unedited.spec_id == spec.spec_id
 
 
 def test_a_resubmit_of_a_composite_with_its_own_entries_returns_its_spec_id(monkeypatch):
@@ -1130,7 +966,7 @@ def test_a_resubmit_of_a_composite_with_its_own_entries_returns_its_spec_id(monk
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
     scope = _scope(first)
 
-    again = _resubmit(scope.base.identity, list(scope.entries))
+    again = _described_edit(scope.base.identity, list(scope.entries))
 
     assert again.spec_id == first.spec_id
     assert _scope(again).compiled.spec_id == first.spec_id
@@ -1143,40 +979,19 @@ def test_a_resubmit_of_a_composite_identity_answers_the_composite(monkeypatch):
     _cover(monkeypatch, _ALL_YEARS)
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
 
-    again = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid", identity=first.definition.identity
-                    )
-                ]
-            )
-        )
-    )
+    again = _resolve(describe_request(first.definition.identity))
 
     assert again.spec_id == first.spec_id
     assert again.resolved.facets["provenance"].ref == _INCLUSIVE_SOURCE
 
 
-def test_a_resubmit_of_a_composite_times_its_scope_compile_and_composite_answer(monkeypatch):
-    """The part books `_served_entry` and `_as_composite`, which run outside
+def test_a_describe_of_a_composite_times_its_scope_compile_and_composite_answer(monkeypatch):
+    """The part books its scope's compile and `_as_composite`, which run outside
     `resolve_spec_resubmit`, as steps of its own."""
     _cover(monkeypatch, _ALL_YEARS)
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
-    scope = _scope(first)
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid",
-                        identity=scope.base.identity,
-                        scope_entries=list(scope.entries),
-                    )
-                ]
-            )
-        ),
+        describe_request(first.definition.identity),
         graph=_graph("health aid", _CRS_MEMBERS),
         llm=_PickingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1632,7 +1447,7 @@ def test_a_dac1_total_holds_the_contributions_it_counts_and_offers_bilateral_and
 def test_the_contributions_scope_leaves_a_dac1_totals_spec_id_as_it_is(monkeypatch, cell: str):
     """The provider record edits nothing. A DAC1 total compiles to the spec_id its scope
     compiles to with no provider rule, and a switch to the contributions scope it holds
-    resubmits to the same spec_id."""
+    compiles to the same spec_id."""
     spec = _ask_dac1(monkeypatch, cell)
     scope = _scope(spec)
     choice = _provider(spec)
@@ -1645,26 +1460,13 @@ def test_the_contributions_scope_leaves_a_dac1_totals_spec_id_as_it_is(monkeypat
     without_rule = build_part_scope(
         base=scope.base.identity, entries=[], records={}, facts=facts, rules=without_provider
     )
-    row = basis._CELLS[cell]
-    switched = basis._resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=row.variable,
-                        identity=scope.base.identity,
-                        scope_entries=[_switch("provider:contributions", choice)],
-                    )
-                ]
-            )
-        ),
-        row.variable,
-    )
+    switched = edited_scope(scope.base.identity, [_switch("provider:contributions", choice)])
 
     assert isinstance(with_rule, PartScope) and isinstance(without_rule, PartScope)
     assert any(c.axis == "provider" for c in with_rule.choices)
     assert with_rule.compiled.spec_id == without_rule.compiled.spec_id == spec.spec_id
-    assert switched.spec_id == spec.spec_id
+    assert isinstance(switched, PartScope)
+    assert switched.compiled.spec_id == spec.spec_id
 
 
 def test_a_switch_to_bilateral_on_a_dac1_total_reads_bilateral_oda_and_switches_back(
@@ -1928,34 +1730,25 @@ def test_a_dac1_provider_line_beside_its_total_answers_apart_with_its_own_choice
         assert "binding_folded" not in {w.code for w in part.warnings}
 
 
-@pytest.mark.parametrize("with_entries", [False, True], ids=["no-scope-entries", "scope-entries"])
-def test_a_resubmit_of_a_dac1_line_and_its_total_answers_two_specs(monkeypatch, with_entries: bool):
-    """A dataset_resubmit of the bilateral ODA and total ODA identities answers each its own
-    Spec, with or without the scope entries the fresh answers applied: a posted Spec answers
-    the figure its identity names, so total ODA, which holds bilateral ODA, absorbs nothing."""
+def test_a_dac1_line_and_its_total_answered_as_defined_stay_two_specs(monkeypatch):
+    """Parts answering the bilateral ODA and total ODA identities as defined answer each its
+    own Spec: such a part answers the figure its identity names, so total ODA, which holds
+    bilateral ODA, absorbs nothing."""
     texts = ("bilateral ODA net disbursements", "total ODA net disbursements")
     fresh = _ask_dac1_parts(monkeypatch, texts)
-    entries = [
-        ResubmitIdentityEntry(
-            variable_text=text,
-            identity=part.spec.definition.identity,
-            scope_entries=list(_scope(part.spec).entries) if with_entries else None,
-        )
-        for text, part in zip(texts, fresh, strict=True)
-    ]
 
-    resubmitted = _definite_parts(
-        offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+    answered = _definite_parts(
+        answered_together(
+            [part.spec.definition.identity for part in fresh],
             graph=_dac1_lines_graph(()),
             llm=_PickingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
     )
 
-    assert [part.spec.spec_id for part in resubmitted] == [part.spec.spec_id for part in fresh]
-    assert [_aid_type(part) for part in resubmitted] == [_DAC1_BILATERAL_ODA, _DAC1_TOTAL_ODA]
-    assert not any("binding_folded" in {w.code for w in part.warnings} for part in resubmitted)
+    assert [part.spec.spec_id for part in answered] == [part.spec.spec_id for part in fresh]
+    assert [_aid_type(part) for part in answered] == [_DAC1_BILATERAL_ODA, _DAC1_TOTAL_ODA]
+    assert not any("binding_folded" in {w.code for w in part.warnings} for part in answered)
 
 
 def test_bilateral_and_multilateral_dac1_parts_fold_into_their_set(monkeypatch):
@@ -1993,7 +1786,7 @@ def test_a_scope_compiling_another_identity_is_refused_by_with_scope_choices(mon
 
 
 @pytest.mark.parametrize("mismatched", [True, False], ids=["mismatched", "control"])
-@pytest.mark.parametrize("door", ["fresh", "resubmit"])
+@pytest.mark.parametrize("door", ["fresh", "describe"])
 def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     monkeypatch, caplog, door: str, mismatched: bool
 ):
@@ -2011,26 +1804,16 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
             return dataclasses.replace(stated(result), scope_choices=_scope(bilateral.spec))
 
         monkeypatch.setattr(pipeline, "_with_scope_choices", other_scope)
-    if mismatched and door == "resubmit":
+    if mismatched and door == "describe":
         monkeypatch.setattr(
             dataset_resubmit,
-            "_served_scope",
-            lambda _served, _region, stated=None: _scope(bilateral.spec),
+            "_described_scope",
+            lambda _identity, **_facts: _scope(bilateral.spec),
         )
     request = (
         _dac1_lines_request(texts)
         if door == "fresh"
-        else ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=texts[0],
-                        identity=total.spec.definition.identity,
-                        scope_entries=list(_scope(total.spec).entries),
-                    )
-                ]
-            )
-        )
+        else describe_request(total.spec.definition.identity)
     )
     cache = ResponseCache()
 
@@ -2064,7 +1847,7 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
         assert carrying == ["response"]
         assert logged == []
     if door == "fresh":
-        # The resubmit door stores no response, whatever its answer.
+        # A describe stores no response, whatever its answer.
         assert (cache.stats().entries > 0) is not mismatched
     if door == "fresh" and mismatched:
         assert part.entity_refs == total.entity_refs
@@ -3587,13 +3370,8 @@ def test_a_crs_answer_states_its_components_sum_only_on_the_composite(
     assert spec.resolved.stat_vars.sums_components is sums
 
 
-def _resubmitted(identity: BaseIdentity, scope_entries: list[Entry] | None) -> Spec:
-    """`identity` posted on a dataset resubmit with `scope_entries`."""
-    return _resubmitted_part(identity, scope_entries).spec
-
-
-def _resubmitted_part(identity: BaseIdentity, scope_entries: list[Entry] | None) -> DefinitePart:
-    """The part answering `identity` posted on a dataset resubmit with `scope_entries`."""
+def _described_part(identity: BaseIdentity) -> DefinitePart:
+    """The part a describe of `identity` answers."""
     row = basis._CELLS["recipient-all-sectors"]
     members = basis._ALL_MEMBERS
     graph = FakeGraph(
@@ -3615,15 +3393,7 @@ def _resubmitted_part(identity: BaseIdentity, scope_entries: list[Entry] | None)
         resolve={"United States": _USA, "Kenya": _KEN},
     )
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=row.variable, identity=identity, scope_entries=scope_entries
-                    )
-                ]
-            )
-        ),
+        describe_request(identity),
         graph=graph,
         llm=_PickingLLM(0),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -3651,7 +3421,7 @@ def _posted_dac2a(monkeypatch: pytest.MonkeyPatch, source: str, destination: str
     identity = _pinned(
         _dac2a_identity("Gross", destination=destination), {"state": "value", "ref": source}
     )
-    return _resubmitted_part(identity, None)
+    return _described_part(identity)
 
 
 @pytest.mark.parametrize(
@@ -3671,7 +3441,7 @@ def test_an_inclusive_composite_over_providers_it_counts_twice_serves_the_bilate
 ):
     """DAC2a's inclusive composite adds the named donors' imputed share of multilateral
     spending. Posted over a total that holds the multilaterals, or over every donor, it would
-    count their outflows twice, so the resubmit serves the bilateral line, DAC2a's bilateral
+    count their outflows twice, so its served form is the bilateral line, DAC2a's bilateral
     destinations as a fresh search reads them, and reports the inclusive scope dropped as a
     carried entry the part cannot take."""
     spec = _dac2a_inclusive_answer(monkeypatch)
@@ -3702,12 +3472,19 @@ def test_an_inclusive_composite_over_providers_it_counts_twice_serves_the_bilate
             update={"origin": ChoiceOrigin(choice_id=f"{identity_spec_id(posted)}:provider")}
         )
 
-    served = _resubmitted(posted, entries)
+    served, kept = served_posted_identity(
+        posted,
+        entries,
+        identity_version="spec1",
+        excluded=frozenset(),
+        coverage=search_core.get_coverage_service().snapshot(),
+    )
+    scope = edited_scope(served, kept or ())
 
-    assert _source(served) == _DAC2A_BILATERAL
-    assert served.definition.identity.entities.get("origin") == origin
-    scope = served.resolved.scope_choices
-    assert scope is not None
+    assert isinstance(scope, PartScope), scope
+    compiled = scope.compiled.identity
+    assert (compiled.facets or {})["provenance"].ref == _DAC2A_BILATERAL
+    assert compiled.entities.get("origin") == origin
     assert [(d.entry, d.code, d.cause) for d in scope.dropped_entries] == [
         (expected, "carried_choice_not_applied", "axis_absent")
     ]
@@ -3717,7 +3494,7 @@ def test_an_inclusive_composite_over_a_donor_keeps_it_on_resubmit(monkeypatch):
     """The posted inclusive answer of a named donor answers the composite as it reads."""
     spec = _dac2a_inclusive_answer(monkeypatch)
 
-    served = _resubmitted(spec.definition.identity, None)
+    served = _described_part(spec.definition.identity).spec
 
     assert _source(served) == _DAC2A_INCLUSIVE
     assert served.spec_id == spec.spec_id
@@ -3739,7 +3516,9 @@ def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeyp
     assert all(entry.axis != "provider" for entry in scope.entries)
     entries = [*scope.entries, _switch("provider:inclusive", _provider(bilateral))]
 
-    served = _resubmitted(scope.base.identity, entries)
+    edited = edited_scope(scope.base.identity, entries)
+    assert isinstance(edited, PartScope), edited
+    served = _described_part(edited.compiled.identity).spec
 
     assert _source(served) == _DAC2A_INCLUSIVE
     assert served.resolved.stat_vars.served_count == 2
@@ -4271,7 +4050,7 @@ def test_a_dac2a_answer_to_an_agency_says_its_figures_are_core_contributions(
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
 
-    part = _resubmitted_part(_dac2a_identity("Net", destination=destination), [])
+    part = _described_part(_dac2a_identity("Net", destination=destination))
 
     assert _source(part.spec) is None
     shown = get_index().parties[destination].label
@@ -4307,7 +4086,7 @@ def test_every_donor_s_dac2a_aid_to_an_agency_says_its_figures_are_core_contribu
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
 
-    part = _resubmitted_part(_dac2a_identity("Net", donor=None, destination=destination), [])
+    part = _described_part(_dac2a_identity("Net", donor=None, destination=destination))
 
     assert _source(part.spec) is None
     assert part.spec.resolved.scope_choices is None or not any(
@@ -4525,7 +4304,7 @@ def test_a_dac2a_bilateral_answer_counts_the_recipients_its_file_holds(
 
     # The deployed catalogue lists DAC2a as "OECD DAC2A"; a sentence names its declared label.
     with bound_catalogue(listing({_DAC2A: "OECD DAC2A"})):
-        spec = _resubmitted(identity, [])
+        spec = _described_part(identity).spec
     resolved = spec.resolved
 
     assert _source(spec) == source
@@ -4770,7 +4549,7 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
         role_names=dict.fromkeys(basis._DAC2A_MEMBERS, _FLOW),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    spec = _resubmitted_part(_dac2a_identity("Net", destination=_EC), []).spec
+    spec = _described_part(_dac2a_identity("Net", destination=_EC)).spec
     pinned = spec.definition.identity.model_copy(
         update={"facets": {"provenance": IdentityBindingSet(refs=[_DAC2A, _DAC2A_BILATERAL])}}
     )
@@ -4783,8 +4562,8 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
 
 def test_every_composite_table_member_fits_an_echoed_exclusion_list():
     """A part excluding every source echoes each member of every composite's component
-    tables (`composite.composite_exclusions`), which `ResubmitIdentityEntry.excluded_sources`
-    must hold."""
+    tables (`composite.composite_exclusions`), which `excluded_sources` of the part must
+    hold."""
     index = get_index()
     every = frozenset(
         member

@@ -16,10 +16,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DATE_COVERAGE_PARTIAL, DEFLATOR_PROJECTED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -51,8 +48,8 @@ from tests.apis.search.support._harness import (
     build_materialise_double,
     materialise_double_from_obs,
     member_walk_reader,
-    offline_resolve,
 )
+from tests.apis.search.support._merged import answered_together
 from tests.apis.search.test_dataset_election_grid import index  # noqa: F401  (fixture)
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -79,14 +76,9 @@ def _parts(
     materialise_graph: FakeGraphReader | None = None,
     sdmx: FakeSdmxClient | None = None,
 ) -> list[Spec]:
-    """The Specs a resubmit of `identities` answers."""
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text="aid", identity=i) for i in identities]
-        )
-    )
-    response = offline_resolve(
-        request,
+    """The Specs `identities` answer together."""
+    response = answered_together(
+        identities,
         identity_version=identity_version,
         graph=graph,
         materialise_graph=materialise_graph,
@@ -356,8 +348,8 @@ def test_a_standard_merge_at_one_place_counts_both_variables():
     answer reading both variables, whose download counts both series."""
     merged, alone = _merged_and_resubmitted(
         [
-            resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
-            resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
+            resubmit.gender_identity("Female", window=None),
+            resubmit.gender_identity("Male", window=None),
         ],
         graph=resubmit.gender_fold_graph(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -392,13 +384,12 @@ def test_a_merge_across_places_says_once_who_lacks_the_newer_year(
         for place, end in (("country/IND", 2021), (_KEN, last)):
             years = map(str, range(2015, end + 1))
             graph._obs[f"{variables[gender]}|{place}"] = _served(_WDI, *years)
-    entries = [
-        resubmit.gender_entry(gender, variables[gender], window="latest", places=places)
-        for gender, places in parts
+    identities = [
+        resubmit.gender_identity(gender, window="latest", places=places) for gender, places in parts
     ]
     with admitting(2):
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+        response = answered_together(
+            identities,
             identity_version=2,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -453,8 +444,8 @@ def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(bind_catalogue,
     graph = resubmit.gender_fold_graph()
     graph._obs.update(served)
     identities = [
-        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
-        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
+        resubmit.gender_identity("Female", window=None),
+        resubmit.gender_identity("Male", window=None),
     ]
 
     merged, alone = _merged_and_resubmitted(
@@ -549,13 +540,7 @@ def _merged_preview(
 ) -> tuple[SpecObservations, list[str]]:
     """The preview of the merged answer of `identities` and the codes of its preview
     warnings, the response's."""
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text="aid", identity=i) for i in identities]
-        ),
-        response_options=ResolveOptions(include_observations=True),
-    )
-    response = offline_resolve(request, **clients)
+    response = answered_together(identities, ResolveOptions(include_observations=True), **clients)
     assert isinstance(response, Resolution)
     warnings = response.diagnostics.warnings
     first, *rest = response.parts
@@ -647,8 +632,8 @@ def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identit
     """India's female and male population merge, and the merged answer previews its plan with
     no resolve, as a resubmit of its identity previews it."""
     identities = [
-        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
-        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
+        resubmit.gender_identity("Female", window=None),
+        resubmit.gender_identity("Male", window=None),
     ]
     clients = {
         "graph": resubmit.gender_fold_graph(),
@@ -668,16 +653,14 @@ def test_a_merged_answer_of_many_series_leaves_its_preview_out(monkeypatch):
     and reads none by its plan or by a resubmit."""
     _refuse_resubmits(monkeypatch)
     monkeypatch.setattr(composite_answer, "PreviewReader", None)
-    entries = [
-        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
-        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
+    identities = [
+        resubmit.gender_identity("Female", window=None),
+        resubmit.gender_identity("Male", window=None),
     ]
     with answering(AnswerProfile(unshown_left_out=True)):
-        response = offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(entries=entries),
-                response_options=ResolveOptions(include_observations=True),
-            ),
+        response = answered_together(
+            identities,
+            ResolveOptions(include_observations=True),
             graph=resubmit.gender_fold_graph(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )

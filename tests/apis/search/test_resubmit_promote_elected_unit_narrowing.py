@@ -28,9 +28,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -61,6 +58,7 @@ from tests.apis.search.support._base_identity import make_identity, subject_enti
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._conjoin_fixtures import member_departures
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -821,14 +819,13 @@ def test_a_constant_price_answer_names_whose_prices_deflated_it_in_its_byline():
     response's byline names that basis."""
     year = int(YEAR)
     resubmit = conversion_resubmit(currency="EUR", deflators={ENTITY: {year: 100.0}})
-    entry = ResubmitIdentityEntry(variable_text="convert multi", identity=resubmit.inp.identity)
     catalogue = conversion_catalogue(
         {"USD": frozenset({year}), "EUR": frozenset({year})},
         deflator_years={ENTITY: frozenset({year})},
     )
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+            describe_request(resubmit.inp.identity),
             graph=resubmit.graph,
             sdmx=resubmit.sdmx,
             materialise_graph=resubmit.options.materialise_graph,

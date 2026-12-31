@@ -132,8 +132,7 @@ class OptionsSet(StrictModel):
 class OptionsResponse(StrictModel):
     """Response for POST /api/search/options: `{schema_version, diagnostics,
     for, options}`. Carries no semantic status: the door either refuses
-    (through the same shared identity validation a dataset_resubmit identity
-    entry runs) or returns options -- possibly an empty
+    (through the identity validation a described dataset runs) or returns options -- possibly an empty
     list -- with no definite/candidates/no_data three-way to report on top.
 
     Omits graph_revision: no revision concept exists anywhere in src/ --

@@ -73,7 +73,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     role_axis_for_text,
 )
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
-from search.engine.asked import QuestionInputs
+from search.engine.asked import unnamed_whole_sides
 from search.engine.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -226,9 +226,8 @@ def _entity_refs(region: RegionResult, restatement: ParsedPart | None) -> list[E
     """The binding of each row of the part's `restatement`, one per row in row order
     (`Part.entity_refs`), looked up by the row's identity (`ParsedEntity.identity`) in
     `RegionResult.entity_refs`: a self-flow's two rows state the same refs, and "Congo" to
-    "Congo" states each end's. A row the region binds nothing for states []. A part rebuilt
-    with no place read (`RegionResult.refs_unread`) states no row."""
-    if restatement is None or region.refs_unread:
+    "Congo" states each end's. A row the region binds nothing for states []."""
+    if restatement is None:
         return []
     return [
         EntityRefs(text=entity.text, refs=list(region.entity_refs.get(entity.identity, ())))
@@ -278,6 +277,32 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
     return form.model_copy(
         update={"entities": [_asked_row(entity, asked) for entity in form.entities or ()]}
     )
+
+
+def _open_form(region: RegionResult, options: Sequence[NoDataOption]) -> ParsedPart | None:
+    """The form of a refused part whose names an answer states (`NoDataPart.form`): the
+    region's parsed form as its options read it (`asked_form`), on a refusal decided before any
+    binder call (`RegionResult.binder_awaited`), and on a `unit_not_resolved` or
+    `role_not_resolved` refusal that offers `options`. A direction choice between places written
+    alike, which only the graph's labels tell apart, has none, and so has a part with no
+    words."""
+    if not region.variable_text:
+        return None
+    if options and region.no_data_reason == "unit_not_resolved":
+        return asked_form(region)
+    if options and region.no_data_reason == "role_not_resolved" and not _written_alike(region):
+        return asked_form(region)
+    return None if region.binder_awaited else asked_form(region)
+
+
+def _written_alike(region: RegionResult) -> bool:
+    """Whether two untold places of a `role_not_resolved` refusal are written alike, so its
+    options tell them apart by the graph's labels (`_untold_place_words`)."""
+    named = [
+        tuple(dict.fromkeys(region.words_of(name) for name in group))
+        for group in region.untold_groups
+    ]
+    return len(set(named)) < len(named)
 
 
 def _typed_role_sets(region: RegionResult) -> list[str]:
@@ -897,39 +922,6 @@ def _options(region: RegionResult, *, asked: Mapping[str, str]) -> list[NoDataOp
     return [option for option in built if option is not None]
 
 
-def _build_part(
-    region: RegionResult,
-    *,
-    representative: RegionResult,
-    folded: bool,
-    max_candidates: int,
-    include_observations: bool,
-    include_skills: bool,
-    skills_index: SkillsIndex | None,
-    envelope_warnings: list[Warning],
-) -> Part:
-    """The part `_status_part` builds, including the origin its dataset_resubmit identity
-    entry posted (`RegionResult.origin`) whatever its status, so a switch that answers no
-    data still leads back to the first answer, and the entry that reproduces it, built
-    from `region`, its region before any same-shape merge (`sources.wire.with_entry`)."""
-    part = _status_part(
-        region,
-        representative=representative,
-        folded=folded,
-        max_candidates=max_candidates,
-        include_observations=include_observations,
-        include_skills=include_skills,
-        skills_index=skills_index,
-        envelope_warnings=envelope_warnings,
-    )
-    # The mint the sources module reads imports the region package, which imports this one.
-    from search.engine.sources.wire import with_entry
-
-    if region.origin is not None and part.origin is None:
-        part = part.model_copy(update={"origin": region.origin})
-    return with_entry(part, region)
-
-
 def _merged_part_scope(region: RegionResult, representative: RegionResult) -> PartScope | None:
     """The scope `region`'s part attaches: `representative`'s, the merged region's where a
     same-shape merge folded `region` into it, keeping of its `stated_choice_not_applied` rows
@@ -965,8 +957,7 @@ def _merged_stated_warnings(
     `scope_decision.stated_scope_warnings`), so each matches a `dropped_entries` row the part
     carries. The merged region carries none of its members' (`same_shape._collapse_group`).
     None where `representative` is `region`, whose own warnings already hold them, or where it
-    carries no decision, as on a dataset_resubmit, whose door raises its own
-    (`dataset_resubmit._with_stated_warnings`)."""
+    carries no decision."""
     decision = representative.scope_decision
     if representative is region or decision is None:
         return ()
@@ -979,7 +970,7 @@ def _merged_stated_warnings(
     )
 
 
-def _status_part(
+def _build_part(
     region: RegionResult,
     *,
     representative: RegionResult,
@@ -1001,9 +992,8 @@ def _status_part(
     (`_merged_part_scope`) and their ``stated_choice_not_applied`` warnings
     (`_merged_stated_warnings`).
 
-    A raised departure fact reaches the part only while the part's or the envelope's warnings,
-    or the request-wide qualifier warnings its region leaves unapplied
-    (`RegionResult.unapplied_qualifier_warnings`), have the warning it was raised beside. On
+    A raised departure fact reaches the part only while the part's or the envelope's warnings
+    have the warning it was raised beside. On
     a candidates part only warnings stamped with no reading's `spec_id` count, since the
     part's departures speak for every reading it shows.
     """
@@ -1045,9 +1035,7 @@ def _status_part(
             include_skills=include_skills,
             skills_index=skills_index,
             departure_facts=(
-                *surviving_facts(
-                    raised, [*warnings, *region.unapplied_qualifier_warnings, *envelope_warnings]
-                ),
+                *surviving_facts(raised, [*warnings, *envelope_warnings]),
                 *(
                     # A folded part shares the merged Spec's provider side, so it states the
                     # official providers that side reads, as the Spec's resubmit does.
@@ -1068,27 +1056,15 @@ def _status_part(
                 ),
             ),
             entity_words=region.entity_words,
-            assumption_echo=region.assumption_echo,
             name_corrections=region.name_corrections,
             asked_axes=region.every_member_axes,
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
-            named_sides=region.named_sides,
             scope_choices=scope_choices,
             named_measure=region.named_measure,
             posted_identity=region.posted_identity,
-            origin=region.origin,
             excluded_sources=region.excluded_sources,
-            carried_asked=region.carried_asked,
-            asked_exclusions=region.asked_exclusions,
-            idle_exclusions=region.idle_exclusions,
-            question=QuestionInputs.of(region, folded=folded, scope=scope_choices),
-            noted_warnings=representative.noted_warnings,
-            stated_warnings=[
-                warning
-                for warning in region.unapplied_qualifier_warnings
-                if warning in envelope_warnings
-            ],
+            whole_sides=unnamed_whole_sides(region, representative.spec),
             search_unfinished=region.search_unfinished,
             closest_only=closest_shown(region, representative),
         )
@@ -1107,8 +1083,6 @@ def _status_part(
             max_candidates=max_candidates,
             include_observations=include_observations,
             budget_truncated=region.candidate_budget_truncated,
-            # dataset_resubmit states its posted ordering through this override.
-            ordering=region.candidate_ordering_override or "intent_rank",
             restatement=region.restatement,
             entity_refs=_entity_refs(region, region.restatement),
             operations=region.operations,
@@ -1119,15 +1093,7 @@ def _status_part(
             departure_facts=(
                 *surviving_facts(
                     raised,
-                    [
-                        w
-                        for w in (
-                            *region.warnings,
-                            *region.unapplied_qualifier_warnings,
-                            *envelope_warnings,
-                        )
-                        if w.spec_id is None
-                    ],
+                    [w for w in (*region.warnings, *envelope_warnings) if w.spec_id is None],
                 ),
                 *region.inferred_facts,
             ),
@@ -1135,7 +1101,6 @@ def _status_part(
             request_words=region.entity_words is not None,
             name_corrections=region.name_corrections,
             asked_axes=region.every_member_axes,
-            assumption_echoes=region.reading_assumption_echoes,
             search_unfinished=region.search_unfinished,
             closest_only=region.closest_only,
         )
@@ -1172,6 +1137,7 @@ def _status_part(
         ] or None
     qualifier_terms, unbound_sources, scope = _unbound_terms(region)
     restatement = _asked_restatement(region, asked)
+    options = _options(region, asked=asked)
     return build_no_data_part(
         region.no_data_reason,
         variable_text=variable_text,
@@ -1190,7 +1156,7 @@ def _status_part(
         ambiguous_candidates=ambiguous_candidates,
         ambiguous_entities=_ambiguous_entity_groups(region, asked),
         ambiguous_roles=[entity.role for entity in region.ambiguous_entities],
-        options=_options(region, asked=asked),
+        options=options,
         source_terms=list(region.source_terms) or None,
         ambiguous_sources=_ambiguous_source_groups(region),
         qualifier_terms=qualifier_terms,
@@ -1201,6 +1167,7 @@ def _status_part(
         denominator=region.denominator,
         held=_held_sentence(region),
         restatement=restatement,
+        form=_open_form(region, options),
         entity_refs=_entity_refs(region, restatement),
         operations=region.operations,
         include_skills=include_skills,
@@ -1210,7 +1177,7 @@ def _status_part(
         window_gap_fact=region.window_gap_fact,
         departure_facts=surviving_facts(
             raised,
-            [*region.warnings, *region.unapplied_qualifier_warnings, *envelope_warnings],
+            [*region.warnings, *envelope_warnings],
         ),
         reading_facts=region.unpublished_whole_facts,
         request_words=region.entity_words is not None,

@@ -16,7 +16,6 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis import contract
-from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
@@ -35,7 +34,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
-from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._described import described
 from tests.apis.v2.answer import test_projection as projection
 from tests.fixtures import FakeGraph
 
@@ -184,24 +183,21 @@ def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
     monkeypatch: pytest.MonkeyPatch, synthetic_axis: bool, expected: str
 ):
     """The `resubmit_scope_switch` scenario: GDP for India, whose sector axis over
-    `activitySource` comes from a synthetic rule (`_activity_source_rule`). The stored base
+    `activitySource` comes from a synthetic rule (`activity_source_rule`). The stored base
     builds that axis as the answer's scope does, so the switch to `sector:2` carries the edit
     route 5 compiles and prepares. Under the production rules GDP binds no sector code, and
     the stored base has no sector axis."""
     if synthetic_axis:
-        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit._activity_source_rule})
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit.activity_source_rule})
     with admitting("spec1"):
-        posted = DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
-        served = offline_resolve(ResolveRequest(input=posted)).parts[0].spec
+        served = described(resubmit.gdp_identity(resubmit._INDIA)).spec
     document = served.definition.identity.model_dump(mode="json", exclude_none=True)
 
     with edits.option_checks():
-        switched = edits.options_edit(served.spec_id, document, resubmit._SOURCE_B)
+        switched = edits.options_edit(served.spec_id, document, resubmit.SOURCE_B)
 
     assert switched == (
-        {"base": served.spec_id, "options": [resubmit._SOURCE_B]}
-        if expected == "edit"
-        else expected
+        {"base": served.spec_id, "options": [resubmit.SOURCE_B]} if expected == "edit" else expected
     )
 
 

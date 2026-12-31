@@ -1,5 +1,5 @@
 """Tests request-scoped concurrency (#624).
-A mixed resubmit shares one semaphore across promote and parsed fan-out work.
+A request's legs share one semaphore.
 """
 
 from __future__ import annotations
@@ -12,15 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ParsedEntity,
-    ParsedPart,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitParsedEntry,
-)
+from dfo_apis.search.models.request import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.terms.grammar import (
     Slot,
 )
@@ -32,7 +24,6 @@ from dfo_apis.search.runtime.budgets.concurrency import (
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.core import resolve_events
 from search.engine.fanout import FanOutDeps, RunPolicy, run_parts
-from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
@@ -62,15 +53,6 @@ _ACTIVITY_SOURCE_SLOT = Slot.model_validate(
         "binding": {"kind": "unbound"},
     }
 )
-
-
-def _gdp_identity_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
-    entities = [subject_entity(entity_dcid)]
-    identity = make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
-    return ResubmitIdentityEntry(
-        variable_text=variable_text,
-        identity=identity,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +138,7 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
 
 
 # ---------------------------------------------------------------------------
-# A mixed dataset_resubmit request shares one semaphore.
+# The legs of one request share one semaphore.
 # ---------------------------------------------------------------------------
 
 
@@ -188,36 +170,20 @@ class _Overlap:
         self._paired.wait(timeout=self._settle)
 
 
-def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
-    """Two identity promotes and two parsed legs share one semaphore at limit 1 (#624).
-    A rendezvous distinguishes the shared limit from independent semaphores, which reach 2.
-    `max_variables=1` satisfies SearchSettings' invariant. DatasetResubmitInput does not use it.
-    """
+def test_the_legs_of_a_parsed_request_share_one_semaphore(search_settings):
+    """Four parsed legs share one semaphore at limit 1. A rendezvous distinguishes the shared
+    limit from independent semaphores, which reach 2."""
     from search.engine.region.result import RegionResult
 
     overlap = _Overlap()
-
-    def _resolve_spec_resubmit(*args, **kwargs):
-        overlap.enter()
-        try:
-            overlap.hold()
-            return RegionResult(
-                variable_text="identity",
-                status="no_data",
-                specs=(),
-                no_data_reason="variable_not_resolved",
-                warnings=(),
-                timing_by_step={},
-            )
-        finally:
-            overlap.leave()
+    legs: list[str] = []
 
     async def _slow_resolve_variable(variable, *args, **kwargs):
+        legs.append(variable)
         overlap.enter()
         try:
-            # This leg runs on the event loop, so the bounded hold is taken
-            # off-loop: blocking inline would stall every other leg's turn
-            # at arriving.
+            # This leg runs on the event loop, so the bounded hold is taken off-loop:
+            # blocking inline would stall every other leg's turn at arriving.
             await asyncio.to_thread(overlap.hold)
             return RegionResult(
                 variable_text=variable,
@@ -230,19 +196,13 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
         finally:
             overlap.leave()
 
-    entries = [
-        _gdp_identity_entry(_INDIA, "GDP one"),
-        _gdp_identity_entry(_INDIA, "GDP two"),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="life expectancy", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
     request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(),
+        input=ParsedInput(
+            parts=[
+                ParsedPart(variable_text=text, entities=[ParsedEntity(text="Kenya")])
+                for text in ("GDP", "population", "fertility rate", "life expectancy")
+            ]
+        )
     )
 
     async def _drain() -> None:
@@ -258,17 +218,7 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
             pass
 
     search_settings(max_variables=1, max_variable_concurrency=1)
-    with (
-        patch(
-            "search.engine.entry.dataset_resubmit.resolve_spec_resubmit",
-            _resolve_spec_resubmit,
-        ),
-        patch("search.engine.fanout.resolve_variable", _slow_resolve_variable),
-    ):
+    with patch("search.engine.fanout.resolve_variable", _slow_resolve_variable):
         asyncio.run(_drain())
 
-    assert overlap.peak == 1, (
-        f"peak concurrent legs was {overlap.peak}, expected 1 -- a mixed dataset_resubmit "
-        f"request must share one semaphore across identity/candidate promotes and "
-        f"the parsed fan-out (#624), not reach {overlap.peak}x SEARCH_MAX_VARIABLE_CONCURRENCY."
-    )
+    assert (len(legs), overlap.peak) == (4, 1)

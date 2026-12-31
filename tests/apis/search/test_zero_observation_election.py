@@ -22,7 +22,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import DatasetResubmitInput, Operation, ResolveRequest
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.retrieval.clients.graph import force_full_facets
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
@@ -38,11 +38,11 @@ from search.engine.region.pipeline import (
 from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._described import described
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.support._replies import NO_RATING
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -995,14 +995,11 @@ def _run_placeless(
 
 def _resubmit_placeless(spec, obs: dict):
     graph = _placeless_graph(obs)
-    replay = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=[identity_entry_from_spec(spec, _PLACELESS_QUERY)])
-        ),
+    return described(
+        spec.definition.identity,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, scope_availability=graph.scope_availability),
     )
-    return replay.parts[0]
 
 
 def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):

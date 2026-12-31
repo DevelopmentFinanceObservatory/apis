@@ -52,10 +52,6 @@ from dfo_apis.search.binding.binders.part_log import DirectBinder
 from dfo_apis.search.binding.binders.shadow import ShadowBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResubmitPlaceholderEntry,
-)
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import llm as llm_client
 from dfo_apis.search.runtime.clients import llm_clients
@@ -66,7 +62,6 @@ from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, UNMETERED
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from search.engine import core
 from tests.apis.search.binding.test_stated_words_read import COMPLETION, FEMALE, LIFE_EXPECTANCY
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.apis.search.support._builders import sv_arcs
@@ -206,20 +201,11 @@ def test_the_jev_setting_alone_routes_every_query_to_jev(monkeypatch):
     assert type(configured_binder(None)) is FallbackBinder
 
 
-def _routed_input(n: int) -> DatasetResubmitInput:
-    """A request the models accept holding a lone surrogate: the code a resubmitted
-    placeholder restates (a raw query and a parsed request's text fields refuse one)."""
-    entry = ResubmitPlaceholderEntry(
-        variable_text=f"aid to Kenya {n}", status="unsupported", code="code\ud800"
-    )
-    return DatasetResubmitInput(entries=[entry])
-
-
-def test_a_request_with_a_lone_surrogate_routes_at_a_partial_share(monkeypatch):
-    """A lone surrogate in an accepted request routes by its hash as any other text, the
-    same way on every call."""
+def test_a_text_with_a_lone_surrogate_routes_at_a_partial_share(monkeypatch):
+    """A lone surrogate in a routed text routes by its hash as any other text, the same way on
+    every call."""
     _with_settings(monkeypatch, binder="jev", jev_traffic_pct=50)
-    texts = [core._routing_text(_routed_input(n)) for n in range(200)]
+    texts = [f"aid to Kenya {n} code\ud800" for n in range(200)]
 
     routed = [type(configured_binder(text)) for text in texts]
 

@@ -158,43 +158,6 @@ def test_a_corrected_name_the_spec_binds_leads_the_assumptions(
     assert items[len(expected)].kind == "declared_default"
 
 
-@pytest.mark.parametrize(
-    ("echoed", "expected"),
-    [
-        pytest.param(_BANGLADESH_CORRECTED, [_BANGLADESH_CORRECTED], id="as stated"),
-        pytest.param(
-            _BANGLADESH_CORRECTED.model_copy(update={"refs": ["country/DEU"]}),
-            [],
-            id="entity no longer bound",
-        ),
-        pytest.param(
-            _BANGLADESH_CORRECTED.model_copy(update={"binding_ref": "origin:"}),
-            [],
-            id="other role",
-        ),
-        # The echoed text was worded from a label the index has since renamed.
-        pytest.param(
-            _BANGLADESH_CORRECTED.model_copy(update={"text": '"Bangladsh" read as East Pakistan'}),
-            [_BANGLADESH_CORRECTED],
-            id="label changed",
-        ),
-        pytest.param(
-            _BANGLADESH_CORRECTED.model_copy(update={"asked": None}),
-            [],
-            id="no typed words",
-        ),
-    ],
-)
-def test_an_echoed_name_correction_holds_while_its_entity_is_bound(
-    echoed: Assumption, expected: list[Assumption]
-):
-    """A resubmit posts the typed words only in the echo's `asked`, so an echoed correction
-    states them while the Spec binds its entity on the echoed role, reworded from the
-    Spec's label whatever the echoed text says."""
-    items = assumptions_for(_panel_spec("crs-002"), echo=[echoed])
-    assert items == expected
-
-
 def test_a_declared_default_the_heading_states_takes_the_code_label():
     """In crs-026 a purpose slot the heading states ("for malaria control") is named by its
     code's label, as a slot the heading leaves silent is."""

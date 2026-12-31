@@ -35,6 +35,7 @@ from dfo_apis.search.models.parts.departure import (
     Departure,
 )
 from dfo_apis.search.models.request import (
+    ResolveOptions,
     ResolveRequest,
 )
 from dfo_apis.search.models.response import (
@@ -63,6 +64,8 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
+from search.eval.v2_requests import described_identity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     build_materialise_double,
@@ -179,7 +182,13 @@ def test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part(
 def _resolve(case: Case, monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, list[Pass]] | None:
     """Resolve `case` offline, with its region passes recorded (`_record_passes`).
     `None` when the answer is a refusal (`EngineInputError`) or answers no resolution."""
-    request = ResolveRequest.model_validate(build_request(case))
+    posted = build_request(case)
+    stored = described_identity(posted)
+    request = (
+        ResolveRequest.model_validate(posted)
+        if stored is None
+        else describe_request(stored, ResolveOptions.model_validate(posted["response_options"]))
+    )
     materialise_graph, materialise_sdmx, _requests = build_materialise_double({})
     passes = _record_passes(monkeypatch)
     try:

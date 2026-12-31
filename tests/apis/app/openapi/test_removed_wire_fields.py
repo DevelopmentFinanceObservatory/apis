@@ -62,8 +62,6 @@ _REMOVED_FROM_MODEL = {
     "ResolutionTrace": frozenset({"resolved_stat_vars", "applied_window"}),
     "ResolveOptions": frozenset({"max_candidates"}),
     "RelatedMeasure": frozenset({"label"}),
-    "ResubmitIdentityEntry": frozenset({"removed"}),
-    "ResubmitCandidate": frozenset({"removed"}),
 }
 
 

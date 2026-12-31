@@ -8,8 +8,7 @@ with a display name, in `src/dfo_apis/search/models`:
 
 - `GraphRef` (grammar.py) and, by inheritance, `ProvenanceRef`;
 - `AmbiguousEntityCandidate` (outcomes.py), one candidate of `NoData.ambiguous_entities`;
-- `EntityGroup` (entity.py), served on `ResolvedSpec.entity_groups` and posted on
-  `ResubmitIdentityEntry.entity_groups` and `ResubmitCandidate.entity_groups`.
+- `EntityGroup` (entity.py), served on `ResolvedSpec.entity_groups`.
 
 Inside those class bodies a `"dcid"` subscript (the `documentation` default factory reads
 `data["dcid"]`) becomes `"ref"`.

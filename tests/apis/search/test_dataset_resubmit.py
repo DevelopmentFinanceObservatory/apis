@@ -1,68 +1,30 @@
-"""End-to-end tests for multi-entry `dataset_resubmit` requests and their shared envelope.
-Requests use offline fixtures and fake model clients.
+"""Tests of a described dataset end to end (`entry.dataset_resubmit`), and of described
+datasets answered together. Requests use offline fixtures and fake model clients.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    Operation,
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-)
-from dfo_apis.search.models.response import (
-    Unsupported,
-)
-from dfo_apis.search.models.spec.scope import (
-    ChoiceOrigin,
-    Option,
-    OptionAvailability,
-    SlotBinding,
-)
-from dfo_apis.search.models.spec.scope import Entry as ScopeEntry
+from dfo_apis.search.models.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.scope import Option, OptionAvailability, SlotBinding
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
-from dfo_apis.search.models.terms.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.terms.grammar import (
-    RequestedWindow,
-    Slot,
-    TimeWindow,
-)
-from dfo_apis.search.models.terms.identity import (
-    BaseIdentity,
-)
+from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.terms.grammar import RequestedWindow, Slot, TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.axes.region import region_groups
 from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
-from search.engine.entry.dataset_entries import _build_candidates_region
-from search.engine.region.facet_probe import facet_probe
+from search.engine.entry import dataset_resubmit
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -73,18 +35,21 @@ from tests.apis.search.support._base_identity import (
 from tests.apis.search.support._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._builders import sv_arcs as _sv_arcs
 from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._described import describe_request, described
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import (
-    make_request,
-    offline_resolve,
-    walk_options,
+from tests.apis.search.support._harness import make_request, offline_resolve, walk_options
+from tests.apis.search.support._merged import answered_together
+from tests.apis.search.test_parts_shape import (
+    MIDDLE_FAILS_QUERY,
+    MIDDLE_FAILS_VARIABLES,
+    llm_with_reading,
 )
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.fixtures import FakeGraph, _load_json, fixture_provenance_names
+from tests.fixtures import FakeGraph, fixture_provenance_names
 
-# Most entries here resolve several parts concurrently, so the parts' reads interleave and
+# Some answers here read several parts concurrently, so the parts' reads interleave and
 # repeat in an order that varies between runs; the distinct reads are compared.
 pytestmark = [
     pytest.mark.usefixtures(
@@ -99,11 +64,8 @@ pytestmark = [
     pytest.mark.unordered_requests,
 ]
 
-_PROBE = facet_probe(["sv"], {"observationAbout": ["country/KEN"]}, years=None)
-
 _INDIA = "country/IND"
 _USA = "country/USA"
-_KEN = "country/KEN"
 
 _ACTIVITY_SOURCE_SLOT = Slot.model_validate(
     {
@@ -124,145 +86,57 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
     serve_catalogue(catalogue)
 
 
-def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    frames: list[tuple[str, dict]] = []
-    event_type: str | None = None
-    for line in body.splitlines():
-        if line.startswith(":"):
-            continue
-        if line.startswith("event:"):
-            event_type = line[len("event:") :].strip()
-        elif line.startswith("data:") and event_type is not None:
-            frames.append((event_type, json.loads(line[len("data:") :].strip())))
-            event_type = None
-    return frames
+def gdp_identity(entity_dcid: str) -> BaseIdentity:
+    """The identity of one place's GDP; its StatVar declares `activitySource`."""
+    return make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=[subject_entity(entity_dcid)])
 
 
-def _wire_request(entries: list, *, raw_query: str | None = None) -> dict:
-    input_body: dict = {
-        "kind": "dataset_resubmit",
-        "entries": [e.model_dump(mode="json") for e in entries],
-    }
-    if raw_query is not None:
-        input_body["raw_query"] = raw_query
-    return {"input": input_body, "response_options": {}}
-
-
-def gdp_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
-    """Build a GDP identity entry; its StatVar declares `activitySource`."""
-    entities = [subject_entity(entity_dcid)]
-    identity = make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
-    return ResubmitIdentityEntry(
-        variable_text=variable_text,
-        identity=identity,
-    )
-
-
-def identity_entry_from_spec(
-    spec, variable_text: str, *, separate: bool = False
-) -> ResubmitIdentityEntry:
-    """Build an identity entry from a resolved or candidate spec."""
-    return ResubmitIdentityEntry(
-        variable_text=variable_text,
-        identity=spec.definition.identity,
-        separate=separate,
-    )
-
-
-def _candidates_entry_from_part(
-    part, *, candidates, variable_text: str, separate: bool = False
-) -> ResubmitCandidatesEntry:
-    return ResubmitCandidatesEntry(
-        variable_text=variable_text,
-        ordering=part.candidates.ordering,
-        truncated=part.candidates.truncated,
-        candidates=[
-            ResubmitCandidate(
-                identity=spec.definition.identity,
-            )
-            for spec in candidates
-        ],
-        separate=separate,
-    )
-
-
-def _spec_with_sv(part, ref: str):
-    """Return the candidate spec containing the requested StatVar."""
-    (spec,) = [
-        spec
-        for spec in part.candidates.specs
-        if ref in {sv.ref.ref for sv in spec.resolved.members}
-    ]
-    return spec
-
-
-_CRUDE_BIRTH_RATE = "Count_BirthEvent_LiveBirth_AsFractionOf_Count_Person"
-_FERTILITY_RATE = "FertilityRate_Person_Female"
-
-
-# ---------------------------------------------------------------------------
-# 1. One input, N entries -> one envelope composed over all N parts.
-# ---------------------------------------------------------------------------
-
-
-def test_n_part_envelope_composes_sentence_over_every_part():
-    """A three-entry request composes one sentence across identity, placeholder, and candidates."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    assert birth_rate_part.status == "candidates"
-
-    entries = [
-        gdp_entry(_INDIA, "GDP"),
-        ResubmitPlaceholderEntry(
-            variable_text="unemployment rate",
-            status="no_data",
-            reason="variable_not_resolved",
-        ),
-        _candidates_entry_from_part(
-            birth_rate_part,
-            candidates=birth_rate_part.candidates.specs,
-            variable_text="birth rate candidates",
-        ),
-    ]
+def test_a_mixed_answer_composes_one_sentence_over_every_part():
+    """A definite part, a part with no data and a candidates part state one sentence, each
+    token under its part."""
     result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+        make_request(MIDDLE_FAILS_QUERY),
+        llm=KeyedBindReplyLLM(
+            BIRTH_RATE_CANDIDATES,
+            delegate=llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"]),
+        ),
     )
 
     assert result.status == "mixed"
     assert [p.status for p in result.parts] == ["definite", "no_data", "candidates"]
     assert result.rendered_sentence
     assert result.sentence_plan
-    part_indices = {t.part_index for t in result.sentence_plan}
-    assert {0, 1, 2} <= part_indices
+    assert {0, 1, 2} <= {t.part_index for t in result.sentence_plan}
 
 
-def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_departures():
-    """C134: a posted group naming no graph node drops from the rebuilt part's Spec, since
-    nothing ties its label to the role's entities, and the spec sentence holds heading and
-    byline tokens only, the same sentence a fresh render of the spec states."""
-    group = EntityGroup(ref=None, label="South Asia's largest economy")
-    entities = [subject_entity(_INDIA)]
-    _spec_id, identity = build_spec_identity(
-        GDP_SHAPE,
-        [_ACTIVITY_SOURCE_SLOT],
+def test_a_resubmit_drops_a_label_only_group():
+    """A group naming no graph node drops from the Spec, since nothing ties its label to the
+    role's entities."""
+    graph = FakeGraph()
+    region = resolve_spec_resubmit(
         identity_version="spec1",
-        entities=entities,
-        open_roles=(),
+        inp=ResubmitIdentityPayload(
+            identity=gdp_identity(_INDIA),
+            entity_groups={
+                "observationAbout": EntityGroup(ref=None, label="South Asia's largest economy")
+            },
+        ),
+        graph=graph,
+        sdmx=FakeSdmxClient(),
+        coverage=empty_coverage_snapshot(),
+        options=walk_options(graph),
     )
-    entry = ResubmitIdentityEntry(
-        variable_text="GDP",
-        identity=identity,
-        entity_groups={"observationAbout": group},
-    )
+    assert region.status == "definite"
+    assert region.spec.resolved.entity_groups is None
 
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+
+def test_a_described_dataset_states_a_spec_sentence_without_departures():
+    """The spec sentence holds heading and byline tokens only, the same sentence a fresh
+    render of the spec states, and the answer's sentence opens with it."""
+    result = offline_resolve(describe_request(gdp_identity(_INDIA)))
 
     (part,) = result.parts
     assert part.status == "definite"
-    assert part.spec.resolved.entity_groups is None
     plan = part.spec.resolved.sentence_plan
     assert plan
     assert {token.segment for token in plan} <= {"heading", "byline"}
@@ -271,70 +145,8 @@ def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_
     assert result.rendered_sentence.startswith(part.spec.resolved.rendered_sentence)
 
 
-def test_every_entry_kind_echoes_its_posted_operations_onto_its_part():
-    """Identity, placeholder, candidates, and parsed entries each carry their own
-    operations back, a parsed entry through its `part`."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    rank = Operation(verb="rank", phrase="top 5", over="place")
-    growth = Operation(verb="growth", phrase="change in", over="year")
-    explain = Operation(verb="explain", phrase="why did")
-    forecast = Operation(verb="forecast", phrase="in 2030", over="year")
-
-    identity = gdp_entry(_INDIA, "GDP").model_copy(update={"operations": [rank]})
-    placeholder = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate",
-        status="no_data",
-        reason="no_observations",
-        operations=[growth],
-    )
-    candidates = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate candidates",
-    ).model_copy(update={"operations": [explain]})
-    parsed = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="fertility rate",
-            entities=[ParsedEntity(text="Kenya")],
-            operations=[forecast],
-        )
-    )
-    entries = [identity, placeholder, candidates, parsed]
-
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=entries)),
-    )
-
-    assert [p.status for p in result.parts] == ["definite", "no_data", "candidates", "definite"]
-    assert [p.operations for p in result.parts] == [[rank], [growth], [explain], [forecast]]
-
-
-def test_entries_posted_without_operations_rebuild_parts_without_them():
-    entry = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate", status="no_data", reason="no_observations"
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.parts[0].operations == []
-
-
-# ---------------------------------------------------------------------------
-# 2. The headline case: promoting a birth-rate candidate re-hoists Ethiopia
-#    and source once both parts are definite and agree.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# 3. Fold: two same-shape identities that fail the fold gate as posted
-#    (a window disagreement) resolve UNFOLDED; editing one to agree resolves
-#    FOLDED, with binding_folded on the later part. This is built from two
-#    identities sharing one shape and differing only in gender (a single
-#    "value" slot) plus, initially, their requested window.
-# ---------------------------------------------------------------------------
-
+# Two identities sharing one shape and differing in gender, a single "value" slot, fold where
+# their windows agree and stand apart where they do not.
 _GENDER_ENTITY = "country/IND"
 FEMALE_SV = "Count_Person_Female"
 MALE_SV = "Count_Person_Male"
@@ -371,13 +183,12 @@ def gender_fold_graph() -> FakeGraph:
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def gender_entry(
+def gender_identity(
     gender: str,
-    sv_dcid: str,
     *,
     window: RequestedWindow | None,
     places: Sequence[str] = (_GENDER_ENTITY,),
-) -> ResubmitIdentityEntry:
+) -> BaseIdentity:
     entities = [subject_entity(place) for place in places]
     gender_slot = _value_slot("how", "gender", "gender", gender, gender)
     _, identity = build_spec_identity(
@@ -388,22 +199,17 @@ def gender_entry(
         requested_window=window,
         open_roles=(),
     )
-    return ResubmitIdentityEntry(
-        variable_text="count",
-        identity=identity,
-    )
+    return identity
 
 
 def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     graph = gender_fold_graph()
     sdmx = FakeSdmxClient(observations={}, availability={})
-    female_entry = gender_entry("Female", FEMALE_SV, window=None)
+    female = gender_identity("Female", window=None)
 
-    misaligned_male = gender_entry(
-        "Male", MALE_SV, window=TimeWindow(start_year=2001, end_year=2010)
-    )
-    unfolded = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, misaligned_male])),
+    misaligned_male = gender_identity("Male", window=TimeWindow(start_year=2001, end_year=2010))
+    unfolded = answered_together(
+        [female, misaligned_male],
         graph=graph,
         sdmx=sdmx,
     )
@@ -411,9 +217,9 @@ def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     assert unfolded.parts[0].spec.spec_id != unfolded.parts[1].spec.spec_id
     assert not any(w.code == "binding_folded" for p in unfolded.parts for w in p.warnings)
 
-    aligned_male = gender_entry("Male", MALE_SV, window=None)
-    folded = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, aligned_male])),
+    aligned_male = gender_identity("Male", window=None)
+    folded = answered_together(
+        [female, aligned_male],
         graph=graph,
         sdmx=sdmx,
     )
@@ -434,376 +240,16 @@ def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     }
 
 
-# ---------------------------------------------------------------------------
-# 4. A `candidates` entry comes back in posted order, always -- proven
-#    non-vacuously by posting the reverse of the order a fresh broadest_first
-#    re-sort would produce.
-# ---------------------------------------------------------------------------
-
-
-def test_candidates_entry_preserves_posted_order_even_reversed():
-    """A reversed birth-rate/fertility-rate pair returns in posted order, not member-count
-    order."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    natural_order = list(birth_rate_part.candidates.specs)
-    assert len(natural_order) == 2
-    reversed_order = list(reversed(natural_order))
-
-    entry = _candidates_entry_from_part(
-        birth_rate_part, candidates=reversed_order, variable_text="birth rate"
-    )
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-    assert result.status == "candidates"
-    part = result.parts[0]
-    assert part.status == "candidates"
-    resolved_svs = [[sv.ref.ref for sv in spec.resolved.members] for spec in part.candidates.specs]
-    posted_svs = [[sv.ref.ref for sv in spec.resolved.members] for spec in reversed_order]
-    # A fresh sort would reproduce natural_order; asserting against that
-    # (rather than only against posted_svs) makes a regression to re-sorting
-    # actually fail this test.
-    assert resolved_svs == posted_svs
-    assert resolved_svs != [[sv.ref.ref for sv in spec.resolved.members] for spec in natural_order]
-    assert part.candidates.ordering == birth_rate_part.candidates.ordering
-    assert part.candidates.max_candidates == birth_rate_part.candidates.max_candidates
-    assert part.candidates.truncated == birth_rate_part.candidates.truncated
-
-
-# ---------------------------------------------------------------------------
-# 5. Each entry kind, end to end.
-# ---------------------------------------------------------------------------
-
-
-def test_identity_entry_resolves_definite():
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
-    )
+def test_a_described_dataset_resolves_definite():
+    result = offline_resolve(describe_request(gdp_identity(_INDIA)))
     assert result.status == "definite"
     assert result.parts[0].status == "definite"
 
 
-def test_candidates_entry_resolves_candidates():
-    """The full birth-rate candidate set resubmits as candidates."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate",
-        separate=True,
-    )
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-    assert result.status == "candidates"
-    assert result.parts[0].status == "candidates"
-    assert len(result.parts[0].candidates.specs) == 2
-    assert result.parts[0].separate is True
-    assert result.parts[0].model_dump(mode="json")["separate"] is True
-
-    repeated_part = result.parts[0]
-    repeated = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    _candidates_entry_from_part(
-                        repeated_part,
-                        candidates=repeated_part.candidates.specs,
-                        variable_text=repeated_part.variable_text,
-                        separate=repeated_part.separate,
-                    )
-                ]
-            )
-        )
-    )
-    assert repeated.parts[0].separate is True
-
-
-def test_candidates_entry_round_trips_a_raw_text_part_without_collapsing():
-    """An unedited candidate set keeps its status and candidates after resubmission."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    assert birth_rate_part.status == "candidates"
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate",
-    )
-
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-
-    assert result.status == "candidates"
-    assert result.status == birth_rate_part.status
-    part = result.parts[0]
-    assert part.status == birth_rate_part.status
-    assert len(part.candidates.specs) == len(birth_rate_part.candidates.specs)
-    assert not any(
-        w.code in ("candidates_collapsed_definite", "candidates_collapsed_no_data")
-        for w in part.warnings
-    )
-
-
-def test_collapsed_candidates_entry_carries_the_warning_on_the_wire():
-    """When only the fertility-rate candidate has data, the response is definite with
-    `candidates_collapsed_definite` so clients can identify the collapse.
-    """
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    survivor = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    no_data_entry = gdp_entry(_USA, "GDP-USA")
-    entry = ResubmitCandidatesEntry(
-        variable_text="birth rate",
-        ordering=birth_rate_part.candidates.ordering,
-        truncated=birth_rate_part.candidates.truncated,
-        candidates=[
-            ResubmitCandidate(
-                identity=survivor.definition.identity,
-            ),
-            ResubmitCandidate(
-                identity=no_data_entry.identity,
-            ),
-        ],
-    )
-
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-
-    assert result.status == "definite"
-    part = result.parts[0]
-    assert part.status == "definite"
-    warning = next(w for w in part.warnings if w.code == "candidates_collapsed_definite")
-    assert warning.message == (
-        "2 candidates were posted; 1 still resolves to a definite answer, so the part "
-        "is reported as that answer and not as the posted candidate set."
-    )
-
-
-_RESTATED_WARNING = Warning(
-    code="query_qualifier_dropped",
-    severity="degraded",
-    message='The requested exclusion "the World Bank" was not applied.',
-    params={"exclusion": "the World Bank"},
-)
-
-
-def test_placeholder_entry_no_data_restates_stub_with_warning_and_reason():
-    """A restated placeholder states the warnings its entry carries, the part's own, and
-    adds none, so a verbatim replay reproduces the part."""
-    entry = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate",
-        status="no_data",
-        reason="no_observations",
-        separate=True,
-        warnings=[_RESTATED_WARNING],
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "no_data"
-    part = result.parts[0]
-    assert part.status == "no_data"
-    assert part.no_data.reason == "no_observations"
-    assert part.separate is True
-    assert part.model_dump(mode="json")["separate"] is True
-    assert part.warnings == entry.warnings
-
-
-def test_placeholder_entry_unsupported_restates_stub_with_warning_and_code():
-    entry = ResubmitPlaceholderEntry(
-        variable_text="GDP in PPP dollars",
-        status="unsupported",
-        code="unit_request_unsupported",
-        separate=True,
-        warnings=[_RESTATED_WARNING],
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "unsupported"
-    part = result.parts[0]
-    assert part.status == "unsupported"
-    assert part.unsupported.code == "unit_request_unsupported"
-    assert part.separate is True
-    assert part.model_dump(mode="json")["separate"] is True
-    assert part.warnings == entry.warnings
-
-
-def test_parsed_entry_resolves_through_the_shared_per_part_pipeline():
-    """Reuses "fertility rate"/"Kenya", the same variable+entity text
-    test_parsed_pipeline.py's own single-part golden exercises, so this
-    entry hits the exact same recall()/bind_universal FakeLLM fixture --
-    no new prompt is minted."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "definite"
-    part = result.parts[0]
-    assert part.status == "definite"
-    assert part.variable_text == "fertility rate"
-    assert part.spec.definition.identity.entities == {"observationAbout": ["country/KEN"]}
-
-
-@pytest.mark.parametrize(
-    "entries, graph, expect_error, check_result",
-    [
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Congo", dcid="country/COD")],
-                    )
-                ),
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Congo", dcid="country/COG")],
-                    )
-                ),
-            ],
-            FakeGraph(
-                obs={
-                    **_load_json("graph_obs.json"),
-                    "FertilityRate_Person_Female|country/COD": [
-                        {"earliestDate": "1960", "latestDate": "2023", "obsCount": 64}
-                    ],
-                    "FertilityRate_Person_Female|country/COG": [],
-                }
-            ),
-            None,
-            lambda result: (
-                result.parts[0].status == "definite"
-                and result.parts[0].spec.definition.identity.entities
-                == {"observationAbout": ["country/COD"]}
-                and result.parts[1].status == "no_data"
-                and result.parts[1].no_data.reason == "no_observations"
-            ),
-            id="per_part_pins_resolve_to_different_places",
-        ),
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Kenya", dcid="country/DOES_NOT_EXIST")],
-                    )
-                )
-            ],
-            None,
-            ("invalid_role_ref", 422, "/input/entries/0/part/entities/0/dcid"),
-            None,
-            id="unconfirmable_dcid_refuses_invalid_role_ref",
-        ),
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="aid from Congo",
-                        entities=[
-                            ParsedEntity(text="Congo", role_text="from", members=True),
-                            ParsedEntity(text="Congo", role_text="from"),
-                        ],
-                    )
-                )
-            ],
-            None,
-            ("request_invalid", None, "/input/entries/0/part/entities"),
-            None,
-            id="one_text_both_members_values_on_one_end_refuses_request_invalid",
-        ),
-    ],
-)
-def test_parsed_entry_dcid_pins(entries, graph, expect_error, check_result):
-    """Two entries pin "Congo" to COD and COG independently. Only COD has observations.
-    A text-keyed pins map would let the first pin win for both entries.
-    Unconfirmable or conflicting pins, and one text posted with both `members` values on
-    one end, refuse the request.
-    Errors use `/input/entries/{i}/part/...`, even after other entry kinds.
-    """
-    request = ResolveRequest(input=DatasetResubmitInput(entries=entries))
-    if expect_error:
-        code, status, pointer = expect_error
-        with pytest.raises(EngineInputError) as exc_info:
-            offline_resolve(request, graph=graph or FakeGraph())
-        assert exc_info.value.code == code
-        if status is not None:
-            assert exc_info.value.status == status
-        assert exc_info.value.pointer == pointer
-    else:
-        result = offline_resolve(request, graph=graph)
-        assert check_result(result), result
-
-
-def test_parsed_entry_pin_pointer_uses_entries_index_not_parsed_sublist_position():
-    """The offending parsed entry sits at index 1 of `inp.entries` (a
-    placeholder entry occupies index 0) -- confirm_part_pins's own
-    pointer_prefixes are built from each entry's `inp.entries` position, not
-    from its position among parsed entries alone, so the pointer must still
-    read entries/1, not entries/0."""
-    entries = [
-        ResubmitPlaceholderEntry(
-            variable_text="unemployment rate", status="no_data", reason="no_observations"
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(
-                variable_text="fertility rate",
-                entities=[ParsedEntity(text="Kenya", dcid="country/DOES_NOT_EXIST")],
-            )
-        ),
-    ]
-    with pytest.raises(EngineInputError) as exc_info:
-        offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=entries)))
-    assert exc_info.value.code == "invalid_role_ref"
-    assert exc_info.value.pointer == "/input/entries/1/part/entities/0/dcid"
-
-
-def test_parsed_entry_warns_when_variable_text_names_an_entity():
-    """Parsed entries warn when variable text also names an entity."""
-    entry = ResubmitParsedEntry(part=ParsedPart(variable_text="fertility rate in France"))
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    warnings = {w.code: w for w in result.parts[0].warnings}
-    assert "variable_text_entity_like" in warnings
-    assert "France" in warnings["variable_text_entity_like"].message
-
-
-def test_parsed_entry_structured_entities_suppress_the_entity_like_warning():
-    # The same variable_text as the no-entities case above (so detect_svs
-    # misses its fixture and degrades gracefully either way, never reaching a
-    # bind call this test would need its own LLM fixture for) -- only
-    # entities differs, isolating what suppresses the warning.
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="fertility rate in France", entities=[ParsedEntity(text="France")]
-        )
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert not any(w.code == "variable_text_entity_like" for w in result.parts[0].warnings)
-
-
-# ---------------------------------------------------------------------------
-# 6. The three-class refusal contract, plus N=1.
-# ---------------------------------------------------------------------------
-
-
-def test_resolution_outcome_is_a_200_part_siblings_unaffected():
-    """A promote that naturally resolves no_data (a valid entity with no
-    GDP observations in this offline fixture bank) is a resolution outcome,
-    not a malformed request: the whole response is 200, and the sibling
-    entry's own definite outcome is untouched."""
-    entries = [gdp_entry(_INDIA, "GDP-India"), gdp_entry(_USA, "GDP-USA")]
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=entries)))
+def test_an_outcome_leaves_the_other_parts_unaffected():
+    """A valid place with no GDP observations answers no_data, and the part beside it stays
+    definite."""
+    result = answered_together([gdp_identity(_INDIA), gdp_identity(_USA)])
     assert result.status == "mixed"
     india_part, usa_part = result.parts
     assert india_part.status == "definite"
@@ -811,215 +257,28 @@ def test_resolution_outcome_is_a_200_part_siblings_unaffected():
     assert usa_part.no_data.reason == "no_observations"
 
 
-def test_n_equals_1_resolves_like_a_single_resubmit():
-    """A one-entry dataset_resubmit request is routed through the same
-    `assemble_region` single-part shortcut a bare identity request hits, and
-    must carry the identical posted identity."""
-    entry = gdp_entry(_INDIA, "GDP")
-    dataset_result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert dataset_result.status == "definite"
-    assert len(dataset_result.parts) == 1
+def test_a_describe_answers_the_spec_its_identity_resolves_to():
+    identity = gdp_identity(_INDIA)
+    part = described(identity)
+    assert part.status == "definite"
 
-    plain_input = ResubmitIdentityPayload(
-        identity=entry.identity,
-    )
-    plain_region = resolve_spec_resubmit(
+    region = resolve_spec_resubmit(
         identity_version="spec1",
-        inp=plain_input,
+        inp=ResubmitIdentityPayload(identity=identity),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
         coverage=empty_coverage_snapshot(),
         options=walk_options(FakeGraph()),
     )
-    assert plain_region.status == "definite"
-    assert dataset_result.parts[0].spec.spec_id == plain_region.specs[0].spec_id
-
-
-# ---------------------------------------------------------------------------
-# 7. The candidates shrink rule's one-survivor and zero-survivor branches
-#     (dataset_entries._build_candidates_region), otherwise uncovered.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("repeats", "resolves"),
-    [
-        pytest.param(
-            0, "2 candidates were posted; 1 still resolves to a definite answer", id="one"
-        ),
-        pytest.param(
-            1, "3 candidates were posted; 2 still resolve and rebuild to 1 reading", id="repeated"
-        ),
-    ],
-)
-def test_build_candidates_region_one_survivor_collapses_to_definite(repeats: int, resolves: str):
-    """A candidate set where exactly one reading survives to `definite`
-    collapses to that survivor's own RegionResult, re-stamped with the
-    entry's own variable_text/timing/earliest_index -- not a one-element
-    `candidates` part, which CandidateSet.specs' own min_length=2 has no
-    wire shape for. A repeat of the survivor counts as resolving and
-    rebuilds to the same reading."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    survivor_spec = _spec_with_sv(birth_rate_part, _CRUDE_BIRTH_RATE)
-    other_spec = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=[survivor_spec] * (1 + repeats) + [other_spec],
-        variable_text="birth rate",
-        separate=True,
-    )
-    survivor = RegionResult(
-        variable_text="ignored",
-        status="definite",
-        specs=(survivor_spec,),
-        no_data_reason=None,
-        warnings=(),
-        timing_by_step={"recall": 5},
-    )
-    promoted = [
-        survivor,
-        *[dataclasses.replace(survivor, timing_by_step={}) for _ in range(repeats)],
-        RegionResult(
-            variable_text="ignored",
-            status="no_data",
-            specs=(),
-            no_data_reason="no_observations",
-            warnings=(),
-            timing_by_step={"recall": 3},
-        ),
-    ]
-
-    region = _build_candidates_region(entry, promoted, index=2)
-
     assert region.status == "definite"
-    assert region.spec is survivor_spec
-    assert region.variable_text == "birth rate"
-    assert region.earliest_index == 2
-    assert region.separate is True
-    # The survivor is a posted Spec, which a same-shape merge keeps whole.
-    assert region.posted_identity is True
-    assert region.timing_by_step == {"recall": 8}
-    warning = next(w for w in region.warnings if w.code == "candidates_collapsed_definite")
-    assert warning.message == (
-        f"{resolves}, so the part is reported as that answer and not as the posted candidate set."
-    )
+    assert part.spec.spec_id == region.specs[0].spec_id
 
 
-def test_build_candidates_region_zero_survivors_collapses_to_no_data():
-    """A candidate set where every promote fails to `definite` collapses to
-    `no_data`, preferring the first (posted-order) promote's own reason when
-    it has one -- CandidateSet.specs' own min_length=2 has no
-    "unsupported candidates" wire shape to fall back to either, so a mix of
-    no_data/unsupported promotes collapses the same way regardless of which
-    reason(s) the individual promotes carried."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    spec_a = _spec_with_sv(birth_rate_part, _CRUDE_BIRTH_RATE)
-    spec_b = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=[spec_a, spec_b],
-        variable_text="birth rate",
-        separate=True,
-    )
-    promoted = [
-        RegionResult(
-            variable_text="ignored",
-            status="no_data",
-            specs=(),
-            no_data_reason="no_observations",
-            warnings=(),
-            timing_by_step={},
-        ),
-        RegionResult(
-            variable_text="ignored",
-            status="unsupported",
-            specs=(),
-            no_data_reason=None,
-            warnings=(),
-            timing_by_step={},
-            unsupported=Unsupported(
-                code="unit_request_unsupported", pointer="", detail="x", definition={}
-            ),
-        ),
-    ]
-
-    region = _build_candidates_region(entry, promoted, index=1)
-
-    assert region.status == "no_data"
-    assert region.no_data_reason == "no_observations"
-    assert region.specs == ()
-    assert region.unsupported is None
-    assert region.separate is True
-    warning = next(w for w in region.warnings if w.code == "candidates_collapsed_no_data")
-    assert warning.message == (
-        "2 candidates were posted; none resolves, so the part is reported as no_data "
-        "and not as the posted candidate set."
-    )
+SOURCE_A = "sector:1"
+SOURCE_B = "sector:2"
 
 
-@pytest.mark.unrecorded_requests
-def test_identity_resubmit_round_trips_comparison_without_folding():
-    """A parsed comparison stays separate through identity-only resubmits."""
-    initial = offline_resolve(
-        ResolveRequest(
-            input=ParsedInput(
-                parts=[
-                    ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Kenya")],
-                    ),
-                    ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Nigeria")],
-                        separate=True,
-                    ),
-                ]
-            )
-        )
-    )
-    assert [part.separate for part in initial.parts] == [False, True]
-
-    def resubmit(parts):
-        return offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        identity_entry_from_spec(
-                            part.spec, part.variable_text, separate=part.separate
-                        )
-                        for part in parts
-                    ]
-                )
-            )
-        )
-
-    first = resubmit(initial.parts)
-    second = resubmit(first.parts)
-    for result in (first, second):
-        assert [part.separate for part in result.parts] == [False, True]
-        assert result.parts[0].spec.spec_id != result.parts[1].spec.spec_id
-        assert not any(
-            warning.code == "binding_folded" for part in result.parts for warning in part.warnings
-        )
-
-
-# ---------------------------------------------------------------------------
-# Scope entries: an identity entry posting scope_entries compiles them over its base.
-# ---------------------------------------------------------------------------
-
-_SOURCE_A = "sector:1"
-_SOURCE_B = "sector:2"
-
-
-def _activity_source_rule(base, record, facts) -> AxisTable:
+def activity_source_rule(base, record, facts) -> AxisTable:
     """A synthetic axis over the GDP identity's activitySource slot, which the base holds
     on its first option."""
     return AxisTable(
@@ -1031,109 +290,66 @@ def _activity_source_rule(base, record, facts) -> AxisTable:
                 binding=SlotBinding(slot="activitySource", state="value", refs=[ref]),
                 availability=OptionAvailability(status="available"),
             )
-            for option_id, ref in ((_SOURCE_A, "SourceA"), (_SOURCE_B, "SourceB"))
+            for option_id, ref in ((SOURCE_A, "SourceA"), (SOURCE_B, "SourceB"))
         ),
-        preference=(_SOURCE_A, _SOURCE_B),
-        held=_SOURCE_A,
-        rules={_SOURCE_A: "test_activity_source"},
-    )
-
-
-def _scope_entry(option_id: str, *, choice_id: str = "c") -> ScopeEntry:
-    return ScopeEntry(
-        axis="sector",
-        option_id=option_id,
-        provenance="explicit",
-        origin=ChoiceOrigin(choice_id=choice_id),
-    )
-
-
-def _scoped_entry(identity, scope_entries) -> ResubmitIdentityEntry:
-    return ResubmitIdentityEntry(
-        variable_text="GDP", identity=identity, scope_entries=scope_entries
+        preference=(SOURCE_A, SOURCE_B),
+        held=SOURCE_A,
+        rules={SOURCE_A: "test_activity_source"},
     )
 
 
 @pytest.mark.parametrize("live_axis", [False, True], ids=["no-live-axis", "synthetic-axis"])
-def test_a_served_identity_resubmitted_with_its_own_scope_entries_keeps_its_spec_id(
-    live_axis, monkeypatch
-):
-    """The no-op switch: a served identity posted as its own base with the entries that
-    settled it resolves to the same spec_id, and the part states its scope."""
+def test_a_described_dataset_states_its_own_scope_under_its_own_id(live_axis, monkeypatch):
+    """A describe compiles its identity with no entry: the scope's base and compiled ids are
+    the dataset's own, and each live axis reads the option the definition selects."""
     if live_axis:
-        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": _activity_source_rule})
-    first = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
-    )
-    served = first.parts[0].spec
-    entries = [_scope_entry(_SOURCE_A, choice_id=f"{served.spec_id}:sector")] if live_axis else []
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": activity_source_rule})
+    identity = gdp_identity(_INDIA)
+    part = described(identity)
 
-    again = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=[_scoped_entry(served.definition.identity, entries)])
-        )
-    )
-
-    spec = again.parts[0].spec
-    scope = spec.resolved.scope_choices
-    assert served.resolved.scope_choices is None
-    assert spec.spec_id == served.spec_id
+    scope = part.spec.resolved.scope_choices
     assert scope is not None
-    assert (scope.id, scope.base.spec_id, scope.compiled.spec_id) == (served.spec_id,) * 3
-    assert [(c.axis, c.active, c.provenance) for c in scope.choices] == (
-        [("sector", _SOURCE_A, "explicit")] if live_axis else []
+    assert (scope.id, scope.base.spec_id, scope.compiled.spec_id) == (part.spec.spec_id,) * 3
+    assert [(c.axis, c.active) for c in scope.choices] == (
+        [("sector", SOURCE_A)] if live_axis else []
     )
-    assert scope.entries == entries
+    assert scope.entries == []
 
 
 class _Captured(Exception):
-    """Stops a resubmit at its resolve, once the payload it posts is captured."""
+    """Stops a describe at its resolve, once the payload it posts is captured."""
 
 
-@pytest.mark.parametrize("onto_composite", [True, False], ids=["onto-composite", "off-composite"])
-def test_a_scope_switch_onto_or_off_a_composite_restates_the_region_group(
-    monkeypatch, onto_composite
-):
-    """A posted group naming the OECD's registry group, on scope entries that compile to the
-    graph region's members, is restated as the graph region in the payload the part resolves,
-    whether the switch leaves the identity a provider-inclusive composite, read as its
-    bilateral table identity, or takes it off one."""
+@pytest.mark.parametrize("composite", [True, False], ids=["composite", "table"])
+def test_a_region_s_members_are_posted_as_the_graph_region(monkeypatch, composite):
+    """A definition listing a graph region's members is resolved with the region as its group,
+    whether it is a provider-inclusive composite, read as its bilateral table identity, or the
+    table itself. A group naming the OECD's registry group over those members is restated as
+    the graph region alike."""
     row = next(row for row in REGION_READINGS if row.region == "SubSaharanAfrica")
     total = get_index().parties[row.total]
     assert total.totals is not None
     held = shared_membership_policy().members(row.region).members
     assert isinstance(held, tuple)
-    members = sorted(held)
-    compiled = education_aid_identity(
-        source="provenance/ONEBilateralAndImputedMultilateral" if onto_composite else None
+    document = education_aid_identity(
+        source="provenance/ONEBilateralAndImputedMultilateral" if composite else None
     )
-    compiled["entities"] = {"origin": ["country/FRA"], "destination": members}
-    compiled_identity = BaseIdentity.model_validate(compiled)
-    posted = education_aid_identity(
-        source=None if onto_composite else "provenance/ONEBilateralAndImputedMultilateral"
-    )
-    posted["entities"] = {"origin": ["country/FRA"], "destination": ["country/KEN"]}
-    scope = SimpleNamespace(
-        compiled=SimpleNamespace(identity=compiled_identity, spec_id="spec_compiled")
-    )
-    monkeypatch.setattr(_dataset_resubmit_mod, "_compiled_scope", lambda *a, **k: scope)
+    document["entities"] = {"origin": ["country/FRA"], "destination": sorted(held)}
+    identity = BaseIdentity.model_validate(document)
     seen = []
 
     def _capture(*, inp, **_kwargs):
         seen.append(inp)
         raise _Captured
 
-    monkeypatch.setattr(_dataset_resubmit_mod, "resolve_spec_resubmit", _capture)
-    entry = ResubmitIdentityEntry(
-        variable_text="education aid",
-        identity=BaseIdentity.model_validate(posted),
-        scope_entries=[],
-        entity_groups={"destination": EntityGroup(label=row.name, group_id=total.totals)},
-    )
+    monkeypatch.setattr(dataset_resubmit, "resolve_spec_resubmit", _capture)
 
     with pytest.raises(_Captured):
-        offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+        described(identity)
 
     (payload,) = seen
-    assert payload.entity_groups == {"destination": EntityGroup(ref=row.region, label=row.name)}
+    region = {"destination": EntityGroup(ref=row.region, label=row.name)}
+    assert payload.entity_groups == region
     assert (payload.identity.facets or {}).get("provenance") is None
+    posted = {"destination": EntityGroup(label=row.name, group_id=total.totals)}
+    assert region_groups(posted, identity, index=get_index()) == region

@@ -1,6 +1,6 @@
 """`describe` answers a stored dataset through the engine's describe entry, which answers it
-as stored, with no words and no model call, on the offline fixture graph the
-dataset_resubmit tests use."""
+as stored, with no words and no model call, on the offline fixture graph
+`test_dataset_resubmit` uses."""
 
 from __future__ import annotations
 
@@ -9,11 +9,6 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
@@ -22,7 +17,6 @@ from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
 from search.engine.deps import search_deps
-from search.engine.entry import dataset_resubmit
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.region import promote_validate
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
@@ -57,7 +51,7 @@ class _NoModelLLM:
 
 
 def _gdp_of_india() -> StoredDefinition:
-    """India's GDP, the identity `test_identity_entry_resolves_definite` posts, as the
+    """India's GDP, the identity `test_a_described_dataset_resolves_definite` describes, as the
     registry stores it."""
     posted = make_identity(
         GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=[subject_entity("country/IND")]
@@ -69,14 +63,6 @@ def _gdp_of_india() -> StoredDefinition:
         identity=recomputed.identity,
         identity_bytes=recomputed.identity_bytes,
         identity_digest=recomputed.identity_digest,
-    )
-
-
-def _stored_identity_entry(stored: StoredDefinition) -> ResubmitIdentityEntry:
-    """The identity entry that resubmits `stored` with its spec id as its words, as a v1
-    caller posts a stored definition."""
-    return ResubmitIdentityEntry.model_validate(
-        {"variable_text": stored.spec_id, "identity": dict(stored.identity)}
     )
 
 
@@ -124,21 +110,13 @@ def _described(stored: StoredDefinition) -> DescribeRequest:
 
 def test_describe_entry_answers_the_stored_definition_with_no_words():
     stored = _gdp_of_india()
-    # A described dataset is read as stored: no fresh search's choice runs over it.
-    with (
-        patch.object(dataset_resubmit, "served_posted_identity", side_effect=AssertionError),
-        patch.object(dataset_resubmit, "elect_latest_window", side_effect=AssertionError),
-    ):
-        (part,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
+    (part,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
 
-    (resubmitted,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
-    ).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
     assert part.spec.definition.identity.model_dump(exclude_none=True) == stored.identity
     assert [m.ref.ref for m in part.spec.resolved.members] == [
-        m.ref.ref for m in resubmitted.spec.resolved.members
+        "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
     ]
     assert part.variable_text is None
 
@@ -149,14 +127,11 @@ def test_describe_entry_refuses_an_answer_read_as_another_query():
     def _read_elsewhere(identity):
         return identity.model_copy(update={"requested_window": IdentityWindowLatest()})
 
-    with patch.object(promote_validate, "canonicalise_identity", side_effect=_read_elsewhere):
-        # A resubmit answers the identity it read.
-        (resubmitted,) = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
-        ).parts
-        assert resubmitted.spec.spec_id != stored.spec_id
-        with pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch:
-            offline_resolve(_described(stored), llm=_NoModelLLM())
+    with (
+        patch.object(promote_validate, "canonicalise_identity", side_effect=_read_elsewhere),
+        pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch,
+    ):
+        offline_resolve(_described(stored), llm=_NoModelLLM())
     assert mismatch.value.members == ["requested_window"]
 
 

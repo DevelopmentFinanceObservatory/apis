@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     RawTextInput,
     ResolveRequest,
@@ -171,7 +170,7 @@ class TestPartVariants:
                 {
                     "status": "candidates",
                     "candidates": {
-                        "ordering": "broadest_first",
+                        "ordering": "intent_rank",
                         "max_candidates": 2,
                         "specs": [minimal_spec("s1"), minimal_spec("s2")],
                         "truncated": False,
@@ -246,30 +245,6 @@ class TestRequestInputDiscrimination:
         ResolveRequest.model_validate({"input": {**payload, "carried_entries": [carried] * 16}})
         with pytest.raises(ValidationError, match="carried_entries"):
             ResolveRequest.model_validate({"input": {**payload, "carried_entries": [carried] * 17}})
-
-    def test_dataset_resubmit_identity_arm(self):
-        shape = {"kind": "statvar_schema", "population_type": "df-flow"}
-        req = ResolveRequest.model_validate(
-            {
-                "input": {
-                    "kind": "dataset_resubmit",
-                    "entries": [
-                        {
-                            "entry_kind": "identity",
-                            "variable_text": "a resubmitted identity",
-                            "identity": {
-                                "shape": shape,
-                                "slots": [],
-                                "entities": {},
-                                "requested_window": {"kind": "all"},
-                            },
-                        }
-                    ],
-                }
-            }
-        )
-        assert isinstance(req.input, DatasetResubmitInput)
-        assert req.input.entries[0].identity.shape.population_type == "df-flow"
 
     @pytest.mark.parametrize("legacy_field", ["shape", "slots", "facets", "origin_dcids"])
     def test_resubmit_identity_payload_rejects_legacy_flat_definition_fields(
