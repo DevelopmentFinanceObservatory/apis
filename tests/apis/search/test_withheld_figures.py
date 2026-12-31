@@ -66,6 +66,7 @@ from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
 from search.engine import withheld_fields, withheld_figures, withheld_options, withheld_previews
+from search.engine.codes import WARNING_CODES
 from search.engine.deps import SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
 from search.engine.events import (
@@ -1477,13 +1478,13 @@ def test_a_field_with_no_ruling_is_not_shown(
 
 def test_every_code_says_whether_a_withheld_part_keeps_it() -> None:
     assert DEPARTURES.keys() == set(get_args(DepartureCode))
-    registry = json.loads((_CONTRACT / "registries" / "codes.json").read_bytes())
-    assert WARNINGS.keys() == {
-        entry["code"]
-        for entry in registry["entries"]
-        for mapping in entry["mappings"]
-        if mapping["channel"] == "diagnostics_warning" and mapping["endpoint"].startswith("search")
+    # An answer states these three as the reason of an omitted preview, never as a warning.
+    only_reasons = {
+        "observations_clients_unavailable",
+        "observations_no_points",
+        "observations_nothing_to_probe",
     }
+    assert WARNINGS.keys() == WARNING_CODES - only_reasons
 
 
 def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -> None:

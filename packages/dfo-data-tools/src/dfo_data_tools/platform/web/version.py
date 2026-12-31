@@ -2,13 +2,12 @@
 
 The hash covers `refusal.as_canonical_data()`, the wire-visible `ProblemDetails` schema,
 `PLATFORM_CODE_CATALOGUE`, and representative rendered outcomes from `classify_default`,
-HTTP-exception handling, unknown-code refusals, and successful code lookups. Policy data covers
-unsampled constants. Rendered outcomes cover changes to dispatch and response logic.
+HTTP-exception handling, and unknown-code refusals. Policy data covers unsampled constants. Rendered outcomes cover changes to dispatch and response logic.
 
 The sample matrix is representative. A new case outside it can change wire behaviour without
 changing this token.
 
-The token excludes field descriptions, mounted-surface selection, app-level exception dispatch,
+The token excludes the bodies of successful code lookups, field descriptions, mounted-surface selection, app-level exception dispatch,
 and surface-owned exception exemplars. Those inputs belong to schema docs, app composition, or a
 surface's token. `app` imports this module's token, so including app-level dispatch here would
 create a cycle. The platform token covers code only and has no environment override.
@@ -31,10 +30,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from dfo_data_tools.platform.telemetry.trace import set_trace_id
 from dfo_data_tools.platform.web import refusal
-from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
-    V1_REGISTRY,
     CodeCatalogue,
 )
 from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemDetails, ProblemIssue
@@ -229,79 +226,6 @@ def _render_dispatch_order_exemplars(catalogue: CodeCatalogue) -> list[dict[str,
     ]
 
 
-def _sorted_first(class_name: str, class_codes: list[str]) -> str:
-    """Return the first sorted code, or raise an assertion naming an empty registry class."""
-    assert class_codes, f"no registry code belongs to the '{class_name}' class any more"
-    return sorted(class_codes)[0]
-
-
-def _render_registered_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render a code present in both sources, populating catalogue and registry fields."""
-    code = _sorted_first("catalogued and registered", [c for c in catalogue if c in V1_REGISTRY])
-    return codes.registry_entry_body(
-        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue[code]
-    ).model_dump()
-
-
-def _render_warning_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render a warning code absent from the catalogue, so title and detail are null."""
-    code = _sorted_first(
-        "warning", [entry.code for entry in V1_REGISTRY if entry.classification == "warning"]
-    )
-    return codes.registry_entry_body(
-        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
-    ).model_dump()
-
-
-def _render_no_data_reason_refusal_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render a refusal code used as a no-data reason, with no problem-details mapping."""
-    code = _sorted_first(
-        "no-data reason refusal with no problem_details channel",
-        [
-            entry.code
-            for entry in V1_REGISTRY
-            if entry.classification == "refusal"
-            and any(mapping.channel == "no_data_reason" for mapping in entry.mappings)
-            and not any(mapping.channel == "problem_details" for mapping in entry.mappings)
-        ],
-    )
-    return codes.registry_entry_body(
-        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
-    ).model_dump()
-
-
-def _render_multi_channel_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render a code with mappings across multiple channels."""
-    code = _sorted_first(
-        "more than one channel",
-        [entry.code for entry in V1_REGISTRY if len({m.channel for m in entry.mappings}) > 1],
-    )
-    return codes.registry_entry_body(
-        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
-    ).model_dump()
-
-
-def _render_unregistered_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render a catalogue-only entry with a synthetic unregistered code."""
-    first_catalogue_code = sorted(catalogue)[0]
-    return codes.registry_entry_body(
-        code="exemplar_unregistered_code",
-        registry_entry=None,
-        catalogue_entry=catalogue[first_catalogue_code],
-    ).model_dump()
-
-
-def _render_codes_success_body_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
-    """Render combined, registry-only, and catalogue-only successful lookup bodies."""
-    return {
-        "registered": _render_registered_code_exemplar(catalogue),
-        "warning": _render_warning_code_exemplar(catalogue),
-        "no_data_reason_refusal": _render_no_data_reason_refusal_code_exemplar(catalogue),
-        "multi_channel": _render_multi_channel_code_exemplar(catalogue),
-        "unregistered": _render_unregistered_code_exemplar(catalogue),
-    }
-
-
 def _render_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render all exemplars in an isolated context with refusal logs suppressed.
 
@@ -318,7 +242,6 @@ def _render_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
             "default_classification_exemplars": _render_default_classification_exemplars(catalogue),
             "dispatch_order_exemplars": _render_dispatch_order_exemplars(catalogue),
             "http_exception_direct_call_exemplars": _render_http_exception_exemplars(catalogue),
-            "codes_success_body_exemplars": _render_codes_success_body_exemplars(catalogue),
         }
     finally:
         refusal_logger.setLevel(previous_level)

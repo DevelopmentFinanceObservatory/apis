@@ -3,15 +3,15 @@
 The registry (`registries/codes.json` at the repo root. See
 `schemas/registry/README.md` and `registries/README.md` for the format it
 validates against) is the platform's single, language-neutral catalogue of
-permanent warning and refusal codes. `registries/codes.json` stays canonical;
+warning and refusal codes. `registries/codes.json` stays canonical;
 `codes.json` in this package is a byte-identical mirror kept in sync by
 `tools/validate_registry.py`, which fails loudly if the two ever diverge.
 
 This module loads the packaged mirror through `importlib.resources`, so it
 works the same from an installed wheel as from a repo checkout, and exposes
 it as a small set of frozen dataclasses answering: what codes exist, what is
-each one's classification, and which endpoint/door/channel combinations is
-each permitted on. `REGISTRY` is the packaged registry, loaded once at import
+each one's classification, and which endpoints and channels is each permitted
+on. `REGISTRY` is the packaged registry, loaded once at import
 time. `load_registry` is exposed separately for a caller that wants to parse
 a different registry snapshot (e.g. in a test).
 
@@ -41,30 +41,19 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 Classification = Literal["refusal", "warning"]
-Lifecycle = Literal["active", "retired"]
 FlowAxis = Literal["origin", "destination"]
 
 
 @dataclass(frozen=True, slots=True)
 class CodeMapping:
-    """One endpoint/door/channel combination a code is allowed to appear on.
+    """One endpoint and channel a code is allowed to appear on.
 
-    `operations` names the HTTP operations of `endpoint` the code appears on,
-    each as its method and published path (`"GET /api/graph/node/{dcid}"`),
-    sorted. It is `None` only on `platform.any` and `mcp.tools`, which name
-    no route. `doors` is `None` when the mapping applies regardless of door
-    (the registry format's convention for an omitted `doors` member).
     `http_status` is set only when `channel` is `"problem_details"`.
-    `documents` names the contracts that own a mapping on `platform.any`,
-    `"v1"`, `"v2"` or both, and is `None` on every other endpoint.
     """
 
     endpoint: str
     channel: str
-    doors: tuple[str, ...] | None = None
     http_status: int | None = None
-    operations: tuple[str, ...] | None = None
-    documents: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,32 +67,11 @@ class CodeEntry:
     owner: str
     introduced_in: str
     mappings: tuple[CodeMapping, ...]
-    lifecycle: Lifecycle
 
-    def permits(
-        self,
-        *,
-        endpoint: str,
-        channel: str,
-        door: str | None = None,
-        operation: str | None = None,
-    ) -> bool:
-        """Whether this code is registered to appear on `endpoint`/`channel`.
-
-        `door`, when given, additionally requires the matching mapping to
-        either omit `doors` (applies regardless of door) or
-        list `door` among the ones it declares. `operation`, when given, a
-        method and published path such as `"DELETE /api/presentation/shares/
-        {share_id}"`, additionally requires the matching mapping to list it
-        among its `operations`. A mapping on `platform.any` or `mcp.tools`
-        omits `operations` and never matches a given `operation`, so a caller
-        checking those endpoints omits it.
-        """
+    def permits(self, *, endpoint: str, channel: str) -> bool:
+        """Whether this code is registered to appear on `endpoint`/`channel`."""
         return any(
-            mapping.endpoint == endpoint
-            and mapping.channel == channel
-            and (door is None or mapping.doors is None or door in mapping.doors)
-            and (operation is None or operation in (mapping.operations or ()))
+            mapping.endpoint == endpoint and mapping.channel == channel
             for mapping in self.mappings
         )
 
@@ -135,22 +103,8 @@ class CodeRegistry:
 
     @property
     def codes(self) -> frozenset[str]:
-        """Every registered code spelling, active and retired alike."""
+        """Every registered code spelling."""
         return frozenset(self._by_code)
-
-
-def _mapping_from_json(raw: dict[str, Any]) -> CodeMapping:
-    doors = raw.get("doors")
-    operations = raw.get("operations")
-    documents = raw.get("documents")
-    return CodeMapping(
-        endpoint=raw["endpoint"],
-        channel=raw["channel"],
-        doors=tuple(doors) if doors is not None else None,
-        http_status=raw.get("http_status"),
-        operations=tuple(operations) if operations is not None else None,
-        documents=tuple(documents) if documents is not None else None,
-    )
 
 
 def _entry_from_json(raw: dict[str, Any]) -> CodeEntry:
@@ -161,12 +115,11 @@ def _entry_from_json(raw: dict[str, Any]) -> CodeEntry:
         owning_contract=raw["owning_contract"],
         owner=raw["owner"],
         introduced_in=raw["introduced_in"],
-        mappings=tuple(_mapping_from_json(m) for m in raw["mappings"]),
-        lifecycle=raw["lifecycle"],
+        mappings=tuple(CodeMapping(**mapping) for mapping in raw["mappings"]),
     )
 
 
-_CODES_FORMAT_VERSION = 2
+_CODES_FORMAT_VERSION = 3
 
 
 def load_registry() -> CodeRegistry:
@@ -309,7 +262,6 @@ __all__ = [
     "CodeMapping",
     "CodeRegistry",
     "FlowAxis",
-    "Lifecycle",
     "LimitName",
     "WarningReason",
     "load_flow_role_axes",

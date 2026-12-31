@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/schemas/registry/warning-reason-registry.schema.json",
   "title": "Warning-reason registry",
-  "description": "The values a warning carries in params.why, each the reason the warning of one code fired. See schemas/registry/README.md. tools/validate_warning_reasons.py checks sort order, uniqueness, that each code is an active warning, and the package mirror, which this schema cannot express.",
+  "description": "The values a warning carries in params.why, each the reason the warning of one code fired. See schemas/registry/README.md. tools/validate_warning_reasons.py checks sort order, uniqueness, that each code is a warning, and the package mirror, which this schema cannot express.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -33,7 +33,7 @@
       ],
       "properties": {
         "code": {
-          "description": "The warning code in registries/codes.json whose params.why carries the reason. The code must be an active warning.",
+          "description": "The warning code in registries/codes.json whose params.why carries the reason. The code must be a warning.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
         },

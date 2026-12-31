@@ -34,9 +34,8 @@ CODE_CATALOG: dict[str, tuple[str, str]] = merge_catalogues(
 # facet, role, capability, and upstream-version refusals.
 # `recipe_not_declared` and `rate_coverage_gap` are raised by `dfo_data_tools.materialise.rates.recipes` during
 # currency conversion and classified by the mint doors (`doors/conversion_errors.py`).
-# `refresh_not_permitted` is the frame refresh door's caller refusal, which the Presentation
-# render routes serve too. `verify_not_permitted` is the caller refusal of the analysis route's
-# `verify` mode, which the Presentation share sample serves too. `allowance_exhausted` is the pin door's refusal of an open caller
+# `refresh_not_permitted` and `verify_not_permitted` refuse a caller without that grant.
+# `allowance_exhausted` is the pin door's refusal of an open caller
 # that has spent its daily pin limit, and the exports door's too. `not_found` is the export
 # link's refusal of an unknown export id. Registry-binding tests use this served-code set.
 SHARED_PLATFORM_CODES: frozenset[str] = frozenset(

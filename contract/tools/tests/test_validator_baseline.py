@@ -91,19 +91,39 @@ def run(*args):
     )
 
 
-@pytest.mark.parametrize("mode", [[], ["--registry-only"]])
-def test_multicommit_first_push_catches_earlier_deletion(checkout, mode):
+def _redefine_first_code():
     path = Path("contract/registries/codes.json")
     data = json.loads(path.read_text())
-    # The v2 document registers no artifact_not_found, so only the baseline check refuses it.
-    data["entries"] = [row for row in data["entries"] if row["code"] != "artifact_not_found"]
+    data["entries"][0]["definition"] = "Another meaning."
     path.write_text(json.dumps(data))
     shutil.copy(path, validate_registry.MIRROR_RELATIVE_PATH)
-    git("commit", "-qam", "remove published code")
+
+
+@pytest.mark.parametrize("mode", [[], ["--registry-only"]])
+def test_multicommit_push_catches_an_earlier_change_of_meaning(checkout, mode):
+    base = git("rev-parse", "HEAD")
+    _redefine_first_code()
+    git("commit", "-qam", "change a published definition")
     git("commit", "--allow-empty", "-qm", "later change")
-    result = run("0" * 40, *mode)
+    result = run(base, *mode)
     assert result.returncode == 1
-    assert "artifact_not_found: published entry was deleted" in result.stderr
+    assert "field(s) ['definition'] changed since baseline" in result.stderr
+
+
+def test_a_baseline_of_an_older_format_is_not_compared(checkout):
+    path = Path("contract/registries/codes.json")
+    current = path.read_text()
+    path.write_text(json.dumps({**json.loads(current), "format_version": 2}))
+    git("commit", "-qam", "older format")
+    base = git("rev-parse", "HEAD")
+    path.write_text(current)
+    _redefine_first_code()
+    git("commit", "-qam", "new format")
+    # The commit before the fold holds a spec-kit pin and no registry.
+    for older in (base, "0" * 40):
+        result = run(older, "--registry-only")
+        assert result.returncode == 0, result.stderr
+        assert "it is not compared" in result.stdout
 
 
 def test_missing_previous_tip_refuses_even_when_parent_exists(checkout):
@@ -164,16 +184,6 @@ def test_history_requires_both_ancestry_links(checkout):
     git("update-ref", "refs/remotes/origin/dev", "HEAD")
     with pytest.raises(validate_registry.ValidationError, match="ancestor"):
         validate_registry.check_history("HEAD^")
-
-
-def test_missing_imported_object_is_fetched_from_local_upstream(checkout, tmp_path, monkeypatch):
-    monkeypatch.setattr(validate_registry, "SPEC_KIT_URL", str(tmp_path))
-    other = tmp_path / "other"
-    git("init", "-q", str(other))
-    monkeypatch.setattr(validate_registry, "REPO_ROOT", other)
-    result = validate_registry.published_registry(checkout)
-    assert result.returncode == 0
-    assert json.loads(result.stdout) == json.loads(Path("registries/codes.json").read_text())
 
 
 def test_all_validators_run_even_when_one_fails(checkout):
