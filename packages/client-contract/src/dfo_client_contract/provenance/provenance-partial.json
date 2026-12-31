@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "provenance-partial",
-  "description": "The provenance of the dataset the scenario answer-mixed-fetch-partial fetches with partial=True: one member for the answered part, complete false, and the not_understood part it left out in missing, as the saved file's dfo.dataset holds it.",
+  "description": "The provenance of a dataset fetched with partial=True from an answer with one answered part: one member for the answered part, complete false, and the not_understood part it left out in missing, as the saved file's dfo.dataset holds it.",
   "provenance": {
     "format_version": 1,
     "sentence": "Kenya's external debt service owed to all creditors, 1970 to 2025. Current US dollars · World Bank International Debt Statistics (IDS).",

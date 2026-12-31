@@ -178,7 +178,7 @@ test = [
     "pytest-testmon>=2.4.1",
     # tests/conftest.py runs the suite on the service's event loop, in every install.
     "uvloop>=0.22.1",
-    # tests/apis/contract/test_client_contract.py reads the recorded client scenarios.
+    # tests/apis/contract/test_shared_contract.py reads the client contract's actions and rules.
     "dfo-spec-kit-client-contract",
     # packages/dfo-analysis-engine/tests import the package.
     "dfo-analysis-engine",

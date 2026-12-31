@@ -4,6 +4,7 @@ frames built in memory."""
 from __future__ import annotations
 
 import csv
+import importlib.resources
 import io
 import json
 from dataclasses import dataclass, field
@@ -749,11 +750,7 @@ def test_the_csv_of_a_dac2a_version_is_the_one_the_quickstart_reads():
 
 
 _FRAME_VECTOR = (
-    Path(__file__).resolve().parents[5]
-    / "contract"
-    / "vectors"
-    / "frame"
-    / "frame-basic-single-row.json"
+    importlib.resources.files("dfo_frame_grammar") / "vectors/frame/frame-basic-single-row.json"
 )
 # The `cv_` of the vector's rows under `_DATASET`, computed before served files stated bare
 # dcids and code systems.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/actions.schema.json",
   "title": "Caller actions",
-  "description": "The next step a client caller takes for each active refusal code that reaches a problem document or a no_data reason, sorted by code. A code with a no_data_reason mapping also names the gap kind a no_data part with that reason becomes.",
+  "description": "The next step a client caller takes for each active refusal code that reaches a problem document or a no_data reason and that a /v2, /v or platform reply carries, sorted by code. A code with a no_data_reason mapping also names the gap kind a no_data part with that reason becomes.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -56,6 +56,19 @@
           }
         }
       }
+    }
+  },
+  "$defs": {
+    "gap_kind": {
+      "description": "The kind of a gap in a saved file or a provenance record: a row's gap kind, or unknown.",
+      "enum": [
+        "choice",
+        "no_data",
+        "not_understood",
+        "unsupported",
+        "timed_out",
+        "unknown"
+      ]
     }
   }
 }

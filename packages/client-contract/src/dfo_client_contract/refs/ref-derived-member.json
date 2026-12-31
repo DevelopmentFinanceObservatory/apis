@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-derived-member",
-  "description": "A format 2 ref naming a growth over the latest four years of the member of fetch-spec-known-sentence: its ops_ id and recipe hashes, its ocv_ version and output digest, its root with the rendering it read, the execution identity, and the two periods the recipe states relative to the latest, resolved.",
-  "scenario": "fetch-spec-known-sentence",
+  "description": "A format 2 ref naming a growth over the latest four years of one dataset version: its ops_ id and recipe hashes, its ocv_ version and output digest, its root with the rendering it read, the execution identity, and the two periods the recipe states relative to the latest, resolved.",
   "ref": {
     "format_version": 2,
     "members": [
