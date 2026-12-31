@@ -2158,7 +2158,13 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
         _card_revision(presentation, 2, saved[1], dataset=saved[0])
     _share(presentation, "liveOneA", revision=2, card_revision=card_revision, **shared)
 
-    assert _outcome(presentation, store, copies) == ("mapped", None)
+    def states_differently(*_, **__):
+        return frozenset({"warnings_differ"})
+
+    [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
+    assert (outcome.result, outcome.code) == ("mapped", None)
+    # Only a card that the slot has not shown is compared.
+    assert outcome.stated == (("warnings_differ",) if card_revision == 2 else ())
     assert _page_items(presentation, "liveOneA") == [slot]
     component = writer_fixtures._component(presentation, slot)
     assert (component["drawn_on"], component["withdrawn_at"]) == (_OTHER, None)
@@ -2286,6 +2292,41 @@ def test_a_pending_slot_write_of_a_stopped_run_is_not_stored_for_a_later_drawing
             "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.kind = 'slot'"
         )
     assert row == {"drawn_on": _DERIVED}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("moved_on", [True, False])
+def test_settling_a_stopped_slot_write_closes_the_slot_only_while_it_draws_that_version(
+    presentation, store, copies, monkeypatch, moved_on
+):
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "liveOneA", mode="live", version=_OTHER)
+
+    close_batch = write_module._close_batch
+
+    def stop(presentation, datasets, intents, **options):
+        if intents[0].edit.legacy.kind == "slot":
+            raise RuntimeError("the run stopped before the slot's write was settled")
+        return close_batch(presentation, datasets, intents, **options)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(write_module, "_close_batch", stop)
+        assert _map(presentation, store, copies, after="cmp_z").deferred == 1
+    slot = _slot(presentation)
+    _take_down(store, _OTHER, blocked=False)
+    if moved_on:
+        _serve(presentation, "liveOneA", (_DATASET, _DERIVED))
+        assert _outcome(presentation, store, copies) == ("mapped", None)
+        assert _page_items(presentation, "liveOneA") == [slot]
+
+    recovered = recover_component_writes(presentation=presentation, datasets=store)
+    assert (recovered.settled, recovered.failed) == (1, 0)
+    component = writer_fixtures._component(presentation, slot)
+    assert component["drawn_on"] == (_DERIVED if moved_on else _OTHER)
+    assert (component["withdrawn_at"] is None) == moved_on
+    assert _subscriptions(store) == ({slot: _DERIVED} if moved_on else {})
 
 
 @pytest.mark.live

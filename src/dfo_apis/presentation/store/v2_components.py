@@ -444,8 +444,9 @@ def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
 def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | None:
     """One of the live items of a v1 share's page that is withdrawn for a cause a later drawing
     replaces (`can_replace_withdrawn_slot`), or `None`. An item counts although its slot has another
-    component by now, and one that its owner edited on `/v2` does not: no v1 drawing replaces it. The withdrawal of a mapped slot takes the
-    share's lock (`lock_legacy_components`), so the answer holds while the caller has it."""
+    component by now, and one that its owner edited on `/v2` does not: no v1 drawing replaces it.
+    The withdrawal of a mapped slot takes the share's lock (`lock_legacy_components`), so the
+    answer stays true while the caller has that lock."""
     rows = tx.fetch_all(
         "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
         "WHERE w.component_id = ANY(%s) AND NOT EXISTS ("

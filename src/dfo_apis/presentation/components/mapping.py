@@ -1331,7 +1331,9 @@ class _Mapper:
             )
             if kept or self.available(versions) != versions:
                 undrawn.add("frame_gone")
-            found = self.checked.get((card_id, revision, version_id), {}).get(_calculated(frame))
+            drawings = self.checked.get((card_id, revision, version_id), {})
+            # A slot that stays where its calculation was withdrawn is compared on its version.
+            found = drawings.get(_calculated(frame), drawings.get(None))
             if isinstance(found, frozenset):
                 stated |= found
         return min(undrawn, default=None), tuple(sorted(stated))
