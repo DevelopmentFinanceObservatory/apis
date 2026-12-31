@@ -231,6 +231,38 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
+        *(
+            (f"Aid to Kenya for {levels} education", _part("aid", *codes), measure, [], [])
+            for levels, codes, measure in (
+                (
+                    "primary, secondary and higher",
+                    ["11220", "11320", "11420"],
+                    "aid for primary education and secondary education and higher education",
+                ),
+                (
+                    "primary/secondary",
+                    ["11220"],
+                    "aid for primary education and secondary education",
+                ),
+            )
+        ),
+        *(
+            (
+                f"Aid to Kenya for girls{sign} education and tourism",
+                _part("aid"),
+                f"aid for girls{sign} education and tourism",
+                [],
+                [],
+            )
+            for sign in ("", "'", "\u2019")
+        ),
+        (
+            "Aid from the World Health Organization to Kenya for education and health",
+            _part("aid", places=("World Health Organization", "Kenya")),
+            "aid for education and health",
+            [],
+            [],
+        ),
         # Who gives, and a party with a sector's name, are no list of sectors.
         ("Aid from WTO and WFP to Kenya", _part("aid"), "aid", [], []),
         (
@@ -620,6 +652,12 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                     ("largest donors",),
                 ),
                 ("health and economic growth", *[["aid for health", "GDP growth"]] * 2, ()),
+                (
+                    "health, energy and GDP",
+                    ["aid for health", "GDP"],
+                    ["aid for health and energy", "GDP"],
+                    (),
+                ),
                 # Words that introduce a list, and one before "for", are no item of it.
                 ("both health and education", *[["aid for health and education"]] * 2, ()),
                 ("both health and education", ["aid"], ["aid for health and education"], ()),
@@ -648,14 +686,17 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ),
             )
         ),
-        # A sector's name with another word may be what the other measure asks for.
-        (
-            "Aid to Kenya for health and energy consumption",
-            [_part("aid for health"), _part("electricity consumption")],
-            [
-                ("aid for health", [], [], ("energy consumption",)),
-                ("electricity consumption", [], [], ()),
-            ],
+        # A measure the question does not write may be what an item asks for.
+        *(
+            (
+                f"Aid to Kenya for health and {item}",
+                [_part("aid for health"), _part(measure)],
+                [("aid for health", [], [], (item,)), (measure, [], [], ())],
+            )
+            for item, measure in (
+                ("energy consumption", "electricity consumption"),
+                ("remittances", "personal transfers received"),
+            )
         ),
         # Each place keeps its own sector.
         (

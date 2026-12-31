@@ -147,6 +147,12 @@ _SECTOR_JOINS = re.compile(
     re.IGNORECASE,
 )
 
+# The signs between the words of one item: "girls' education", "oil-fired power".
+_WITHIN_ITEMS = frozenset("-'\u2019")
+
+# The words between an item and the sector's name whose last words it shares, at most.
+_SHARED_REACH = 5
+
 # Words that ask for a figure of what follows them and are part of no sector's name: "the share
 # of health".
 _FIGURE_WORDS = RATIO_WORDS | COUNT_WORDS
@@ -247,9 +253,13 @@ def _with_listed(
             if i not in aid and _is_labels(text) and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
                 read[i] = parts[i].model_copy(update={"variable_text": measure})
                 spans[i] = (start, start + len(text))
-        # Another measure can stand for an item under a name of its own: "GDP growth" for
-        # "economic growth", "electricity consumption" for "energy consumption".
-        others = [part for part in read if not _asks_for_aid(part)]
+        # A measure under a name that the question does not write can stand for an item: "GDP
+        # growth" for "economic growth", "personal transfers received" for "remittances".
+        others = [
+            part
+            for part in read
+            if not _asks_for_aid(part) and not words.runs(folded_words(part.variable_text))
+        ]
         # A part that two lists fit may be of either: "to Kenya for health and education and to
         # Uganda for health and energy".
         sure = not compares and not any(
@@ -260,7 +270,7 @@ def _with_listed(
         for item in left:
             text, asked = words.text(*item), held.asked(item)
             after = held.after_said(item)
-            if _is_sector(asked) and held.ends(item) if others else _names_sector(asked):
+            if _names_sector(asked) and not others:
                 named.append(asked)
                 unnamed += after
             elif not others or _names_sector(text):
@@ -480,7 +490,7 @@ def _sector_lists(words: QuestionWords, places: Sequence[Run]) -> list[list[Run]
         elif (
             end >= 0
             and words.folded[end:at] in ([], ["of"])
-            and all(words.between(near) <= {"-"} for near in range(end, at + 1))
+            and all(words.between(near) <= _WITHIN_ITEMS for near in range(end, at + 1))
         ):
             items[-1] = (items[-1][0], at + 1)
         else:
@@ -1172,8 +1182,10 @@ class _PartWords:
         education"."""
         texts = [self.text(*i) if self._names_in(i) else self.asked(i) for i in items]
         posted = {code for part in parts for code in part.purpose_codes}
+        # The name of an entity asks for no sector: "World Health Organization".
+        fields = self.words.claimed(parts, entities=False)
         # "&" as "and", as `texts` have it.
-        rest = [" ".join(t.replace("&", " and ").split()) for t in self.words.claimed(parts)]
+        rest = [" ".join(t.replace("&", " and ").split()) for t in fields]
         whole = set[str]()
         # The longest first, so that "multisector education and training" is not "education" too.
         for text in sorted(texts, key=len, reverse=True):
@@ -1216,15 +1228,15 @@ class _PartWords:
 
     def asked(self, item: Run) -> str:
         """The words that ask for the sector of `item` (`_said`), with those that it shares with
-        the next one: "primary education" for "primary" of "primary and secondary education"."""
-        text = self.text(*self._said(item))
-        at = item[1]
-        if _names_sector(text) or self.folded[at : at + 1] not in (["and"], ["or"]):
+        the next ones: "primary education" for "primary" of "primary, secondary and higher
+        education"."""
+        text, at = self.text(*self._said(item)), item[1]
+        after = next((name for name in sorted(self.written) if name.start >= at), None)
+        if _names_sector(text) or after is None or after.start > at + _SHARED_REACH:
             return text
-        after = next((name for name in sorted(self.written) if name.start > at), None)
-        if after is None or after.start > at + 3:
+        if self.folded[at] not in {"and", "or"} and self.words.between(at).isdisjoint(",/&"):
             return text
-        for start in range(at + 1, after.end):
+        for start in range(at, after.end):
             if _is_sector(whole := f"{text} {self.text(start, after.end)}"):
                 return whole
         return text
@@ -1256,11 +1268,6 @@ class _PartWords:
         while start < end and (_is_kind(self.words, start) or not self.unread[start]):
             start += 1
         return [self.text(start, end)] if start < end else []
-
-    def ends(self, item: Run) -> bool:
-        """Whether no word but one for a kind of thing stands in `item` after those that ask for
-        its sector: one does in "energy consumption"."""
-        return all(_is_kind(self.words, at) for at in range(self._said(item)[1], item[1]))
 
     def narrowed(self, item: Run, items: Sequence[Run], lacks: Collection[Run]) -> bool:
         """Whether `items` are this `item` and one within its sector that a field has, not in
