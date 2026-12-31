@@ -45,7 +45,6 @@ from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import (
-    dataset_blocks,
     ops_proofs,
     pinned_map,
     saved_frames,
@@ -258,6 +257,7 @@ _DEFERRED = (
     EditConflict,
     IntentAbandoned,
     v2_components.LegacyOutOfDate,
+    v2_components.SlotWithdrawn,
     v2_components.SubjectInactive,
     component_retention.ComponentWithdrawn,
     component_retention.ReservationCancelled,
@@ -272,6 +272,8 @@ _DEFERRED = (
 def _deferral_code(exc: Exception) -> DeferralCode:
     if isinstance(exc, MappingDeferred):
         return exc.code
+    if isinstance(exc, v2_components.SlotWithdrawn):
+        return "version_withdrawn"
     if isinstance(exc, keeping.KeepUnfinished):
         return "keep_unfinished"
     if isinstance(exc, keeping.VersionExpired | keeping.VersionUnknown | keeping.VersionWithdrawn):
@@ -317,6 +319,7 @@ def map_components(
     limit: int = _MAP_BATCH,
     after: str = "",
     dry_run: bool = False,
+    close_withdrawn: bool = False,
     stop_at: float | None = None,
 ) -> Mapped:
     """Map at most one batch of changed v1 ids and return its continuation.
@@ -329,7 +332,12 @@ def map_components(
     dataset and `/v2` draws each such card on the latest version of that dataset as v1 shows it
     now; its saved cards keep v1's figures and reader. A share with a filled slot that its page never draws is deferred. One mapped earlier is
     named and left as it is. A share's page is stored with the share's arrangement as its layout
-    (`share_layout`). With `dry_run` the same ids go through the same reads and
+    (`share_layout`).
+
+    A live share that shows a card on a withdrawn version stays where it is, as
+    `version_withdrawn`, until v1 shows the card on another version or the component pass moves its
+    slot: a page stored with the card would show it closed for good. `close_withdrawn` stores such
+    cards closed. With `dry_run` the same ids go through the same reads and
     checks, and nothing is written. The batch ends early once `time.monotonic()` passes
     `stop_at`.
 
@@ -350,7 +358,15 @@ def map_components(
             return Mapped(0, 0, None)
         candidates = _candidates(tx, after=after, limit=limit + 1)
 
-    mapper = _Mapper(presentation, datasets, copies, check, originals, dry_run=dry_run)
+    mapper = _Mapper(
+        presentation,
+        datasets,
+        copies,
+        check,
+        originals,
+        dry_run=dry_run,
+        close_withdrawn=close_withdrawn,
+    )
     outcomes: list[Outcome] = []
     old_id = after
     for row in candidates[:limit]:
@@ -607,6 +623,15 @@ class _Source:
 
 
 @dataclass(frozen=True, slots=True)
+class _Calculation:
+    """The dataset that a v1 calculation is proven to compute, and whether data that the
+    calculation read is `withdrawn`, so that v1 refuses its frame."""
+
+    dataset_id: str
+    withdrawn: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _Mapper:
     """Maps one old id at a time. A dry run takes the same path, and `commit` records the row it
     would write in `planned`, which `source` reads back."""
@@ -617,6 +642,8 @@ class _Mapper:
     check: CardCheck
     originals: Originals
     dry_run: bool = False
+    # Store a live card on a withdrawn version closed, where its share would wait otherwise.
+    close_withdrawn: bool = False
     planned: dict[str, Row] = field(default_factory=dict)
     # Each drawing compared in this run: what the two state differently, or the code and detail
     # that defer it. The exception itself would keep the decoded frame in memory.
@@ -941,9 +968,9 @@ class _Mapper:
         `off_page` when its component is on no page.
 
         Raises:
-            MappingDeferred: As `followed`, and `version_unavailable` where the component is
-                withdrawn and v1 can still refresh the card (`can_refresh`). A page revision
-                stored with it would show a closed chart for good.
+            MappingDeferred: As `followed`, and `version_withdrawn` where a takedown closed the
+                component and v1 shows the card on no version that can be kept, unless
+                `close_withdrawn` is set.
         """
         source = self.source(old_slot, kind="slot")
         if (
@@ -953,10 +980,15 @@ class _Mapper:
             and (revision > source.mapped_revision or not self.page_has(old_slot, revision))
         ):
             shown = self.followed(frame) if frame is not None else None
-            if shown is None or self.available({shown.version_id}):
+            if (
+                frame is None
+                or (shown is not None and self.available({shown.version_id}))
+                # The closed component holds an earlier card, so this one gets its own.
+                or (self.close_withdrawn and revision > source.mapped_revision)
+            ):
                 return replace(source, current=None, replaces=source.mapped_id)
-            if self.can_refresh(shown.dataset_id):
-                raise _waits(old_slot, shown)
+            if not self.close_withdrawn:
+                raise _waits(old_slot, frame)
         if (
             source.current is not None
             and source.current["authority"] == "v1"
@@ -1009,8 +1041,11 @@ class _Mapper:
         if not source.includes(revision):
             self.card_revision(source, card_id, card_revision, frame=frame, revision=revision)
             source = self.source(old_slot, kind="slot")
-        if source.mapped_id is None:
-            raise MappingDeferred("changed_during_map", "the live slot has no current component")
+            # The write can have been refused for a version withdrawn since, which leaves the
+            # slot on the card it held before.
+            if source.mapped_revision < revision:
+                raise MappingDeferred("changed_during_map", "the slot did not take its card")
+        assert source.mapped_id is not None
         return source.mapped_id
 
     def available(self, versions: Set[str]) -> set[str]:
@@ -1021,36 +1056,6 @@ class _Mapper:
     def is_withdrawn(self, version_id: str) -> bool:
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return bool(pinned_map.withdrawn_references(tx, {version_id}))
-
-    def is_blocked(self, dataset_id: str) -> bool:
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            return bool(dataset_blocks.refused_among(tx, {dataset_id}))
-
-    def can_refresh(self, dataset_id: str) -> bool:
-        """Whether v1 can still refresh a card of the dataset to a sound version: no takedown
-        blocks its builds, and its latest version, on `/v2` or behind `/api`, is not withdrawn. An
-        expired one counts, since a refresh builds it again. Where v1 cannot, a card on a
-        withdrawn version is stored closed, so that its share does not wait for good."""
-        if self.is_blocked(dataset_id):
-            return False
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            dataset = v2_versions.get_dataset(tx, dataset_id)
-            latest = dataset.latest_version if dataset is not None else None
-            if latest is not None and latest in v2_versions.saved_frames(tx, [latest]).chains:
-                return True
-            ids = dataset_blocks.ids_of(tx, {dataset_id})[dataset_id]
-            heads: set[pinned_map.VersionReference] = set(v2_versions.api_latest(tx, ids).items())
-            return bool(heads - pinned_map.withdrawn_references(tx, heads))
-
-    def is_moving(self, slot: _Source, version_id: str) -> bool:
-        """Whether the slot still draws the withdrawn version because a takedown left it for the
-        component pass, which has not tried it yet. A pass that failed ends the wait."""
-        if slot.current is None or slot.current.get("drawn_on") != version_id:
-            return False
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            return slot.mapped_id in component_retention.awaited_moves(
-                tx, [cast(str, slot.mapped_id)], versions=[version_id]
-            )
 
     def withdraw_removed_cards(self, source: _Source, *, replaced: bool) -> None:
         """Withdraw the component of each live slot that the head of the share empties. With
@@ -1322,7 +1327,10 @@ class _Mapper:
                 version_id = cast(str, stored["drawn_on"])
             else:
                 resolve = self.followed if alias_kind == "slot" else self.resolve
-                version_id = resolve(frame).version_id
+                if (version := resolve(frame)) is None:
+                    undrawn.add("frame_gone")
+                    continue
+                version_id = version.version_id
             versions = {version_id}
             if stored is None and alias_kind == "component":
                 # A dry run has no stored revision, whose intent needs every frame of the card.
@@ -1394,7 +1402,9 @@ class _Mapper:
             # A revision that some page shows on a calculation keeps v1's reader on every page.
             if all(self.saved_version(each, keep_calculation=keep_calculation) for each in frames):
                 intent = self.selection(record, kind, self.drawn_on(frames))
-        unavailable = resolved is not None and not self.available({resolved.version_id})
+        # Only a withdrawn calculation has no version here (`slot_drawing`).
+        closed = live and frame is not None and resolved is None
+        unavailable = closed or (resolved is not None and not self.available({resolved.version_id}))
         state: dict[str, object] = {
             "kind": kind,
             "published": source.deleted_at is None,
@@ -1409,7 +1419,7 @@ class _Mapper:
                 state[key] = stored[key]
         if intent is not None:
             state["select"] = {"intent": intent}
-        if live and _calculated(_own_frame(record)):
+        if live and not closed and _calculated(_own_frame(record)):
             # V1's frame can be gone when a slot is mapped again.
             kept = self.stored_drawing(source.old_id, "slot", card_id, card_revision)
             values = (kept and kept["original_values"]) or self.originals(record)
@@ -1442,6 +1452,17 @@ class _Mapper:
                 )
                 if live
                 else (),
+            )
+        if closed and not self.dry_run:
+            component_id = self.source(source.old_id, kind="slot").mapped_id
+            assert component_id is not None and frame is not None
+            withdraw_component(
+                presentation=self.presentation,
+                datasets=self.datasets,
+                component_id=component_id,
+                cause=f"takedown:{frame[1]}",
+                by="v1",
+                deadline=bounded_deadline(None),
             )
 
     def slot_history(
@@ -1498,45 +1519,50 @@ class _Mapper:
         try:
             return self.resolve(frame)
         except MappingDeferred:
-            if keep_calculation and (self.calculation(frame) or self.closed_calculation(frame)):
+            if keep_calculation and self.calculation(frame) is not None:
                 return None
             raise
 
     def slot_drawing(
         self, slot: _Source, record: RevisionRecord, kind: str, frame: Frame
-    ) -> tuple[v2_versions.Version, dict[str, object] | None]:
+    ) -> tuple[v2_versions.Version | None, dict[str, object] | None]:
         """The version a live slot showing the card on `frame` is drawn on, with the card's intent
         (`selection`). A slot on a page that follows its calculation's dataset already stays where
         it is: v1's frame and the dataset are refreshed apart, so the two are compared only once.
         Where v1 still shows a withdrawn version, a slot that the component pass moved off it stays
-        too, once the card is compared on the version it moved to. A card that neither the pass nor
-        v1 can move is drawn on the withdrawn version, which stores it closed.
+        too, once the card is compared on the version it moved to. With `close_withdrawn` any other
+        card on a withdrawn version is stored closed, on that version, or on none for a withdrawn
+        calculation.
 
         Raises:
-            MappingDeferred: As `followed` and `selection`. The dataset is then `awaited`.
-                `version_unavailable` for a card on a withdrawn version that the pass (`is_moving`)
-                or v1 (`can_refresh`) can still move.
+            MappingDeferred: As `followed` and `selection`. The dataset of a calculation is then
+                `awaited`. `version_withdrawn` for a card on a withdrawn version, unless
+                `close_withdrawn` is set.
         """
-        if _calculated(frame) is None:
-            version = self.resolve(frame)
-            if self.is_withdrawn(version.version_id):
-                if moved := self.moved_to(slot, version.dataset_id):
-                    drawn = (moved.dataset_id, moved.version_id)
-                    return moved, self.selection(record, kind, [(drawn, moved)])
-                if self.is_moving(slot, version.version_id) or self.can_refresh(version.dataset_id):
-                    raise _waits(slot.old_id, version)
-            return version, self.selection(record, kind, [(frame, version)])
-        moved = None if slot.off_page else self.moved_to(slot, self.calculation(frame))
-        if moved is not None and self.stored_drawing(
-            slot.old_id, "slot", record.component_id, record.revision
+        calculation = self.calculation(frame)
+        # A page that a stopped run left unstored is compared again, except where v1 has no
+        # drawing left to compare.
+        if (
+            calculation is not None
+            and (calculation.withdrawn or not slot.off_page)
+            and (moved := self.moved_to(slot, calculation.dataset_id))
+            and self.stored_drawing(slot.old_id, "slot", record.component_id, record.revision)
         ):
             drawn = kind in INTENT_FIELDS
             return moved, mapped_intent(kind, record.stored_intent) if drawn else None
         version = self.followed(frame)
+        if version is None or self.is_withdrawn(version.version_id):
+            if version is not None and (moved := self.moved_to(slot, version.dataset_id)):
+                drawn_on = (moved.dataset_id, moved.version_id)
+                return moved, self.selection(record, kind, [(drawn_on, moved)])
+            if not self.close_withdrawn:
+                raise _waits(slot.old_id, frame)
+            return version, None
         try:
             return version, self.selection(record, kind, [(frame, version)])
         except MappingDeferred:
-            self.awaited.add(version.dataset_id)
+            if _calculated(frame):
+                self.awaited.add(version.dataset_id)
             raise
 
     def moved_to(self, slot: _Source, dataset_id: str | None) -> v2_versions.Version | None:
@@ -1555,10 +1581,10 @@ class _Mapper:
             return None
         return version
 
-    def followed(self, frame: Frame) -> v2_versions.Version:
+    def followed(self, frame: Frame) -> v2_versions.Version | None:
         """The version that a live card showing `frame` is drawn on: that of the frame (`resolve`),
-        else the latest one of the dataset its calculation is proven to compute. That one is
-        withdrawn for a withdrawn calculation that a block keeps v1 from refreshing.
+        else the latest one of the dataset its calculation is proven to compute, or `None` for a
+        calculation that is withdrawn.
 
         Raises:
             MappingDeferred: `calculation_unbuilt` for a proven calculation whose dataset has no
@@ -1567,10 +1593,11 @@ class _Mapper:
         try:
             return self.resolve(frame)
         except MappingDeferred:
-            if (dataset_id := self.calculation(frame)) is None:
-                if closed := self.closed_calculation(frame):
-                    return closed
+            if (calculation := self.calculation(frame)) is None:
                 raise
+        if calculation.withdrawn:
+            return None
+        dataset_id = calculation.dataset_id
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             dataset = v2_versions.get_dataset(tx, dataset_id)
             latest = dataset.latest_version if dataset is not None else None
@@ -1583,39 +1610,25 @@ class _Mapper:
             )
         return version
 
-    def closed_calculation(self, frame: Frame) -> v2_versions.Version | None:
-        """The withdrawn latest version of the blocked dataset that a withdrawn calculation is
-        proven to compute, for a card that is stored closed."""
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            dataset_id = saved_frames.proven_dataset(tx, frame) if _calculated(frame) else None
-            if (
-                dataset_id is None
-                or saved_frames.drawing_refusal(tx, frame, mapped=dataset_id) != "revoked"
-            ):
-                return None
-            dataset = v2_versions.get_dataset(tx, dataset_id)
-            latest = dataset.latest_version if dataset is not None else None
-            version = v2_versions.get_version(tx, latest) if latest is not None else None
-        if version is None or not self.is_withdrawn(version.version_id):
-            return None
-        return version if self.is_blocked(dataset_id) else None
-
-    def calculation(self, frame: Frame) -> str | None:
-        """The dataset that the calculation of the v1 frame is proven to compute, or `None` for any
-        other frame, for one that is withdrawn or quarantined, and for a recipe that cannot
-        share the proof of its normal form (`ops_proof.ineligible`)."""
+    def calculation(self, frame: Frame) -> _Calculation | None:
+        """The calculation of the v1 frame where it is proven to compute a dataset, or `None` for
+        any other frame, for one that is quarantined or has an unknown input, and for a recipe that
+        cannot share the proof of its normal form (`ops_proof.ineligible`)."""
         from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
 
         if _calculated(frame) is None:
             return None
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             dataset_id = saved_frames.proven_dataset(tx, frame)
-            if dataset_id is None or saved_frames.drawing_refusal(tx, frame, mapped=dataset_id):
+            if dataset_id is None:
+                return None
+            refusal = saved_frames.drawing_refusal(tx, frame, mapped=dataset_id)
+            if refusal not in {None, "revoked"}:
                 return None
             recipes = ops_proofs.recipes_of(tx, [frame[0]])
         if any(ineligible(each) for each in recipes if each.content_version == frame[1]):
             return None
-        return dataset_id
+        return _Calculation(dataset_id, withdrawn=refusal is not None)
 
     def commit(
         self,
@@ -1644,6 +1657,7 @@ class _Mapper:
             created_at=created_at,
             retain_existing=retain_existing,
             unavailable=unavailable,
+            close_withdrawn=self.close_withdrawn,
             history=history,
         )
         base_seq = cast(int, source.current["state_seq"]) if source.current else 0
@@ -1666,6 +1680,8 @@ class _Mapper:
                     *([source.replaces] if source.replaces else []),
                     # A slot can be replaced between two runs that store the same page revision.
                     *([[item.id for item in items]] if items else []),
+                    # A pending page of a run that waits is not resumed by one that closes.
+                    *(["close_withdrawn"] if self.close_withdrawn else []),
                 ],
                 separators=(",", ":"),
             ),
@@ -1688,8 +1704,7 @@ class _Mapper:
 
     def planned_row(self, source: _Source, legacy: LegacyProjection, *, drawn: str | None) -> Row:
         """The map row (`_current`) that `write_component` would leave for this projection."""
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            withdrawn = drawn is not None and bool(pinned_map.withdrawn_references(tx, {drawn}))
+        withdrawn = drawn is None or self.is_withdrawn(drawn)
         gone = legacy.withdraws or (legacy.unavailable and withdrawn)
         return {
             **(source.current or {"id": f"planned:{source.old_id}", "authority": "v1"}),
@@ -1707,11 +1722,11 @@ def _slot_id(share: _Source, slot: Row) -> str:
     return f"{share.old_id}:{slot['slot']}"
 
 
-def _waits(old_slot: str, version: v2_versions.Version) -> MappingDeferred:
+def _waits(old_slot: str, frame: Frame) -> MappingDeferred:
     return MappingDeferred(
-        "version_unavailable",
-        f"slot {old_slot.split(':', 1)[1]} is on {version.version_id} of {version.dataset_id}, "
-        "which cannot be kept, and can still move to a later version",
+        "version_withdrawn",
+        f"slot {old_slot.split(':', 1)[1]} was taken down or shows a withdrawn version, and v1 "
+        f"has it on {'/'.join(frame)}",
     )
 
 

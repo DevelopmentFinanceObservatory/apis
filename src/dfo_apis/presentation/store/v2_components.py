@@ -40,6 +40,14 @@ class LegacyOutOfDate(Exception):
         super().__init__("the legacy row changed since it was mapped")
 
 
+class SlotWithdrawn(Exception):
+    """A new revision of a mapped page would show a slot that a takedown closed."""
+
+    def __init__(self, component_id: str) -> None:
+        self.component_id = component_id
+        super().__init__("a slot of the page was closed by a takedown")
+
+
 def owner_of(row: Row) -> Owner | None:
     """Return the identity on a component record."""
     if row["owner"] is None:
@@ -431,6 +439,23 @@ def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
         (old_slot.split(":", 1)[0], revision),
     )
     return row is not None
+
+
+def slot_closed_by_takedown(tx: Transaction, component_ids: Sequence[str]) -> str | None:
+    """One of the components that is a v1 share's slot and that a takedown closed, or `None`. A
+    withdrawal takes the share's lock (`lock_legacy_components`), so the answer holds while the
+    caller has it."""
+    rows = tx.fetch_all(
+        "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
+        "WHERE w.component_id = ANY(%s) AND EXISTS ("
+        "SELECT 1 FROM presentation.v2_component_map m "
+        "WHERE m.comp_id = w.component_id AND m.kind = 'slot') ORDER BY w.component_id",
+        (list(component_ids),),
+    )
+    closed = (
+        cast(str, row["component_id"]) for row in rows if _is_takedown(cast(str, row["cause"]))
+    )
+    return next(closed, None)
 
 
 STILL_DRAWS = """(

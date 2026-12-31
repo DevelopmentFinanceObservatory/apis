@@ -96,6 +96,8 @@ class LegacyProjection(BaseModel):
     retain_existing: bool = False
     # The drawn version was withdrawn or had expired before this revision was mapped.
     unavailable: bool = False
+    # Whether a page revision may show a slot that a takedown closed.
+    close_withdrawn: bool = False
     history: tuple[dict[str, object], ...] = Field(default=(), max_length=50)
 
     @property
@@ -358,6 +360,7 @@ def _run_intents(
             IntentAbandoned,
             SubjectInactive,
             v2_components.LegacyOutOfDate,
+            v2_components.SlotWithdrawn,
             component_retention.CountRefused,
             component_retention.ComponentWithdrawn,
             component_retention.ReservationCancelled,
@@ -836,6 +839,18 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
     latest = v2_components.legacy_stamp(tx, legacy.old_id, kind=legacy.kind)
     if latest != (legacy.head_revision, legacy.legacy_owner, legacy.deleted_at):
         raise v2_components.LegacyOutOfDate
+    # A stored page revision never changes, so the slot would stay closed on it for good.
+    if (
+        legacy.kind == "share"
+        and not legacy.close_withdrawn
+        and (mapped is None or cast(int, mapped["legacy_revision"]) < legacy.revision)
+        and (
+            closed := v2_components.slot_closed_by_takedown(
+                tx, [item.id for item in intent.edit.items]
+            )
+        )
+    ):
+        raise v2_components.SlotWithdrawn(closed)
 
 
 def _record_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyProjection) -> None:
@@ -1094,7 +1109,11 @@ def _encode_failure(exc: Exception) -> str:
         case component_retention.CountRefused():
             count = (exc.caller_key, exc.metered_class, exc.limit)
             data = [count, exc.used, exc.day.isoformat(), exc.now.isoformat()]
-        case EditConflict() | component_retention.ComponentWithdrawn():
+        case (
+            EditConflict()
+            | component_retention.ComponentWithdrawn()
+            | v2_components.SlotWithdrawn()
+        ):
             data = [exc.component_id]
         case keeping.VersionUnknown():
             data = [exc.version_id]
@@ -1125,6 +1144,8 @@ def _recorded_refusal(failure: str | None) -> Exception | None:
             return EditConflict(component_id)
         case ["ComponentWithdrawn", [component_id]]:
             return component_retention.ComponentWithdrawn(component_id)
+        case ["SlotWithdrawn", [component_id]]:
+            return v2_components.SlotWithdrawn(component_id)
         case ["VersionUnknown", [version_id]]:
             return keeping.VersionUnknown(version_id)
         case ["VersionExpired", [version_id, detail]]:

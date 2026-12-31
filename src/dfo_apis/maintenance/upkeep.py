@@ -748,11 +748,19 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
 
 
 def map_components_command(
-    *, after: str, limit: int, owner_export: Path | None, drain: bool, dry_run: bool = False
+    *,
+    after: str,
+    limit: int,
+    owner_export: Path | None,
+    drain: bool,
+    dry_run: bool = False,
+    close_withdrawn: bool = False,
 ) -> int:
     """Map old components manually and optionally drain every remaining batch. Exits 1 when a
     component is deferred, or when one batch without `drain` leaves ids, which its
-    `legacy_component_mapping` line states by `ids_left`.
+    `legacy_component_mapping` line states by `ids_left`. A share deferred as `version_withdrawn`
+    waits for sound data and does not change the exit code, except with `close_withdrawn`, which
+    stores such shares closed and leaves none to wait.
 
     Each id that stays on v1, and each mapped share whose component page has a slot its own page
     never draws, has one `legacy_component_stays_on_v1` WARNING line with its
@@ -789,6 +797,7 @@ def map_components_command(
                         limit=limit,
                         after=cursor,
                         dry_run=dry_run,
+                        close_withdrawn=close_withdrawn,
                     )
                     outcomes.extend(result.outcomes)
                     awaited |= result.awaited
@@ -849,7 +858,11 @@ def map_components_command(
                     )
                 else:
                     emit("legacy_calculation_builds", builds=builds, failed=failed)
-            deferred = sum(outcome.result == "deferred" for outcome in outcomes)
+            deferred = sum(
+                outcome.result == "deferred"
+                and (close_withdrawn or outcome.code != "version_withdrawn")
+                for outcome in outcomes
+            )
             return deferred or int(result.next_after is not None)
         finally:
             close_presentation_pool()

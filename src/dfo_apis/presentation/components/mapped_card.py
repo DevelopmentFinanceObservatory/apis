@@ -79,6 +79,7 @@ type DeferralCode = Literal[
     "labels_unread",
     "frame_unread",
     "version_unavailable",
+    "version_withdrawn",
     "keep_unfinished",
     "changed_during_map",
     "failed",

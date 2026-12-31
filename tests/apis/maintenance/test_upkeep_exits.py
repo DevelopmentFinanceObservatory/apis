@@ -212,18 +212,27 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
 
 
 @pytest.mark.parametrize(
-    ("drain", "batches", "status"),
+    ("drain", "batches", "code", "closes", "status"),
     [
-        (False, [(0, "old_2")], 1),
-        (False, [(0, None)], 0),
-        (True, [(0, "old_2"), (0, None)], 0),
-        (True, [(0, "old_2"), (1, None)], 1),
+        (False, [(0, "old_2")], "values_differ", False, 1),
+        (False, [(0, None)], "values_differ", False, 0),
+        (True, [(0, "old_2"), (0, None)], "values_differ", False, 0),
+        (True, [(0, "old_2"), (1, None)], "values_differ", False, 1),
+        (True, [(0, "old_2"), (1, None)], "version_withdrawn", False, 0),
+        (True, [(0, "old_2"), (1, None)], "version_withdrawn", True, 1),
     ],
-    ids=["batch-with-pages-left", "last-batch", "drained", "drained-with-a-deferral"],
+    ids=[
+        "batch-with-pages-left",
+        "last-batch",
+        "drained",
+        "drained-with-a-deferral",
+        "drained-with-a-share-that-waits",
+        "closed-with-a-share-that-waits",
+    ],
 )
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_map_components_exits_1_while_it_leaves_work(
-    monkeypatch, tmp_path, drain, batches, status, dry_run
+    monkeypatch, tmp_path, drain, batches, code, closes, status, dry_run
 ):
     applied = []
 
@@ -232,7 +241,7 @@ def test_map_components_exits_1_while_it_leaves_work(
             return None
 
     share = {"slot": 2, "card_id": "cmp_shown"}
-    stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows", **share)]
+    stays = [Outcome("old_0", "bar", "snapshot", "deferred", code, "at /rows", **share)]
     results = iter(
         Mapped(
             1,
@@ -270,7 +279,12 @@ def test_map_components_exits_1_while_it_leaves_work(
 
     assert (
         upkeep.map_components_command(
-            after="", limit=1, owner_export=owners, drain=drain, dry_run=dry_run
+            after="",
+            limit=1,
+            owner_export=owners,
+            drain=drain,
+            dry_run=dry_run,
+            close_withdrawn=closes,
         )
         == status
     )
@@ -280,7 +294,7 @@ def test_map_components_exits_1_while_it_leaves_work(
     deferred = sum(count for count, _ in batches)
     named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
     assert [(line["digest"], line["code"], line["severity"]) for line in named] == [
-        (key_digest("share", "old_0"), "values_differ", "WARNING")
+        (key_digest("share", "old_0"), code, "WARNING")
     ] * deferred
     assert {(line["slot"], line["card_digest"]) for line in named} == (
         {(2, key_digest("component", "cmp_shown"))} if deferred else set()
