@@ -47,17 +47,25 @@ import numpy as np
 
 from dfo_apis.search.families.series.licences import provenance_licence
 from dfo_apis.search.families.values.bound_values import served_members
-from dfo_apis.search.models.spec.coverage import Headline, YearsWithData
+from dfo_apis.search.models.spec.coverage import Headline, PartiesByYear, YearsWithData
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityFacetValueRequest
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import (
     answer_headline,
+    bound_facet_ids,
     counted_rows,
     coverage_exclusions,
     held_rows,
     latest_election,
+    neighbouring_parties,
+    stated_parties,
 )
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
@@ -89,6 +97,7 @@ from dfo_apis.search.scope.composite import served_groups, unconverted_component
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 
 if TYPE_CHECKING:
@@ -103,6 +112,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.observations.party_totals import Retained
 
 
@@ -382,6 +392,112 @@ def answer_years(
     return _years_with_data(held_years, held_years)
 
 
+def answer_recent_parties(
+    plan: ReadPlan,
+    coverage_index: CoverageIndex,
+    *,
+    headline: Headline,
+    facets: Mapping[str, IdentityFacetBinding] | None,
+    conversion: CountConversion,
+    catalogue: ConversionCatalogue | None,
+) -> dict[int, dict[RoleAxis, int]] | None:
+    """`Headline.recent_parties` of the answer `plan` serves under `headline`
+    (`coverage.neighbouring_parties`, `coverage.stated_parties`). Under a unit request, the one
+    of the identity's `facets`, each group counts in the years `conversion` keeps, and a year in
+    which a party counted has no exchange rate has no entry (`_unrated_parties`).
+
+    None for a plan that is not role-bearing or that `read_in_years` narrowed, and when the
+    conversion's effect cannot be read in memory (`UNDECIDED`)."""
+    if plan.roles is None or plan.served_years is not None or conversion == UNDECIDED:
+        return None
+    names = plan.roles.role_names
+    counted, uncounted = neighbouring_parties(
+        plan,
+        coverage_index,
+        headline=headline,
+        facets=facets,
+        kept_years=(
+            coverage_kept_years(conversion, names)
+            if isinstance(conversion, CountedConversion)
+            else None
+        ),
+    )
+    return stated_parties(
+        counted,
+        uncounted=uncounted,
+        unrated=_unrated_parties(
+            counted,
+            facets,
+            names={COVERAGE_ROLE_AXES[role]: name for role, name in names.items()},
+            conversion=conversion,
+            catalogue=catalogue,
+        ),
+        datasets=get_index().statvar_provenances(plan.members),
+    )
+
+
+def composite_recent_parties(
+    composite: CompositeMint,
+    *,
+    conversion: CountConversion,
+    catalogue: ConversionCatalogue | None,
+) -> dict[int, dict[RoleAxis, int]] | None:
+    """`Headline.recent_parties` of `composite` (`CompositeMint.recent_parties`), each year
+    stated as a table's is (`coverage.stated_parties`). A component reads every member under
+    every facet of the provenances it pins, so no party is left uncounted. None where the
+    rows the conversion keeps are not known (`_composite_settled`), and where the identity
+    binds a unit or method (`bound_facet_ids`), which the components' counts do not read."""
+    if (
+        bound_facet_ids(composite.identity.facets, composite.facts.coverage.index) is not None
+        or not _composite_settled(
+            composite.counted_beside, conversion=conversion, catalogue=catalogue
+        )
+        or (counted := composite.recent_parties()) is None
+    ):
+        return None
+    return stated_parties(
+        counted,
+        uncounted={},
+        unrated=_unrated_parties(
+            counted,
+            composite.identity.facets,
+            names=composite.role_names,
+            conversion=conversion,
+            catalogue=catalogue,
+        ),
+        datasets=composite.datasets,
+    )
+
+
+def _unrated_parties(
+    counted: PartiesByYear,
+    facets: Mapping[str, IdentityFacetBinding] | None,
+    *,
+    names: Mapping[str, str],
+    conversion: CountConversion,
+    catalogue: ConversionCatalogue | None,
+) -> set[int]:
+    """The years of `counted` in which the rows of a party it has lack an exchange rate
+    (`_unrated_years`), read in the currency the unit request of `facets` names or, for a
+    national-currency request, in that of each party on the role `names` gives its axis."""
+    if not isinstance(conversion, CountedConversion) or catalogue is None:
+        return set()
+    request = _unit_request(facets)
+    converted: dict[str, set[int]] = {}
+    if isinstance(request.currency, str):
+        converted[request.currency] = set(counted)
+    else:
+        for year, held in counted.items():
+            for axis, parties in held.items():
+                if names.get(axis) != conversion.target_role:
+                    continue
+                for party in parties:
+                    # The conversion leaves out the rows of a party with no national currency.
+                    if (code := catalogue.national_currencies.get(party)) is not None:
+                        converted.setdefault(code, set()).add(year)
+    return _unrated_years(converted, request, conversion=conversion)
+
+
 def composite_years(
     composite: CompositeMint,
     *,
@@ -397,23 +513,34 @@ def composite_years(
     rows out and the years it keeps of a serving component are not known
     (`ServedComponent.kept`), when the snapshot lacks a member a component reads
     (`YearCounts.settled`), and when no component has a year."""
-    if conversion == UNDECIDED:
-        return None
     served = composite.served_in_every_year
-    if not all(item.years.settled for item in served):
+    if not _composite_settled(served, conversion=conversion, catalogue=catalogue):
         return None
     held = {year for item in served for year in item.served}
-    if isinstance(conversion, CountedConversion):
-        leaves_out = conversion.deflator_role is not None or conversion.target_role is not None
-        if catalogue is None or (
-            leaves_out and any(item.served and item.kept is None for item in served)
-        ):
-            return None
-        held -= _unrated_years(composite, served, conversion=conversion, catalogue=catalogue)
+    if isinstance(conversion, CountedConversion) and catalogue is not None:
+        held -= _unrated_rows(composite, served, conversion=conversion, catalogue=catalogue)
     return _years_with_data(held, held)
 
 
-def _unrated_years(
+def _composite_settled(
+    served: Sequence[ServedComponent],
+    *,
+    conversion: CountConversion,
+    catalogue: ConversionCatalogue | None,
+) -> bool:
+    """Whether the rows `conversion` keeps of `served` are known: the snapshot has every
+    member, and where the conversion leaves rows out, the years it keeps of each component."""
+    if conversion == UNDECIDED or not all(item.years.settled for item in served):
+        return False
+    if not isinstance(conversion, CountedConversion):
+        return True
+    leaves_out = conversion.deflator_role is not None or conversion.target_role is not None
+    return catalogue is not None and not (
+        leaves_out and any(item.served and item.kept is None for item in served)
+    )
+
+
+def _unrated_rows(
     composite: CompositeMint,
     served: Sequence[ServedComponent],
     *,
@@ -421,12 +548,10 @@ def _unrated_years(
     catalogue: ConversionCatalogue,
 ) -> set[int]:
     """The years in which a row of `served` has no exchange rate it converts with under
-    `composite`'s unit request, at the base year included, which a build of that year refuses
-    (`dfo_data_tools.materialise.run.composite`). In each party's own currency, the rows are
-    those of every pair in every component (`served_groups`), each read in its party's."""
-    unit = (composite.identity.facets or {})["unit"]
-    assert isinstance(unit, IdentityFacetValueRequest)
-    request = unit.request
+    `composite`'s unit request (`_unrated_years`). For a national-currency request, the rows
+    are those of every pair in every component (`served_groups`), each read in its party's
+    currency."""
+    request = _unit_request(composite.identity.facets)
     converted: dict[str, set[int]] = {}
     if isinstance(request.currency, str):
         converted[request.currency] = {year for item in served for year in item.served}
@@ -437,16 +562,35 @@ def _unrated_years(
             of_recipient = names is not None and names.recipient == conversion.target_role
             for (recipient, donor), years in groups.pairs.items():
                 code = catalogue.national_currencies.get(recipient if of_recipient else donor)
-                # The conversion leaves out the rows of a party with no currency of its own.
+                # The conversion leaves out the rows of a party with no national currency.
                 if code is not None:
                     converted.setdefault(code, set()).update(years)
+    return _unrated_years(converted, request, conversion=conversion)
+
+
+def _unit_request(facets: Mapping[str, IdentityFacetBinding] | None) -> IdentityUnitRequest:
+    """The unit request a `CountedConversion` was read from."""
+    unit = (facets or {})["unit"]
+    assert isinstance(unit, IdentityFacetValueRequest)
+    return unit.request
+
+
+def _unrated_years(
+    converted: Mapping[str, Collection[int]],
+    request: IdentityUnitRequest,
+    *,
+    conversion: CountedConversion,
+) -> set[int]:
+    """The years in which rows `converted` into a currency, by its code, have no exchange rate
+    they convert with under `request`, at the base year included, which a build of that year
+    refuses (`dfo_data_tools.materialise.run.composite`)."""
     availability = ConversionAvailability.of(
         conversion.tables, conversion.recipe, natives=conversion.natives, deflator_entities=()
     )
     return {
         year
         for code, years in converted.items()
-        for year in years
+        for year in frozenset(years)
         - availability.converted_years(
             years=frozenset(years),
             targets=(code,),
