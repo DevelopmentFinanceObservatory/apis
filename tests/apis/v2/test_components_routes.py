@@ -1214,6 +1214,14 @@ def test_a_published_component_has_a_real_png_preview():
     assert response.headers["cache-tag"] == NOTE
 
 
+def test_a_page_has_no_image():
+    client = _client(Store())
+    page = client.get(f"/v2/components/{PAGE}").json()
+    assert "image" not in page.get("links", {})
+    refused = client.get(f"/v2/components/{PAGE}?format=png")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
 def test_a_chart_with_no_recoverable_rows_refuses_a_blank_png(monkeypatch):
     store = Store()
     store.heads[NOTE]["kind"] = "table"

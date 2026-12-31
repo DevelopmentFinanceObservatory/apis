@@ -423,6 +423,10 @@ def _get(
         if format_ == "png" and not selected.public:
             raise missing()
         row_bearing = selected.kind not in {"note", "page", "source", "citation"}
+        if format_ == "png" and selected.kind == "page":
+            raise ProblemError(
+                "not_found", detail="A page has no image. Read the image of each of its items."
+            )
         if format_ == "csv" and not row_bearing:
             raise ProblemError("not_found", detail="This component shows no rows.")
         if access is not None:
@@ -456,7 +460,7 @@ def _get(
         [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
         store=runtime.store,
     )
-    if format_ != "csv" and selected.public:
+    if format_ != "csv" and selected.public and selected.kind != "page":
         image = f"{component_href(selected.id)}?format=png"
         if not selected.current:
             image += f"&revision={selected.revision}"

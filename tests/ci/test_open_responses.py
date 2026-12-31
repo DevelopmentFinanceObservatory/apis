@@ -14,9 +14,16 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 _V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
-_spec = importlib.util.spec_from_file_location("strict", _V2 / "strict.py")
-strict: ModuleType = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(strict)
+
+
+def _script(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _V2 / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+strict = _script("strict")
 
 SOURCE = (_V2 / "openapi.yaml").read_text(encoding="utf-8")
 DOCUMENT: dict[str, Any] = yaml.safe_load(SOURCE)
@@ -77,6 +84,12 @@ def test_a_request_schema_refuses_unknown_members(name: str) -> None:
 def test_the_strict_document_is_the_closed_form_of_the_contract() -> None:
     """Run `python contract/v2/strict.py` after editing `contract/v2/openapi.yaml`."""
     assert (_V2 / "openapi.strict.json").read_text(encoding="utf-8") == strict.render(SOURCE)
+
+
+def test_the_generated_schemas_are_those_the_service_checks_against() -> None:
+    """Run `python contract/v2/gen_identity_schemas.py` after a change of an identity schema or of
+    the chart intents."""
+    assert _script("gen_identity_schemas").render(SOURCE) == SOURCE
 
 
 def test_the_strict_document_closes_responses_and_their_open_strings() -> None:
@@ -233,6 +246,7 @@ _DATA = frozenset({"examples", "example", "enum", "const", "default", "discrimin
 _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     "an extension closes it with the members it adds or types": (
         "ComponentExtensible/payload",
+        "ComponentExtensible/payload/change",
         "VersionFactsBaseExtensible/files",
     ),
     "each further column is one of the dataset's own dimensions": (
@@ -269,6 +283,7 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     "a chart intent, whose versioned schema spec-kit publishes": (
         "ChartDrawing/stored_intent",
         "ComponentSelect/intent",
+        "ComponentSelect/intent/anyOf/4",
     ),
     "a chart payload, whose versioned schema spec-kit publishes": (
         "ChartDrawing/fact_summary",
@@ -368,6 +383,16 @@ _UNREQUIRED_BY_DESIGN: dict[str, str] = {
     "AnswerContext": _ECHOED,
     "StoredDerivedV2_Interval": _ECHOED,
     "ComponentSelect": _ECHOED,
+    **dict.fromkeys(
+        (
+            "ChartIntentBar",
+            "ChartIntentKeyNumber",
+            "ChartIntentLine",
+            "ChartIntentTable",
+            "ChartIntentWindow",
+        ),
+        _ECHOED,
+    ),
 }
 
 

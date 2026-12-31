@@ -2135,8 +2135,9 @@ def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
         "listed": data.get("listed", False),
         "created_at": iso(NOW),
     }
-    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
-    if data["kind"] == "page":
+    if data["kind"] != "page":
+        body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
+    else:
         body["share_code"] = hashlib.sha256(cid.encode()).hexdigest()[:8]
     if data["kind"] == "citation":
         vid = drawn["drawn_on"]["version"]
