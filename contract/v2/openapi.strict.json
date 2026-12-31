@@ -3,7 +3,7 @@
  "info": {
   "title": "DFO API v2",
   "version": "2.0.0-preview",
-  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET on the rows URL and on /v2/mcp.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.\n\nGET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
+  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET on the rows URL and on /v2/mcp.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. This promise leaves out what serves the observatory's own site and assistant: an operation under /internal, and a member or a warning whose description says that it is first-party. Those can change with no notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.\n\nGET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
  },
  "servers": [
   {
@@ -61,8 +61,7 @@
     "day": 1000
    },
    "component_writes": {
-    "day": 500,
-    "mcp_without_token_day": 50
+    "day": 500
    },
    "largest_build": {
     "rows": 300000,
@@ -171,7 +170,8 @@
     "step",
     "input",
     "count",
-    "periods_without_rows"
+    "periods_without_rows",
+    "role"
    ],
    "x-members": "The members of the group the answer left out. On a derived dataset, the group totals that the read of an input or one of its steps left out, the unallocated amounts a step left out, or the first 20 members a step left out of its input, wholly or in some years, for the reason kind states. Absent where the step reads several columns and each member it left out of some rows is in others, which combinations then names, and where the step has one line, so that it left out rows alone.",
    "x-combinations": "The first 20 combinations of members left out of a step that reads several columns, each one member of every column it reads, where kind is neither total nor residual.",
@@ -180,7 +180,8 @@
    "x-input": "The input or step name the members come from, where kind is neither total nor residual. Where kind is total, the input that was read without them, with no step. Where kind is unmatched, some_periods_unmatched or unit_missing it can be the step's of, and otherwise it is the step's input.",
    "x-count": "How many members were left out, wholly or in some years, where kind is neither total nor residual. A step that reads several columns counts each combination of their members once.",
    "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.",
-   "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period."
+   "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period.",
+   "x-role": "On a base dataset whose role lists the members of a group, that role. members are then what the published total of the group also counts and the dataset does not have."
   },
   "leave_out_notes": {
    "severity": "info",
@@ -319,6 +320,21 @@
    "x-zero_year": "On a warning of its own for a growth over aid, the first or the last year it reads, which counts as zero, by the conditions of counted_as_zero, for the members or combinations named, those with a first year of zero that it can state no relative change for among them. years and years_present are then both 2.",
    "x-latest_period": "On a dataset or a derived dataset of the latest year, the latest period that the places or parties it names are read at, where some of them have a figure for a newer one, which can be a minority of them. members, or combinations, are then those that lack newer_period, and count is how many they are.",
    "x-newer_period": "The newer period, which only some of them have a figure for."
+  },
+  "one_year_members": {
+   "severity": "warn",
+   "params": [
+    "step",
+    "from",
+    "to",
+    "changes",
+    "members"
+   ],
+   "x-step": "On a derived dataset, the as of the step whose totals a growth compares, or the name of the input where the growth reads one. A total adds a member for the years it has a figure for alone, so its change can come from who reported. The warning is there where such members add to the change, or take from it, at least 10% of it and 1% of the total it starts from. one_year_members of the version states every one of them, with the amounts.",
+   "x-from": "The first of the two years compared.",
+   "x-to": "The second of them.",
+   "x-changes": "How many of the growth's changes they alter so, of the first 100 the version lists.",
+   "x-members": "The largest of those members, at most 20, each with the one of the two years it has no figure for in lacks."
   },
   "combinations_missing": {
    "severity": "warn",
@@ -676,7 +692,6 @@
    "status": 422,
    "action": "fix"
   },
-  "description": "Problem statuses and actions. policy.py checks the response statuses declared for each route.",
   "request_invalid": {
    "status": 400,
    "action": "fix",
@@ -1306,7 +1321,7 @@
      "answers"
     ],
     "summary": "Interpret a question or parts, or describe a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like the options of a dataset. Accept text/event-stream asks for the stream. A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like the options of a dataset. Accept text/event-stream asks for the stream. A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described, nor can an identity version 1 base whose shape names a variable, and each answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1523,7 +1538,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
+    "summary": "Store a definition, apply an edit, or derive",
     "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. It may name a column bound to one code too, whose lines are then that code and the codes below it. A level above a bound code answers 422 rollup_not_summable, unless the definition binds the code at that level as well. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A quotient, share, difference or sum of two amounts of money needs one currency, the same prices, one base year and one deflator on both sides, and its build answers 422 derive_step_invalid with cause cross_frame_unit_mismatch where they differ or are not known, unless both sides are the same series in the same unit, or series that one publisher keeps in one currency at one base year, such as exports and GDP in the World Development Indicators. Amounts in local currency also need one place on both sides, so pair them by place, and no step puts those of several places into one figure or ranks them together, which answers cause unit_heterogeneous. A stored calculation is served as it was built, and these rules and the prices in unit_label apply from its next build. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. An aggregate whose operation is sum takes leave_out, a list of up to 8 entries, each a column of its input and up to 100 values, and adds up without the members they name. A member goes with every member the data place inside it, so a party goes with its bodies, a code with the codes below it, and a group with its members as each version is built. The definition keeps the names, and a rebuild leaves out what its version did. A column the input lacks answers 422 derive_step_invalid at leave_out, and so does a code whose id the column's code list lacks, with cause left_out_member_absent. A build answers it with cause left_out_member_absent where a name has no row of its own in what the step adds up, left_out_group_without_members where it is a group whose members are not known, left_out_member_held where a row that stays may include its amounts, and stat_var_unresolved where no row is left. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
@@ -1565,7 +1580,6 @@
      "identity_quarantined",
      "no_family",
      "placement_error",
-     "merge_unverified",
      "pinned_variable",
      "edit_changes_shape",
      "rollup_not_summable",
@@ -1827,7 +1841,7 @@
       "name": "axis",
       "in": "query",
       "required": true,
-      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "The axis to list. provider, recipient and place are the roles of the dataset and list the part's entity options, so provider lists the donors. It is another axis than the provider of AlternativeScope.axis, whose options count bilateral and multilateral aid. The three come with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base. An identity version 1 dataset whose shape names a variable has no axis to choose on and answers 422 pinned_variable.",
       "schema": {
        "type": "string"
       }
@@ -1869,7 +1883,8 @@
      "recipe_not_declared",
      "facet_not_available",
      "facet_binding_unsupported",
-     "requested_option_unavailable"
+     "requested_option_unavailable",
+     "pinned_variable"
     ],
     "responses": {
      "200": {
@@ -2110,7 +2125,7 @@
       }
      },
      "201": {
-      "description": "None stored, built inside the wait. The new version's facts.",
+      "description": "None stored, or a rebuild, and built inside the wait. The facts of the version the build made. A rebuild whose data are unchanged returns the version it names, with the built_at it had.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheNoStore"
@@ -2207,6 +2222,9 @@
        },
        "X-RateLimit-Reset": {
         "$ref": "#/components/headers/RateLimitReset"
+       },
+       "Preference-Applied": {
+        "$ref": "#/components/headers/PreferenceApplied"
        }
       }
      },
@@ -5319,9 +5337,6 @@
      "410": {
       "$ref": "#/components/responses/Problem"
      },
-     "413": {
-      "$ref": "#/components/responses/Problem"
-     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -5511,9 +5526,6 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "422": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -6618,6 +6630,137 @@
     }
    }
   },
+  "/internal/datasets/imports": {
+   "post": {
+    "operationId": "importDataset",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Import a version 1 definition",
+    "description": "Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. Its version 1 id is looked up first. One the id map has answers 200 with the dataset it maps to, and one the importer gave a held record answers 422 with the recorded reason as the code. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, placement_error a definition the importer cannot place, and merge_unverified a recorded merge of version 1 ids whose rows were never shown equal. A first-party operation.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DatasetImportRequest"
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "rate_limited",
+     "allowance_exhausted",
+     "request_invalid",
+     "payload_too_large",
+     "unsupported_media_type",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "identity_quarantined",
+     "no_family",
+     "placement_error",
+     "merge_unverified",
+     "pinned_variable",
+     "requested_option_unavailable",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Already stored.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Dataset"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Stored now.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Dataset"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "415": {
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/datasets/records/{id}/members": {
    "get": {
     "operationId": "getRecordMembers",
@@ -7121,7 +7264,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7169,10 +7314,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7206,7 +7357,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7254,10 +7407,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7291,7 +7450,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7339,10 +7500,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7376,7 +7543,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7424,10 +7593,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7461,7 +7636,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7509,10 +7686,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7546,7 +7729,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7594,10 +7779,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7639,7 +7830,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7687,10 +7880,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7726,7 +7925,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7768,10 +7969,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7825,7 +8032,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7867,10 +8076,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7914,7 +8129,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7956,10 +8173,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -8014,7 +8237,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -8056,10 +8281,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -11229,7 +11460,7 @@
      "status": {
       "type": "string",
       "const": "definite",
-      "description": "The part names one dataset. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
+      "description": "The part names one dataset. It can differ from what the question asked, such as other years, and departures lists the differences. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
      }
     },
     "additionalProperties": false
@@ -12426,7 +12657,7 @@
        ]
       },
       "then": {
-       "description": "A derived dataset states what one step left out of its rows.",
+       "description": "A derived dataset states what one step left out of its rows, and a base dataset the members that the published total of its group also counts.",
        "required": [
         "params"
        ],
@@ -12501,6 +12732,9 @@
           "count": {
            "type": "integer",
            "minimum": 1
+          },
+          "role": {
+           "type": "string"
           },
           "periods_without_rows": {
            "type": "array",
@@ -12586,6 +12820,77 @@
            "minItems": 1,
            "items": {
             "$ref": "#/components/schemas/LabelledNode"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "one_year_members"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states the changes that members with a figure in one of the two years alone alter.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "from",
+          "to",
+          "changes",
+          "members"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "from": {
+           "type": "string"
+          },
+          "to": {
+           "type": "string"
+          },
+          "changes": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "object",
+            "required": [
+             "id",
+             "label",
+             "lacks"
+            ],
+            "properties": {
+             "id": {
+              "$ref": "#/components/schemas/NodeId"
+             },
+             "label": {
+              "type": "string"
+             },
+             "lacks": {
+              "type": "string"
+             }
+            }
            }
           }
          }
@@ -13557,7 +13862,7 @@
      },
      "about": {
       "type": "string",
-      "description": "The measure the option would serve when it differs from the part's."
+      "description": "What sets the figures of the option apart from the part's: the measure where it is another, and on a source, what of a provider's aid it counts where that is not what the part counts, such as bilateral flows only."
      },
      "caveats": {
       "type": "array",
@@ -13767,12 +14072,12 @@
     "required": [
      "axis"
     ],
-    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. flow_scope widens to the option that counts every stream the base counts, such as bilateral and multilateral aid together, for the donors the base has. A flow side (donor, recipient) widens to its published total or its members summed, so donor is the axis for every provider. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
     "properties": {
      "axis": {
       "type": "string",
       "enum": [
-       "provider",
+       "flow_scope",
        "donor",
        "recipient"
       ]
@@ -13781,7 +14086,7 @@
       "type": "string",
       "maxLength": 128,
       "pattern": "^(provider|donor|recipient):[A-Za-z0-9_+]+$",
-      "description": "An option on axis, such as provider:inclusive or donor:members."
+      "description": "An option on axis, such as provider:inclusive on flow_scope or donor:members on donor."
      }
     }
    },
@@ -13792,12 +14097,12 @@
      "kind",
      "option"
     ],
-    "description": "The whole an edit with whole minted, on the response of POST /v2/datasets only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
+    "description": "The whole an edit with whole minted, on the response of POST /v2/datasets only. kind is option for a flow_scope option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a flow_scope whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
     "properties": {
      "axis": {
       "type": "string",
       "enum": [
-       "provider",
+       "flow_scope",
        "donor",
        "recipient"
       ]
@@ -14433,9 +14738,13 @@
        "derived"
       ]
      },
+     "title": {
+      "type": "string",
+      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own title."
+     },
      "sentence": {
       "type": "string",
-      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
+      "description": "The sentence of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
@@ -15777,6 +16086,7 @@
         "type": "string"
        }
       ],
+      "description": "Lines that tie with the last one are kept above it.",
       "title": "Limit"
      },
      "period": {
@@ -16679,7 +16989,7 @@
       "type": "object",
       "minProperties": 1,
       "maxProperties": 64,
-      "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+      "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>, as one in the slots of a definition's shape does at /definition/shape/slots/<property> and one in those of set.shape at /set/shape/slots/<property>, where a code the base already binds on that slot is accepted. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
       "additionalProperties": {
        "$ref": "#/components/schemas/DefinitionBase_node"
       }
@@ -16791,21 +17101,20 @@
         "$ref": "#/components/schemas/DefinitionDerived"
        }
       }
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "import"
-      ],
-      "description": "Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. Its version 1 id is looked up first. One the id map has answers 200 with the dataset it maps to, and one the importer gave a held record answers 422 with the recorded reason as the code. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, placement_error a definition the importer cannot place, and merge_unverified a recorded merge of version 1 ids whose rows were never shown equal.",
-      "properties": {
-       "import": {
-        "$ref": "#/components/schemas/DefinitionV1"
-       }
-      }
      }
     ]
+   },
+   "DatasetImportRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "import"
+    ],
+    "properties": {
+     "import": {
+      "$ref": "#/components/schemas/DefinitionV1"
+     }
+    }
    },
    "OptionItem": {
     "description": "One option of a dataset (GET /v2/datasets/{id}/options), split by kind. entity is a provider, recipient or place option, facet a source, unit or method option, slot a constraint slot's code, currency a currency the unit conversion converts to and base_year a base year it converts at. A kind the client does not know is an option it shows by id and label alone.",
@@ -17228,9 +17537,13 @@
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
+     "title": {
+      "type": "string",
+      "description": "A short name for the version, for a heading, a list or a file. It names the measure and the parties, and two versions can have the same one. Use sentence to tell versions apart. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. Absent where the build could not write it, and on a version built before versions had a title, whose sentence is its short name."
+     },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
+      "description": "What the version holds, complete enough that two datasets with different rows read differently. Of a base version, its title, the years, the unit, the sources, what of a provider's aid the figures count, and what the title leaves out, such as the members of a long list. Of a derived version, its last step with every choice it makes, the years, the unit, the steps before it and the sentence of each dataset it reads. The build writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -17453,7 +17766,7 @@
        "array",
        "null"
       ],
-      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum. Where they alter a change enough to misread it, a one_year_members warning says so in words.",
       "items": {
        "$ref": "#/components/schemas/OneYearMembers"
       }
@@ -18225,7 +18538,7 @@
      "href",
      "files"
     ],
-    "description": "The exact version the job built. Every continuation reads it (follow href), and nothing sends the version request again. A job that ends a rebuild returning another cv_ has requested, rows_changed and changed as the version request does.",
+    "description": "The exact version the job built. Every continuation reads it (follow href), and nothing sends the version request again. A job that ends a rebuild returning another cv_ has requested, rows_changed and changed as the version request does. files is empty once the version is withdrawn, and href then answers why.",
     "properties": {
      "kind": {
       "const": "version"
@@ -22305,6 +22618,103 @@
        }
       }
      },
+     "catalogue": {
+      "type": "object",
+      "description": "What search holds, and questions to ask it. Left out where the deployment serves no search, or has no catalogue loaded.",
+      "required": [
+       "version",
+       "counts",
+       "examples"
+      ],
+      "properties": {
+       "version": {
+        "type": "string",
+        "description": "The published catalogue the counts and examples come from."
+       },
+       "counts": {
+        "type": "object",
+        "required": [
+         "indicators",
+         "datasets",
+         "publishers",
+         "countries",
+         "donors",
+         "recipients"
+        ],
+        "properties": {
+         "indicators": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The statistical variables search can serve."
+         },
+         "datasets": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "publishers": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "countries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The countries with data."
+         },
+         "donors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The donors with aid data. A total of several donors is not counted."
+         },
+         "recipients": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The recipients with aid data. A total of several recipients is not counted."
+         },
+         "aid_years": {
+          "type": "object",
+          "description": "The first and last year with aid data. Left out when there is none.",
+          "required": [
+           "from",
+           "to"
+          ],
+          "properties": {
+           "from": {
+            "type": "integer"
+           },
+           "to": {
+            "type": "integer"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "additionalProperties": false
+       },
+       "examples": {
+        "type": "array",
+        "description": "Questions that have an answer, each about one country.",
+        "items": {
+         "type": "object",
+         "required": [
+          "question",
+          "place"
+         ],
+         "properties": {
+          "question": {
+           "type": "string",
+           "description": "The words to send to POST /v2/search/resolve."
+          },
+          "place": {
+           "type": "string",
+           "description": "The country the question is about."
+          }
+         },
+         "additionalProperties": false
+        }
+       }
+      },
+      "additionalProperties": false
+     },
      "deprecations": {
       "type": "array",
       "description": "The operations deprecated now, each with its sunset. Empty when none is.",
@@ -23837,9 +24247,13 @@
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
+     "title": {
+      "type": "string",
+      "description": "A short name for the version, for a heading, a list or a file. It names the measure and the parties, and two versions can have the same one. Use sentence to tell versions apart. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. Absent where the build could not write it, and on a version built before versions had a title, whose sentence is its short name."
+     },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
+      "description": "What the version holds, complete enough that two datasets with different rows read differently. Of a base version, its title, the years, the unit, the sources, what of a provider's aid the figures count, and what the title leaves out, such as the members of a long list. Of a derived version, its last step with every choice it makes, the years, the unit, the steps before it and the sentence of each dataset it reads. The build writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -24062,7 +24476,7 @@
        "array",
        "null"
       ],
-      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum. Where they alter a change enough to misread it, a one_year_members warning says so in words.",
       "items": {
        "$ref": "#/components/schemas/OneYearMembers"
       }

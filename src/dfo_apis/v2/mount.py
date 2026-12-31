@@ -66,7 +66,7 @@ from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
-from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
+from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
@@ -84,7 +84,7 @@ from dfo_apis.v2.runtime import (
     RuntimeNotStarted,
     open_live_runtime,
 )
-from dfo_apis.v2.search import scope_router, search_router
+from dfo_apis.v2.search import scope_router, search_router, service_catalogue
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR, log_event
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -101,6 +101,7 @@ PREFIX = "/v2"
 PRESENTATION_PREFIX = "/internal/presentation/"
 GRAPH_PREFIX = "/internal/graph/"
 RECORDS_PREFIX = "/internal/datasets/records/"
+IMPORTS_PREFIX = "/internal/datasets/imports"
 SEARCH_PREFIX = "/internal/search/"
 CITATION_PREFIX = "/v/"
 
@@ -124,6 +125,7 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
     ),
     GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
     RECORDS_PREFIX: frozenset({RouteGroup.DATASETS}),
+    IMPORTS_PREFIX: frozenset({RouteGroup.DATASETS}),
     SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
@@ -444,6 +446,8 @@ def build_v2_app(
         openapi_url=None,
         docs_url=None,
         redoc_url=None,
+        # A path with a slash too many answers the contract's 404 problem.
+        redirect_slashes=False,
         lifespan=lifespan,
         dependencies=[Depends(refuse_zero_character)],
     )
@@ -458,7 +462,15 @@ def build_v2_app(
     install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
         assert release_id is not None  # set above whenever the service group mounts
-        include_routes(app, service_router(release_id=release_id))
+        # A deployment without the search group offers no search to describe.
+        searched = search_deps if searches else None
+        include_routes(
+            app,
+            service_router(
+                release_id=release_id,
+                catalogue=lambda: None if searched is None else service_catalogue(searched),
+            ),
+        )
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
         if identity_runtime.opens_new_definitions():
@@ -472,6 +484,8 @@ def build_v2_app(
         graph_deps=graph_deps,
         read_principals=read_principals,
     )
+    if RouteGroup.DATASETS in groups and identity_runtime.opens_new_definitions():
+        include_routes(app, imports_router(cell, principals=operation_deps.principals))
     if search_deps is not None and searches:
 
         def store() -> DatasetStore:

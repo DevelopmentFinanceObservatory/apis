@@ -17,7 +17,8 @@ import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.entity_resolution.pack.entities import ReleaseEntities
 from dfo_data_tools.indexes.entity_resolution.pack.groups import build_group_registry
-from dfo_data_tools.indexes.entity_resolution.pack.membership import Projection, build_policy
+from dfo_data_tools.indexes.entity_resolution.pack.membership import Projection
+from dfo_data_tools.indexes.entity_resolution.pack.policy_build import build_policy
 from dfo_data_tools.indexes.entity_resolution.shared import (
     acquire_shared,
     follow_swaps,

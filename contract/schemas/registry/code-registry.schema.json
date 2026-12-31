@@ -1622,6 +1622,7 @@
                     "GET /v2/jobs/{id}",
                     "GET /v2/openapi.json",
                     "PATCH /v2/components/{id}",
+                    "POST /internal/datasets/imports",
                     "POST /internal/datasets/records/{id}/versions/{cv}/verify",
                     "POST /internal/graph/schema/check",
                     "POST /internal/presentation/shares",

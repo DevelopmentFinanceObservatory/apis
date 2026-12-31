@@ -185,7 +185,7 @@ class RoleNotAdmittedEntity:
     unlisted: UnlistedPopulation | None = None
 
 
-_NO_DATA_REASONS: Final[frozenset[NoDataReason]] = frozenset(
+NO_DATA_REASONS: Final[frozenset[NoDataReason]] = frozenset(
     {"no_observations", "no_matching_slice"}
 )
 """The reasons that say a matched series has no data for the question."""
@@ -758,7 +758,7 @@ def offers_next_step(region: RegionResult) -> bool:
     """Whether the `no_data` answer `region` gives the reader something to act on: a choice
     (the direction of a place, a currency, what is held in place of a ratio), a reading with
     data (`alternate_match`, `nearest_real`, other years of the matched series), or a matched
-    series refused for a reason other than its having no data (`_NO_DATA_REASONS`)."""
+    series refused for a reason other than its having no data (`NO_DATA_REASONS`)."""
     return bool(
         region.untold_groups
         or region.unit_alternatives
@@ -766,7 +766,7 @@ def offers_next_step(region: RegionResult) -> bool:
         or region.alternate_match
         or region.nearest_real
         or region.window_gap_fact
-        or (region.flagged_match and region.no_data_reason not in _NO_DATA_REASONS)
+        or (region.flagged_match and region.no_data_reason not in NO_DATA_REASONS)
     )
 
 

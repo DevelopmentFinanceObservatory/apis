@@ -59,6 +59,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.reading.words.unit_lexicon import PRICE_BASIS_PHRASES
 from dfo_apis.search.reading.words.unit_text import (
     currencies_named,
     local_currency_named,
@@ -150,18 +151,22 @@ def with_local_currency(words: QuestionWords, parts: Sequence[ParsedPart]) -> Se
     ]
 
 
+_CONSTANT_PRICES = [name for name, prices in PRICE_BASIS_PHRASES.items() if prices == "constant"]
+
+
 def with_price_basis(part: ParsedPart) -> ParsedPart:
-    """`part`, a reader's, with a unit stating constant prices alone read as the price
-    basis "real" names on the raw-text door: no unit, so no conversion to the tables' base
-    year (`base_year.declared_base_year`), and "real" in the measure, where the bind reads
-    it as the RealValue measure qualifier. A unit naming a currency or a base year, and a
-    client's post, keep their unit request."""
+    """`part`, a reader's, without a unit that says again what its measure says. "Real GDP" and
+    "inflation-adjusted spending" name a series published in constant prices, and a unit would convert it to the tables'
+    base year (`base_year.declared_base_year`). A unit naming a currency or a base year is a
+    request of its own, and so are constant prices that the measure does not name: "aid in constant
+    prices"."""
     unit = part.unit
     if unit is None or (unit.prices, unit.currency, unit.base_year) != ("constant", None, None):
         return part
-    words = part.variable_text.casefold().split()
-    text = part.variable_text if "real" in words else f"real {part.variable_text}"
-    return part.model_copy(update={"unit": None, "variable_text": text})
+    measure = f" {' '.join(folded_words(part.variable_text)).replace('-', ' ')} "
+    if not any(f" {name} " in measure for name in _CONSTANT_PRICES):
+        return part
+    return part.model_copy(update={"unit": None})
 
 
 def scope_text(part: ParsedPart) -> str:

@@ -22,6 +22,7 @@ from dfo_analysis_engine.paired_verbs.share_of import (
     DividedAmounts,
 )
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
+    CalculationSentence,
     citation_under,
     row_dimensions,
 )
@@ -176,6 +177,12 @@ def named_version(
     )
 
 
+type SentenceOf = Callable[
+    [Mapping[str, object], Mapping[str, object] | None], CalculationSentence | None
+]
+"""The sentence of a calculation, from the `coverage` and the `unit` of its version."""
+
+
 @contextmanager
 def unworded(version_id: str) -> Generator[None]:
     """Log and suppress an error from the block that says the definition or a name of `version_id`
@@ -202,7 +209,7 @@ def derived_facts(
     changes_a_sum: bool = False,
     quotient_prices: PriceBasis | None = None,
     share: ShareAmounts | None = None,
-    sentence: str | None = None,
+    sentence: SentenceOf = lambda _coverage, _unit: None,
     bases: Sequence[v2_versions.Version] = (),
     build: BuildFacts,
 ) -> dict[str, object]:
@@ -217,7 +224,7 @@ def derived_facts(
     `one_year_members` those of a change (`calculation_facts.one_year_facts`), which a version that
     `changes_a_sum` states also where they are not known. For a
     version of the rows of a share, `share` has the amounts, which the preview states too.
-    `sentence` is the calculation's. Its citation and dimensions come from the base versions
+    `sentence` gives the calculation's from the coverage and the unit. Its citation and dimensions come from the base versions
     `bases` under it (`calculation_facts`). The `series` and the `preview` have the `names` of
     `build` in place of the ids that a calculation wrote."""
     statistics = SeriesStatisticsSink(continuing=continuing)
@@ -234,22 +241,26 @@ def derived_facts(
     if share is not None:
         pairs = share.values.slice(0, len(preview)).to_pylist()
         preview = [{**row, **pair} for row, pair in zip(preview, pairs, strict=True)]
+    coverage = {
+        "from": _year(span[0]) if span else None,
+        "to": _year(span[1]) if span else None,
+        "series": finished.figures.series,
+        "rows": rows,
+    }
+    unit = unit_facts(
+        finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
+    )
+    said = sentence(coverage, unit)
     return stored_facts(
         release=release,
-        sentence=sentence,
+        title=None if said is None else said.title,
+        sentence=None if said is None else said.sentence,
         citation=citation_under(bases),
         dimensions=row_dimensions(preview, bases),
         rows_sha256=rows_sha256,
-        coverage={
-            "from": _year(span[0]) if span else None,
-            "to": _year(span[1]) if span else None,
-            "series": finished.figures.series,
-            "rows": rows,
-        },
+        coverage=coverage,
         series=with_names(series, build.names),
-        unit=unit_facts(
-            finished.data, fields=fields, price_basis=price_basis, quotient_prices=quotient_prices
-        ),
+        unit=unit,
         preview=with_names(preview, build.names),
         files=files_facts(files),
         warnings=warnings,

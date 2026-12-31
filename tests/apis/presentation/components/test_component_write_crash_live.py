@@ -662,7 +662,7 @@ def test_page_fix_rolls_back_every_edit_when_one_item_has_moved(presentation, st
 
 @pytest.mark.parametrize(
     ("caller", "metered_class", "limit"),
-    [("account", "component", 500), ("account", "cite", 50), ("mcp:ip", "component-tokenless", 50)],
+    [("account", "component", 500), ("account", "cite", 50), ("mcp:ip", "component", 500)],
 )
 def test_daily_bound_refuses_the_next_distinct_write_without_a_component(
     presentation, store, copies, caller, metered_class, limit
@@ -675,7 +675,7 @@ def test_daily_bound_refuses_the_next_distinct_write_without_a_component(
         )
     base = _SOURCE if metered_class == "cite" else _NOTE
     admitted = base.model_copy(update={"counts": ((caller, metered_class, limit),)})
-    if metered_class == "component-tokenless":
+    if caller == "mcp:ip":
         admitted = admitted.model_copy(
             update={"owner": None, "actor_key": "mcp:ip", "address_key": "ip"}
         )

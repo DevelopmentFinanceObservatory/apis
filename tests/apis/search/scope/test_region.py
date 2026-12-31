@@ -40,7 +40,7 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 _DONOR_TABLE = "provenance/DonorTable"
 _ALL = "region:members_and_residuals"
 _MEMBERS = "region:members_only"
-_AFRICA_MEMBERS = ["country/GHA", "country/KEN", "country/TZA"]
+_AFRICA_MEMBERS = sorted(policy_members("africa"))
 _AFRICA_RESIDUALS = [
     "DACAfricaUnallocated",
     "DACEasternAfricaUnallocated",
@@ -308,7 +308,7 @@ def test_no_region_axis_where_the_role_reads_no_summed_members(destination):
 def test_a_resolver_group_finds_its_total_by_registry_id():
     """Asia (DAC), a registry group with no graph node, finds its total by group id."""
     asia = EntityGroup(label="Asia (DAC)", group_id="groups/OECD.DAC.Region.Asia")
-    base = _identity(["country/IDN", "country/IND"])
+    base = _identity(_members("groups/OECD.DAC.Region.Asia"))
 
     scope = _scope(base, group=asia)
 
@@ -330,8 +330,7 @@ def test_a_regions_members_are_those_of_the_policy_in_force(monkeypatch: pytest.
 
 
 def _members(ref: str) -> list[str]:
-    held = shared_membership_policy().members(ref).members
-    assert isinstance(held, tuple), ref
+    held = shared_membership_policy().places(ref)
     return sorted(held)
 
 
@@ -364,10 +363,14 @@ def test_a_region_the_oecd_counts_otherwise_offers_both_readings_and_round_trips
     assert (choice.active, choice.provenance) == (_ALL, "default")
     assert [o.label for o in choice.options] == [
         OPTION_LABELS.region_as_oecd_counts.format(
-            region=row.name, count=len(_members(total.totals))
+            region=row.name,
+            count=len(_members(total.totals)),
+            places=shared_membership_policy().get(total.totals).places_noun,
         ),
         OPTION_LABELS.region_place_members.format(
-            region_of=f"{row.name}'s", count=len(_members(row.region))
+            region_of=f"{row.name}'s",
+            count=len(_members(row.region)),
+            places=shared_membership_policy().get(row.region).places_noun,
         ),
     ]
     assert to_members.compiled.identity.entities["destination"] == _members(row.region)
@@ -375,15 +378,55 @@ def test_a_region_the_oecd_counts_otherwise_offers_both_readings_and_round_trips
     assert back.compiled.spec_id == identity_spec_id(summed)
 
 
+def test_a_region_beside_another_country_keeps_its_axis():
+    """Africa and India summed hold all of Africa's places, so the reader can leave the regional
+    amounts out."""
+    base = _identity([*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS, "country/IND"])
+
+    members = _scope(base, [switch(_MEMBERS)])
+
+    assert _region(_scope(base)).active == _ALL
+    assert members.compiled.identity.entities["destination"] == sorted(
+        [*_AFRICA_MEMBERS, "country/IND"]
+    )
+
+
+@pytest.mark.parametrize("entries", [[], [switch(_ALL)]], ids=["read", "switched"])
+def test_a_list_short_of_a_place_in_the_region_has_no_region_axis(entries):
+    """A definition stored with the Middle East's UN members alone leaves out Palestine, so
+    neither option describes it: it reads no region, and a switch to one is refused."""
+    group = "groups/OECD.DAC.Region.MiddleEast"
+    held = [dcid for dcid in _members(group) if dcid != "country/PSE"]
+    assert len(held) == len(_members(group)) - 1
+
+    scope = build_part_scope(
+        base=_identity(held),
+        entries=entries,
+        records={},
+        facts=_facts(group=EntityGroup(label="Middle East", group_id=group)),
+    )
+
+    if entries:
+        assert isinstance(scope, Refusal) and scope.cause == "axis_absent"
+    else:
+        assert isinstance(scope, PartScope)
+        assert "region" not in [c.axis for c in scope.choices]
+
+
 def test_sub_saharan_africa_as_the_oecd_counts_it_adds_sudan_and_the_residuals():
-    """The OECD's sub-Saharan Africa holds Sudan, which the graph region does not."""
+    """The OECD's sub-Saharan Africa holds Sudan, which the graph region does not. The graph
+    region holds territories the DAC lists no aid for, such as Réunion."""
     row = next(r for r in REGION_READINGS if r.region == "SubSaharanAfrica")
     summed, _listed, group = _oecd_case(row)
 
     choice = _region(_scope(summed, group=group))
 
     assert choice.options[0].binding.model_dump()["add"][0] == "country/SDN"
-    assert choice.options[1].binding.model_dump()["add"] == []
+    assert choice.options[1].binding.model_dump()["add"] == [
+        "country/ATF",
+        "country/IOT",
+        "country/REU",
+    ]
 
 
 @pytest.mark.parametrize("row", REGION_READINGS, ids=[row.region for row in REGION_READINGS])

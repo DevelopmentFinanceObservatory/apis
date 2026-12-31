@@ -920,7 +920,7 @@ def test_http_endpoint_mapping_needs_its_own_operations(
 
 def _v2_document(codes: dict[str, Any], routes: dict[str, list[str]]) -> dict[str, Any]:
     return {
-        "x-problem-registry": {"description": "Statuses.", **codes},
+        "x-problem-registry": codes,
         "paths": {
             "/v2/answer": {
                 "post": {

@@ -139,6 +139,15 @@ V1_REGISTRY = _v1_view(REGISTRY)
 capability version's exemplars."""
 
 
+def registered(code: str) -> CodeEntry | None:
+    """The registry's entry for `code`: as the v1 surfaces read it where they map it, else as
+    `/v2` alone does, whose problems link here as their `type`. `None` for an unknown code."""
+    for registry in (V1_REGISTRY, REGISTRY):
+        if code in registry:
+            return registry[code]
+    return None
+
+
 class CodeMappingEntry(BaseModel):
     """One endpoint/channel combination a registered code is permitted on.
     Mirrors `dfo_spec_kit.registry.CodeMapping`'s fields. `doors` and

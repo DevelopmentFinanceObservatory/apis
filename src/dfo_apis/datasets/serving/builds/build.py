@@ -90,6 +90,7 @@ from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.builds.dataset_sentence import definition_refs
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
     Described,
@@ -106,6 +107,10 @@ from dfo_apis.datasets.serving.builds.files import (
     CsvEnrichment,
     attempt_names,
     write_version_files,
+)
+from dfo_apis.datasets.serving.builds.group_members import (
+    members_left_out,
+    members_left_out_cautions,
 )
 from dfo_apis.datasets.serving.builds.keeping import lost_files
 from dfo_apis.datasets.serving.builds.price_basis import native_prices
@@ -150,6 +155,8 @@ from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
@@ -556,6 +563,9 @@ def _build_version(
         if latest.newer is not None
     }
     lacking = [place for _, _, places in late for place in places]
+    trace = result.trace.to_dict()
+    definition = public_definition(dict(stored.identity))
+    lacks = members_left_out(definition, index=deps.code_index, datasets=source_refs_of(trace))
     with phase("labels"):
         fields = read_build_fields(
             deps.enrichment,
@@ -565,10 +575,11 @@ def _build_version(
                 *unserved_places(result.warnings),
                 *refused,
                 *lacking,
+                *definition_refs(definition),
+                *(ref for refs in lacks.values() for ref in refs),
             ],
             deadline=deps.deadline,
         )
-    trace = result.trace.to_dict()
     prices = native_prices(
         job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
@@ -624,6 +635,8 @@ def _build_version(
         files=files,
         release=release.release_id,
         prices=prices,
+        definition=definition,
+        members_left_out=lacks,
         continuing=continued_series_of_trace(trace),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
@@ -635,6 +648,9 @@ def _build_version(
     )
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
+    cautions += members_left_out_cautions(
+        lacks, label=lambda ref: fields.get(ref, {}).get("label") or ref
+    )
     cautions += _not_final_cautions(facts, described=described, result=result)
     cautions += [newer_year_warning(*each, fields=fields) for each in sorted(late)]
     if cautions:

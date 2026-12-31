@@ -893,8 +893,6 @@ def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
     answering = sorted(key for key, operation in operations.items() if _answers(operation))
     out: dict[str, list[dict[str, Any]]] = {}
     for code, rule in document["x-problem-registry"].items():
-        if not isinstance(rule, dict):
-            continue
         if rule.get("in_answer"):
             out[code] = [
                 {"endpoint": V2_ENDPOINT, "operations": answering, "channel": "answer_refusal"}

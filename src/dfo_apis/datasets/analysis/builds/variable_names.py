@@ -8,7 +8,7 @@ files and the facts, and stores them with the version (`stored_facts.BuildFacts.
 `variable_labels` gives them to every reader.
 
 The words are those `/api` gives a computed frame (`step_names`). A base
-dataset has the title its version states (`facts.sentence`), then the label of what it measures,
+dataset has the title its version states (`v2_versions.version_title`), then the label of what it measures,
 then the graph's name of its one variable. A calculation it reads is followed to its own steps.
 
 The id of a step is not made again from a definition, so a build records which step wrote each id
@@ -60,6 +60,7 @@ from dfo_apis.stores.database.v2_versions import (
     Version,
     covered_years,
     get_namings,
+    version_title,
 )
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
@@ -70,7 +71,6 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.names import Name, shared_room
 from dfo_data_tools.description.text.steps_text import (
-    NAMED_LEFT_OUT,
     Lead,
     PartyCounts,
     PartyNouns,
@@ -113,9 +113,6 @@ _RESULT = re.compile(
 
 _ON_ITSELF = ", no further detail given"
 """What follows the name of a code in a row of the amounts recorded on the code itself."""
-
-_NAMED_MEMBERS = 3
-"""The most members of a filter whose names are read. A name states no more."""
 
 CALCULATED = "Calculated value"
 """What a reader calls a variable that a calculation wrote and nothing names."""
@@ -417,39 +414,42 @@ class CalculationWords:
     name of each member its filters keep, by dcid. `steps` are its steps and those of every
     calculation under it, down to the base datasets, in one list whose last step gives its rows.
     No step has a count or a unit, which no definition states. They are `None` where a `growth`
-    starts or ends at a period that only a build knows. `name` is what its rows are called, `None`
-    where its last step has no name. `families` has the flow family of each base dataset that has
-    one."""
+    starts or ends at a period that only a build knows. `worded` are the same steps with such a
+    period in words, and `made` has the one that each step of the calculation's own definition is,
+    by its name there. `families` has the flow family of each base dataset that has one."""
 
     titles: Mapping[str, str]
     labels: Mapping[str, str]
     steps: Sequence[Step] | None
-    name: Name | None
+    worded: Sequence[Step] = ()
+    made: Mapping[str, str] = MappingProxyType({})
     families: Mapping[str, FlowFamily] = MappingProxyType({})
 
-    def sentence(
+    @property
+    def vocabulary(self) -> Vocabulary:
+        return release_vocabulary({**self.titles, **self.labels})
+
+    def texts(
         self,
         parties: PartyNouns,
         *,
         counts: PartyCounts = MappingProxyType({}),
-        zero_year: bool = False,
-    ) -> str | None:
-        """What the last step does and to what, in the words that the description of a card gives
-        that step, or `name` where the steps are not known. `parties` are the nouns of the parties
-        of each base version, by its id, and `counts` how many it has. `zero_year` says that the
-        last step counts a year without a figure as zero."""
-        if self.steps is None:
-            return None if self.name is None else as_label(self.name)
-        vocabulary = release_vocabulary({**self.titles, **self.labels})
+        zero_years: Collection[str] = (),
+    ) -> dict[str, str]:
+        """What each step of the calculation's own definition does and to what, by its name there, in
+        the words that the description of a card gives that step. `parties` are the nouns of the
+        parties of each base version, by its id, and `counts` how many it has. `zero_years` are the
+        steps that count a year without a figure as zero."""
         served = describe_steps(
-            self.steps,
-            vocabulary,
+            self.worded,
+            self.vocabulary,
             parties=parties,
             counts=counts,
-            zero_years={self.steps[-1].id} if zero_year else (),
+            zero_years={self.made[step] for step in zero_years if step in self.made},
             families=self.families,
         ).served
-        return str(served[-1]["text"]) if served else None
+        by_id = {each["id"]: str(each["text"]) for each in served or ()}
+        return {name: by_id[step] for name, step in self.made.items() if step in by_id}
 
 
 def calculation_words(
@@ -477,7 +477,8 @@ def calculation_words(
         titles={ref: name for ref, name in named.items() if ref in bases},
         labels={ref: name for ref, name in named.items() if ref not in bases},
         steps=steps_under(last, calculation.steps),
-        name=step_names(calculation.named, release_vocabulary(named), families=families).get(last),
+        worded=steps_under(last, calculation.steps, in_words=True) or (),
+        made=calculation.made.get(version.version_id, {}),
         families=families,
     )
 
@@ -612,7 +613,7 @@ def _base_titles(
     for version in calculation.versions.values():
         if version.inputs:
             continue
-        title = version.sentence or family_name(
+        title = version.title or family_name(
             calculation.definitions[version.dataset_id], index=index
         )
         if title and calculation.led:
@@ -641,13 +642,13 @@ def _named_by_the_graph(
         for version in versions.values()
         if not version.inputs
         and len(version.resolved) == 1
-        and not (version.sentence or family_name(definitions[version.dataset_id], index=index))
+        and not (version.title or family_name(definitions[version.dataset_id], index=index))
     }
     members = {
         ref
         for definition in definitions.values()
         for step in definition.get("steps", ())
-        if step["op"] == "filter" and len(step["where"].get("in", ())) <= _NAMED_MEMBERS
+        if step["op"] == "filter"
         for ref in step["where"].get("in", ())
         if index.code_by_dcid(ref) is None
     }
@@ -656,7 +657,7 @@ def _named_by_the_graph(
         for definition in definitions.values()
         for step in definition.get("steps", ())
         for entry in step.get("leave_out", ())
-        for ref in entry["values"][:NAMED_LEFT_OUT]
+        for ref in entry["values"]
         if index.code_by_dcid(ref) is None
     }
     return alone, members
@@ -739,12 +740,11 @@ def _stated_prices(
 
 def naming_of(version: Version) -> Naming:
     """What the names of the variables of the stored `version` rest on."""
-    sentence = version.facts.get("sentence")
     return Naming(
         version_id=version.version_id,
         dataset_id=version.dataset_id,
         inputs=version.inputs,
-        sentence=sentence if isinstance(sentence, str) else None,
+        title=version_title(version.facts),
         written_by=build_facts(version.facts).written_by,
         resolved=resolved_variables(version),
         years=covered_years(version.facts.get("coverage")),

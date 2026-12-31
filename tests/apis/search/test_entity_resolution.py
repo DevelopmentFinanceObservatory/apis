@@ -654,7 +654,7 @@ class TestPlaceExpansionEndToEnd:
 
         assert isinstance(resolution, Group), resolution
         assert resolution.dcid == "groups/UN.LDC"
-        assert resolution.member_count == 44
+        assert len(resolution.members) == 44
 
     def test_empty_entity_list_still_reaches_default_scope_and_materialise(self):
         """No named entity reaches default scope and materialisation."""

@@ -25,11 +25,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-REGISTRY = {
-    k: v
-    for k, v in yaml.safe_load((HERE / "openapi.yaml").read_text())["x-problem-registry"].items()
-    if isinstance(v, dict)
-}
+REGISTRY = yaml.safe_load((HERE / "openapi.yaml").read_text())["x-problem-registry"]
 REGISTRY.update({"mock_miss": {"action": "stop"}, "share_of_key_unmatched": {"action": "fix"}})
 ID = re.compile(r"\b(?:spec|cv|job|comp)_[0-9A-Za-z]+|rel-\d{8}-\d{3}|https?://\S+")
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z)?")

@@ -355,10 +355,10 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
         "links": links,
     }
     cv = _built(rig)["id"]
-    # The fixture's build composes no title, so the version's facts get one here.
+    said = {"title": "Malaria grants to Kenya", "sentence": "Malaria grants to Kenya, 2022."}
     _sql(
         "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
-        json.dumps({"sentence": "Malaria grants to Kenya"}),
+        json.dumps(said),
         cv,
     )
 
@@ -370,7 +370,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     [listed] = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()["items"]
     assert body["latest_version"] == {**listed, "stale": False}
     assert listed["id"] == cv
-    assert body["sentence"] == "Malaria grants to Kenya"
+    assert {member: body[member] for member in said} == said
     # An edit's base is not a member: two edits from different bases reach one dataset.
     assert "based_on" not in body
     assert (body["as_input"], body["variables"]) == (_ONE_RECIPIENT, 1)

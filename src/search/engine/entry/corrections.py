@@ -17,23 +17,20 @@ from typing import Literal, NamedTuple
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.request import (
     PARSED_MAX_VARIABLE_TEXT_CHARS,
-    Operation,
     ParsedDate,
     ParsedPart,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import COMPARISON_CONNECTIVES
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
-from dfo_apis.search.reading.words.dates import is_forecast_target
-from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import TIME_WORDS
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.interpreted import ReaderContext, Reading
-from search.engine.entry.operations import read_operations
+from search.engine.entry.listed_sectors import sectors_left_out, with_listed_sectors
+from search.engine.entry.operations import read_operations, with_operations
 from search.engine.entry.parsed_fields import (
-    extracted_dates,
     part_dates,
     with_currency_qualifier,
     with_known_sources,
@@ -45,6 +42,7 @@ from search.engine.entry.parser_parts import with_open_sides, with_sides_asked
 from search.engine.entry.part_caps import most_parts, within_caps
 from search.engine.entry.question_words import PLAIN_WORDS, QuestionWords, question_words
 from search.engine.entry.sector_words import (
+    asks_for_aid,
     compared_sectors,
     with_compared_apart,
     with_sector_words,
@@ -125,7 +123,10 @@ def _currencies(words: QuestionWords, reading: Reading) -> Reading:
 
 
 def _sectors(words: QuestionWords, reading: Reading) -> Reading:
-    parts, unapplied, left = with_sector_words(words, reading.parts)
+    parts, unapplied, left = with_sector_words(words, with_listed_sectors(words, reading.parts))
+    missing = sectors_left_out(words, parts, [text for own in (*unapplied, *left) for text in own])
+    for part, own in zip(parts, left, strict=True):
+        own += missing if asks_for_aid(part) else []
     return dataclasses.replace(
         reading,
         parts=parts,
@@ -179,32 +180,6 @@ def _with_derived_operations(words: QuestionWords, reading: Reading) -> Parts:
         with_operations(part, [op for op in read.operations if op.verb != "share_of"])
         for part, read in zip(parts, derived, strict=True)
     ]
-
-
-def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> ParsedPart:
-    """`part` posting `operations` after those it has. A forecast among them takes the dates it
-    targets out of the part's dates and time text, so the part posted back reads the
-    forecast as given over the years with data. `part` itself when `operations` is
-    empty."""
-    if not operations:
-        return part
-    update: dict[str, object] = {"operations": [*part.operations, *operations]}
-    if any(op.verb == "forecast" for op in operations):
-        year = current_year()
-
-        def targeted(dates: Sequence[ExtractedDate]) -> bool:
-            return bool(dates) and all(is_forecast_target(d, today_year=year) for d in dates)
-
-        if part.dates:
-            kept = [
-                date
-                for date in part.dates
-                if not targeted(extracted_dates([date], current_year=year))
-            ]
-            update["dates"] = kept or None
-        elif targeted(part_dates(part, current_year=year)):
-            update["time_text"] = None
-    return part.model_copy(update=update)
 
 
 def _with_codes_once(part: ParsedPart) -> ParsedPart:

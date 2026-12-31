@@ -140,7 +140,7 @@ class EntityGroup(StrictModel):
     `group_id`, so a resubmit restores it and the total its dataset publishes for it.
     A group whose `ref` is a continent or subregion
     that the membership policy holds or omits (`MembershipPolicy.holds_region`)
-    reads as its countries ("the 54 countries in Africa"), whatever its graph
+    reads as its places ("the 60 countries and territories in Africa"), whatever its graph
     type. `entity_type` is informational, and the reading keys on `ref`. When
     the role binds the total its dataset publishes
     for the group ("Africa (DAC)") in place of the members, `total` names that

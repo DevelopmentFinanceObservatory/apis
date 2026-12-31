@@ -31,7 +31,7 @@ from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 logger = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
-TYPE_BASE = "https://docs.developmentfinance.org/codes/"
+TYPE_BASE = "https://developmentfinance.org/codes/"
 DEFAULT_RETRY_AFTER_SECONDS = 1
 """`retry_after` of a retryable problem whose raiser names no wait: v1's shortest
 `Retry-After` (`dfo_data_tools.platform.wire.problem.BACKPRESSURE_HEADERS`)."""

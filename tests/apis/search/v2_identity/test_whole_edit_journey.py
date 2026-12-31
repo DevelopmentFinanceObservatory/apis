@@ -3,8 +3,8 @@ posts to route 5, which mints the whole with no model call and states the pair i
 response's `whole` member, and route 4 describes the whole it minted.
 
 The parts are `test_provider`'s: health aid from the United States to Kenya on the CRS,
-whose provider whole is the inclusive scope, France's DAC2a ODA listing every recipient,
-whose provider whole rebinds the recipients to all of them, and US total ODA on DAC1.
+whose flow-scope whole is the inclusive scope, France's DAC2a ODA listing every recipient,
+whose flow-scope whole rebinds the recipients to all of them, and US total ODA on DAC1.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
     ]
     assert active["id"] == "provider:bilateral"
 
-    edit = {"base": stored.spec_id, "whole": {"axis": "provider"}}
+    edit = {"base": stored.spec_id, "whole": {"axis": "flow_scope"}}
     assert list(_WHOLE_EDIT_SCHEMA.iter_errors(edit)) == []
     reply = _post(app, edit)
 
@@ -106,7 +106,10 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
     assert list(_DATASET_SCHEMA.iter_errors(body)) == []
     whole = body["id"]
     assert whole != stored.spec_id and whole in store.stored
-    assert {k: body["whole"][k] for k in ("axis", "kind")} == {"axis": "provider", "kind": "option"}
+    assert {k: body["whole"][k] for k in ("axis", "kind")} == {
+        "axis": "flow_scope",
+        "kind": "option",
+    }
     assert body["whole"]["option"]["id"] == "provider:inclusive"
     assert body["whole"]["option"]["label"] and "rebind" not in body["whole"]
     (described,) = [a for a in _provider_alternatives(_described(app, whole)) if a.get("active")]
@@ -116,7 +119,7 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
     # The same edit names the same dataset, and the whole's own whole is itself.
     again = _post(app, edit)
     assert (again.status_code, again.json()["id"]) == (200, whole)
-    itself = _post(app, {"base": whole, "whole": {"axis": "provider"}})
+    itself = _post(app, {"base": whole, "whole": {"axis": "flow_scope"}})
     assert itself.status_code == 422, itself.text
     assert (itself.json()["code"], itself.json()["cause"]) == (
         "requested_option_unavailable",
@@ -127,14 +130,14 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
 def test_a_listings_whole_and_its_switch_to_total_oda_mint_two_datasets(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """France's DAC2a ODA listing every recipient: its provider whole is total ODA to all
+    """France's DAC2a ODA listing every recipient: its flow-scope whole is total ODA to all
     recipients, the recipient side rebound, where the plain switch to total ODA keeps the
     listing, so the two edits name two datasets."""
     _covered(monkeypatch, option_fixture._dac2a_facts().coverage)
     stored = _stored_identity(option_fixture._dac2a_part(None).compiled.identity)
     app = _app(StoredDatasets({stored.spec_id: stored}), FakeGraph(), FailingLLM())
 
-    whole = _post(app, {"base": stored.spec_id, "whole": {"axis": "provider"}})
+    whole = _post(app, {"base": stored.spec_id, "whole": {"axis": "flow_scope"}})
     switched = _post(app, {"base": stored.spec_id, "options": ["provider:contributions"]})
 
     assert whole.status_code == 201, whole.text
@@ -158,14 +161,14 @@ def dac1_total(monkeypatch: pytest.MonkeyPatch) -> BaseIdentity:
 def test_an_axis_the_part_lacks_refuses_with_the_whole_derivations_cause(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """DAC2a's official donors hold the multilaterals, so their ODA has no provider axis and
-    no provider whole."""
+    """DAC2a's official donors hold the multilaterals, so their ODA has no flow-scope axis and
+    no flow-scope whole."""
     donor = "DACOfficialDonors"
     _covered(monkeypatch, provider._dac2a_facts(provider._ALL_YEARS, donor=donor).coverage)
     stored = _stored_identity(provider._dac2a_identity("Gross", donor=donor))
     app = _app(StoredDatasets({stored.spec_id: stored}), FakeGraph(), FailingLLM())
 
-    refused = _post(app, {"base": stored.spec_id, "whole": {"axis": "provider"}})
+    refused = _post(app, {"base": stored.spec_id, "whole": {"axis": "flow_scope"}})
 
     assert refused.status_code == 422, refused.text
     problem = refused.json()
@@ -210,8 +213,8 @@ def test_an_unavailable_whole_offers_the_wholes_that_derive_as_ready_edits(dac1_
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
-        ({"whole": {"axis": "provider"}, "options": ["provider:inclusive"]}, "/options"),
-        ({"whole": {"axis": "provider"}, "clear": ["roles.origin"]}, "/clear"),
+        ({"whole": {"axis": "flow_scope"}, "options": ["provider:inclusive"]}, "/options"),
+        ({"whole": {"axis": "flow_scope"}, "clear": ["roles.origin"]}, "/clear"),
         ({"whole": {"axis": "sector"}}, "/whole/axis"),
         ({"whole": {"axis": "donor", "option": "provider:inclusive"}}, "/whole/option"),
         ({"whole": {"axis": "donor", "years": 3}}, "/whole/years"),

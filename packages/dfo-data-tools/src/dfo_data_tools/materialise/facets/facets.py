@@ -472,12 +472,27 @@ def probe_collection_candidates(
     return tuple(members_by_index)
 
 
+def _withheld_projection(candidate: Facet, *, window: RequestedWindow | None) -> bool:
+    """Whether the candidate's values are projections (`member_folds.is_projection`) that
+    `window` does not opt in to, so a read of it serves none of its rows
+    (`columnar.held_back_mask`). A request with no window withholds nothing."""
+    return (
+        window is not None
+        and "projected" not in window.include
+        and is_projection(candidate.provenance_id, candidate.measurement_method)
+    )
+
+
 def overlaps_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
-    """Whether the candidate has a point in the window's range: one of its `dates` when it
+    """Whether a read of `window` can serve a point of the candidate. A projection the window
+    does not opt in to has none (`_withheld_projection`). Any other candidate has one when it
+    has a point in the window's range: one of its `dates` when it
     includes them all (`dates_complete`), else its span (`spans_window`), so a facet with a
     gap across the window does not overlap it when its dates are known. An undated candidate
     counts as with a point when its span reaches the window. Every election narrows its
     pool by this (`narrow_to_window`), and a read plan decides which observation group it serves by it."""
+    if _withheld_projection(candidate, window=window):
+        return False
     if window is None or window.kind != "range":
         return True
     if candidate.dates and candidate.dates_complete:
@@ -1014,9 +1029,8 @@ def continuing_candidates(
     `units` that ends in the year `after` (`continuation`), in candidate order: those that
     continue it whatever the window (`continues_series`) and have a point in the window. An
     empty list under a window that is not a range with an end year, for an estimated `method`,
-    or when `after` reaches the window's end. A projection pair (`member_folds.is_projection`)
-    continues only a window whose `include` names `"projected"`, since the mint excludes
-    every row otherwise (`columnar.held_back_mask`). The units share one value except under a
+    or when `after` reaches the window's end. A projection
+    continues only a window that opts in to it (`overlaps_window`). The units share one value except under a
     national-currency binding, where admission keeps only the currency of each place."""
     if window is None or window.kind != "range" or window.end_year is None:
         return []
@@ -1029,10 +1043,6 @@ def continuing_candidates(
         for c in candidates
         if continues_series(c, provenance=provenance, units=units, after=after, serves=serves)
         and overlaps_window(c, window=window)
-        and (
-            "projected" in window.include
-            or not is_projection(c.provenance_id, c.measurement_method)
-        )
     ]
 
 

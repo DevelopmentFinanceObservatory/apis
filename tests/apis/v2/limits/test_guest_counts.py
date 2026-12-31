@@ -53,7 +53,7 @@ def test_component_writes_have_the_limits_of_the_authenticated_writer():
         (ADDRESS, "component", 500),
     )
     tokenless = V2Caller(Tier.ANONYMOUS, ADDRESS)
-    assert component_count_keys(tokenless, cite=False) == ((ADDRESS, "component-tokenless", 50),)
+    assert component_count_keys(tokenless, cite=False) == ((ADDRESS, "component", 500),)
 
 
 @pytest.mark.parametrize(

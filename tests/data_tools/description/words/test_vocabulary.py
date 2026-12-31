@@ -310,8 +310,12 @@ def test_axis_names_come_from_code_systems_and_labelled_measure_axes(prop: str, 
         pytest.param(
             {**_FLOW_SHAPE, "measurementDenominator": "Amount_EconomicActivity_GDP"},
             {"financialFlowType": "ServicingPayment", "debtor": "Government"},
-            None,
-            id="a-denominator-with-no-noun-leaves-the-measure-unnamed",
+            MeasureWords(
+                "external debt service divided by Amount_EconomicActivity_GDP",
+                frozenset({"financialFlowType"}),
+                _DEBT_SERVICE,
+            ),
+            id="a-denominator-with-no-noun-or-label-is-named-by-its-id",
         ),
     ],
 )

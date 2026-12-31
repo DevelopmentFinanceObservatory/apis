@@ -69,6 +69,7 @@ from dfo_apis.stores.artifacts.errors import (
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -559,7 +560,10 @@ class FakeReferenceWriter:
         self.records.pop(key, None)
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
-        return any(key[2:4] == (subject_id, content_version) for key in self.records)
+        return any(
+            key[2:4] == (subject_id, content_version) and key[4] != LIVE_SHARE_REFERENCE_KIND
+            for key in self.records
+        )
 
 
 class _LegacyReferenceWriter:
@@ -6395,6 +6399,29 @@ def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_not
     assert excinfo.value.reason == reason
     assert (Tier.pinned, digest) not in artifacts.objects
     assert reference_writer.records == {}
+
+
+def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_waits_for_its_recipe():
+    snapshots, artifacts, frame_ref, digest, _, root_digest = _derived_over_a_root()
+    reference_writer = FakeReferenceWriter()
+    store = build_store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        reference_writer=reference_writer,
+        recipe_reader=_FakeRecipeReader(),
+    )
+
+    store.keep_shown(frame_ref=frame_ref)
+    store.keep_shown(frame_ref=frame_ref)
+
+    assert (Tier.pinned, digest) in artifacts.objects
+    assert (Tier.pinned, root_digest) not in artifacts.objects
+    assert [key[2:] for key in reference_writer.records] == [
+        (frame_ref.spec_id, frame_ref.content_version, LIVE_SHARE_REFERENCE_KIND)
+    ]
+    with pytest.raises(FrameUnavailable) as excinfo:
+        store.pin(frame_ref=frame_ref, component_id="cmp_test")
+    assert excinfo.value.reason == "recipe_pending"
 
 
 def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refuses():

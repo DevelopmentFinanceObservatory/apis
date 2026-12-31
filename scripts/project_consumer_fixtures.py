@@ -181,7 +181,7 @@ Recorded imports
 ================
 
 A consumer with `imports` gets `imports.json` in its out dir: route 5's answer to
-`POST /v2/datasets {"import": <definition>}` for every identity version 1 definition the
+`POST /internal/datasets/imports {"import": <definition>}` for every identity version 1 definition the
 matched files hold, each member `identity` that is an object with an object `shape` and an
 `identity_version` of `spec1` or none. The answers come from the import route 5 runs
 (`dfo_apis.v2.definitions.imported_definition`) under the packaged rules, for a store whose id
@@ -981,7 +981,7 @@ def v1_definitions(document: Any) -> list[tuple[str, dict[str, Any]]]:
 def import_answers(
     reader: RepoReader, globs: Sequence[str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Route 5's answer to `{"import": <definition>}` for each identity version 1 definition
+    """The answer of `POST /internal/datasets/imports` to `{"import": <definition>}` for each identity version 1 definition
     the files `globs` match hold (`v1_definitions`), and the manifest's `imports` entry.
 
     Each answer is the one `definitions.imported_definition` gives, the import route 5 runs,

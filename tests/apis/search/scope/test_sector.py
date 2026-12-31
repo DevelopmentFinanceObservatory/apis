@@ -24,6 +24,7 @@ from dfo_apis.search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    RawTextInput,
     ResolveRequest,
     ResubmitIdentityEntry,
 )
@@ -48,6 +49,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
@@ -493,6 +495,66 @@ def test_codes_the_question_compares_are_not_one_figure(question, status) -> Non
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     assert [part.status for part in response.parts] == [status]
+
+
+class _ReadingLLM(_ElectingLLM):
+    """Reads the question's measure as `measure`, for Kenya."""
+
+    def __init__(self, measure: str) -> None:
+        self.measure = measure
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is not Target:
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        kenya = {"text": "Kenya", "role": "destination"}
+        reading = {"kind": "resolution", "parts": [{"measure": self.measure}], "entities": [kenya]}
+        return Target.model_validate(reading), {}
+
+
+@pytest.mark.parametrize(
+    ("sectors", "measure", "recalled", "bound"),
+    [
+        (
+            "basic health care and secondary education",
+            "aid for basic health care and secondary education",
+            "aid for basic health care upper secondary education lower secondary education",
+            {"113", "11260", "12220"},
+        ),
+        (
+            "basic health care and secondary education",
+            "aid for basic health care",
+            "aid for basic health care upper secondary education lower secondary education",
+            {"113", "11260", "12220"},
+        ),
+        # The question's sector stands in place of a reader's wider word.
+        ("basic health care", "aid for health", "aid for basic health care", {"12220"}),
+        (
+            "basic health care, primery education and basic drinking water supply",
+            "aid for basic health care",
+            "aid for basic health care and primery education and basic drinking water supply",
+            None,
+        ),
+    ],
+    ids=["listed", "left-out", "wider-word", "misspelt"],
+)
+def test_the_words_of_the_question_add_no_sector_to_those_it_lists(
+    sectors, measure, recalled, bound
+) -> None:
+    """The question's own "education" is a word of "secondary education", whose codes the part
+    posts, and adds no 110 to them. "Primery" refuses the part."""
+    response = offline_resolve(
+        ResolveRequest(input=RawTextInput(query=f"Aid to Kenya for {sectors}")),
+        graph=_graph(recalled),
+        llm=_ReadingLLM(measure),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    (part,) = response.parts
+    if bound is None:
+        assert part.no_data.reason == "qualifier_not_bound"
+        assert "primery" in {term.text for term in part.no_data.unbound_qualifiers}
+        return
+    refs, _ = _purpose(part.spec)
+    assert set(refs) == {f"CRSPurposeCode{code}" for code in bound}
 
 
 def test_an_unapplied_code_the_question_names_is_warned_by_its_name():

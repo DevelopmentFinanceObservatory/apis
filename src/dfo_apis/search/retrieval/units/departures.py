@@ -1041,7 +1041,8 @@ def _holds_estimates(series: ObservationSeries) -> bool:
 
 def _year_facts(spec: Spec, *, operations: Sequence[Operation]) -> list[DepartureFact]:
     """`year_unavailable` for a named year or range, and for each operation's target year,
-    that falls outside the full span with data (`ResolvedSpec.data_years`). `shown` is
+    that falls outside the full span with data (`ResolvedSpec.data_years`), which the projected
+    years the answer serves extend (`_projected_fact`). `shown` is
     the part of the answer's served span (earliest
     start to latest end over the Spec's statistical variables, clipped to the window) the request
     overlaps. None when the answer states no span or the data's years are unknown."""
@@ -1049,6 +1050,8 @@ def _year_facts(spec: Spec, *, operations: Sequence[Operation]) -> list[Departur
     data_years = spec.resolved.data_years
     if served is None or data_years is None:
         return []
+    if (projected := _projected_fact(spec)) is not None and projected.projected_years is not None:
+        data_years = (data_years[0], max(data_years[1], projected.projected_years[1]))
     requested: list[tuple[int | None, int | None]] = []
     window = spec.definition.identity.requested_window
     if isinstance(window, IdentityWindowRange):

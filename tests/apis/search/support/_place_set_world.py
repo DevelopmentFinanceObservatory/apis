@@ -122,7 +122,21 @@ AFRICAN_UNION = tuple(
     f"country/{iso}"
     for iso in (
         *("AGO", "BDI", "BEN", "BFA", "BWA", "CAF", "CIV", "CMR", "COD", "COG", "COM", "CPV"),
-        *("DJI", "DZA", "EGY", "ERI", "ETH", "GAB", "GHA", "GIN", "GMB", "GNB", "GNQ", "KEN"),
+        *(
+            "DJI",
+            "DZA",
+            "EGY",
+            "ERI",
+            "ESH",
+            "ETH",
+            "GAB",
+            "GHA",
+            "GIN",
+            "GMB",
+            "GNB",
+            "GNQ",
+            "KEN",
+        ),
         *("LBR", "LBY", "LSO", "MAR", "MDG", "MLI", "MOZ", "MRT", "MUS", "MWI", "NAM", "NER"),
         *("NGA", "RWA", "SDN", "SEN", "SLE", "SOM", "SSD", "STP", "SWZ", "SYC", "TCD", "TGO"),
         *("TUN", "TZA", "UGA", "ZAF", "ZMB", "ZWE"),

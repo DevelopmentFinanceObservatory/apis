@@ -284,7 +284,7 @@ def _fetch_candidates(
 ) -> tuple[list[str], bool]:
     """Return (candidates, candidates_truncated), capped to settings().max_options.
 
-    A region's candidates are the countries the membership policy applies for it, sorted
+    A region's candidates are the places the membership policy has in it, sorted
     (`place.expand_places`), the members an answer binds for it; a region the policy omits
     has none. The policy decides what is a region (`MembershipPolicy.holds_region`), whatever
     the node's graph type. Any other parent's are its children of child_type via

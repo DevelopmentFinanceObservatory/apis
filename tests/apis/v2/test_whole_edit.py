@@ -21,6 +21,7 @@ from dfo_apis.search.models.request import ResubmitIdentityEntry, WholeRequest
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
+from dfo_apis.search.runtime.answer_profile import V2, answering
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.stored_scope import read_stored_scope
@@ -31,7 +32,14 @@ from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import options_definition
-from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole_definition
+from dfo_apis.v2.whole_edit import (
+    StoredWhole,
+    checked_whole,
+    refused_whole,
+    stored_base,
+    stored_whole,
+    whole_definition,
+)
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
@@ -197,14 +205,16 @@ def _asked_part(*, published: bool) -> Callable[[pytest.MonkeyPatch], _WholeCase
                 },
             )
             row = basis_fixture._CELLS["donor-only-2019"]
-            spec = basis_fixture._ask(
-                row.variable, time=row.time, recipient=row.recipient, identity_version=2
-            )
+            with answering(V2):
+                spec = basis_fixture._ask(
+                    row.variable, time=row.time, recipient=row.recipient, identity_version=2
+                )
         else:
             basis_fixture._cover(monkeypatch, basis_fixture._DAC1_MEMBERS)
-            spec = basis_fixture._ask(
-                "health aid", time="2023", recipient=False, identity_version=2
-            )
+            with answering(V2):
+                spec = basis_fixture._ask(
+                    "health aid", time="2023", recipient=False, identity_version=2
+                )
         scope = spec.resolved.scope_choices
         assert scope is not None
         coverage = search_core.get_coverage_service().snapshot()
@@ -319,11 +329,28 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
     assert derived is not None
     member = found.member
     assert (member["axis"], member["kind"], member["option"]["id"]) == (
-        derived.axis,
+        {"provider": "flow_scope"}.get(derived.axis, derived.axis),
         derived.kind,
         derived.whole.option_id,
     )
     assert member.get("rebind", {}).get("id") == derived.rebind
+
+
+def test_a_whole_that_moves_the_streams_names_them_as_the_request_does():
+    refusal = WholeRefusal(code="conflicting_requested_options", cause="whole_moves_provider")
+    assert refused_whole(refusal, base_id="spec_a", axis="donor").cause == "whole_moves_flow_scope"
+    other = WholeRefusal(code="conflicting_requested_options", cause="whole_moves_sector")
+    assert refused_whole(other, base_id="spec_a", axis="donor").cause == "whole_moves_sector"
+
+
+def test_the_provider_role_is_no_axis_of_a_whole():
+    """Every donor is `donor` and every stream is `flow_scope`, so `provider`, which would name
+    either, is refused."""
+    assert checked_whole({"axis": "flow_scope"}).axis == "provider"
+    for axis in ("provider", ["donor"]):
+        with pytest.raises(ProblemError) as raised:
+            checked_whole({"axis": axis})
+        assert (raised.value.code, raised.value.pointer) == ("request_invalid", "/whole/axis")
 
 
 @admitting(2)
@@ -405,7 +432,7 @@ def _public_form_v2() -> StoredDefinition:
             "facets": {"provenance": None},
             "identity_version": 2,
             "roles": {"recipient": ["country/KEN"]},
-            "shape": {"variable": "MalariaGrantDisbursements"},
+            "shape": {"measure": "amount", "population_type": "FinancialFlow"},
             "window": {"kind": "all"},
         },
         identity_bytes=b"{}",

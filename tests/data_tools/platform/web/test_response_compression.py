@@ -166,6 +166,7 @@ def test_revalidation_answers_304_with_the_form_of_the_etag_the_client_sent(
     )
 
     assert resp.status_code == 304
+    assert "Accept-Encoding" in resp.headers["Vary"]
     assert resp.headers["etag"] == etag
 
 
