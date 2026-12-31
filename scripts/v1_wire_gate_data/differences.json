@@ -475,7 +475,7 @@
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
    "base": "\"3cc130ac40f96bd5\"",
-   "head": "\"bfc649d6c23a76e4\"",
+   "head": "\"bf0a837161f6e988\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
@@ -493,7 +493,7 @@
   {
    "pointer": "/replay/search/json-schema/1/headers/etag",
    "base": "\"3cc130ac40f96bd5\"",
-   "head": "\"bfc649d6c23a76e4\"",
+   "head": "\"bf0a837161f6e988\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
@@ -779,14 +779,14 @@
   {
    "pointer": "/replay/search/json-schema/0/body/response/$defs/NoData/properties/options/description",
    "base": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "why": "The description names the options a `denominator_not_available` refusal now carries. `options` is an existing member and keeps its type."
+   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. An entity_not_resolved option asks for a place the name may mean, and an entity_role_not_admitted option for the country the place is in. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
+   "why": "The description names the options that a `denominator_not_available` refusal and a refused place name carry. `options` is an existing member and keeps its type."
   },
   {
    "pointer": "/replay/search/json-schema/1/body/response/$defs/NoData/properties/options/description",
    "base": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "why": "The description names the options a `denominator_not_available` refusal now carries. `options` is an existing member and keeps its type."
+   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. An entity_not_resolved option asks for a place the name may mean, and an entity_role_not_admitted option for the country the place is in. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
+   "why": "The description names the options that a `denominator_not_available` refusal and a refused place name carry. `options` is an existing member and keeps its type."
   },
   {
    "pointer": "/static/deployed/openapi/components/schemas/EntityGroup/description",
@@ -797,8 +797,8 @@
   {
    "pointer": "/static/deployed/openapi/components/schemas/NoData/properties/options/description",
    "base": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
-   "why": "The description names the options a `denominator_not_available` refusal now carries. `options` is an existing member and keeps its type."
+   "head": "one ready request per choice of an entity_ambiguous, source_ambiguous, source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in query then candidate order, and the questions the data answers in place of the ratio of a denominator_not_available refusal, each where figures are held for it: of a ratio held only over the other party's total, the ratio for each member of that party, the measure undivided, and the ratio with a party named without a direction on that side; of a ratio whose filter no ratio carries, the measure undivided under that filter. An entity option pins the candidate on every row with the ambiguous wording and every entity that resolved to one node; named groups, sets read as members and other ambiguous wordings stay unpinned, so a second ambiguity refuses again with the first pick kept. A candidate that is a group's own node, asked for its members, posts the group's registry name with no dcid, and has no option when no registry name resolves to the group alone. A source option sets the candidate's ref on the ambiguous mention; a source-code option names the holding provenance as the part's only included source. A role option states a direction for every name the question left unstated, so that every axis the shape declares a role on and the part does not ask open holds a place, offered while that gives at most six readings. A unit option names one of unit_alternatives in place of the ambiguous currency words. An entity_not_resolved option asks for a place the name may mean, and an entity_role_not_admitted option for the country the place is in. A no_observations refusal offers its sources in NoDataPart.sources. An option whose part breaks the ParsedPart bounds, or states a direction its own wording contradicts, is left out. Empty for other reasons; when the part's inputs exceed the ParsedPart bounds; on a role_not_resolved refusal with more than six readings, with no reading that leaves a place on every such axis, whose readings were all read with none holding data, or that the shape refused before placing names; and on a unit_not_resolved refusal without unit_alternatives",
+   "why": "The description names the options that a `denominator_not_available` refusal and a refused place name carry. `options` is an existing member and keeps its type."
   },
   {
    "pointer": "/replay/search/json-schema/0/body/response/$defs/NoData/properties/reason/description",
@@ -4389,26 +4389,146 @@
   {
    "pointer": "/replay/graph/members/0/body/built_from/membership",
    "base": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 46eabf0b",
-   "head": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 48ba22a9",
+   "head": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 540d50ba",
    "why": "The version is a digest that covers the declared region lists of `place_members.json`. The members this reply lists are the same."
   },
   {
    "pointer": "/replay/graph/members/0/headers/etag",
    "base": "W/\"fa962491db2fa547\"",
-   "head": "W/\"42de8060af561c1c\"",
-   "why": "The ETag is the hash of the body, whose membership version differs as the entry for `built_from` states."
+   "head": "W/\"083a48e1cd8e29c1\"",
+   "why": "The ETag is the hash of the body, whose membership version and place names differ."
   },
   {
    "pointer": "/replay/graph/roots/0/body/built_from/membership",
    "base": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 46eabf0b",
-   "head": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 48ba22a9",
-   "why": "The version is a digest that covers the declared region lists of `place_members.json`. The members this reply lists are the same."
+   "head": "resolvekit 0.1.13, data 2026.10, classing sovereign-and-un-unended policy 540d50ba",
+   "why": "The version is a digest that covers the member lists of `place_members.json` and `past_members`."
   },
   {
    "pointer": "/replay/graph/roots/0/headers/etag",
    "base": "W/\"10495e42a2113520\"",
-   "head": "W/\"6c14b9c087251458\"",
-   "why": "The ETag is the hash of the body, whose membership version differs as the entry for `built_from` states."
+   "head": "W/\"fd39e65bbe006035\"",
+   "why": "The ETag is the hash of the body, whose membership version and count for the least developed countries differ."
+  },
+  {
+   "pointer": "/replay/graph/members/0/body/items/8/label",
+   "base": "Congo [DRC]",
+   "head": "Democratic Republic of the Congo",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/graph/members/0/body/items/9/label",
+   "base": "Congo [Republic]",
+   "head": "Republic of the Congo",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/graph/members/0/body/items/11/label",
+   "base": "Cape Verde",
+   "head": "Cabo Verde",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/graph/roots/0/body/groups/40/count",
+   "base": 44,
+   "head": 43,
+   "why": "Laos left the UN's least developed countries on 24 November 2026, so the group counts 43."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/38/value/ref/label",
+   "base": "People's Republic of China",
+   "head": "China",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/39/value/ref/label",
+   "base": "Ivory Coast",
+   "head": "Côte d'Ivoire",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/45/value/ref/label",
+   "base": "Cape Verde",
+   "head": "Cabo Verde",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/57/value/ref/label",
+   "base": "Micronesia",
+   "head": "Federated States of Micronesia",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/62/value/ref/label",
+   "base": "The Gambia",
+   "head": "Gambia",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/95/value/ref/label",
+   "base": "Myanmar [Burma]",
+   "head": "Myanmar",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/128/value/ref/label",
+   "base": "Swaziland",
+   "head": "Eswatini",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/body/options/items/140/value/ref/label",
+   "base": "Turkey",
+   "head": "Türkiye",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/38/value/ref/label",
+   "base": "People's Republic of China",
+   "head": "China",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/39/value/ref/label",
+   "base": "Ivory Coast",
+   "head": "Côte d'Ivoire",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/45/value/ref/label",
+   "base": "Cape Verde",
+   "head": "Cabo Verde",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/57/value/ref/label",
+   "base": "Micronesia",
+   "head": "Federated States of Micronesia",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/62/value/ref/label",
+   "base": "The Gambia",
+   "head": "Gambia",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/95/value/ref/label",
+   "base": "Myanmar [Burma]",
+   "head": "Myanmar",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/128/value/ref/label",
+   "base": "Swaziland",
+   "head": "Eswatini",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/body/options/items/140/value/ref/label",
+   "base": "Turkey",
+   "head": "Türkiye",
+   "why": "Each place has one name, the UN's short name where the sources differ (`PLACE_NAMES`)."
   }
  ],
  "pending": []

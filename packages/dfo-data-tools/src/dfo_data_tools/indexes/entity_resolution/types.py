@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib.resources
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args, runtime_checkable
 
 Kind = Literal[
@@ -96,12 +96,15 @@ class Entity:
     Display metadata. Rendered sentences use the query's wording.
 
     `graph_types` are the node's `typeOf` values in the graph's order, empty for a node the
-    graph has not confirmed. `kind` is classed over all of them."""
+    graph has not confirmed. `kind` is classed over all of them. `only_alike` marks a near match
+    whose names neither have a word of the text nor are another spelling of it, as Denmark's "Dania"
+    is of "Narnia"."""
 
     dcid: str
     name: str
     kind: Kind
     graph_types: tuple[str, ...]
+    only_alike: bool = field(default=False, compare=False)
 
     @property
     def graph_type(self) -> str:

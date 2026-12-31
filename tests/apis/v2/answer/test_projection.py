@@ -471,6 +471,19 @@ def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) ->
     assert ("No other dataset serves this." in detail) is said
 
 
+@pytest.mark.parametrize("reason", ["entity_not_resolved", "entity_role_not_admitted"])
+def test_a_refused_name_with_places_to_ask_for_names_them(reason) -> None:
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    option = wire["parts"][0]["no_data"]["options"][0]
+    refused = {"reason": reason, "message": "m", "entity_terms": ["Gaza"], "options": [option]}
+    wire["parts"][0]["no_data"] = refused
+    refusal = project(Resolution.model_validate(wire), context=CONTEXT)["parts"][0]["refusal"]
+    assert [a["label"] for a in refusal["alternatives"]] == [option["label"]]
+    assert refusal["detail"] == f"m You can ask for {option['label']} instead."
+
+
 def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     response = _offline(CONGO_CASE)
     assert isinstance(response, Resolution)
