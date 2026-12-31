@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 )
 from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
+from dfo_data_tools.platform.vocabulary.place_names import place_name
 
 if TYPE_CHECKING:
     from resolvekit import Resolver
@@ -57,7 +58,7 @@ def build_regions(
     if declared.root not in {region.entity_id for region, _ in regions}:
         raise ValueError(f"membership policy names an unknown root: {declared.root!r}")
     names = {
-        dcid: country.canonical_name
+        dcid: place_name(dcid, country.canonical_name)
         for country in store.list_entities_by_type(COUNTRY_CLASS)
         if (dcid := identity_to_dcid(country.entity_id)) is not None
     }
@@ -75,7 +76,7 @@ def build_regions(
             Membership(
                 ref=ref,
                 entity_id=region.entity_id,
-                label=region.canonical_name,
+                label=place_name(ref, region.canonical_name),
                 kind="region",
                 authority=region_authority,
                 dated=False,

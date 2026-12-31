@@ -1997,7 +1997,14 @@ def get_node_detail(ctx: Ctx) -> Response:
     return ctx.json(body, cache="short")
 
 
-PROJECTIONS = ("countries", "other_states", "territories", "former_states", "institutions")
+PROJECTIONS = (
+    "places",
+    "countries",
+    "other_states",
+    "territories",
+    "former_states",
+    "institutions",
+)
 
 
 def get_node_members(ctx: Ctx) -> Response:
@@ -2011,7 +2018,7 @@ def get_node_members(ctx: Ctx) -> Response:
             return ctx.problem(
                 "request_invalid", f"{name} goes with relation=includes only.", parameter=name
             )
-    if ctx.query.get("projection", "countries") not in PROJECTIONS:
+    if ctx.query.get("projection", "places") not in PROJECTIONS:
         return ctx.problem(
             "request_invalid", "That projection is not offered.", parameter="projection"
         )

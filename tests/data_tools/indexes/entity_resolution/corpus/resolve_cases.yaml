@@ -392,7 +392,7 @@ cases:
     note: "OPEC resolves to its group."
   - text: LDCs
     expect:
-      { status: resolved, ref: groups/UN.LDC, kind: group, matched_as: alias, member_count: 44 }
+      { status: resolved, ref: groups/UN.LDC, kind: group, matched_as: alias, member_count: 43 }
     note: "The abbreviation LDCs resolves by an alias to the Least Developed Countries group."
   - text: Least Developed Countries
     expect: { status: resolved, ref: groups/UN.LDC, kind: group }

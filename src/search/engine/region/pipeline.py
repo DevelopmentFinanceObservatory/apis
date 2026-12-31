@@ -205,6 +205,7 @@ from search.engine.region.source_choice import (
     with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
+from search.engine.region.suggested_places import with_suggested_places
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
@@ -1850,6 +1851,7 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
+                    result = await with_suggested_places(result, state)
                     result = _stating_unevaluated(
                         dataclasses.replace(
                             with_requirement_departures(

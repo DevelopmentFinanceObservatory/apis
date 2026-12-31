@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
 from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget, InArcSubject
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from dfo_data_tools.platform.vocabulary.place_names import place_name
 
 
 def pick_arc_values[T](
@@ -114,7 +115,7 @@ def parse_arc_targets(
             targets.append(
                 ArcTarget(
                     value=value,
-                    name=first.get("name") if is_node else None,
+                    name=place_name(value, first.get("name")) if is_node else None,
                     types=tuple(first.get("types", ())) if is_node else (),
                     provenances=_entry_provenances(value_entries),
                     literal=not is_node,
@@ -193,14 +194,16 @@ def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
 
 
 def display_name(names: Iterable[str], dcid: str) -> str | None:
-    """The one display name of node `dcid` among its `name` values: the greatest by code point,
-    `None` where it has none. The graph keys arcs on provenance, so a node can include several names
-    in an order the read does not fix. Taking the greatest gives the same name whatever the order.
+    """The one display name of node `dcid` among its `name` values: the reviewed one where
+    `place_names` has one, else the greatest by code point, `None` where it has none. The graph keys
+    arcs on provenance, so a node can include several names in an order the read does not fix.
+    Taking the greatest gives the same name whatever the order.
     A name equal to the dcid, which some imports assert, an empty name, and `UNRESOLVED_NODE` are
     no name."""
-    return max(
+    name = max(
         (name for name in names if name and name not in (dcid, UNRESOLVED_NODE)), default=None
     )
+    return None if name is None else place_name(dcid, name)
 
 
 def label_or_self_name(names: Collection[str], dcid: str) -> str | None:

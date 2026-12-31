@@ -506,10 +506,10 @@ class TestUnits:
 def test_a_node_of_several_names_is_labelled_as_every_surface_labels_it(names):
     """The label is the node's `display_name`, the name a card and `node_label` give it, in
     whatever order the graph returns the names."""
-    graph = FakeGraphNodeReader(nodes={"country/USA": {"typeOf": ("Country",), "name": names}})
+    graph = FakeGraphNodeReader(nodes={"country/AAA": {"typeOf": ("Country",), "name": names}})
 
     with _client(graph, policy=None) as client:
-        node = client.get("/api/graph/node/country/USA").json()
+        node = client.get("/api/graph/node/country/AAA").json()
 
     assert node["label"] == "United States of America"
 
