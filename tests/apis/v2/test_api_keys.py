@@ -348,6 +348,13 @@ def _issuer(
     )
 
 
+def test_a_closed_issuer_gives_no_answer() -> None:
+    issuer = _issuer(httpx.Response(200, json={"known": False}), [])
+    issuer.close()
+    with pytest.raises(IssuerUnavailable):
+        issuer.introspect("digest")
+
+
 def test_the_website_is_asked_with_the_hash_and_this_services_identity() -> None:
     sent: list[httpx.Request] = []
     reply = {"known": True, "key_id": "key-1", "account": "website-user", "rate_limit": 900}
