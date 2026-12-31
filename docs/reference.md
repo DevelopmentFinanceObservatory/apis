@@ -38,7 +38,7 @@ Every caller can use these. An API key or a sign-in raises the limits, which `GE
 
 The contract also describes `POST /v2/mcp`, which this service does not serve.
 
-`GET /codes/{code}` serves codes present in the packaged `dfo_spec_kit` registry or the merged refusal catalogue. The registry supplies classification, definition, lifecycle, and mappings. The catalogue supplies title and detail. Fields from an absent source are `null`, and `mappings` is empty when the registry has no entry for the code.
+`GET /codes/{code}` serves the codes of the packaged `dfo_spec_kit` registry. The registry supplies classification, definition, and mappings. The merged refusal catalogue supplies title and detail, which are `null` for a code it does not hold.
 
 ### Internal routes
 

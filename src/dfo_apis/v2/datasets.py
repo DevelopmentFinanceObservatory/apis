@@ -256,7 +256,8 @@ def _check_dataset_id(
     Raises:
         DatasetMoved: a mapped `ops_` id on a dataset route.
         Relocated: an `ocv_` under a mapped `ops_` id.
-        ProblemError: `404 not_found` for any other id.
+        ProblemError: `410 dataset_not_carried_over` for an `ops_` id the importer set aside, on
+            a dataset route and for an `ocv_` of it, and `404 not_found` for any other id.
     """
     if re.fullmatch(_SPEC_ID, dataset_id):
         return

@@ -719,30 +719,19 @@ def test_the_tier_is_the_nightly_s(tmp_path, capsys):
     assert "--tier are the nightly's" in capsys.readouterr().err
 
 
-def test_the_usage_sums_every_sample_s_reported_tokens_and_counts_every_post(tmp_path):
+def test_the_nightly_counts_every_post_of_a_sample_that_answered(tmp_path):
     corpus = tmp_path / "corpus"
     _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
     cases = [case for cases in load_case_files(corpus).values() for case in cases]
-
-    def sample(usage: object, attempts: int) -> Sample:
-        return Sample({"diagnostics": {"llm_usage": usage}}, 200, False, False, attempts, 0.1)
-
-    first = sample({"input_tokens": 100, "output_tokens": 10, "jev_input_tokens": 7}, 1)
-    second = sample({"input_tokens": 50, "output_tokens": 5, "timed_out": True}, 2)
+    first, second, lost = (Sample({}, 200, False, False, attempts, 0.1) for attempts in (1, 2, 1))
     # The other cases' tasks raised, so they have no run.
     states = [m.NightlyCase(case, "f") for case in cases]
     states[0].run = CaseRun("a", {}, (first, second), first, 1, None)
-    states[1].run = CaseRun("b", {}, (sample(None, 1),), None, 0, None)
+    states[1].run = CaseRun("b", {}, (lost,), None, 0, None)
 
-    assert m.run_usage(states) == {
-        "posts": 4,
-        "input_tokens": 150,
-        "output_tokens": 15,
-        "jev_input_tokens": 7,
-    }
-    assert (
-        "4 posts, retries included, from samples that answered; tokens the responses reported: input_tokens 150"
-        in (m.nightly_markdown(states, experiment="exp", record=None))
+    assert m.run_posts(states) == 4
+    assert "retries included, of the samples that answered: 4" in (
+        m.nightly_markdown(states, experiment="exp", record=None)
     )
 
 

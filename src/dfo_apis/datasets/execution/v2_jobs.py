@@ -452,27 +452,27 @@ PERIOD_GONE_CAUSE = "upstream_version_changed"
 version (`period_gone_problem`)."""
 
 
-def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Mapping[str, object]:
+def period_gone_problem(
+    problem: Mapping[str, object], *, dataset_id: str, carried_over: bool = True
+) -> Mapping[str, object]:
     """The problem a rebuild of `dataset_id` stores when upstream fails to reproduce its
     recorded version (`PinnedPeriodGoneError`): `410 version_replaced`, which the `/v2` code
     registry renders with action `fix` and without `Retry-After`, caused by
     `upstream_version_changed`, with a `next` naming the dataset's plain version request,
-    which reads current data. `problem`'s detail stays and its retry wait goes."""
+    which reads current data. A dataset that was not `carried_over` takes no version request, so
+    its problem has no `next`. `problem`'s detail stays and its retry wait goes."""
     kept = {key: value for key, value in problem.items() if key != "retry_after"}
-    return {
+    gone = {
         **kept,
         "status": 410,
         "code": "version_replaced",
         "action": "fix",
         "cause": PERIOD_GONE_CAUSE,
-        "next": [
-            {
-                "method": "POST",
-                "href": f"/v2/datasets/{dataset_id}/versions",
-                "body": {},
-            }
-        ],
     }
+    if not carried_over:
+        return gone
+    request = {"method": "POST", "href": f"/v2/datasets/{dataset_id}/versions", "body": {}}
+    return {**gone, "next": [request]}
 
 
 def derived_period_gone_problem(
@@ -828,7 +828,7 @@ def _run_build(
                 return
         if _kept_after(job, services=services, exc=exc):
             return
-        _fail(job, job_store=job_store, exc=exc)
+        _fail(job, job_store=job_store, store=services.store, exc=exc)
         return
     if isinstance(outcome, Superseded):
         if outcome.version_id is None:
@@ -1944,7 +1944,7 @@ def run_file_job(
             _log_ledger_refused(job, exc)
             raise
         if not _defer_for_swap(job, job_store=job_store, services=services):
-            _fail(job, job_store=job_store, exc=exc)
+            _fail(job, job_store=job_store, store=services.store, exc=exc)
 
 
 def _run_file(
@@ -2224,7 +2224,7 @@ def _is_refusal(exc: Exception) -> bool:
     return spec is not None and not spec.retryable
 
 
-def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
+def _fail(job: Job, *, job_store: JobStore, store: DatasetStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
         logger.warning(
@@ -2251,7 +2251,11 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
         log_problem(spec, exc, logger=logger, context="datasets")
         problem = job_problem(spec)
         if isinstance(exc, PinnedPeriodGoneError):
-            problem = period_gone_problem(problem, dataset_id=job.dataset)
+            with store.transaction() as tx:
+                carried_over = v2_versions.get_held_id(tx, job.dataset) is None
+            problem = period_gone_problem(
+                problem, dataset_id=job.dataset, carried_over=carried_over
+            )
     job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
 
 

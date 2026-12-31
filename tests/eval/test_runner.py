@@ -13,7 +13,6 @@ from search.eval import runner
 from search.eval.apis_auth import ApisAuth, ApisAuthError, apis_auth
 from search.eval.cases import Case, validate_case
 from search.eval.runner import (
-    DEGRADED_LEG_HEADER,
     CaseRun,
     Sample,
     build_request,
@@ -310,20 +309,13 @@ def test_an_infra_failure_after_an_app_error_marks_the_case_infra():
     assert (run.infra_error, run.modal) == ("HTTP 503", None)
 
 
-@pytest.mark.parametrize(
-    ("body", "headers"),
-    [
-        (_definite(partial=True), {}),
-        (_definite(), {DEGRADED_LEG_HEADER: "1"}),
-    ],
-    ids=["partial", "header"],
-)
-def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(body, headers, caplog):
+def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(caplog):
+    body = _definite(partial=True)
     last = {**body, "marker": "third"}
     script = _Script(
-        httpx.Response(200, json=body, headers=headers),
-        httpx.Response(200, json=body, headers=headers),
-        httpx.Response(200, json=last, headers=headers),
+        httpx.Response(200, json=body),
+        httpx.Response(200, json=body),
+        httpx.Response(200, json=last),
     )
 
     with caplog.at_level("WARNING", logger="search.eval.runner"):
@@ -333,14 +325,23 @@ def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(body, headers, 
     assert (run.modal.degraded, run.modal.attempts) == (True, 3)
     assert run.modal.body["marker"] == "third"
     assert len(script.posted) == 3
-    cause = "partial answer in parts [0]" if headers == {} else f"{DEGRADED_LEG_HEADER} header"
+    cause = "partial answer in parts [0]"
     retries = [r.getMessage() for r in caplog.records if "eval retry" in r.getMessage()]
     assert retries == [f"eval retry: case=case-1 attempt={n} cause={cause}" for n in (1, 2, 3)]
 
 
+def test_a_sample_keeps_the_trace_id_of_its_response():
+    reply = httpx.Response(200, json=_definite(), headers={"x-dfo-trace-id": "t-1"})
+
+    run = _run([_case()], _Script(reply))["case-1"]
+
+    assert run.modal is not None
+    assert run.modal.trace_id == "t-1"
+
+
 def test_a_degraded_answer_followed_by_a_clean_one_is_not_degraded():
     script = _Script(
-        httpx.Response(200, json=_definite(), headers={DEGRADED_LEG_HEADER: "1"}),
+        httpx.Response(200, json=_definite(partial=True)),
         httpx.Response(200, json=_definite()),
     )
 

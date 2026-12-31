@@ -159,6 +159,7 @@ from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import (
     DatasetMoved,
     KnownDefinition,
+    check_moved,
     dataset_unknown,
     missing_input_code,
     registered_dataset,
@@ -232,14 +233,14 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             stated = definition
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
-                held = _held_restore(runtime, supplied_id, definition)
+                held, registered = _held_restore(runtime, supplied_id, definition)
                 if held is not None:
                     # A trusted restore reads no rule, taxonomy or graph.
                     definition, stated = json.loads(held), None
                     if "inputs" in definition:
                         check_held_inputs(runtime, definition)
                 elif "inputs" in definition or "steps" in definition:
-                    check_restored(runtime, definition)
+                    check_restored(runtime, definition, registered=registered)
         if definition is None:
             # A version 1 id the id map has. The load stored its dataset with the mapping.
             assert supplied_id is not None
@@ -485,15 +486,17 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the id map does
-            not have among them, and `409 identity_quarantined` for a quarantined one.
+            not have among them, `410 dataset_not_carried_over` for one the importer set aside,
+            and `409 identity_quarantined` for a quarantined one.
     """
     with runtime.store.transaction() as tx:
-        if re.fullmatch(_OPS_ID, base_id) and get_id_mapping(tx, base_id) is None:
-            raise dataset_unknown(base_id)
         try:
-            return served_definition(tx, base_id)
+            check_moved(tx, base_id)
         except DatasetMoved as moved:
             return served_definition(tx, moved.new_id)
+        if re.fullmatch(_OPS_ID, base_id):
+            raise dataset_unknown(base_id)
+        return served_definition(tx, base_id)
 
 
 def _base_definition(known: KnownDefinition) -> dict[str, Any]:
@@ -606,21 +609,18 @@ def _canonical(
 
 def _held_restore(
     runtime: DatasetsRuntime, dataset_id: str, definition: Mapping[str, Any]
-) -> bytes | None:
+) -> tuple[bytes | None, bool]:
     """The bytes the registry holds under `dataset_id` when they are the RFC 8785 bytes of
-    `definition` as written (`reader.held_v2_bytes`), else `None`. Only these restores are
-    trusted: the registry row survives the daily delete, so the server stored these bytes
-    under this id once.
+    `definition` as written (`reader.held_v2_bytes`), else `None`, and whether it holds any under
+    that id. Only restores of those bytes are trusted: the registry row survives the daily
+    delete, so the server stored these bytes under this id once.
 
     Raises:
         StoredBytesMismatch: the registry's bytes do not hash to `dataset_id`.
     """
-    written = _exact_bytes(definition)
-    if written is None:
-        return None
     with runtime.store.transaction() as tx:
         held = held_v2_bytes(tx, dataset_id)
-    return held if held == written else None
+    return held if held == _exact_bytes(definition) else None, held is not None
 
 
 def _exact_bytes(definition: Mapping[str, Any]) -> bytes | None:

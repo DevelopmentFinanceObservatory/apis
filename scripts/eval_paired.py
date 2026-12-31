@@ -1099,15 +1099,10 @@ def scored_answer(state: CaseState) -> ScoredAnswer:
     if len(modal) != 1:
         raise ValueError(f"case {state.case.id!r}: {len(modal)} modal head samples, not 1")
     (score,) = modal
-    trace_id = None
-    if score.sample is not None:
-        diagnostics = score.sample.body.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("trace_id"), str):
-            trace_id = diagnostics["trace_id"]
     return ScoredAnswer(
         results=score.results,
         infra=answer_is_infra(score.results, run_failed=score.infra),
-        trace_id=trace_id,
+        trace_id=score.sample.trace_id if score.sample is not None else None,
     )
 
 
@@ -1386,7 +1381,6 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
     sample = score.sample
     if sample is None:
         return {"infra": True}
-    diagnostics = sample.body.get("diagnostics")
     return {
         "status": sample.status,
         "modal": score.modal,
@@ -1394,7 +1388,7 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
         "request_rejected": sample.request_rejected,
         "attempts": sample.attempts,
         "elapsed_s": round(sample.elapsed_s, 3),
-        "trace_id": diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None,
+        "trace_id": sample.trace_id,
     }
 
 

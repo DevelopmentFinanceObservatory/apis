@@ -97,10 +97,12 @@ class NewItem:
 
 @dataclass(frozen=True, slots=True)
 class _Draft:
-    """The component a new page makes for an item, and whether the page saves its drawing."""
+    """The component a new page makes for an item, whether the page saves its drawing, and whether
+    its source is `copied` from a component the item shows."""
 
     body: dict[str, Any]
     saved: bool
+    copied: bool = False
 
 
 def new_items(
@@ -149,6 +151,7 @@ def new_items(
                     body=checked.body,
                     key=request_key([key, place]),
                     saved=checked.saved,
+                    copied=checked.copied,
                 )
         except ProblemError as exc:
             problems[place] = exc
@@ -235,7 +238,7 @@ def _shown_as(
         body["source"] = {**body["source"], "version": component.drawn_on}
     if body.get("view") == component.kind:
         del body["view"]
-    return _Draft(body, saved)
+    return _Draft(body, saved, copied=True)
 
 
 def _changes(component: ComponentRevision, item: Mapping[str, Any]) -> dict[str, Any]:
@@ -265,13 +268,14 @@ def _made(
     body: dict[str, Any],
     key: str,
     saved: bool,
+    copied: bool,
 ) -> NewItem:
     """The page item for a component that is made from `body` along with the page. With `saved`,
     the item stays at the revision and version the component is made at."""
     component_id = mint_v2_component_id()
-    create = component_edit(runtime=runtime, caller=caller, body=body, key=key).model_copy(
-        update={"component_id": component_id}
-    )
+    create = component_edit(
+        runtime=runtime, caller=caller, body=body, key=key, copied=copied
+    ).model_copy(update={"component_id": component_id})
     if not saved:
         return NewItem(PageItem(id=component_id), create)
     member = _saved(

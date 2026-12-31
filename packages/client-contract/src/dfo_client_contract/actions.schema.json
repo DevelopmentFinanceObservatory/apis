@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/actions.schema.json",
   "title": "Caller actions",
-  "description": "The next step a client caller takes for each active refusal code that reaches a problem document, a no_data reason or the refusal of a /v2 answer, and that a /v2, /v or platform reply carries, sorted by code. A code with a no_data_reason mapping also names the gap kind a no_data part with that reason becomes.",
+  "description": "The next step a client caller takes for each refusal code that reaches a problem document or the refusal of a /v2 answer, sorted by code. A row may also name the gap kind a part refused with that code becomes.",
   "type": "object",
   "additionalProperties": false,
   "required": [
