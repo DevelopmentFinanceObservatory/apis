@@ -313,6 +313,13 @@ async def _lead[SchemaT: BaseModel](
         memo.leave(lease)
 
 
+def _error_status(exc: BaseException) -> int | None:
+    """The HTTP status of an error Gemini answered, or None for any other failure."""
+    from google.genai import errors
+
+    return exc.code if isinstance(exc, errors.APIError) else None
+
+
 async def warm() -> None:
     """Build the singleton at startup and check the key with one models.get on the engine
     model, which spends no tokens.
@@ -450,7 +457,8 @@ class LLM:
         is set on a copy of `config` here. The memo key has the same limit
         (`_sent_config`). A call that fails or is cancelled before any request began to send
         its headers (`SentCall.headers_sent`) was never sent and releases its reservation. A
-        call that fails once sent is charged its full reservation, and so is an answer the
+        call that fails once sent is charged its full reservation, outside the caller's cap when
+        the provider failed it (`spend.is_provider_fault`), and so is an answer the
         limit cut short, which raises `LLMInfraError`. A reply that lacks its prompt or candidate token
         count settles as one unmeasured call, at the whole reservation. A refused
         reservation is marked on the call's `SentCall`, so a memo leader's followers know the
@@ -484,10 +492,13 @@ class LLM:
                 config=wire_config(config),
             )
         except BaseException as exc:
-            if scope is not None and hold is not None and not call.headers_sent:
-                # No request began to send its headers, so the call was never billed.
-                # Shielded, so the release runs even when a cancellation ended the call.
-                await asyncio.shield(spend.release(scope, hold))
+            if scope is not None and hold is not None:
+                if not call.headers_sent:
+                    # No request began to send its headers, so the call was never billed.
+                    # Shielded, so the release runs even when a cancellation ended the call.
+                    await asyncio.shield(spend.release(scope, hold))
+                elif spend.is_provider_fault(exc, status=_error_status(exc), writes_output=True):
+                    scope.provider_failed(hold)
             if isinstance(exc, Exception):
                 raise LLMInfraError(f"Gemini API error: {exc}") from exc
             raise

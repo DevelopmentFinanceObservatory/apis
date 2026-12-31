@@ -44,6 +44,7 @@ def test_degraded_pass_reaches_the_private_record_and_trend(tmp_path, monkeypatc
         [
             f"--corpus-dir={corpus}",
             "--nightly=http://app",
+            "--test-accounts",
             f"--records={records}",
             "--run-id=nightly-test",
             f"--summary={summary}",

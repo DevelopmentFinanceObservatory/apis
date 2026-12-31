@@ -62,8 +62,8 @@ x-limits:
     write: { minute: 600 }
     read-heavy: { minute: 1200 }
     largest_build: { rows: 2000000, source_requests: 800 }
-  spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.
-  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. An answer held in a response cache serves every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
+  spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest. One anonymous or signed-in caller is refused once it has spent about a tenth of its tier's share in a UTC day, so it can pass that by its last answer alone. A guest counts by its address as well as by its subject, an account by its website token, all its API keys and the questions Studio asks for it together, and all conversations that name no end caller as one caller. A higher call limit of the account does not raise its part. The first-party tier has no such cap.
+  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. An answer held in a response cache serves every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5. A caller that has spent its own part gets 429 allowance_exhausted with params.allowance model_spend until 00:00 UTC, or the same spend_in_flight when its other answers in progress fill that part. The X-RateLimit headers of that 429 stay those of the minute. The caller's own part never refuses a first question of the day asked alone. One asked beside others can wait for them.
 x-common-problem-codes:
   description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row, or an API key that could not be checked on a route that reads a credential. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
@@ -228,7 +228,7 @@ x-problem-registry:
     status: 503
     action: retry
     causes: [spend_share_spent, spend_in_flight]
-    description: spend_share_spent means the tier's share is spent until its window ends. spend_in_flight means open reservations fill the share, with Retry-After 5.
+    description: spend_share_spent means the tier's share is spent until its window ends. spend_in_flight means open reservations fill the share, or the caller's own part of it, with Retry-After 5.
   upstream_unavailable: { status: 503, action: retry }
   upstream_version_changed: { status: 503, action: retry }
   deadline_exceeded: { status: 504, action: retry }
@@ -3083,7 +3083,7 @@ components:
       required: true
       schema: { type: integer, minimum: 0 }
     RateLimitLimit:
-      description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, which for a version request is read-heavy, or on a 429 from a build limit or a daily limit the limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
+      description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, which for a version request is read-heavy, or on a 429 from a build limit or a daily limit other than model_spend the limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
       schema: { type: integer, minimum: 0 }
     RateLimitRemaining:
       description: What remains of the count that X-RateLimit-Limit names, on the same responses. It is the serving instance's advisory count, so another instance can answer with a different one.
@@ -4539,8 +4539,8 @@ components:
               member: { type: string }
         allowance:
           type: string
-          enum: [answer, build, write, read-heavy, file_redirects, component_writes, cite, call]
-          description: On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap.
+          enum: [answer, build, write, read-heavy, file_redirects, component_writes, cite, call, model_spend]
+          description: On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2, or model_spend for the caller's own part of the daily model spend, which GET /v2 does not state. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made. call counts the metered requests made with an account's API keys, or with one key that has a daily cap.
         rows_estimated: { type: integer, minimum: 0 }
         cap: { type: integer, minimum: 0 }
         requests_estimated: { type: integer, minimum: 0 }

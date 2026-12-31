@@ -104,12 +104,12 @@ tier (``left_core``).
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps, and in paired mode ``BASE_GRAPH_RELEASE_URI``, the release
-base's answers are scored under. It reads a dataset's members and asks every question as the test
-accounts ``tests/service_accounts.py`` has the apps admit (``search.eval.local_proof``). A deployed
-app takes the token of ``search.eval.apis_auth`` instead, from an account with the ``records`` and
+base's answers are scored under. Under ``--test-accounts``, which says that every target is a test
+app, it reads a dataset's members and asks every question as the test accounts of
+``tests/service_accounts.py`` (``search.eval.local_proof``). A deployed app takes the token of ``search.eval.apis_auth`` instead, from an account with the ``records`` and
 ``publish`` grants. For a deployed service behind ``gcloud run services proxy``, set
 ``DFO_APIS_AUDIENCE`` to the service's own URL, and an ``http`` target on this machine gets that
-token too. ``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a
+token too. A target that answers 401 or 403 stops the run with exit code 2. ``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a
 base build that reads them, sent beside those tokens.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
@@ -144,7 +144,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release, current
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-from search.eval.apis_auth import apis_auth
+from search.eval.apis_auth import apis_auth, auth_error
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
@@ -244,6 +244,8 @@ class Reads:
     coverage: ServedCoverage | None = None
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
+    test_accounts: bool = False
+    """Whether the targets are test apps, which admit the unsigned test accounts."""
 
     def context(self, schema: Mapping[str, Any], side: Side, *, url: str) -> ScoreContext:
         """The context scoring answers of the app at `url`, whose records capability names
@@ -261,19 +263,26 @@ class Reads:
             if side == "head"
             else self.base_parser_observer,
             source_url=url,
-            records_headers=grant_proof(url, "records", secret_env="RECORDS_PRINCIPAL"),
+            records_headers=grant_proof(
+                "records", secret_env="RECORDS_PRINCIPAL", test_accounts=self.test_accounts
+            ),
             first_party_headers=grant_proof(
-                url, "publish", secret_env="DATASETS_FIRST_PARTY_PRINCIPAL"
+                "publish",
+                secret_env="DATASETS_FIRST_PARTY_PRINCIPAL",
+                test_accounts=self.test_accounts,
             ),
         )
 
 
-def grant_proof(url: str, grant: str, *, secret_env: str) -> dict[str, str]:
-    """The headers that prove `grant` to the app at `url` beside what `apis_auth` sends: the
-    test account's token for a local app, and the shared secret `secret_env` holds, for a base
+def grant_proof(grant: str, *, secret_env: str, test_accounts: bool) -> dict[str, str]:
+    """The headers that prove `grant` to a target beside what `apis_auth` sends: the test
+    account's token for a test app, and the shared secret `secret_env` holds, for a base
     build that reads one."""
     secret = os.environ.get(secret_env)
-    return {**local_proof(url, grant), **({"x-dfo-principal": secret} if secret else {})}
+    return {
+        **(local_proof(grant) if test_accounts else {}),
+        **({"x-dfo-principal": secret} if secret else {}),
+    }
 
 
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
@@ -1442,6 +1451,11 @@ def _parser() -> argparse.ArgumentParser:
         default=API_VERSION,
         help="Search API version for both sides",
     )
+    parser.add_argument(
+        "--test-accounts",
+        action="store_true",
+        help="every target admits the test accounts of tests/service_accounts.py: ask as them",
+    )
     parser.add_argument("--samples", type=int, default=3, help="samples per case (default 3)")
     parser.add_argument("--concurrency", type=int, default=16, help="posts in flight (default 16)")
     parser.add_argument("--case", action="append", default=[], help="run this case id only")
@@ -1668,6 +1682,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 coverage=clients.coverage,
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
+                test_accounts=args.test_accounts,
             )
             return asyncio.run(_main_async(args, reads))
     except SetupError as exc:
@@ -1716,6 +1731,10 @@ async def _main_async(args: argparse.Namespace, reads: Reads) -> int:
         except httpx.HTTPError as exc:
             print(f"eval infrastructure error: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 3
+        except Exception as exc:
+            if refused := auth_error(exc):
+                raise SetupError(str(refused)) from exc
+            raise
 
 
 if __name__ == "__main__":

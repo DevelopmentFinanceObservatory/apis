@@ -411,17 +411,18 @@ sentence-golden RUN:
 
 # Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
 # Pass --nightly URL [--summary FILE] [--records DIR] to also run the nightly on the app at URL and
-# push its run record to Langfuse; it exits 0, 1 or 3. An app of `just eval-app` admits it as a test
-# service account. The nightly also
-# opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A release that does not
-# open exits 3, an unset URI 2.
+# push its run record to Langfuse; it exits 0, 1 or 3, and 2 on a setup error. Add
+# --test-accounts for an app of `just eval-app`, which admits the test service accounts. The
+# nightly also opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A
+# release that does not open exits 3, an unset URI 2.
 #
 # Mirror corpus/*.yaml to the Langfuse datasets. Live; reads credentials from the env file
 eval-sync *ARGS: _check-env
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
         python -m search.eval.sync {{ARGS}}
 
-# Exits 0 with nothing to review, 1 with findings to review, 3 on infrastructure failure.
+# Exits 0 with nothing to review, 1 with findings to review, 2 on a setup error, 3 on
+# infrastructure failure. Add --test-accounts when both apps are of `just eval-app`.
 #
 # Run the paired gate: score every eligible case on two running apps, head against base
 eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
@@ -429,6 +430,7 @@ eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
         --head-url {{HEAD_URL}} --base-url {{BASE_URL}} --base-ref {{BASE_REF}} {{ARGS}}
 
 # Filter with --case <id> (repeatable) or --file <stem>; --samples N sets the samples per case.
+# Add --test-accounts for an app of `just eval-app`.
 #
 # Score eligible cases on one running app and print every failing check per case
 eval-run URL *ARGS:
@@ -436,7 +438,7 @@ eval-run URL *ARGS:
 
 # Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment, and the
 # dataset store as `just dev` does. The app takes the unsigned tokens of the test service accounts
-# (tests/service_accounts.py), which `eval-run` reads complete memberships with.
+# (tests/service_accounts.py), which `eval-run --test-accounts` asks as.
 #
 # Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:

@@ -24,6 +24,9 @@ from uuid import uuid4
 import httpx
 
 from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.v2.answer.request_map import metered_class
+from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.eval.apis_auth import FIRST_PARTY, apis_auth
 from search.eval.cases import Case
@@ -74,7 +77,9 @@ class Sample:
     otherwise, including a 500 that survived its retries. ``degraded`` marks an answer that
     stayed degraded after every retry. ``request_rejected`` marks a problem document refusing the request's shape.
     ``attempts`` counts posts for this sample, retries included; ``elapsed_s`` times the
-    last one. ``trace_id`` is the response's ``x-dfo-trace-id``.
+    last one. ``trace_id`` is the response's ``x-dfo-trace-id``. ``rate_limit`` is the caller's
+    limit by the minute, its ``X-RateLimit-Limit``, which tells the tier the app counted the
+    question in.
     """
 
     body: dict
@@ -85,11 +90,20 @@ class Sample:
     elapsed_s: float
     parser_calls: int | None = None
     trace_id: str | None = None
+    rate_limit: int | None = None
 
 
 def native_release_mismatch(sample: Sample, expected: str) -> bool:
     """Successful native answers must identify the release the scorer is using."""
     return 200 <= sample.status < 300 and (not expected or sample.body.get("release") != expected)
+
+
+def refused_as_first_party(request: Mapping[str, object], sample: Sample) -> bool:
+    """Whether the app counted `request` at another rate than a first party's for its metered
+    class, whatever proof it was sent with. An answer states its rate, and an error that states none says nothing."""
+    if sample.rate_limit is None and not 200 <= sample.status < 300:
+        return False
+    return sample.rate_limit != tier_limits()[Tier.FIRST_PARTY][metered_class(request)]["minute"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,7 +233,8 @@ async def run_cases(
     calls running side by side share one bound.
 
     Every post proves the run's service account to a deployed app (``apis_auth.FIRST_PARTY``),
-    and ``headers`` prove one to an app on this machine. An account with the ``publish`` grant
+    and ``headers`` prove one to a test app. A 401 or 403 stops the run with ``ApisAuthError``,
+    raised by the client's auth in the task group's error. An account with the ``publish`` grant
     is answered at the first-party rate, and any other caller is counted as a guest.
     ``observer_url`` is the loopback parser server that counts each request's parser calls
     (``_ParserObserver``).
@@ -520,6 +535,7 @@ async def _post(
         raise _InfraFailure(f"HTTP {response.status_code} with a non-JSON body") from exc
     if not isinstance(body, dict):
         raise _InfraFailure(f"HTTP {response.status_code} with a non-object body")
+    limit = response.headers.get("X-RateLimit-Limit", "")
     return Sample(
         body=body,
         status=response.status_code,
@@ -528,6 +544,7 @@ async def _post(
         attempts=attempts,
         elapsed_s=elapsed_s,
         trace_id=response.headers.get(TRACE_ID_HEADER),
+        rate_limit=int(limit) if limit.isdecimal() else None,
     )
 
 

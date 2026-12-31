@@ -23,9 +23,11 @@ The token comes from ``DFO_APIS_ID_TOKEN`` when it is set. Otherwise the process
 Application Default Credentials and refreshes it before it expires, so a run can outlast one
 token. That module lists the credentials that can mint.
 
-A token that cannot be had, or a tokened request answered with 401 or 403, which is Cloud Run
-or the service refusing the caller, raises ``ApisAuthError``. It subclasses no ``httpx``
-error, so no eval path scores it as an infrastructure loss.
+A token that cannot be had, or a request answered with 401 or 403, which is Cloud Run or the
+service refusing the caller, raises ``ApisAuthError``, whether or not the request carried a
+token. Every case expects an answer, so a refusal is a fault in the eval's setup. The error
+subclasses no ``httpx`` error, so no eval path scores it, as a wrong answer or as an
+infrastructure loss.
 """
 
 from __future__ import annotations
@@ -60,14 +62,21 @@ _NO_IDENTITY_HINT = (
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-class ApisAuthError(RuntimeError):
-    """No ID token could be had for an apis origin, or the service refused the one sent."""
+class ApisAuthError(Exception):
+    """No ID token could be had for an apis origin, or the service refused the caller."""
+
+
+def auth_error(exc: Exception) -> ApisAuthError | None:
+    """The ``ApisAuthError`` that ``exc`` is, or that it holds as a task group's error."""
+    if isinstance(exc, ExceptionGroup):
+        return next((found for inner in exc.exceptions if (found := auth_error(inner))), None)
+    return exc if isinstance(exc, ApisAuthError) else None
 
 
 class ApisAuth(httpx.Auth):
     """Adds an ID token for the request's origin to every ``https`` request, and one for
     ``local_audience`` to a request to this machine that proves the account. Raises
-    ``ApisAuthError`` when no token can be had or a request sent with one gets 401 or 403.
+    ``ApisAuthError`` when no token can be had or any request gets 401 or 403.
 
     ``minter`` defaults to the process's one minter.
     """
@@ -158,9 +167,17 @@ def apis_auth() -> ApisAuth:
 
 
 def _check(response: httpx.Response, audience: str | None) -> None:
-    if audience is not None and response.status_code in _REFUSED_STATUSES:
+    if response.status_code not in _REFUSED_STATUSES:
+        return
+    refused = f"{response.request.url} refused the caller with HTTP {response.status_code}"
+    if audience is None:
         raise ApisAuthError(
-            f"{response.request.url} refused the ID token with HTTP {response.status_code}: the "
-            f"caller needs roles/run.invoker on the service, the token's audience must be {audience}, "
-            "and a first-party route needs the caller's account in DATASETS_PRINCIPAL_ACCOUNTS"
+            f"{refused}: no ID token was sent. Behind `gcloud run services proxy`, set "
+            f"{AUDIENCE_ENV} to the service's own URL. An eval of an app that admits the test "
+            "accounts takes --test-accounts"
         )
+    raise ApisAuthError(
+        f"{refused}: it needs roles/run.invoker on the service, the token's audience must be "
+        f"{audience}, and a first-party route needs the caller's account in "
+        "DATASETS_PRINCIPAL_ACCOUNTS"
+    )

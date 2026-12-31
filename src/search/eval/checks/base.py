@@ -263,13 +263,13 @@ class ScoreContext:
     design, as against a deployed app, whose parser the eval cannot reach."""
     source_url: str | None = None
     records_headers: Mapping[str, str] | None = field(default=None, repr=False)
-    """The proof of the ``records`` grant for an app on this machine. A deployed app takes the
+    """The proof of the ``records`` grant for a test app. A deployed app takes the
     token ``apis_auth`` sends."""
     first_party_headers: Mapping[str, str] | None = field(default=None, repr=False)
-    """The proof of the ``publish`` grant for an app on this machine, sent with every question.
+    """The proof of the ``publish`` grant for a test app, sent with every question.
     A deployed app takes the token ``apis_auth`` sends. The ``records`` grant proves no
     first-party caller (``Principals.resolve``), so an account that holds it alone asks as a
-    guest."""
+    guest, which a daily cap on model spend stops."""
 
     members: MembersReader | None = None
     """The responding app's member read (``v2_members.members_reader``): the wire states how

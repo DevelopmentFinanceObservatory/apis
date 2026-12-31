@@ -24,11 +24,13 @@ a post or a check's read failed on infrastructure and nothing else failed. A pos
 failed on infrastructure is a known failure on a case whose `known_failure.checks` lists
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
-``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them. The nightly also exits 3 when
-the app refuses its account the ``records`` grant, which reads the datasets' members, or when
-the app serves another graph release. Its questions prove the same account
-(``apis_auth.FIRST_PARTY``), which needs the ``publish`` grant to be answered at the first-party
-rate and spending cap. Without that grant they count as a guest's.
+``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them. So does an app that
+answers 401 or 403, as to an account without the ``records`` grant, which reads the datasets'
+members, and a nightly that holds no proof of a first-party caller: neither an ID token for the app
+(``apis_auth``) nor ``--test-accounts``. The nightly also exits 3 when the app serves another graph
+release. It stops with 3, and writes no record, at the first answer the app did not count at the
+first-party rate, as for an account without the ``publish`` grant: another caller's daily model
+spend would end the run part way.
 
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
 trial per case run, scored by ``answer`` and tagged with its case file. Its id is
@@ -100,7 +102,7 @@ from pydantic_evals.reporting import EvaluationReport
 from dfo_data_tools.indexes.binding.release import bound_release, current_release, release_uri
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from dfo_data_tools.release.serving.service import Release, get_release_service
-from search.eval.apis_auth import ApisAuthError, apis_auth
+from search.eval.apis_auth import AUDIENCE_ENV, ApisAuthError, apis_auth, auth_error
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
@@ -144,9 +146,9 @@ from search.eval.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
     CaseRun,
-    Sample,
     build_request,
     native_release_mismatch,
+    refused_as_first_party,
     run_cases,
 )
 
@@ -416,7 +418,7 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                 observer_url=ctx.parser_observer,
             )
             state.run = runs[case.id]
-            _check_native_samples(state.run.samples, current_release().release_id)
+            _check_native_run(state.run, current_release().release_id)
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
@@ -654,15 +656,27 @@ def _schema(url: str) -> tuple[Any, str]:
     return response.json(), revision
 
 
-def _check_native_samples(samples: Sequence[Sample], expected: str) -> None:
-    if any(native_release_mismatch(sample, expected) for sample in samples):
+def _check_native_run(run: CaseRun, expected: str) -> None:
+    if any(native_release_mismatch(sample, expected) for sample in run.samples):
         raise _InfraError("native answer release is missing or differs from the evaluator release")
+    if any(refused_as_first_party(run.request, sample) for sample in run.samples):
+        raise _InfraError(
+            "the app did not count a question as a first-party caller's, so its proof was refused"
+        )
 
 
-def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> None:
-    """Refuse an incompatible target before syncing or spending on questions."""
+def _check_native_target(
+    url: str, schema: Mapping[str, Any], expected: str, *, test_accounts: bool
+) -> None:
+    """Refuse an incompatible target, or one this run has no proof of a first-party caller for,
+    before syncing or spending on questions."""
     from search.eval.v2_requests import check_native_routes
 
+    if not test_accounts and apis_auth().audience(httpx.URL(url)) is None:
+        raise ApisAuthError(
+            f"no proof of a first-party caller to send {url}: set {AUDIENCE_ENV} behind "
+            "`gcloud run services proxy`, or pass --test-accounts for a test app"
+        )
     try:
         check_native_routes(schema)
         response = httpx.get(
@@ -680,14 +694,14 @@ def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> 
 
 
 def _check_native_resubmits(
-    cases: Mapping[str, Sequence[Case]], *, url: str, release: Release
+    cases: Mapping[str, Sequence[Case]], *, url: str, release: Release, test_accounts: bool
 ) -> None:
     """Prove that the selected unchanged resubmits have readable native records."""
     from search.eval.local_proof import local_proof
     from search.eval.v2_members import members_reader
     from search.eval.v2_requests import unchanged_base
 
-    read = members_reader(url, headers=local_proof(url, "records"))
+    read = members_reader(url, headers=local_proof("records") if test_accounts else {})
     with bound_release(release):
         for file in cases.values():
             for case in file:
@@ -700,7 +714,7 @@ def _check_native_resubmits(
                     raise _InfraError(f"Native resubmit {case.id} needs an edit before resolution")
                 try:
                     members = read(dataset, {})
-                except (ApisAuthError, httpx.HTTPError, MembersRefused) as exc:
+                except (httpx.HTTPError, MembersRefused) as exc:
                     raise _InfraError(
                         f"Native resubmit {case.id} ({dataset}) could not read members: {_describe(exc)}"
                     ) from exc
@@ -734,6 +748,8 @@ def _run_nightly(
     url: str,
     schema: Mapping[str, Any],
     release: Release,
+    *,
+    test_accounts: bool,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -753,8 +769,8 @@ def _run_nightly(
             catalogue=catalogue,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url,
-            records_headers=local_proof(url, "records"),
-            first_party_headers=local_proof(url, "publish"),
+            records_headers=local_proof("records") if test_accounts else {},
+            first_party_headers=local_proof("publish") if test_accounts else {},
         )
         return nightly(by_file, url=url, ctx=ctx)
 
@@ -770,6 +786,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=(_API_VERSION,),
         default=_API_VERSION,
         help="Search API version for the nightly",
+    )
+    parser.add_argument(
+        "--test-accounts",
+        action="store_true",
+        help="the app at URL admits the test accounts of tests/service_accounts.py: ask as them",
     )
     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
     parser.add_argument(
@@ -789,14 +810,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the cases the nightly runs: core, or every eligible case (default: full)",
     )
     args = parser.parse_args(argv)
-    if (args.records or args.run_id or args.tier != FULL_TIER) and not args.nightly:
-        parser.error("--records, --run-id and --tier are the nightly's")
+    if (
+        args.records or args.run_id or args.tier != FULL_TIER or args.test_accounts
+    ) and not args.nightly:
+        parser.error("--records, --run-id, --tier and --test-accounts are the nightly's")
     # A crash must not read as an unmarked failure (1) or infrastructure (3), which the
     # nightly workflow can report and pass, so every unexpected error exits 2.
     try:
         return _main(args)
-    except Exception:
-        traceback.print_exc()
+    except Exception as exc:
+        if refused := auth_error(exc):
+            print(f"eval setup error: {refused}", file=sys.stderr)
+        else:
+            traceback.print_exc()
         return 2
 
 
@@ -863,8 +889,12 @@ def _nightly_with(
         release = _open_release()
         # Only the tier's cases run. The sync and the push read every case.
         cases = cases_in_tier(by_file, args.tier)
-        _check_native_target(args.nightly, schema, release.release_id)
-        _check_native_resubmits(cases, url=args.nightly, release=release)
+        _check_native_target(
+            args.nightly, schema, release.release_id, test_accounts=args.test_accounts
+        )
+        _check_native_resubmits(
+            cases, url=args.nightly, release=release, test_accounts=args.test_accounts
+        )
         sync_crash: Exception | None = None
         if langfuse is not None:
             try:
@@ -884,7 +914,7 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = _run_nightly(cases, args.nightly, schema, release)
+        run = _run_nightly(cases, args.nightly, schema, release, test_accounts=args.test_accounts)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA

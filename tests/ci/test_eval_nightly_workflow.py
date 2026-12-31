@@ -43,7 +43,8 @@ def test_the_nightly_writes_its_record_and_names_its_langfuse_project():
 def test_native_nightly_reads_v2_as_the_eval_s_own_account():
     assert "native_v2" not in _WORKFLOW[True]["workflow_dispatch"]["inputs"]
     run = _step("Run the nightly eval")
-    assert "RECORDS_PRINCIPAL" not in run["env"]
+    assert not {"RECORDS_PRINCIPAL", "DATASETS_FIRST_PARTY_PRINCIPAL"} & set(run["env"])
+    assert "--test-accounts" not in run["run"]
     job = _WORKFLOW["jobs"]["nightly"]
     assert job["env"]["EVAL_API_VERSION"] == "2"
     assert '--api-version "$EVAL_API_VERSION"' in _step("anything changed")["run"]

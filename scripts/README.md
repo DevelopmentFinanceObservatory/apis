@@ -32,12 +32,12 @@ Run by `just corpus-check` / `just corpus-schema`, and by the `corpus-check` pre
 Posts each eligible case to a running Search app's `/v2/search/resolve`, scores every response with the checks in `search.eval.checks`, and applies the paired gate rule from `search.eval.gate`. Paired mode (`--head-url`, `--base-url`, `--base-ref`) runs head and base apps, reads the base corpus from `git show <base-ref>:corpus/...`, and re-runs at base only the cases whose verdict needs it. Single mode (`--single-url`) scores one app and prints every check that did not pass, per case. Both modes write a JSON report (`--report`), a Markdown summary (`--summary`), and every response (`--responses`) on request.
 
 ```bash
-uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100 --file crs
+uv run python scripts/eval_paired.py --single-url http://127.0.0.1:8100 --test-accounts --file crs
 uv run python scripts/eval_paired.py --head-url http://127.0.0.1:8100 \
-    --base-url http://127.0.0.1:8101 --base-ref <sha> --report report.json --summary summary.md
+    --base-url http://127.0.0.1:8101 --base-ref <sha> --test-accounts --report report.json --summary summary.md
 ```
 
-Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. In paired mode it also needs `BASE_GRAPH_RELEASE_URI`, the release the base app's answers are scored under. It reads a dataset's members and asks every question as the test accounts of `tests/service_accounts.py`, which the apps `scripts/eval_v2_app.py` starts admit, and sends the secrets in `RECORDS_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL` beside them for a base build that reads those. Exit code 0 means nothing to review, 1 findings to review (a regression, a failing new or changed case, or a structural failure), 2 a setup error, 3 an infrastructure failure. The gate is advisory: on a pull request, exit 1 posts the findings and blocks no merge.
+Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. In paired mode it also needs `BASE_GRAPH_RELEASE_URI`, the release the base app's answers are scored under. Pass `--test-accounts` when every target is an app that `scripts/eval_v2_app.py` started: the script then reads a dataset's members and asks every question as the test accounts of `tests/service_accounts.py`. A target that answers 401 or 403 stops the run as a setup error. The script also sends the secrets in `RECORDS_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL` for a base build that reads those. Exit code 0 means nothing to review, 1 findings to review (a regression, a failing new or changed case, or a structural failure), 2 a setup error, 3 an infrastructure failure. The gate is advisory: on a pull request, exit 1 posts the findings and blocks no merge.
 
 Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m search.eval.sync --nightly`.
 
