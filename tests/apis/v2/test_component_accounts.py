@@ -14,7 +14,12 @@ from dfo_apis.presentation.components.accounts import AccountDeletion, AccountMo
 from dfo_apis.presentation.components.write import EditConflict, IntentAbandoned
 from dfo_apis.presentation.store.v2_components import SubjectInactive
 from dfo_apis.v2 import component_accounts as operations
-from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST
+from dfo_apis.v2.component_accounts import (
+    DELETE_ACCOUNT,
+    KEY_USAGE,
+    MOVE_GUEST,
+    RESET_KEY_USAGE,
+)
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from tests.apis.datasets.admission import test_principals as identities
 
@@ -23,25 +28,29 @@ _SITE = {"x-dfo-service-token": identities._TOKEN}
 _MOVE = {"guest": "guest_" + "a" * 26, "user": "account"}
 
 
-def _client(*, writes=True, grant="component_accounts", source="account"):
+def _client(*, writes=True, grant="component_accounts", source="account", ledger=None):
     principals = Principals.resolve(
         settings=identities._settings(
             principal_source=source, principal_accounts={grant: [identities._ACCOUNT]}
         )
     )
     runtime = SimpleNamespace(
-        principals=principals, store=object(), build_services=SimpleNamespace(copies=object())
+        principals=principals,
+        store=object(),
+        build_services=SimpleNamespace(copies=object()),
+        ledger=lambda: ledger,
     )
     inner = build_v2_app(
         [RouteGroup.COMPONENTS], datasets=runtime, component_store=object(), component_writes=writes
     )
     outer = FastAPI()
     mount_v2(outer, inner)
-    assert not {DELETE_ACCOUNT, MOVE_GUEST}.intersection(inner.openapi()["paths"])
+    private = {DELETE_ACCOUNT, KEY_USAGE, MOVE_GUEST, RESET_KEY_USAGE}
+    assert not private.intersection(inner.openapi()["paths"])
     return TestClient(outer)
 
 
-@pytest.mark.parametrize("path", [DELETE_ACCOUNT, MOVE_GUEST])
+@pytest.mark.parametrize("path", [DELETE_ACCOUNT, KEY_USAGE, MOVE_GUEST, RESET_KEY_USAGE])
 def test_account_grant_precedes_body_parsing(verify_accounts, path):
     for client, headers in (
         (_client(), {}),
@@ -123,3 +132,35 @@ def test_interrupted_guest_move_can_be_retried(monkeypatch, verify_accounts, int
     assert response.headers["retry-after"] == str(problem["retry_after"])
     resumed = client.post(MOVE_GUEST, headers=_SITE, json=_MOVE)
     assert resumed.status_code == 200 and resumed.json() == {"moved": 1, "cancelled": 0}
+
+
+class _Ledger:
+    def __init__(self) -> None:
+        self.reset: list[str] = []
+
+    def calls_today(self, caller_keys):
+        return {key: 7 for key in caller_keys if key in {"account", "key:k1"}}
+
+    def reset_calls(self, caller_keys):
+        self.reset += caller_keys
+
+
+def test_the_website_reads_and_resets_the_calls_of_accounts_and_keys(verify_accounts):
+    ledger = _Ledger()
+    client = _client(ledger=ledger)
+    asked = {"accounts": ["account", "idle"], "keys": ["k1", "k2"]}
+
+    read = client.post(KEY_USAGE, json=asked, headers=_SITE)
+    assert read.json() == {"accounts": {"account": 7, "idle": 0}, "keys": {"k1": 7, "k2": 0}}
+    assert read.headers["cache-control"] == "no-store"
+    assert client.post(RESET_KEY_USAGE, json=asked, headers=_SITE).status_code == 204
+    assert ledger.reset == ["account", "idle", "key:k1", "key:k2"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [[], {"accounts": ["website"]}, {"keys": [""]}, {"keys": ["k"] * 501}, {"users": []}],
+)
+def test_a_usage_request_that_names_no_account_or_too_many_is_refused(verify_accounts, body):
+    refused = _client(ledger=_Ledger()).post(KEY_USAGE, json=body, headers=_SITE)
+    assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")

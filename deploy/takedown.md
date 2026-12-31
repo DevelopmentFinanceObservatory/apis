@@ -279,7 +279,7 @@ for each in job["containers"][0]["env"]:
         print(each["name"], each.get("value"))'
 ```
 
-A good answer is seven `ok` lines, `DFO_TAKEDOWN_COMPONENTS true`, and `DFO_EDGE_PURGE_DATASET_FILES` `true` in production and `false` elsewhere.
+A good answer is seven `ok` lines, `DFO_TAKEDOWN_COMPONENTS true`, and `DFO_EDGE_PURGE_DATASET_FILES` `true` in production, and on v2 once its public address is on. Elsewhere it is `false`.
 
 - A `MISSING` line: go to [The serving image lacks a protection](#the-serving-image-lacks-a-protection).
 - Seven `ok` lines, and nobody has taken anything down in production yet: check the [way back](#a-way-back-before-the-first-takedown) before you go on.
@@ -523,7 +523,7 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | `... was withdrawn with replaced_by=...` | Repeat with the `--replaced-by` that the message names, or without the option if it says `None` |
 | `replacement cv_... has no version row`, `is withdrawn`, or `is derived from` | Give another replacement, or none |
 | `--replaced-by names no replacement for a version behind /api` | Leave the option out |
-| `CLOUDFLARE_ZONE_ID ...` or `CLOUDFLARE_PURGE_API_TOKEN ...` | The job cannot clear the website's cache. In production, have the [purge settings](purge.md) corrected. Elsewhere `DFO_EDGE_PURGE_DATASET_FILES` has to be `false` |
+| `CLOUDFLARE_ZONE_ID ...` or `CLOUDFLARE_PURGE_API_TOKEN ...` | The job cannot clear the website's cache. In production, and on v2 once its public address is on, have the [purge settings](purge.md) corrected. Elsewhere `DFO_EDGE_PURGE_DATASET_FILES` has to be `false` |
 
 A `job_failed` line is a fault of the run itself. Repeat the command once, then give the line to the people who maintain the API.
 
