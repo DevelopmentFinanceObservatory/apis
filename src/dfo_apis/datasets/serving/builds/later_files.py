@@ -223,7 +223,6 @@ class BundleInputs:
     definition: StoredDefinition
     site_url: str
     data_built_at: datetime | None
-    emit_v2_paths: bool = False
 
 
 def parquet_rows(parquet: BinaryIO) -> int:
@@ -434,7 +433,6 @@ def write_bundle(
                 warnings=tuple(
                     str(warning["detail"]) for warning in reader_warnings(version.facts)
                 ),
-                emit_v2_paths=inputs.emit_v2_paths,
             ),
             codes=codes,
         )

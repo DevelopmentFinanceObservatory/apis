@@ -147,8 +147,7 @@ The executor logs a WARNING when its workers fill (`thread pool graph-dcp satura
 
 | Variable | Default | Description |
 | :-- | :-- | :-- |
-| `DFO_GRAPH_SURFACE` | `false` | Loads the Graph surface (`1` or `true`). |
-| `DFO_V2_MOUNT_GRAPH` | `false` | Mounts the `/v2/graph` and `/internal/graph` routes, which need the Graph surface. |
+| `DFO_GRAPH_SURFACE` | `false` | Loads the Graph surface (`1` or `true`), and mounts the `/v2/graph` and `/internal/graph` routes with it. |
 | `GRAPH_DCP_BASE_URL` | Required with the surface on | Base URL of the DCP instance. Its SDMX availability is read under the same root. |
 | `GRAPH_DCP_TOKEN` | Empty | Access token sent to DCP and its SDMX root as `x-graph-token`. |
 | `GRAPH_NODE_POOL_SIZE` | `4` | Workers of the DCP-read executor. |

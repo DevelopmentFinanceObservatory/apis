@@ -27,10 +27,6 @@ setting() {
     fi
 }
 
-default DFO_V2_MOUNT_SERVICE 1
-default DFO_V2_MOUNT_DATASETS 1
-default DFO_V2_MOUNT_SEARCH 1
-default DFO_V2_IDENTITY true
 default DFO_DATASETS_SURFACE 1
 default DFO_PUBLIC_SITE_URL http://localhost:3000
 default DATASETS_GRAPH_BASE_URL "$SEARCH_GRAPH_BASE/core/api"

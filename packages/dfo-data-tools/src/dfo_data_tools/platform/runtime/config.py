@@ -3,7 +3,6 @@ caller resolution."""
 
 from __future__ import annotations
 
-from functools import cache
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
@@ -78,29 +77,13 @@ def executor_max_workers() -> int:
     return _PlatformSettings().executor_max_workers
 
 
-class RouteEmissionSettings(BaseSettings):
-    """Whether links name the `/v2` routes. Turned off, they name `/api` routes, which the
-    service does not serve."""
-
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    emit_v2_paths: bool = True
-
-
-@cache
-def emits_v2_paths() -> bool:
-    """Whether `DFO_EMIT_V2_PATHS` is on, read once: the setting is fixed for the lifetime of a
-    service process. A test that changes it calls `emits_v2_paths.cache_clear()`."""
-    return RouteEmissionSettings().emit_v2_paths
-
-
-class PublicSiteSettings(RouteEmissionSettings):
+class PublicSiteSettings(BaseSettings):
     """The public website both surfaces link to from download bundles.
 
     `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin. Bundles print
     every link under it. `site_dataset_links` (`DFO_SITE_DATASET_LINKS`, default false) is part
     of the rendition token that selects a stored bundle, so it must equal the value those bundles
-    were stored under. `DFO_EMIT_V2_PATHS` (default true) selects the v2 links.
+    were stored under.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")

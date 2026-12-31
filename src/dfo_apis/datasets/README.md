@@ -2,11 +2,11 @@
 
 `dfo_apis.datasets` turns a definition into a stored version: it resolves the definition's members in the graph, reads their observations over SDMX, builds the frame, renders its files and records the version. It also computes derived datasets over stored versions.
 
-`doors.surface.datasets_surface` composes the package as a `Surface`. The surface serves no route. Its lifespan opens the shared `Deps` (`execution/deps.py`): the stores, the graph and SDMX clients, the byte ledger and the work executor. The prefix `/api/datasets` stays reserved, so a request under it answers the platform's 404. `dfo_apis.v2` serves the data:
+`doors.surface.datasets_surface` composes the package as a `Surface`. The surface serves no route. Its lifespan opens the shared `Deps` (`execution/deps.py`): the stores, the graph and SDMX clients, and the byte ledger. Work runs on the process's class executors (`admission/classes.py`). The prefix `/api/datasets` stays reserved, so a request under it answers the platform's 404. `dfo_apis.v2` serves the data:
 
 | Route | What it does |
 | :-- | :-- |
-| `POST /v2/datasets` | Stores a definition, an edit of one, or a calculation. Served while `DFO_V2_IDENTITY` is on. |
+| `POST /v2/datasets` | Stores a definition, an edit of one, or a calculation. |
 | `GET /v2/datasets/{id}` | The definition, its sentence and its latest version. |
 | `GET /v2/datasets/{id}/options` | The choices on one axis, with the edit that picks each. |
 | `POST /v2/datasets/{id}/versions` | The latest version, built when one is due. A build that does not finish while the request waits answers `202` with a job. |
@@ -103,9 +103,6 @@ With an audience configured, request logs show `principal_source`, the grants us
 | `DATASETS_ASYNC_MAX_REQUESTS` | Integer | `800` | Estimated SDMX requests above which a build is refused. |
 | `DATASETS_OPERATION_BACKLOG_MAX` | Integer | `20` | Live builds in `datasets.operation` at which a new one is refused `service_unavailable`. |
 | `DATASETS_OPERATION_DEADLINE_SECONDS` | Integer | `33000` | Seconds after its dispatch by which one submission of a job must finish. `infra` computes it from the queue's settings. |
-| `DATASETS_WORK_MAX_CONCURRENCY` | Integer | `6` | Threads of the work executor. |
-| `DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY` | Integer | unset | Work threads open to callers other than Studio. Unset, all but two. |
-| `DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY` | Integer | unset | Work threads open to background work, within the outside ones. Unset, at most 2. |
 | `DATASETS_ANALYSIS_MAX_NODES` | Integer | `64` | Steps and roots in one analysis tree, derived roots expanded. |
 | `DATASETS_ANALYSIS_MAX_ROOT_ROWS` | Integer | `2000000` | Rows an analysis tree's roots have together. |
 | `DATASETS_ANALYSIS_MAX_JOIN_ROWS` | Integer | `250000` | Rows a `join` step writes. |

@@ -3,7 +3,7 @@ read while the version they were taken down with is blocked.
 
 A block refuses the builds of one dataset and of its content. The same wrong source row is in every
 other dataset that covers its place and year, so an operator also names the row
-(`admin withhold-rows`), and each build compares the rows it read with those named here
+(`admin takedown --rows`), and each build compares the rows it read with those named here
 (`datasets.frames.withheld`). They count while a block of their version stands, and for a
 build that began reading before the lift, the rule of `dataset_blocks.refusing_block`.
 

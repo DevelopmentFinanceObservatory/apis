@@ -141,8 +141,10 @@ _RECOVER_STEPS = (
     "_map_legacy_period",
     "reconcile_withdrawn",
     "_overdue",
+    "takedown_roots",
     "unwithdrawn_revocations",
     "unfinished_takedowns",
+    "unfinished_searches",
 )
 """The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
 `withdrawn_before` step."""
@@ -161,8 +163,10 @@ def _recover_steps(monkeypatch) -> list[str]:
         "_map_legacy_period": upkeep.Mapped(0, 0, None),
         "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
         "_overdue": [],
+        "takedown_roots": ["cv_" + "2" * 32],
         "unwithdrawn_revocations": [],
         "unfinished_takedowns": [],
+        "unfinished_searches": [],
     }
 
     def recorded(name: str):
@@ -173,8 +177,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         return run
 
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
-    monkeypatch.setattr(upkeep, "live_slot_pass_enabled", lambda: True)
-    monkeypatch.setattr(upkeep, "mapping_enabled", lambda: True)
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
     for name in _RECOVER_STEPS:
         monkeypatch.setattr(upkeep, name, recorded(name))
     return ran
@@ -203,8 +206,10 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
         [failed] = [line for line in lines if line["event"] == "datasets_maintenance_failed"]
         assert (failed["task"], failed["step"]) == ("recover", step)
         assert recovered["failed_steps"] == [step]
-    # A failed object check leaves no unpurged withdrawal for the overdue check to read.
-    skipped = {failing, "_overdue"} if failing == "reconcile_withdrawn" else {failing}
+    # A failed object check leaves no unpurged withdrawal for the next two steps to read.
+    skipped = {failing}
+    if failing == "reconcile_withdrawn":
+        skipped |= {"_overdue", "takedown_roots"}
     assert ran == [name for name in _RECOVER_STEPS if name not in skipped]
 
 

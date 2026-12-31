@@ -9,7 +9,6 @@ import pytest
 
 from dfo_apis.datasets.admission.allowance import AllowanceExhausted
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
@@ -75,7 +74,6 @@ REFUSALS: list[tuple[Exception, int, str]] = [
     (PinBudgetExhausted(limit=1, now=_NOW), 503, "service_unavailable"),
     (OpenPinBudgetExhausted(limit=1, now=_NOW), 503, "service_unavailable"),
     (PinUnitHeld(retry_after=1), 503, "service_unavailable"),
-    (CopyClaimUnsettled(), 503, "service_unavailable"),
     (shares.ShareDataWithdrawn({0: "w1"}, elsewhere=False), 404, "frame_unavailable"),
     (shares.SharePayloadTooLarge(), 413, "payload_too_large"),
     (shares.SharesUnavailable(), 503, "service_unavailable"),

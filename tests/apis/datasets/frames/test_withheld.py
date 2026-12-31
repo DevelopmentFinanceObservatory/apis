@@ -1,5 +1,5 @@
 """Which rows an operator's entry matches (`datasets.frames.withheld`), and how the command reads
-one (`maintenance.withhold_rows.named_rows`)."""
+one (`maintenance.takedown_command.named_rows`)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.datasets.frames.withheld import refused_rows
-from dfo_apis.maintenance.withhold_rows import named_rows
+from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC1

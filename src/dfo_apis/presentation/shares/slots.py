@@ -3,8 +3,7 @@
 A snapshot slot serves the frame its share revision records for the card, `current`, since its
 rows are the share's for good.
 
-A live slot whose card draws a v2 version, while `DFO_V2_LIVE_SLOT_PASS` is on
-(`share_holds.slot_pass_keeps`), serves the check the slot pass stored for it
+A live slot whose card draws a v2 version (`share_holds.slot_pass_keeps`) serves the check the slot pass stored for it
 (`dfo_apis.presentation.shares.slot_pass`), or the card's frame `pending` before the pass or the
 share's write stored one, and records nothing. The pass moves the slot to newer data, so no read
 asks for any.
@@ -462,7 +461,7 @@ def named_frame(
         FrameExpired: `frame` is past the share route's retention: `frame_retention` does not find any servable
             version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
         RetentionUnavailable: The door has no snapshot reader, or the keyed v2 read after a v1
-            miss failed while a v2 setting is on.
+            miss failed.
         Any failure of the store or of the retention read, as its refusal.
     """
     if named_card is not None and named_card != (card.component_id, card.revision):

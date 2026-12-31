@@ -56,7 +56,7 @@ the class reserved changes nothing and logs `LEDGER_RETURN_FAILED`, and a second
 reservation is skipped and logs `LEDGER_RELEASED_TWICE`. A waiter blocks outside the ledger's
 lock until a grant wakes it, so no give-back waits on a timer to reach it.
 
-`caller_class` names the class of the request in context. Work admitted under a separate class binds that class (`admitting_as`). The work executor binds the class of each job it seats
+`caller_class` names the class of the request in context. Work admitted under a separate class binds that class (`admitting_as`). A class executor binds the class of each job it seats
 (`class_executor.ClassExecutor.run_seated`, which `run` calls), a background mint binds the
 background class, and a verification the outside class. With none bound, a request is
 `studio` when its delivery identity's caller is a vouched `conversation:` caller

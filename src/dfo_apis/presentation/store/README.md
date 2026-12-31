@@ -154,9 +154,6 @@ A share id with no row, or a taken-down one, raises `ShareNotFound` from every m
 
 No create, revise, or render pins. A share pins the frame of each card it first includes (`FrameStore.pin`).
 
-`release_pin(frame_ref, component_id)`:
-Removes the `presentation_draft` reference via `ArtifactReferenceWriter.remove_reference`. Cleanup tasks use it after confirming that the referenced component is absent.
-
 ### Reclaim inspection
 
 `LivePresentationStore` provides an inspection query for cleanup tasks:

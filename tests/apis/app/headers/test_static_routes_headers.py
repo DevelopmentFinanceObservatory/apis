@@ -10,7 +10,6 @@ from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     return TestClient(create_v2_app())
 
 

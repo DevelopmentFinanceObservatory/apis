@@ -8,10 +8,11 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from google.api_core.exceptions import Forbidden
@@ -23,15 +24,19 @@ from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
     TakedownRefused,
+    finish_search,
     reconcile_withdrawn,
     take_down,
 )
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.manifests.stored_description import input_record
-from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.datasets.versions.storage.matching_versions import Matches
+from dfo_apis.maintenance import takedown_command, takedown_reports, upkeep
+from dfo_apis.maintenance.takedown_command import OnUnread
 from dfo_apis.presentation.components.withdraw import TakedownImpact
-from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
+from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -39,6 +44,7 @@ from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
+from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.v2.versions import version_problem
 from tests.apis.datasets.serving.builds._support import (
@@ -157,7 +163,8 @@ def _copy_version(version_id: str, *, of: str = _BASE, inputs: str = "{}") -> No
 
 
 def _take_down(store, buckets, version_id: str = _BASE, **options):
-    return take_down(
+    """`take_down`, and the end of a search that found no other version."""
+    outcome = take_down(
         store,
         buckets,
         version_id=version_id,
@@ -165,6 +172,8 @@ def _take_down(store, buckets, version_id: str = _BASE, **options):
         withdrawn_by="ops",
         **options,
     )
+    finish_search(store, outcome)
+    return outcome
 
 
 def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_stale(
@@ -245,16 +254,27 @@ _COMMIT = "a" * 40
 
 
 def leave_rows_uncompared(monkeypatch) -> None:
-    """The comparison of rows finds none in any version and clears none, for a test whose files hold
-    no frame."""
-    monkeypatch.setattr(upkeep, "_sharing_rows", lambda compared: ({}, set()))
+    """The search finds no version with a withdrawn row and leaves none unread, for a test whose
+    files hold no frame."""
     monkeypatch.setattr(
-        overlaps,
-        "compare",
-        lambda store, artifacts, withdrawn, candidates, **_: [
-            overlaps.Compared(each, "none", 0, 1) for each in candidates
-        ],
+        takedown_command, "find_matches", lambda *_, **__: Matches(found={}, unread={}, compared=0)
     )
+
+
+def stored_file(buckets: Mapping[Tier, object]) -> Callable[..., bytes]:
+    """`LiveArtifactStore.get` over directories, which keep a v1 file under its digest."""
+
+    def get(*, artifact_digest: str, tier: Tier) -> bytes:
+        path = cast(DirectoryObjects, buckets[tier]).root / artifact_digest
+        if not path.exists():
+            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
+        return path.read_bytes()
+
+    return get
+
+
+ROWS = (WithheldRows(version_id="", stat_var="Aid"),)
+"""The rows of a command whose test is about something else."""
 
 
 @pytest.fixture
@@ -266,31 +286,33 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     current: dict[Tier, object] = {}
     monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
     monkeypatch.setattr(
-        upkeep,
+        takedown_command,
         "MaintenanceSettings",
         lambda: SimpleNamespace(artifact_bucket_working="w", artifact_bucket_pinned="p"),
     )
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
+    monkeypatch.setattr(takedown_command, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(takedown_command, "LiveArtifactInventory", lambda store: None)
+    monkeypatch.setattr(takedown_command, "shared_pool", lambda: None)
+    monkeypatch.setattr(takedown_command, "close_shared_pool", lambda: None)
     # These takedowns have no Presentation store, so nothing is drawn on their versions and no
     # share shows them.
-    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(takedown_command, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(takedown_command, "close_presentation_pool", lambda: None)
     monkeypatch.setattr(
-        upkeep, "withdraw_drawn_on", lambda *, versions, **_: TakedownImpact(tuple(versions))
+        takedown_command,
+        "withdraw_drawn_on",
+        lambda *, versions, **_: TakedownImpact(tuple(versions)),
     )
-    monkeypatch.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
-    monkeypatch.setattr(upkeep, "configured_purge", lambda: None)
-    monkeypatch.setattr(upkeep, "_purge_edge", lambda versions, edge: 0)
-    monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 0)
-    monkeypatch.setattr(upkeep, "_drawn_rows", lambda versions: [])
-    monkeypatch.setattr(upkeep, "_require_presentation_user", lambda: None)
-    monkeypatch.setattr(upkeep, "shares_showing", lambda store, versions: AffectedShares())
-    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
-    monkeypatch.setattr(upkeep, "drawings_on", lambda versions, datasets: Drawings())
-    monkeypatch.setattr(upkeep, "public_now", PublicVersions)
+    monkeypatch.setattr(takedown_command, "configured_purge", lambda: None)
+    monkeypatch.setattr(takedown_command, "_purge_edge", lambda versions, edge: 0)
+    monkeypatch.setattr(takedown_command, "drawn_components", lambda store, versions: 0)
+    monkeypatch.setattr(takedown_reports, "_drawn_rows", lambda versions: [])
+    monkeypatch.setattr(takedown_reports, "_require_presentation_user", lambda: None)
+    monkeypatch.setattr(
+        takedown_reports, "shares_showing", lambda store, versions: AffectedShares()
+    )
+    monkeypatch.setattr(takedown_reports, "old_cards_on", lambda store, versions: [])
+    monkeypatch.setattr(takedown_command, "versions_shown", lambda store: {})
 
     def run(
         buckets: Mapping[Tier, object],
@@ -300,28 +322,48 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         dry_run: bool = False,
         serving: str = _COMMIT,
         components: bool = True,
-        **options: int,
+        rows: Sequence[WithheldRows] = ROWS,
+        matches: int | str | None = None,
+        unread: str | OnUnread | None = None,
+        **options: object,
     ) -> tuple[int, list[dict[str, object]]]:
+        """`matches`, a count, and `unread`, an action, stand for the approval of the list that a dry
+        run names now, when it has that many matches."""
+        if isinstance(matches, int) or isinstance(unread, str):
+            _, planned = run(buckets, version, replaced_by, dry_run=True, rows=rows, **options)
+            codes = next((each["approvals"] for each in planned if "approvals" in each), {})
+            if isinstance(matches, int):
+                code = codes.get("matches")
+                approves = code is not None and code.startswith(f"{matches}-")
+                matches = code if approves else f"{matches}-00000000"
+            if isinstance(unread, str):
+                unread = OnUnread(unread, codes.get("unread") or "1-00000000")
         current.clear()
         current.update(buckets)
         lines.clear()
         # Set on each call, since the `recover` fixture sets them too.
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", str(components))
         monkeypatch.setattr(
-            upkeep,
+            takedown_command,
             "LiveArtifactStore",
-            lambda buckets, inventory: SimpleNamespace(named_objects=current.__getitem__),
+            lambda buckets, inventory: SimpleNamespace(
+                named_objects=current.__getitem__, get=stored_file(current)
+            ),
         )
-        monkeypatch.setattr(
-            upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
-        )
-        status = upkeep.takedown_command(
+        for module in (takedown_command, takedown_reports):
+            monkeypatch.setattr(
+                module, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+            )
+        status = takedown_command.takedown_command(
             version=version,
             reason="licence withdrawn",
             replaced_by=replaced_by,
             by="ops",
             serving=serving,
             dry_run=dry_run,
+            rows=rows,
+            matches=matches,
+            unread=unread,
             **options,
         )
         return status, list(lines)
@@ -427,11 +469,10 @@ def test_a_failed_tombstone_is_listed_exits_1_and_a_rerun_writes_it(store, jobs,
     assert _live(buckets) == _EMPTY
 
 
-def test_a_takedown_that_could_block_nothing_for_a_version_warns(store, jobs, buckets, command):
+def test_rows_that_no_block_could_keep_in_force_are_refused(store, jobs, buckets, command):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
-    _, (line, *_) = command(buckets)
-    assert (line["severity"], line["versions_without_dataset"]) == ("INFO", [])
+    command(buckets)
     # The withdrawal outlives the version's row, and no row then names its dataset.
     _sql("DELETE FROM datasets.dataset_block")
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
@@ -439,9 +480,10 @@ def test_a_takedown_that_could_block_nothing_for_a_version_warns(store, jobs, bu
     _sql("DELETE FROM datasets.operation")
     _sql("DELETE FROM datasets.v2_version")
 
-    _, (line, *_) = command(buckets)
+    status, (line,) = command(buckets, again=True)
 
-    assert (line["severity"], line["versions_without_dataset"]) == ("WARNING", [_BASE])
+    assert (status, line["event"]) == (1, "datasets_maintenance_failed")
+    assert "names the dataset" in line["error"]
 
 
 def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
@@ -511,11 +553,11 @@ def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the takedown's transaction, after the row lock and the withdrawal row.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
@@ -647,11 +689,11 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the takedown's transaction, holding the version row and its withdrawal row.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: list[object] = []
@@ -791,6 +833,8 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
     def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
         lines.clear()
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
+        # These tests hold only the Dataset store, whatever the caller's environment names.
+        monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
         monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
         monkeypatch.setattr(
             upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
@@ -992,7 +1036,7 @@ def test_a_purge_needs_every_bucket(store, jobs, buckets):
     with pytest.raises(ValueError, match="pinned"):
         _take_down(store, working)
     # The `lineage:` prefix marks an inherited withdrawal, so no operator takes it.
-    with pytest.raises(ValueError, match="inherited"):
+    with pytest.raises(ValueError, match="another one brought"):
         take_down(store, buckets, version_id=_BASE, reason="r", withdrawn_by=f"lineage:{_BASE}")
     assert _withdrawals() == []
 
@@ -1065,33 +1109,6 @@ def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_wit
         (version, "admin takedown", True) for version in (_BASE, _DERIVED, _TWICE_DERIVED)
     ]
     assert recover(buckets) == (0, [])
-
-
-def test_a_takedown_reads_the_files_between_the_withdrawal_and_the_tombstones(
-    store, jobs, buckets, recover
-):
-    """The files are read once the withdrawal is committed and before they are overwritten. A
-    run killed there leaves them for a rerun, and a read that fails keeps none of them."""
-    dataset = register_definition(build_deps(store))
-    _publish(store, jobs, buckets, dataset, _BASE)
-    files = _live(buckets)
-    seen = []
-
-    def read(closure, raised):
-        seen.append((list(closure), [row[0] for row in _withdrawals()], _live(buckets) == files))
-        raise raised
-
-    with pytest.raises(KeyboardInterrupt):
-        _take_down(store, buckets, before_files=lambda closure: read(closure, KeyboardInterrupt()))
-    # `recover` names the version and overwrites nothing.
-    recover(buckets)
-    assert (_live(buckets), _purges()) == (files, [])
-
-    rerun = _take_down(store, buckets, before_files=lambda each: read(each, RuntimeError("row")))
-
-    assert seen == [([_BASE], [_BASE], True)] * 2
-    assert (rerun.withdrawn, rerun.already, rerun.withdrawing) == ([], [_BASE], [])
-    assert _live(buckets) == _EMPTY
 
 
 def test_a_takedown_waiting_past_its_time_limit_writes_nothing_and_a_rerun_withdraws_the_tree(
@@ -1190,11 +1207,11 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
     if takedown_first:
         mark = v2.mark_stale_where_latest
 
-        def paused_takedown(tx, version_id):
+        def paused_takedown(tx, version_id, **also):
             # Inside the named version's transaction, holding its row lock.
             locked.set()
             assert release.wait(10)
-            return mark(tx, version_id)
+            return mark(tx, version_id, **also)
 
         monkeypatch.setattr(v2, "mark_stale_where_latest", paused_takedown)
     else:
@@ -1354,11 +1371,11 @@ def test_two_takedowns_naming_other_replacements_one_wins_and_the_other_names_it
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
-    def paused(tx, version_id):
+    def paused(tx, version_id, **also):
         # Inside the first takedown's transaction, after it inserted the withdrawal.
         locked.set()
         assert release.wait(10)
-        return mark(tx, version_id)
+        return mark(tx, version_id, **also)
 
     monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
     outcomes: dict[str, object] = {}

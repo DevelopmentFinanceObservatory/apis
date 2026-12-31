@@ -226,7 +226,7 @@ class CreateShareBody(BaseModel):
 
 
 class CreateAnswerShareBody(CreateShareBody):
-    """A create's body on a door that stores shares of a v2 answer (`DFO_V2_ANSWER_SHARES`):
+    """A create's body on a door that stores shares of a v2 answer:
     `CreateShareBody` with `answer`."""
 
     answer: SearchAnswerBody | None = Field(

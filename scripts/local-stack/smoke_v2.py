@@ -399,19 +399,34 @@ def objects_under(version: str) -> list[dict[str, Any]]:
     return found
 
 
-def check_takedown(client: httpx.Client, spec: str, version: str) -> list[str]:
-    """`admin takedown` exits 0, withdraws the version, and zeroes every object under it."""
+def check_takedown(client: httpx.Client, spec: str, version: str, stat_var: str) -> list[str]:
+    """`admin takedown` of the rows of `stat_var` exits 0, withdraws the version, and zeroes every
+    object under it."""
     # The stack runs from a checkout, which names no commit, so the command gets one to compare.
     commit = "0" * 40
-    done = subprocess.run(
-        [
-            *(sys.executable, "-m", "dfo_apis.maintenance.cli", "admin", "takedown", version),
-            *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
-        ],
-        env={**os.environ, "DFO_BUILD_COMMIT": commit},
-        capture_output=True,
-        text=True,
-        check=False,
+
+    def takedown(*options: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                *(sys.executable, "-m", "dfo_apis.maintenance.cli", "admin", "takedown", version),
+                *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
+                *(f"--rows=variable={stat_var}", *options),
+            ],
+            env={**os.environ, "DFO_BUILD_COMMIT": commit},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    planned = takedown("--dry-run")
+    lines = [json.loads(line) for line in planned.stdout.splitlines() if line.startswith("{")]
+    plan = next((each for each in lines if each["event"] == "datasets_takedown_planned"), None)
+    if plan is None:
+        raise SmokeFailure(f"no plan to take {version} down: {planned.stdout[-600:]}")
+    codes_of = plan["approvals"]
+    done = takedown(
+        *([f"--matches={codes_of['matches']}"] if codes_of["matches"] else []),
+        *([f"--unread=withdraw:{codes_of['unread']}"] if codes_of["unread"] else []),
     )
     if done.returncode != 0:
         raise SmokeFailure(f"takedown of {version} exited {done.returncode}: {done.stderr[-600:]}")
@@ -466,7 +481,7 @@ def main() -> int:
             run(lambda: check_keep(client, oda, version, stat_var))
             _, built = create_version(client, population, expect=(200, 201))
             run(lambda: check_expiry(client, population, built["id"]))
-            run(lambda: check_takedown(client, oda, version))
+            run(lambda: check_takedown(client, oda, version, stat_var))
     except SmokeFailure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

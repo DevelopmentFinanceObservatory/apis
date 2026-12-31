@@ -60,7 +60,7 @@ def test_an_app_started_with_the_settings_serves_v2(tmp_path, monkeypatch):
 
 def test_settings_already_made_keep_their_values(tmp_path):
     (tmp_path / ".env").write_text(
-        "DATASET_STORE_INSTANCE_CONNECTION_NAME=project:region:store\nDFO_V2_MOUNT_SEARCH=0\n"
+        "DATASET_STORE_INSTANCE_CONNECTION_NAME=project:region:store\nDFO_WORKER_URL=http://worker.test\n"
     )
 
     exported, _ = _exported(tmp_path, DFO_PUBLIC_SITE_URL="https://site.test")
@@ -69,7 +69,7 @@ def test_settings_already_made_keep_their_values(tmp_path):
     assert exported["DATASETS_GRAPH_BASE_URL"] == "https://graph.test/core/api"
     # The app reads these two from `.env`, which gives way to an exported name.
     assert not exported.keys() & {
-        "DFO_V2_MOUNT_SEARCH",
+        "DFO_WORKER_URL",
         "DATASET_STORE_HOST",
         "DATASET_STORE_RUNTIME_DB_USER",
     }

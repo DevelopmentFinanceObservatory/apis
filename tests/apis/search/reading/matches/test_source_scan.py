@@ -49,7 +49,6 @@ from dfo_apis.search.reading.matches.source_scan import (
     unread_posted_sources,
 )
 from dfo_apis.search.runtime.errors import FamilyNotResolvableError
-from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import (
     SourceCollection,
     SourceDictionary,
@@ -1579,80 +1578,6 @@ def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
     else:
         assert alone is not None
         assert [reference.ref for reference in alone.references] == references
-
-
-@pytest.mark.parametrize("sources_alone_first", [True, False])
-def test_a_wording_naming_sources_alone_shares_no_layer2_entry_with_one_that_does_not(
-    catalogue: CatalogueSnapshot, sources_alone_first: bool
-):
-    """Two wordings of one reading of several parts, one naming sources alone and one
-    ("... for Kenya") naming a place besides, key apart on layer 2, in either order, so the
-    first one's stored answer is not served to the other."""
-    cache = ResponseCache()
-    variables = ["Kenya census", "adolescent birth rate data"]
-    reading = _disposition_reading("resolution", entities=["Kenya"], measures=variables)
-    queries = [
-        "Kenya census and adolescent birth rate data",
-        "Kenya census and adolescent birth rate data for Kenya",
-    ]
-    if not sources_alone_first:
-        queries.reverse()
-    kinds = []
-    with bound_catalogue(catalogue):
-        for query in queries:
-            response = _disposition_answer(
-                _door_events(
-                    query,
-                    _ReaderLLM(reading),
-                    StubResolver(),
-                    graph=FakeGraph(),
-                    response_cache=cache,
-                )
-            )
-            kinds.append((query.endswith("for Kenya"), response.kind))
-
-    by_wording = dict(kinds)
-    assert by_wording[False] == "catalogue"
-    assert by_wording[True] != "catalogue"
-
-
-def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_entry(
-    catalogue: CatalogueSnapshot,
-):
-    """A request of several parts whose text names sources alone and stays a resolution
-    reads no text its layer-2 key lacks, so it stores its answer there, and a second
-    wording of the same reading, keyed apart on layer 1 by its punctuation, is
-    served it under its own echo."""
-
-    async def _leg(variable, *, variable_index, **kwargs):
-        recall = ("elected-closest-definite", "elected-named-definite")[variable_index]
-        return await _elected_region(variable, recall, variable_index=variable_index, **kwargs)
-
-    cache = ResponseCache()
-    reading = _disposition_reading(
-        "resolution", entities=["Kenya"], measures=["census", "adolescent birth rate data"]
-    )
-    queries = (
-        "Kenya census and adolescent birth rate data",
-        "Kenya census and adolescent birth rate data?",
-    )
-    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
-        responses = [
-            _disposition_answer(
-                _door_events(
-                    query,
-                    _ReaderLLM(reading),
-                    _GateResolver(),
-                    graph=FakeGraph(),
-                    response_cache=cache,
-                )
-            )
-            for query in queries
-        ]
-
-    assert [response.kind for response in responses] == ["resolution", "resolution"]
-    assert cache.stats().hits == 1
-    assert [response.query_echo.raw_query for response in responses] == list(queries)
 
 
 @pytest.mark.parametrize(

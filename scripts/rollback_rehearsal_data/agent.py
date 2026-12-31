@@ -283,10 +283,10 @@ def deployed_client(*, stripped: bool = False) -> Any:
         _check_stripped_surfaces(surfaces)
     app = create_app(surfaces, caller_settings=settings.caller, title="DFO APIs", version="1.0")
     if link is not None:
+        from dfo_apis.datasets.admission.classes import install_class_admission
         from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-        # The groups that serve health and stored shares. These settings never enable v2 data
-        # writes.
+        # The groups that serve health and stored shares.
         mount_v2(
             app,
             build_v2_app(
@@ -294,6 +294,7 @@ def deployed_client(*, stripped: bool = False) -> Any:
                 datasets_deps=link.cell,
             ),
         )
+        install_class_admission(app)
     return TestClient(app, raise_server_exceptions=False)
 
 

@@ -97,17 +97,12 @@ COMMANDS: dict[str, Run | str] = {
     "admin map-components": Run("--drain", idle="no card or share is saved"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run(
-        f"{{kept}} --reason test --serving {_COMMIT} --dry-run",
-        exits=4,
-        because="the seeded definition has a graph role with no v2 form, so its v2 id is not known",
+        f"{{kept}} --reason test --rows variable=SV --serving {_COMMIT} --dry-run",
+        exits=1,
+        because="no row of the kept version is one of those",
     ),
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
-    ),
-    "admin withhold-rows": Run(
-        f"cv_{'9' * 32} --rows variable=SV --by test --apply",
-        exits=1,
-        because="no block of the version stands",
     ),
     "admin list-excluded-versions": Run(),
     "admin mark-stale": Run("--all --before {now}"),
@@ -117,7 +112,6 @@ COMMANDS: dict[str, Run | str] = {
         because="the store holds no component",
     ),
     "sweep": Run(idle="no object has expired"),
-    "sweep-export-claims": Run(idle="no claim is open"),
     "recover": Run(),
     "reconcile-slot-holds": Run(idle="no share is live"),
     "age-operations": Run(idle="no row is old enough"),
@@ -288,10 +282,8 @@ def seeded(
         "GOOGLE_APPLICATION_CREDENTIALS": os.devnull,
     }.items():
         monkeypatch.setenv(name, value)
-    identity_runtime.opens_new_definitions.cache_clear()
     with release_service.singleton.isolated(), catalogue_service.singleton.isolated():
         yield names
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 # Slow: it builds and seeds two databases once, then runs every command over them.

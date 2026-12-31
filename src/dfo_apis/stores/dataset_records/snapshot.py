@@ -951,23 +951,16 @@ def read_servable_version(
     )
 
 
-class ArtifactReferenceWriter(Protocol):
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        """Insert or reactivate the reference at `now`. A live row keeps its `created_at` timestamp.
-        Return the resulting timestamp.
-        """
-        ...
+@dataclass(frozen=True)
+class ReferenceWrite:
+    """When the reference was recorded, and whether this call inserted or reactivated it."""
 
-    def record_reference_unless_revoked(
+    created_at: datetime
+    changed: bool
+
+
+class ArtifactReferenceWriter(Protocol):
+    def claim_reference_unless_revoked(
         self,
         *,
         principal: str,
@@ -977,36 +970,19 @@ class ArtifactReferenceWriter(Protocol):
         reference_kind: str,
         now: datetime,
         revoked_under: Sequence[str] = (),
-        require_link: bool = True,
-    ) -> datetime:
-        """Same write as `record_reference`, made in one statement that also checks
+    ) -> ReferenceWrite:
+        """Insert or reactivate the reference at `now`, in one statement that also checks
         `datasets.version_revocation` for the version and its base version, under `subject_id`
-        and every id in `revoked_under`. A revocation visible in the statement's starting snapshot
-        raises `SnapshotRevoked` and writes nothing. A revocation committed later goes unseen,
-        and nothing here locks against a concurrent revocation write.
+        and every id in `revoked_under`. A live row keeps its `created_at`. A revocation visible in
+        the statement's starting snapshot raises `SnapshotRevoked` and writes nothing. A revocation
+        committed later goes unseen, and nothing here locks against a concurrent revocation write.
 
         Before the write it takes the version's link lock, the one every artefact link write
         takes, and requires a `datasets.version_artifact` row linking `artifact_digest` to the
         version. A digest without a link, because a re-render replaced its expired link, raises
         `ArtifactNotFound` and writes nothing. A link write after
         this one commits sees the pinned location its caller recorded first, and keeps the link.
-
-        `require_link=False` skips the lock and that check, for a reference to a file its caller
-        serves by its record, such as an export, which no snapshot reads by link.
         """
-        ...
-
-    def remove_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> None:
-        """Set `removed_at` on a matching live row. Missing or removed rows are a no-op."""
         ...
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:

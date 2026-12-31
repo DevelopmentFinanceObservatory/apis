@@ -1,7 +1,6 @@
 """An answer bank names one API and replays its cases through it."""
 
 import asyncio
-from collections.abc import Iterator
 from types import SimpleNamespace
 
 import httpx
@@ -10,6 +9,7 @@ import pytest
 from search.eval import bank_cli
 from search.eval.bank import Bank, BankError
 from search.eval.native_replay import _CaseStore
+from tests.class_admission import class_admission
 
 
 def test_a_native_bank_refuses_an_unversioned_recording_before_any_reads():
@@ -33,20 +33,7 @@ def test_an_unmapped_dataset_edit_cannot_disappear_from_a_native_bank(monkeypatc
         bank_cli.native_requests({"edited-case": {}})
 
 
-@pytest.fixture
-def identity_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """`DFO_V2_IDENTITY` on. The process reads it once, so the value an earlier test left is
-    dropped before the test and this one's after it."""
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
-
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    opens_new_definitions.cache_clear()
-    yield
-    opens_new_definitions.cache_clear()
-
-
-@pytest.mark.usefixtures("identity_on")
-def test_the_native_bank_replays_a_real_answer(tmp_path):
+def test_the_native_bank_replays_a_real_answer(tmp_path, search_settings):
     from search.eval.native_replay import native_app
     from tests.apis.v2.answer.test_route import (
         QUERY_A,
@@ -73,7 +60,7 @@ def test_the_native_bank_replays_a_real_answer(tmp_path):
         assert response["one"]["status"] == 200
         assert response["one"]["answer"]["parts"]
 
-    with _pinned_date():
+    with class_admission(), _pinned_date():
         asyncio.run(exercise())
 
 

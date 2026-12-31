@@ -14,8 +14,6 @@ from time import monotonic
 from typing import Literal, cast
 from uuid import uuid4
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
@@ -72,17 +70,6 @@ _OUTAGE_SQLSTATES = ("08", "53", "57P")
 
 type LegacyKind = Literal["component", "share", "slot"]
 type Frame = tuple[str, str]
-
-
-class _MappingSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_mount_components: bool = False
-
-
-def mapping_enabled() -> bool:
-    """The periodic map follows the component mount setting."""
-    return _MappingSettings().v2_mount_components
 
 
 type Undrawn = Literal["no_figures", "frame_gone"]

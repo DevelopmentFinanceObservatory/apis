@@ -1,4 +1,4 @@
-"""The jobs route group: route 12, mounted by `DFO_V2_MOUNT_JOBS`.
+"""The jobs route group: route 12, mounted with the Datasets surface.
 
 `GET /v2/jobs/{id}` reads the job row (`LiveJobStore.get`) and answers it as the contract's
 `Job`: its status (`pending` is `queued`, `done` is `succeeded`), `done`, true once the job
@@ -32,7 +32,7 @@ wait is left to the client's next request, or to the `recover` task when nobody 
 whether a task exists. Polls start only before the deadline, and one still reading at it leaves
 the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and the
 route answers without `Preference-Applied`. The wait counts against the open waits of the caller
-and the instance (`runtime.OpenWaits`), as route 8's does, and on finding the waits full it
+and the instance (`work.wait_slot`), as route 8's does, and on finding the waits full it
 answers at once without `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
 answers at once, after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
@@ -313,7 +313,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
             caller = v2_caller(
                 request, principals=runtime.principals, caller=runtime.settings.caller
             )
-            with wait_slot(runtime.waits, caller) as admitted:
+            with wait_slot(caller) as admitted:
                 if admitted:
                     job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"

@@ -171,11 +171,13 @@ echo "{url}"
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 
-def _target(root: Path, *, v1: bool) -> Path:
-    """A checkout with the v2 readiness module, and with `v1` the `/api` packages."""
+def _target(root: Path, *, v1: bool, reads_mounts: bool = True) -> Path:
+    """A checkout with the v2 readiness module, with `v1` the `/api` packages, and with
+    `reads_mounts` the settings that turn each `/v2` route group on."""
     package = root / "src/dfo_apis"
     package.mkdir(parents=True, exist_ok=True)
     (package / "readiness.py").touch()
+    (package / "app.py").write_text("v2_mount_service: bool = False\n" if reads_mounts else "")
     if v1:
         (package / "skills").mkdir(exist_ok=True)
     return root
@@ -338,39 +340,39 @@ def test_the_serving_container_decides_beside_a_sidecar(serve, tmp_path: Path):
 
 
 # Each row is read by the app's settings and by the deploy's reader; both must agree.
-_MOUNT_VALUES = [
-    ("DFO_V2_MOUNT_SERVICE", "true"),
-    ("DFO_V2_MOUNT_SERVICE", "1"),
-    ("DFO_V2_MOUNT_SERVICE", "TRUE"),
-    ("DFO_V2_MOUNT_SERVICE", " true"),
-    ("DFO_V2_MOUNT_SERVICE", "true\n"),
-    ("DFO_V2_MOUNT_SERVICE", "\t1 "),
-    ("DFO_V2_MOUNT_SERVICE", "false"),
-    ("DFO_V2_MOUNT_SERVICE", "0"),
-    ("DFO_V2_MOUNT_SERVICE", "yes"),
-    ("DFO_V2_MOUNT_SERVICE", "on"),
-    ("DFO_V2_MOUNT_SERVICE", ""),
-    ("DFO_V2_MOUNT_SERVICE", "t rue"),
-    ("dfo_v2_mount_service", "true"),
-    ("Dfo_V2_Mount_Service", "1"),
-    ("DFO_V2_MOUNT_SERVICES", "true"),
+_SURFACE_VALUES = [
+    ("DFO_DATASETS_SURFACE", "true"),
+    ("DFO_DATASETS_SURFACE", "1"),
+    ("DFO_DATASETS_SURFACE", "TRUE"),
+    ("DFO_DATASETS_SURFACE", " true"),
+    ("DFO_DATASETS_SURFACE", "true\n"),
+    ("DFO_DATASETS_SURFACE", "\t1 "),
+    ("DFO_DATASETS_SURFACE", "false"),
+    ("DFO_DATASETS_SURFACE", "0"),
+    ("DFO_DATASETS_SURFACE", "yes"),
+    ("DFO_DATASETS_SURFACE", "on"),
+    ("DFO_DATASETS_SURFACE", ""),
+    ("DFO_DATASETS_SURFACE", "t rue"),
+    ("dfo_datasets_surface", "true"),
+    ("Dfo_Datasets_Surface", "1"),
+    ("DFO_DATASETS_SURFACES", "true"),
 ]
 
 
-@pytest.mark.parametrize(("name", "value"), _MOUNT_VALUES)
-def test_the_deploy_reads_the_mount_as_the_app_does(
+@pytest.mark.parametrize(("name", "value"), _SURFACE_VALUES)
+def test_the_deploy_reads_a_surface_as_the_app_does(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str
 ):
     from dfo_apis.app import _SurfaceFlags
 
     for key in list(os.environ):
-        if key.lower() == "dfo_v2_mount_service":
+        if key.lower() == "dfo_datasets_surface":
             monkeypatch.delenv(key)
     monkeypatch.setenv(name, value)
-    app_reads = _SurfaceFlags().v2_mount_service
+    app_reads = _SurfaceFlags().datasets_surface
 
     revision = _revision([{"name": name, "value": value}])
-    assert _revision_flag().flag_is_on(revision, "DFO_V2_MOUNT_SERVICE") is app_reads
+    assert _revision_flag().flag_is_on(revision, "DFO_DATASETS_SURFACE") is app_reads
 
 
 def _revision_flag() -> types.ModuleType:
@@ -628,7 +630,7 @@ def test_the_image_sets_no_mount_flag_the_deploy_could_not_read():
     flags = {f"DFO_{field.upper()}" for field in _SurfaceFlags.model_fields}
 
     assert "DFO_BUILD_COMMIT" in names
-    assert "DFO_V2_MOUNT_SERVICE" in flags
+    assert "DFO_DATASETS_SURFACE" in flags
     assert not {name for name in names if name.startswith("DFO_V2_")} | (names & flags)
 
 
@@ -738,3 +740,71 @@ def test_an_image_without_the_v1_routes_is_never_probed_at_one(
     )
     assert output == f"status={status}\n", result.stdout
     assert server.paths() == ([] if probed is None else [_MINT_PATH, *probed])
+
+
+@pytest.mark.parametrize(
+    ("surfaces", "probed"),
+    [
+        (("DATASETS", "GRAPH"), _V2_READINESS),
+        (("DATASETS",), ("/v2",)),
+        (("GRAPH",), ("/v2",)),
+        ((), ("/v2",)),
+    ],
+)
+def test_an_image_without_the_mount_settings_is_probed_by_its_surfaces(
+    serve, tmp_path: Path, surfaces, probed
+):
+    """A leftover mount setting, on or off, changes nothing."""
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_revision(
+            [
+                {"name": "DFO_V2_MOUNT_SERVICE", "value": "false"},
+                {"name": "DFO_V2_MOUNT_GRAPH", "value": "true"},
+                *({"name": f"DFO_{name}_SURFACE", "value": "true"} for name in surfaces),
+            ]
+        ),
+        cwd=_target(tmp_path / "fixed", v1=False, reads_mounts=False),
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *probed]
+
+
+def test_an_unsettled_surface_fails_before_any_probe(serve, tmp_path: Path):
+    server = serve(_ok())
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_revision(
+            [{"name": "DFO_GRAPH_SURFACE", "valueFrom": {"secretKeyRef": {"key": "1"}}}]
+        ),
+        cwd=_target(tmp_path / "fixed", v1=False, reads_mounts=False),
+    )
+    assert output == "status=error\n", result.stdout
+    assert server.paths() == []
+
+
+def test_the_checkout_of_this_image_states_no_mount_setting():
+    """The probe tells an image that reads the mount settings by this name in its entrypoint."""
+    app = Path(__file__).resolve().parents[2] / "src/dfo_apis/app.py"
+
+    assert "v2_mount_service" not in app.read_text()
+    assert 'grep -q "v2_mount_service"' in _SCRIPT.read_text()
+
+
+def test_a_rollback_to_an_image_from_before_v2_reads_its_v1_routes(serve, tmp_path: Path):
+    package = tmp_path / "pre-v2/src/dfo_apis"
+    package.mkdir(parents=True)
+    (package / "app.py").touch()
+    server = serve(_ok())
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_MOUNT_OFF,
+        cwd=tmp_path / "pre-v2",
+        extra_env={"ROLLBACK": "true"},
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *_WARM_PATHS]

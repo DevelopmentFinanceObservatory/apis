@@ -196,7 +196,6 @@ def test_flag_unset_app_starts_without_dataset_store_runtime_env(
     monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     app = create_v2_app()
     with TestClient(app) as client:
         resp = client.get("/v2")

@@ -7,59 +7,45 @@ row of kind `share` (`share_holds.share_holders`), so a slot whose share a door 
 was taken down, became a snapshot or dropped the card gets the `hold` rows its share asks for.
 Each pass job a settle inserts is dispatched as it is inserted.
 
-While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of which has a live
-`hold` row of kind `share` (`share_holds.held_datasets`) a build is due for by the shared rule
+It then reads each dataset a version of which has a live
+`hold` row of kind `share` (`share_holds.held_datasets`), and each a live component subscribes to
+(`component_live.datasets`), a build is due for by the shared rule
 (`upkeep.stale_live_datasets`). It visits them oldest head
 observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
 or joins the build that is due at `background` priority and dispatches it at once, so a worker can
-run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this
+run it while the rest are inserted. A read of a slot the pass keeps runs no check, so this
 build is what moves a slot over data no other caller builds. The first build the backlog cap
 refuses ends the run's builds, since every later insert meets the same cap; a build moves its
 dataset's head observation to the back, so the next run starts with the datasets this one
 left. Then, in the places of the backlog left free, it queues the check for amounts counted twice of
 the versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`).
 
-With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
-off leaves none. Before it does, each slot a live share shows with a frame pins the version the
-slot has of that frame (its check's frame, else its card's), read under the slot's lock, for the
-card's component (`pins.pin` with the component holder), and settles the slot under the same
-lock, so a worker still switching the slot cannot move it between the read and the settle, and
-the card keeps its frame as it does when a share is written with the setting off. A pin that
-fails counts as a failure and leaves the slot's `hold` rows as they were, for the next run. The
-frame store that pins is built at the first slot that has a version to pin, so a run that finds
-none, as every run does once the setting has been off for one, reads no Presentation settings
-and opens no graph client.
-
-Whatever the setting, it then reads the keeps of a snapshot share of a v2 answer
+It then reads the keeps of a snapshot share of a v2 answer
 (`share_holds.answer_holds`, holder `pin` / `share:<share id>`). It ends those placed more than
 `ANSWER_HOLD_GRACE` ago whose share does not exist or was taken down. Those come from a create that stored no
 share, or a delete whose release failed. The grace leaves a create that is running its keeps
 alone.
 
-It runs once before the setting goes on, once after a roll forward, and daily. It writes one
+It runs once before the first build that always runs the slot pass, once after a roll forward,
+and daily. It writes one
 `datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build, a
 dispatch or a release failed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import timedelta
-from typing import NamedTuple, Protocol
+from typing import NamedTuple
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
 from dfo_apis.datasets.serving.builds import keeping
-from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     answer_holder,
     answer_holds,
     held_datasets,
-    holder_holds,
     holder_slot,
-    live_slot_pass_enabled,
-    lock_slot,
     share_holders,
-    slot_holder,
 )
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
@@ -74,24 +60,19 @@ from dfo_apis.maintenance.upkeep import (
     run_over_artifacts,
     stale_live_datasets,
 )
-from dfo_apis.presentation.config import PresentationSettings
-from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
-from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_locked_slot
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, live_share_frames
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import component_live
-from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
-from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 
 __all__ = [
     "ANSWER_HOLD_GRACE",
-    "ComponentPins",
     "Reconciled",
     "reconcile_slot_holds_command",
     "run_reconcile_slot_holds",
@@ -105,24 +86,19 @@ ANSWER_HOLD_GRACE = timedelta(hours=1)
 _HOLDER_PAGE = 500
 
 
-class ComponentPins(Protocol):
-    """A frame store whose pin keeps a frame for a holder it is given
-    (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`)."""
-
-    def pin(
-        self, *, frame_ref: FrameRef, component_id: str, holder: Holder | None = None
-    ) -> bool | None: ...
-
-
 class Reconciled(NamedTuple):
-    """What one run did: slots settled, pass jobs inserted, builds created or joined, answer
-    share keeps released, and failures."""
+    """What one run did: slots read, pass jobs inserted, builds created or joined, failures, the
+    keeps ended of answer shares that are gone, and the `hold` rows of slots placed and ended.
+    `placed`, `ended` and `released` are what earlier steps left undone, so a run after a day in
+    which every step finished has 0 in each."""
 
     settled: int
     passes: int
     builds: int
     failed: int
     released: int = 0
+    placed: int = 0
+    ended: int = 0
 
 
 def _release_orphaned_answer_keeps(
@@ -133,41 +109,35 @@ def _release_orphaned_answer_keeps(
     with store.transaction() as tx:
         holds = answer_holds(tx, older_than=ANSWER_HOLD_GRACE)
     shares = LiveShareStore(store=presentation)
-    standing: dict[str, bool] = {}
     released = failed = 0
-    for share_id, version_id in holds:
-        if share_id not in standing:
-            try:
-                shares.read_share(share_id=share_id)
-                standing[share_id] = True
-            except ShareNotFound:
-                standing[share_id] = False
-            except Exception as exc:
-                # The share may stand, so its keeps stay for the next run.
-                standing[share_id] = True
-                failed += 1
-                emit(
-                    "datasets_answer_keep_release_failed",
-                    severity="ERROR",
-                    share_digest=key_digest("share", share_id),
-                    error=failure_text(exc),
-                )
-        if standing[share_id]:
+    for share_id, held in holds.items():
+        try:
+            shares.read_share(share_id=share_id)
+        except ShareNotFound:
+            pass
+        except Exception as exc:
+            # The share may stand, so its keeps stay for the next run.
+            failed += 1
+            _answer_keep_failed(share_id, exc)
+            continue
+        else:
             continue
         try:
-            keeping.release(store, version_id=version_id, holder=answer_holder(share_id))
+            with store.transaction() as tx:
+                released += keeping.settle_holds(tx, {answer_holder(share_id): ()}, held=held).ended
         except Exception as exc:
             failed += 1
-            emit(
-                "datasets_answer_keep_release_failed",
-                severity="ERROR",
-                share_digest=key_digest("share", share_id),
-                version=version_id,
-                error=failure_text(exc),
-            )
-            continue
-        released += 1
+            _answer_keep_failed(share_id, exc)
     return released, failed
+
+
+def _answer_keep_failed(share_id: str, exc: Exception) -> None:
+    emit(
+        "datasets_answer_keep_release_failed",
+        severity="ERROR",
+        share_digest=key_digest("share", share_id),
+        error=failure_text(exc),
+    )
 
 
 def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, int]]:
@@ -188,75 +158,23 @@ def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, i
         after = page[-1]
 
 
-def _pin_for_component(
-    share_id: str, slot: int, *, deps: SlotDeps, pins: Callable[[], ComponentPins]
-) -> None:
-    """Pin, for the card's component, each version the slot has of the frame its live share
-    shows in it: its check's frame and its card's, read now, through the frame store `pins`
-    returns, called only when the slot has one. The caller holds the slot's lock."""
-    try:
-        share = deps.share_store.read_share(share_id=share_id)
-    except ShareNotFound:
-        return
-    if share.mode != "live" or not 1 <= slot <= len(share.slots):
-        return
-    card = share.slots[slot - 1].card
-    if card is None or card.frame is None:
-        return
-    check = deps.share_store.slot_check(share_id=share_id, slot=slot, card=card)
-    checked = None if check is None else check.frame
-    refs = dict.fromkeys(ref for ref in (checked, card.frame) if ref is not None)
-    with deps.keeping.store.transaction() as tx:
-        held = {hold.version_id for hold in holder_holds(tx, slot_holder(share_id, slot).id)}
-    for ref in refs:
-        if ref.content_version in held:
-            pins().pin(
-                frame_ref=ref,
-                component_id=card.component_id,
-                holder=Holder(kind="component", id=card.component_id),
-            )
-
-
-def _reconcile_slot(
-    share_id: str, slot: int, *, deps: SlotDeps, pins: Callable[[], ComponentPins] | None
-) -> Job | None:
-    """Pin the slot's frame for its component when `pins` is given, then settle the slot
-    (`slot_pass.settle_locked_slot`), under one hold of the slot's lock, so no switch runs
-    between the read, the pin and the settle. Returns the pass job the settle inserted."""
-    with deps.locks.transaction() as lock_tx:
-        lock_slot(lock_tx, slot_holder(share_id, slot).id)
-        if pins is not None:
-            _pin_for_component(share_id, slot, deps=deps, pins=pins)
-        return settle_locked_slot(share_id, slot, deps)
-
-
 def run_reconcile_slot_holds(
     *,
     store: DatasetStore,
     copies: NamedCopies,
     task_client: TaskClient,
     presentation: DatasetStore,
-    pins: Callable[[], ComponentPins] | None,
     job_store: LiveJobStore | None = None,
 ) -> Reconciled:
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
-    module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
-    is Presentation's database, and `pins` returns the frame store that pins a slot's frame for
-    its card's component while the setting is off, called only for a slot that has a version
-    to pin. `None` is for a run with the setting on.
-
-    Raises:
-        ValueError: the setting is off and `pins` is `None`.
-    """
-    slot_pass = live_slot_pass_enabled()
-    if not slot_pass and pins is None:
-        raise ValueError("a run with DFO_V2_LIVE_SLOT_PASS off needs pins")
+    module docstring. `copies` copies a kept version to the pinned bucket, and `presentation`
+    is Presentation's database."""
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     deps = SlotDeps.over(
         KeepingDeps(store=store, copies=copies, objects={}),
         LiveShareStore(store=presentation),
     )
-    settled = failed = 0
+    settled = placed = ended = failed = 0
     dispatched: set[str] = set()
 
     def dispatch(job: Job) -> None:
@@ -271,7 +189,7 @@ def run_reconcile_slot_holds(
     passes: set[str] = set()
     for share_id, slot in _slots(store, presentation):
         try:
-            inserted = _reconcile_slot(share_id, slot, deps=deps, pins=None if slot_pass else pins)
+            done = settle_slot(share_id, slot, deps)
         except Exception as exc:
             failed += 1
             emit(
@@ -283,28 +201,24 @@ def run_reconcile_slot_holds(
             )
             continue
         settled += 1
-        if inserted is not None:
-            passes.add(inserted.id)
-            dispatch(inserted)
-
-    subscribe = component_live.scheduling_enabled()
+        placed += done.placed
+        ended += done.ended
+        if done.job is not None:
+            passes.add(done.job.id)
+            dispatch(done.job)
 
     def discover(tx: Transaction) -> set[str]:
-        legacy = held_datasets(tx) if slot_pass else []
-        subscriptions = component_live.datasets(tx) if subscribe else []
-        return {*legacy, *subscriptions}
+        return {*held_datasets(tx), *component_live.datasets(tx)}
 
-    builds = 0
-    if slot_pass or subscribe:
-        builds, build_failures = enqueue_live_refresh(
-            stale_live_datasets(store, discover),
-            jobs=jobs,
-            task_client=task_client,
-            refusal_event="datasets_slot_build_refused",
-        )
-        checks, check_failures = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
-        builds += checks
-        failed += build_failures + check_failures
+    builds, build_failures = enqueue_live_refresh(
+        stale_live_datasets(store, discover),
+        jobs=jobs,
+        task_client=task_client,
+        refusal_event="datasets_slot_build_refused",
+    )
+    checks, check_failures = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
+    builds += checks
+    failed += build_failures + check_failures
     released, release_failed = _release_orphaned_answer_keeps(store, presentation)
     return Reconciled(
         settled=settled,
@@ -312,6 +226,8 @@ def run_reconcile_slot_holds(
         builds=builds,
         failed=failed + release_failed,
         released=released,
+        placed=placed,
+        ended=ended,
     )
 
 
@@ -335,16 +251,6 @@ def reconcile_slot_holds_command() -> int:
         worker_invoker_service_account=settings.worker_invoker_service_account,
     )
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
-    # With the setting off a slot's frame is pinned for its component, through a frame store
-    # that spends no limit or budget: the frame was paid for when the slot kept it.
-    # It is built at the first slot that has a version to pin, and once per command.
-    live: LiveFrames | None = None
-
-    def frame_store() -> ComponentPins:
-        nonlocal live
-        if live is None:
-            live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
-        return live.unmetered_frame_store
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
         assert isinstance(artifact_store, LiveArtifactStore)
@@ -353,7 +259,6 @@ def reconcile_slot_holds_command() -> int:
             copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
             task_client=task_client,
             presentation=presentation,
-            pins=None if live_slot_pass_enabled() else frame_store,
         )
         emit("datasets_slot_holds_reconciled", **done._asdict())
         return done.failed
@@ -361,8 +266,5 @@ def reconcile_slot_holds_command() -> int:
     try:
         return run_over_artifacts("reconcile-slot-holds", run)
     finally:
-        if live is not None:
-            live.graph.close()
-            close_dataset_pool()
         close_presentation_pool()
         task_client.close()

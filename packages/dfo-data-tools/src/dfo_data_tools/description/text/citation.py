@@ -19,8 +19,8 @@ from dfo_data_tools.description.text.blocks import (
     UNNAMED_SOURCE,
     Wire,
     Words,
-    data_link,
     source_name,
+    version_link,
 )
 from dfo_data_tools.platform.vocabulary.publisher import DFO_NAME
 
@@ -157,7 +157,7 @@ def cite(
         "id": record.id,
         "content_version": record.content_version,
         "retrieved": prepared.isoformat(),
-        "data": data_link(record, v2=words.v2),
+        "data": version_link(record.id, record.content_version),
     }
     if inputs is not None:
         block["inputs"] = inputs
