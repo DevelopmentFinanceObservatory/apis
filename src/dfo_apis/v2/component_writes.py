@@ -452,13 +452,13 @@ def _create_or_replay(
     def committed(written: WriteResult, after: StoredComponent) -> None:
         check_visible(after.revision, caller)
 
-        def answer(aside: Collection[str]) -> Response:
+        def linked(aside: Collection[str]) -> Response:
             status = 200 if written.replayed else 201
             response = _state_answer(after, set_aside=aside, window=window, status=status)
             response.headers["Location"] = component_href(written.component_id)
             return response
 
-        _store_answer(stored, after, runtime=runtime, set_aside=set_aside, answer=answer)
+        _store_answer(stored, after, runtime=runtime, set_aside=set_aside, answer=linked)
 
     with _write_errors(runtime, stored):
         previous = replay_component_write(
