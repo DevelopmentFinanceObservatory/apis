@@ -4,7 +4,9 @@
 import pytest
 
 from dfo_apis.presentation.shares import operations as shares
+from dfo_apis.presentation.wire.refusals import _LOGGED_REASONS
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
+from dfo_apis.v2 import stored_shares
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
     BindingInvalid,
@@ -17,7 +19,6 @@ from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, Frame
 from tests.apis.v2.test_components_routes import _REFRESH, Store, _client
 
 _FRAME_STATUS = {
-    "expired": 503,
     "ops_unsupported": 503,
     "recipe_pending": 503,
     "busy": 503,
@@ -42,11 +43,13 @@ def _answer(monkeypatch: pytest.MonkeyPatch, refusal: Exception) -> tuple[int, d
 
 @pytest.mark.parametrize("reason", sorted(FRAME_UNAVAILABLE_OUTCOME))
 def test_a_frame_that_cannot_be_read_answers_why(
-    monkeypatch: pytest.MonkeyPatch, reason: str
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
     status, body = _answer(monkeypatch, FrameUnavailable(reason=reason, detail="gone"))
 
     assert status == _FRAME_STATUS.get(reason, 404), body
+    logged = [each for each in caplog.records if each.name == stored_shares.logger.name]
+    assert len(logged) == (reason in _LOGGED_REASONS)
 
 
 def test_withdrawn_data_in_a_new_share_names_the_cards(monkeypatch: pytest.MonkeyPatch) -> None:
