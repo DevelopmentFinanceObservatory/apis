@@ -531,7 +531,8 @@ _READER_DEBT_BY_CREDITOR = replace(
             [("refugee", "unrated"), ("population", "measure")],
         ),
         ("refugees", _READER_REFUGEES, None, None, [("refugees", "measure")]),
-        # A decimal number is one word, so the binder rates the poverty line "2.15" whole.
+        # A decimal number is one word. A sum of money is read only by a name that states it,
+        # since the binder can rate a poverty line as stated by one at another sum.
         (
             "population at $2.15 per day",
             READER_PERSONS,
@@ -540,9 +541,22 @@ _READER_DEBT_BY_CREDITOR = replace(
             [
                 ("population", "measure"),
                 ("at", "conversational"),
-                ("2.15", "unrated"),
+                ("2.15", "unread"),
                 ("per", "conversational"),
                 ("day", "unrated"),
+            ],
+        ),
+        (
+            "poverty at $3 a day",
+            _reader_shape("Poverty headcount ratio at $3.00 a day"),
+            None,
+            None,
+            [
+                ("poverty", "measure"),
+                ("at", "conversational"),
+                ("3", "unrated"),
+                ("a", "conversational"),
+                ("day", "measure"),
             ],
         ),
         (
@@ -738,7 +752,8 @@ _READER_DEBT_BY_CREDITOR = replace(
     ids=[
         "count-of-persons-leaves-refugee",
         "refugee-population",
-        "decimal-number",
+        "sum-of-money-the-shape-lacks",
+        "sum-of-money-the-shape-names",
         "count-noun",
         "count-shape-number",
         "count-shape-population",

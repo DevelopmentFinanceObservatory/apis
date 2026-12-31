@@ -443,7 +443,11 @@ def interpret_parts(
     # A reader's forecast and ranks are posted in its normal form, so every door reads the
     # operations its parts post and derives the rest alike.
     derived = read_operations(
-        parts, [dates for dates, _ in times], query=query, read=False, today_year=current_year()
+        parts,
+        [dates for dates, _ in times],
+        query=query,
+        read=read_by_parser,
+        today_year=current_year(),
     )
     qualifier_readings = [
         read_qualifiers(
@@ -621,6 +625,7 @@ def interpret_parts(
             warnings=tuple(warnings[i]),
             restatement=restatements[i],
             table_words=part_table_words[i],
+            unprojected=derived[i].unprojected,
         )
         for i, p in enumerate(parts)
     )

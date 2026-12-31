@@ -4915,7 +4915,8 @@ components:
         status:
           type: string
           const: definite
-          description: The part names one dataset. A warning may withhold its data (observations_withdrawn
+          description: The part names one dataset. It can differ from what the question asked, such as
+            other years, and departures lists the differences. A warning may withhold its data (observations_withdrawn
             or withdrawal_check_failed), and the part then states no figure.
     PartCandidates:
       type: object

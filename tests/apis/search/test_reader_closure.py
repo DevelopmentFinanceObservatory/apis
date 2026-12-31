@@ -72,6 +72,10 @@ _GAPS = {
     "giving_role": 6,
     # Whether the query asks for each of them, which that answer restates too.
     "each_giver": 3,
+    # The forecast a part falls back to where no source projects its future year. An answer
+    # from that forecast restates it (`operations.with_forecast`), and a client's year is its
+    # window alone.
+    "unprojected": 17,
     # Whether it asks for its answer giver by giver, which is noted on one total alone.
     "by_giver": 3,
 }

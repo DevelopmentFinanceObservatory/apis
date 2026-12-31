@@ -20,7 +20,7 @@ from dfo_apis.search.models.request import (
     ParsedPart,
 )
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
-from search.engine.entry.operations import read_operations
+from search.engine.entry.operations import read_operations, with_forecast
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates
 from tests.apis.search.support._reading import reader_of
@@ -145,20 +145,22 @@ _2050 = [ParsedDate(kind="point", start=2050)]
 
 
 def test_a_stated_forecast_is_its_part_alone():
-    """'forecast standard grants and population in Kenya in 2050': the grants forecast to
-    2050 and population keeps its 2050 window."""
+    """'forecast standard grants and population in Kenya in 2050': where no source projects
+    2050, the grants forecast to it and population has no other answer."""
     grants, population = _read(
         ParsedPart(
             variable_text="standard grants", entities=[_KENYA], qualifiers=["forecast"], dates=_2050
         ),
         ParsedPart(variable_text="population", entities=[_KENYA], dates=_2050),
     )
-    assert list(grants.operations) == [
+    assert [d.start for d in grants.dates] == ["2050"]
+    fallback = with_forecast(grants)
+    assert list(fallback.operations) == [
         Operation(verb="forecast", phrase="forecast", target_year=2050)
     ]
-    assert grants.dates == ()
+    assert fallback.dates == ()
     assert "forecast" not in grants.bind_phrases
-    assert list(population.operations) == []
+    assert (list(population.operations), population.unprojected) == ([], None)
     assert [d.start for d in population.dates] == ["2050"]
 
 
@@ -168,17 +170,19 @@ def test_with_no_stated_forecast_each_future_part_asks_for_one():
         ParsedPart(variable_text="population", entities=[_KENYA], dates=_2050),
     )
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
-    assert (list(grants.operations), list(population.operations)) == ([forecast], [forecast])
+    assert (grants.unprojected, population.unprojected) == (forecast, forecast)
+    assert (grants.operations, population.operations) == ((), ())
 
 
 def test_a_restated_forecast_posts_back_as_the_same_forecast():
     """The restatement states the forecast beside its qualifier; posted back by a client,
     the forecast is taken as given and its qualifier reaches no bind."""
-    (read,) = _read(
+    (dated,) = _read(
         ParsedPart(
             variable_text="population", entities=[_KENYA], qualifiers=["forecast"], dates=_2050
         )
     )
+    read = with_forecast(dated)
     assert read.restatement is not None
     (reposted,) = interpret_parts([read.restatement], pointer_prefixes=["/input/parts/0"]).parts
     assert reposted.operations == read.operations
@@ -222,10 +226,9 @@ def _matches(derived: set[tuple[str, str | None]], expected: list[dict]) -> bool
 def test_the_cue_lists_on_the_recorded_reader_bank():
     """The operations read from every recorded resolution reading of `corpus/readers.jsonl`,
     the exp9-D-all bank (962 readings), against the 168 readings whose corpus case states its
-    operations: 165 match on verb and rank axis. The three misses read a forecast the corpus
-    does not want, since WEO publishes those years: "what will GDP per capita PPP in Japan
-    be in 2029" in both years, and "how much will Zambia have to pay on its debts in coming
-    years" in 2027."""
+    operations: all match on verb and rank axis. A part's forecast of a year that a source may
+    project (`PartOperations.unprojected`) matches a case whether it states the forecast or
+    not, since the data decides."""
     expected = _expected_operations()
     stated = matched = readings = 0
     for line in (_CORPUS / "readers.jsonl").read_text().splitlines():
@@ -240,7 +243,8 @@ def test_the_cue_lists_on_the_recorded_reader_bank():
         dates = [extracted_dates(p.dates or [], current_year=row["year"]) for p in parts]
         read = read_operations(parts, dates, query=row["query"], read=True, today_year=row["year"])
         derived = {(op.verb, op.over) for part in read for op in part.operations}
+        either = derived | {("forecast", None) for part in read if part.unprojected}
         if row["query"] in expected:
             stated += 1
-            matched += _matches(derived, expected[row["query"]])
-    assert (readings, stated, matched) == (962, 168, 165)
+            matched += any(_matches(ops, expected[row["query"]]) for ops in (derived, either))
+    assert (readings, stated, matched) == (962, 168, 168)
