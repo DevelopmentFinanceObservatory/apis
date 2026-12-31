@@ -674,7 +674,7 @@ def _finish_reservation(
         return Settlement("settled"), None
 
     versions = cast(list[str], row["versions"])
-    withdrawals = v2_versions.withdrawals_of(tx, versions)
+    withdrawals = v2_versions.withdrawals_of(tx, sorted(versions))
     cited = cast(list[str], row["cited_versions"])
     if withdrawals and (page_roots is None or cited or row.get("live_dataset_id")):
         return Settlement("withdrawn", withdrawals[0]), None
