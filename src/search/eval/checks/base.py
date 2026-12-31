@@ -1,8 +1,8 @@
 """The scoring core: verdicts, the wire schema, path reads, and the check registry.
 
 A check reads named JSON paths from the raw response dict a Search app returned. Whether a
-path exists is decided by that app's ``GET /api/search/json-schema`` document, parsed into a
-``WireSchema``: a path the schema lacks is UNVERIFIABLE (the field was renamed or removed on
+path exists is decided by that app's response schema, the ``Answer`` of its
+``/v2/openapi.json``, parsed into a ``WireSchema``: a path the schema lacks is UNVERIFIABLE (the field was renamed or removed on
 that side), and a path the schema has but the body omits reads as None, because the resolve
 endpoint serialises with ``exclude_none``. ``read_path`` raises ``Unverifiable`` for the
 first case, and the scorer turns it into the check's verdict.
@@ -156,7 +156,7 @@ _ANY: Any = True
 
 @dataclass
 class WireSchema:
-    """The response half of one app's ``GET /api/search/json-schema`` document.
+    """The schema of one app's answers.
 
     Paths are dotted property names from the response root, with ``[]`` after a property
     whose value is an array to step into its items (``parts[].spec.definition``). A key
@@ -169,7 +169,8 @@ class WireSchema:
 
     @classmethod
     def from_document(cls, document: Mapping[str, Any]) -> WireSchema:
-        """Parse the JSON body ``GET /api/search/json-schema`` returns."""
+        """Read the ``response`` of a version 1 schema document
+        (``dfo_apis.search.models.capability_schema.schema_payload``)."""
         return cls(response=document["response"])
 
     @classmethod
@@ -250,7 +251,7 @@ class MembersRefused(Exception):
 @dataclass(frozen=True)
 class ScoreContext:
     schema: WireSchema
-    """The responding app's ``GET /api/search/json-schema``, parsed."""
+    """The responding app's answer schema."""
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None

@@ -1,12 +1,12 @@
-"""Wire models for `GET /api/graph/documentation/{dcid}`.
+"""Wire models for a source's documentation and the source catalogue.
 
 Every top-level member is present. Missing scalars are `null`, missing arrays
 are `[]`, and `gaps` names each empty member in spec order.
-`document_errors` lists each Markdown document the source includes but this
-door could not serve.
+`document_errors` lists each Markdown document the source includes that could
+not be served.
 
-`licence` and `license` have the same block. `licence` is the preferred spelling, and
-`license` stays for clients that read it. `gaps` names the block's paths as `license.*`.
+`licence` and `license` have the same block. `GET /v2/graph/node/detail` sends it as `licence`
+alone. `gaps` names the block's paths as `license.*`.
 
 The graph fills `details`, `licence` and `scope_and_units.years_covered` from
 Dataset and Provenance properties (`dfo_data_tools.materialise.reads.provenance_doc`), except
@@ -184,7 +184,7 @@ class DocumentErrorEntry(ResponseModel):
 
 
 class SourceDocumentation(ResponseModel):
-    """The full `GET /api/graph/documentation/{dcid}` response."""
+    """The documentation of one Dataset or Provenance."""
 
     model_config = ConfigDict(json_schema_extra=optional_in_schema("licence"))
 
@@ -247,8 +247,8 @@ class DatasetEntry(ResponseModel):
     are the provenance's and `provenances` holds that one provenance.
 
     The card facts (`description`, `licence_type`, `update_cadence`,
-    `years_covered`, `source_url`) equal the same members of
-    `GET /api/graph/documentation/{ref}` for the graph the loaded catalogue
+    `years_covered`, `source_url`) equal the same members of the ref's
+    `SourceDocumentation` for the graph the loaded catalogue
     build read. A UN agency is its own entry, with the facts the UN deployment states for
     its Provenance. `license_type` is the deprecated spelling of `licence_type` and holds
     the same value."""
@@ -300,10 +300,10 @@ class SourceCatalogueEntry(ResponseModel):
 
 
 class SourceCatalogue(ResponseModel):
-    """The full `GET /api/graph/sources` response: DFO's sources, then the
+    """Every source the deployment serves: DFO's sources, then the
     origin registry's base Data Commons entries and UN System Data Commons
     agencies in registry order, each with the provenances the request's
     origin catalogue admits under it, grouped by Dataset. UN agencies are left
-    out when the UN origin is off. The response has no count and no pagination."""
+    out when the UN origin is off."""
 
     sources: list[SourceCatalogueEntry]

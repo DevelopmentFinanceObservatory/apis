@@ -210,7 +210,7 @@ class Calculation:
                 inputs={"numerator": read.step, "denominator": other.step},
             )
         else:
-            # `/api` subtracts its left side from its right one.
+            # The stored form of a difference subtracts its left side from its right one.
             subtracts = step["operation"] == "difference"
             left, right = (other, read) if subtracts else (read, other)
             # Two datasets can have one title and differ in more than the parties.
@@ -266,7 +266,7 @@ _COMPARISONS = {">": "gt", ">=": "ge", "<": "lt", "<=": "le", "=": "eq", "!=": "
 
 
 def _predicate(where: Mapping[str, Any]) -> dict[str, Any]:
-    """The one predicate of a filter that keeps `where`, as `/api` states it."""
+    """The one predicate of a filter that keeps `where`, in the stored form."""
     if "in" in where:
         return {"column": where["column"], "kind": "category_match", "values": list(where["in"])}
     if "comparison" in where:

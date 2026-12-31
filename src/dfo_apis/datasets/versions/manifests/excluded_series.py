@@ -2,7 +2,7 @@
 
 The registry excludes a statistical variable under a provenance (`Registry.excluded_series`),
 and a new build then reads no such row. A version stored before the exclusion still has them,
-so `/api` (`head_freshness`) and `/v2` (`staleness`) stop serving one as the current answer of
+so `/v2` (`staleness`) stops serving one as the current answer of
 its dataset. The pairs are read from the packaged registry, so they hold whichever catalogue
 build is bound."""
 

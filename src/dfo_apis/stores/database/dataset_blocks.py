@@ -349,7 +349,7 @@ def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[st
 
 
 def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
-    """The reason given for the takedown that set `block`, which `/api` quotes."""
+    """The reason given for the takedown that set `block`, which `SnapshotRevoked` quotes."""
     row = tx.fetch_one(
         "SELECT reason, 0 AS place FROM datasets.withdrawal WHERE version_id = %s "
         "UNION ALL SELECT reason, CASE WHEN subject_id = %s THEN 1 ELSE 2 END "

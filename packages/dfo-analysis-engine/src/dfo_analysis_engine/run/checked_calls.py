@@ -589,7 +589,7 @@ def result_facts(
     result and refuse nothing. Its periods after `carried.complete_through` are partial, and
     every one is when no root states that bound. A root's bound is the last period before its
     first partial one, so a partial run in the middle of its observations marks every later period
-    partial (C190)."""
+    partial."""
     try:
         partial = partial_periods(
             distinct(frame.table, TIME_PERIOD_COLUMN), carried.complete_through

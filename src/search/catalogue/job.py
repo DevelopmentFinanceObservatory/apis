@@ -68,7 +68,8 @@ Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
 engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
 The checks run as `/v2` answers while `DFO_V2_MOUNT_SEARCH` and
-`DFO_V2_IDENTITY` are on, and otherwise as `/api` does.
+`DFO_V2_IDENTITY` are on, and otherwise at identity version 1 under the default profile
+(`dfo_apis.search.runtime.answer_profile.API`).
 `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
 4).
 """

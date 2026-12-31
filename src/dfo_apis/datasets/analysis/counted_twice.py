@@ -305,7 +305,7 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
 
 
 def counted_twice_message(found: CountedTwice | None) -> str:
-    """The words of the `places_or_donors_overlap` warning of `/api` for `found`, or for a check that
+    """The words of the `places_or_donors_overlap` warning of the Datasets catalogue for `found`, or for a check that
     could not be made where it is `None`, each place or donor by its name with its ref, and by its
     ref alone where `found` has no name for it. `/v2` has words of its own
     (`shared_amounts.places_overlap_message`)."""

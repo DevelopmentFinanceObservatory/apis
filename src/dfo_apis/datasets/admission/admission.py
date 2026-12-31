@@ -130,7 +130,7 @@ class SlotWhileKeying(Exception):
 @contextmanager
 def keying_holds_no_bytes() -> Generator[None]:
     """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
-    once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
+    once, for keying on the analysis key executor, whose few
     threads also answer stored answers, so a full ledger never has one."""
     token = _keying.set(True)
     try:

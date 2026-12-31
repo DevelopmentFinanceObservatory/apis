@@ -1,7 +1,6 @@
-"""`GET /api/datasets/json-schema` publishes contract-stable schemas with immutable `$id`s. Register,
-mint, and members request schemas reuse their runtime models, and the members door serves
-`MembersEnvelope` itself. The manifest, options, pin, operation, and description values page
-schemas define the fields their doors enforce. A description refers to the `spec-kit` repository's schema. Nested graph-dependent shapes remain open.
+"""The Datasets wire schemas with immutable `$id`s, which the capability version hashes. No route
+publishes them. Register, mint, and members request schemas reuse their runtime models. The
+manifest, options, members, pin, operation, and description values page schemas are declared here. A description refers to the `spec-kit` repository's schema. Nested graph-dependent shapes remain open.
 Problem details embeds the platform-owned schema without a datasets `$id`.
 """
 
@@ -26,7 +25,7 @@ _SCHEMA_BASE = "https://schemas.dfo.one.org/datasets/v1"
 
 
 class MintRequest(BaseModel):
-    """`POST /api/datasets`'s body: one of the two `input` kinds
+    """A mint request: one of the two `input` kinds
     (`spec_id`, `statvar_set`) plus a rendering-only `options` block,
     never hashed into identity.
     """
@@ -59,7 +58,7 @@ class Retention(ResponseModel):
         "for 30 days. After it, a file selector or download link request "
         "that must render its file again renews the frame for 30 days if the frame's bytes "
         "survive, and otherwise refuses `artifact_expired`. A rebuild of unchanged data through "
-        "`GET /api/datasets/{id}` or `POST /api/datasets` stores the frame again. Absent when "
+        "`POST /v2/datasets/{id}/versions` stores the frame again. Absent when "
         "pinned. It can be in the past",
     )
 
@@ -75,8 +74,8 @@ class ArtifactEntry(ResponseModel):
         exclude_if=is_none,
         description="the facts that guard analysis calls over the frame this frame-layout file "
         "holds (`manifest_models.MoveFactsModel`), stored with its link. Stated on each entry "
-        "of `GET /api/datasets/{id}/{content_version}` whose file states them, and absent on "
-        "every entry of the other doors",
+        "of a stored version's manifest whose file states them, and absent on every entry of "
+        "a build's own manifest",
     )
 
 
@@ -92,10 +91,9 @@ class Manifest(ResponseModel):
     other than `move_facts`) are left as open objects here. Each door's own runtime models define their
     frozen field sets separately, so fixing them in this schema risks a
     second, competing shape. On definition retrieval, `trace` carries
-    `served_from` (`head` or `dfo_data_tools.materialise`) and `confirmed_at` (conformance
-    clauses C150/C151, `docs/conformance-datasets-api-v1.md`), the
+    `served_from` (`head` or `dfo_data_tools.materialise`) and `confirmed_at`, the
     currency-facing pair a caller checks alongside `content_version`.
-    `series_coverage_stamp` is lineage only (C156): the
+    `series_coverage_stamp` is lineage only: the
     `dfo_data_tools.indexes.series_coverage` artifact this request's sync-admission estimate ran
     against, absent when a served-from-head response ran no estimate this
     call. `content_version` does not fold it in. An artifact entry carries
@@ -107,9 +105,9 @@ class Manifest(ResponseModel):
     re-render of the version reports the same instant. `retention` is
     computed when the response is served and no stored body holds it.
     `move_facts` is the one nested shape fixed here, since callers build analysis calls from
-    it: the facts over the frame a listed frame-layout file holds, stored with its link. On
-    `GET /api/datasets/{id}/{content_version}` each artifact entry states its own file's
-    `move_facts` in the same shape (`ArtifactEntry`).
+    it: the facts over the frame a listed frame-layout file holds, stored with its link. In a stored
+    version's manifest each artifact entry states its file's `move_facts` in the same shape
+    (`ArtifactEntry`).
     """
 
     model_config = ConfigDict(
@@ -144,14 +142,12 @@ class Manifest(ResponseModel):
 
 
 class OptionsEnvelope(ResponseModel):
-    """`GET /api/datasets/{id}/options`'s response, the projection of a
+    """The response to an options request, the projection of a
     manifest onto `content_version`, `coverage`, `output_options`,
     `warnings`, and `trace`. Nested shapes stay open objects here, the same
     as `Manifest`'s. `trace` carries the same `served_from`/`confirmed_at`
-    currency pair a manifest's own `trace` does, under the same head rule:
-    a rebuild here records the version and advances the head as a GET
-    does. `confirmed_at` has the same meaning on both routes, the instant
-    the stored head was last confirmed.
+    currency pair a manifest's `trace` does.
+    `confirmed_at` is the instant the stored head was last confirmed.
     """
 
     model_config = ConfigDict(
@@ -182,7 +178,7 @@ class ServedMember(ResponseModel):
 
 
 class MembersEnvelope(ResponseModel):
-    """`POST /api/datasets/{id}/members`'s response: the members a mint of the spec serves,
+    """The response to a members request: the members a build of the spec serves,
     resolved without materialising a frame.
 
     `members` lists them sorted by `ref`, and `served_count` counts them.
@@ -208,7 +204,7 @@ DESCRIPTION_SCHEMA_ID = (
     "https://developmentfinance.org/descriptions/schema/v1/description.schema.json"
 )
 """The `$id` of the `spec-kit` repository's description schema, which
-`GET /api/datasets/{id}/{content_version}/description` answers in."""
+a stored version's description follows."""
 
 
 class DescribedProperty(BaseModel):
@@ -232,8 +228,7 @@ class DescribedValue(BaseModel):
 
 
 class DescriptionValuesPage(BaseModel):
-    """One page of `GET /api/datasets/{id}/{content_version}/description/values`: the values
-    the version's record holds for one open dimension, most variables first, ties ordered by
+    """One page of a version's description values: the values the version's record holds for one open dimension, most variables first, ties ordered by
     dcid. `next_cursor` continues the list after the page's last value and is `null` on its
     last page, where `complete` is true."""
 
@@ -249,7 +244,7 @@ class DescriptionValuesPage(BaseModel):
 
 
 class PinRequest(BaseModel):
-    """`POST /api/datasets/{id}/{content_version}/pin`'s body: names the
+    """A pin request: names the
     exact bytes to pin, not a rendering to re-derive.
     """
 
@@ -324,27 +319,12 @@ class OperationEnvelope(ResponseModel):
 
 
 class OperationResource(ResponseModel):
-    """`GET /api/datasets/operations/{operation_id}`'s poll response. The
-    capability document reports `operation_envelope_active: true`, and this
-    is the shape the route returns for a known operation id in `pending`,
-    `running`, or `done` state. A `failed` operation raises the platform's
-    ordinary refusal path instead (`operation_failed`), and an unknown or
-    unauthorized-`done` id answers 404 `operation_not_found` -- neither
-    returns this shape.
+    """One operation of a version 1 build. No route returns it: `GET /v2/jobs/{id}` answers a
+    job in its own shape.
 
-    `manifest` is set only once `operation.status == "done"`: the same
-    manifest a synchronous mint returns, read at poll time
-    (`dfo_apis.datasets.doors.meta`'s operations route reuses `datasets_api
-    .doors.snapshot.read_snapshot_manifest` against the operation's own
-    stored `subject_id`/`content_version`). `error` models a `failed`
-    operation's outcome inline with this resource's own shape, but the
-    door never populates it: a `failed` operation raises the platform's
-    ordinary refusal path instead (`operation_failed`, a bare RFC 9457
-    body, the same pattern `operation_not_found` already uses on this
-    route -- see the registry's own `datasets.operations` mapping), so a
-    poll never reaches this model at all once the underlying operation
-    has failed. `error` stays declared for schema completeness -- this is
-    a contract-stable, immutable-`$id` shape -- but no code path fills it.
+    `manifest` is set only once `operation.status == "done"`, the manifest of the version the
+    operation built. `error` stays declared for schema completeness, since this is a
+    contract-stable, immutable-`$id` shape, and no code path fills it.
     """
 
     model_config = ConfigDict(

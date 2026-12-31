@@ -1,19 +1,19 @@
-"""The opaque cursor of `GET /api/graph/node/{dcid}/members` and `GET /api/graph/variables`.
+"""The opaque cursor of the paged Graph lists, the `page_token` of `GET /v2/graph/node?kind=` and
+`GET /v2/graph/node/members`.
 
 A cursor has the last item's sort key and dcid, and a digest of the walk it belongs to. The
 digest covers the node, the relation, the projection, the `as_of` date and the order, the filter
 values for a list that filters its items, and the listing for a list served from one build. The
-variables route binds its path as the node and the digest of its table as the listing, so its
-cursor refuses under another build. The members route binds no listing, so its next page starts
-after the key and a page read after a rebuild repeats no item and skips none present in both
-builds. The digest also covers `ORDER_REVISION`, the revision of the relations' sort keys, so a cursor issued under another revision refuses where
-it would resume at a shifted position. A cursor sent with another binding, or one that
-does not decode, raises `CursorInvalid`, which the members and variables doors refuse 400
-`request_invalid` at `/cursor`.
+routes bind the build or table digest they read as the listing, so a cursor refuses under another
+build. A kind listing binds its path as the node. The digest also covers `ORDER_REVISION`, the
+revision of the relations' sort keys, so a cursor issued under another revision refuses where it
+would resume at a shifted position. A cursor sent with another binding, or one that does not
+decode, raises `CursorInvalid`, which the routes refuse 400 `request_invalid` at `page_token`.
 
 The wire form is unpadded base64url over compact JSON, `{"b": digest, "k": key, "d": dcid}`.
 The digest is not a signature: a client that forges one reaches a position in a list it may
-already read."""
+already read.
+"""
 
 from __future__ import annotations
 

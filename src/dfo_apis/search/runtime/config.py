@@ -90,10 +90,10 @@ SEARCH_MAX_TIME_TEXT_CHARS: int = 100
 SEARCH_MAX_UNIT_TEXT_CHARS: int = 100
 SEARCH_MAX_SOURCE_TEXT_CHARS: int = 200
 
-# Resolve doors in contract order. Capabilities and capability_version use this tuple.
+# Resolve doors in contract order, which capability_version hashes.
 SEARCH_RESOLVE_DOORS: tuple[str, ...] = ("raw_text", "parsed")
 
-# Unserved contract doors, read by the resolve route and capabilities endpoint.
+# Unserved contract doors, which capability_version hashes.
 # Empty while every contract-defined door is live.
 SEARCH_UNIMPLEMENTED_DOORS: frozenset[str] = frozenset()
 
@@ -104,7 +104,7 @@ SEARCH_UNIT_REF_SOURCE: str = "graph:currency_units"
 SEARCH_UNIT_REF_PRICES_VOCABULARY: tuple[str, ...] = ("current",)
 
 # The conversion recipe members this deployment applies, the sorted keys of
-# dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_BODIES. Published as capabilities' recipe_classes.
+# dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_BODIES. capability_version hashes them.
 SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 
 # Cap on NoData.unit_alternatives. The binder's largest candidate set is three, either
@@ -659,7 +659,7 @@ class SearchSettings(BaseSettings):
 
     @functools.cached_property
     def capability_version(self) -> str:
-        """Capability token in problem details and capabilities, distinct from
+        """Capability token stated in problem details and every Spec's trace, distinct from
         `schema_version`: `SEARCH_CAPABILITY_VERSION` where set, otherwise the ``cap_`` hash
         (`_compute_capability_version`). The hash reads the served schema and so the code
         index, so it is computed on first read, once per settings object."""
@@ -711,8 +711,8 @@ class SearchSettings(BaseSettings):
     def _compute_capability_version(self) -> str:
         """Deterministic `capability_version` token: a short content hash over
         this deployment's stable capability fields (per-door liveness, the
-        place-as-constraint default, and the published caps) and the schema
-        `GET /api/search/json-schema` serves (`dfo_apis.search.models.capability_schema.schema_payload`,
+        place-as-constraint default, and the caps) and the engine's request and response
+        schema (`dfo_apis.search.models.capability_schema.schema_payload`,
         without annotations), so a wire change or a config
         change mints a new token while repeated boots of the identical config
         agree on the same one. The running image's commit sha is excluded

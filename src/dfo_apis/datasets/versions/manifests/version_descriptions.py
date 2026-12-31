@@ -80,7 +80,7 @@ _WORDING_MEMBERS = (
     frozenset({"label", "at_mint", "reporters_summed", "reporters_combined"}) | NOTE_COUNTS
 )
 
-# A publish's label read has the description route's bound (`doors.description`).
+# The bound of a publish's label read.
 _PUBLISH_LABEL_READ_SECONDS: Final = 10.0
 
 
