@@ -476,8 +476,8 @@ def neighbouring_parties(
     kept_years: KeptYears | None,
 ) -> tuple[PartiesByYear, PartiesByYear]:
     """The parties a role-bearing `plan` counts in the three calendar years ending at the
-    newest of `headline`'s `recent_years`, and those the rest of the dataset has in the ones
-    beside the headline's own, which `stated_parties` compares.
+    newest of `headline`'s `recent_years`, and those the rest of the dataset has in the
+    years other than the headline's, which `stated_parties` compares.
 
     A year counts the parties of the variables with a point in the plan's window, under the
     facets the plan elected, at every pair of its places. The rest is every other variable of

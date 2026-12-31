@@ -478,8 +478,8 @@ def _unrated_parties(
     catalogue: ConversionCatalogue | None,
 ) -> set[int]:
     """The years of `counted` in which the rows of a party it has lack an exchange rate
-    (`_unrated_years`), read in the currency the unit request of `facets` names or, for each
-    party's own, in that of each party on the role `names` gives its axis."""
+    (`_unrated_years`), read in the currency the unit request of `facets` names or, for a
+    national-currency request, in that of each party on the role `names` gives its axis."""
     if not isinstance(conversion, CountedConversion) or catalogue is None:
         return set()
     request = _unit_request(facets)
@@ -492,7 +492,7 @@ def _unrated_parties(
                 if names.get(axis) != conversion.target_role:
                     continue
                 for party in parties:
-                    # The conversion leaves out the rows of a party with no currency of its own.
+                    # The conversion leaves out the rows of a party with no national currency.
                     if (code := catalogue.national_currencies.get(party)) is not None:
                         converted.setdefault(code, set()).add(year)
     return _unrated_years(converted, request, conversion=conversion)
@@ -548,8 +548,9 @@ def _unrated_rows(
     catalogue: ConversionCatalogue,
 ) -> set[int]:
     """The years in which a row of `served` has no exchange rate it converts with under
-    `composite`'s unit request (`_unrated_years`). In each party's own currency, the rows are
-    those of every pair in every component (`served_groups`), each read in its party's."""
+    `composite`'s unit request (`_unrated_years`). For a national-currency request, the rows
+    are those of every pair in every component (`served_groups`), each read in its party's
+    currency."""
     request = _unit_request(composite.identity.facets)
     converted: dict[str, set[int]] = {}
     if isinstance(request.currency, str):
@@ -561,7 +562,7 @@ def _unrated_rows(
             of_recipient = names is not None and names.recipient == conversion.target_role
             for (recipient, donor), years in groups.pairs.items():
                 code = catalogue.national_currencies.get(recipient if of_recipient else donor)
-                # The conversion leaves out the rows of a party with no currency of its own.
+                # The conversion leaves out the rows of a party with no national currency.
                 if code is not None:
                     converted.setdefault(code, set()).update(years)
     return _unrated_years(converted, request, conversion=conversion)

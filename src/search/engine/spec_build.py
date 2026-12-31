@@ -1844,7 +1844,7 @@ def build_spec(
                 composite, conversion=free_conversion, catalogue=conversion_catalogue
             )
             if counts_beside:
-                # Read before the headline, whose own years are among them.
+                # Read before the headline, whose years are among them.
                 beside = composite_recent_parties(
                     composite, conversion=free_conversion, catalogue=conversion_catalogue
                 )
