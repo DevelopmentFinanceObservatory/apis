@@ -24,8 +24,8 @@ document validates against its schema, then what the schemas cannot express:
   `required` list and admits no null. An enum entry's property admits every
   value listed.
 - `actions.json` lists codes in order, each once. Every active refusal code in
-  `registries/codes.json` with a `problem_details` or `no_data_reason` mapping
-  has a row, and no row names another code. A row carries `gap_kind` exactly
+  `registries/codes.json` with a `problem_details`, `no_data_reason` or
+  `answer_refusal` mapping has a row, and no row names another code. A row carries `gap_kind` exactly
   when its code has a `no_data_reason` mapping. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
   mapping takes an action a problem document can carry.
@@ -181,7 +181,7 @@ V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
 SCENARIOS_BUDGET = 19_000_000
 
 _OPENAPI_URI = "urn:dfo-client-contract:served-openapi"
-_ACTION_CHANNELS = {"problem_details", "no_data_reason"}
+_ACTION_CHANNELS = {"problem_details", "no_data_reason", "answer_refusal"}
 _ANSWER_ONLY_ACTIONS = {"choose", "ask_data_question"}
 # The steps each step that acts on an earlier result may follow. A fetch of the
 # answer acts on the last answer a step gave, so it may follow another such
@@ -500,7 +500,7 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
             problems.append(
                 f"actions.json: {code!r} is {entry['lifecycle']} "
                 f"{entry['classification']} on {sorted(channels[code])}, outside "
-                "the active refusals on problem_details and no_data_reason"
+                "the active refusals on problem_details, no_data_reason and answer_refusal"
             )
             continue
         on_no_data = "no_data_reason" in channels[code]

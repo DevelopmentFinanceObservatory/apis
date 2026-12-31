@@ -119,7 +119,7 @@ The required members are each part's `status` and its payload (`spec`, `candidat
 
 ## Actions
 
-`actions.json` has one row per active refusal code in `registries/codes.json` that reaches a problem document (`problem_details`) or a no_data part's `reason` (`no_data_reason`), sorted by code. `action` is the caller's next step, and each client maps it to one error class.
+`actions.json` has one row per active refusal code in `registries/codes.json` that reaches a problem document (`problem_details`), a no_data part's `reason` (`no_data_reason`) or the `refusal` of a `/v2` answer (`answer_refusal`), sorted by code. `action` is the caller's next step, and each client maps it to one error class.
 
 | `action`              | Error class               | The caller                                       |
 | --------------------- | ------------------------- | ------------------------------------------------ |

@@ -37,7 +37,7 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 def test_platform_capability_version_is_pinned():
     """Pins the token so changes to the platform wire contract require an explicit version update."""
     # The digest includes the `cause` extension and registry mappings rendered by `registry_entry_body`.
-    assert PLATFORM_CAPABILITY_VERSION == "plat_ec1002b2314d292a"
+    assert PLATFORM_CAPABILITY_VERSION == "plat_1d1693663827fc43"
     assert PLATFORM_CAPABILITY_VERSION.startswith("plat_")
     assert settings().capability_version != PLATFORM_CAPABILITY_VERSION
 
