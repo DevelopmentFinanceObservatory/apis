@@ -4,12 +4,13 @@
 request's one budget (`request_budget`). Its absolute deadlines bound whichever leg runs. The legs
 are the describe of a `base`, or for a question or parts the engine run, buffered with its
 observations under the caller's spend scope, and the readings of every ambiguous name
-(`expand.expand_candidates`). The readings stop at the soft deadline. Every leg ends at the hard
-deadline. It projects the answer once, off the event loop (`base.project_checked`), and sends
-`interpretation`, then every part in order, the same object as `result.parts[i]`, and last `result`,
-the answer and the buffered body. The projection, the definition-row writes and the daily count
-start only before the hard deadline and stop being awaited at it (`_by_deadline`), so no step runs
-the answer past its budget.
+(`expand.expand_candidates`). The readings stop at the soft deadline. The answer waits for every
+leg until the hard deadline, the one a describe it starts ends at too. A describe it joined can go
+on for the request that started it (`described.DescribedParts.run_or_join`). It projects the answer
+once, off the event loop (`base.project_checked`), and sends `interpretation`, then every part in
+order, the same object as `result.parts[i]`, and last `result`, the answer and the buffered body.
+The projection, the definition-row writes and the daily count start only before the hard deadline
+and stop being awaited at it (`_by_deadline`), so no step runs the answer past its budget.
 
 One event leaves before the run ends. When the engine reads a question or parts before its
 fan-out (`resolve_async`'s `on_interpretation`), `interpretation` is sent at once. It has every
@@ -38,12 +39,12 @@ a problem response on either transport. A refusal of the question or a part stay
 answer. The buffered body is the `result` event's data, or the problem with its status.
 
 The run is a task outside the request, so it writes its definition rows and the memo after a client
-disconnects. Every instance bounds two things apart from v1's streams and the version request's open
-waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike. Every
-answer keeps its permit until its run's events end, a run whose client has gone included, and until
-every worker thread the run started has ended, one cut at a deadline included
-(`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open
-answer streams (`OpenStreams`), a stream taking a slot until its socket closes.
+disconnects. Every instance bounds two things apart from v1's streams and the version request's
+open waits. One is the answers whose work runs (`ActiveAnswers`), buffered and streamed alike.
+Every answer keeps its permit until its run's events end, a run whose client has gone included, and
+until every worker thread and shared describe the run started has ended, one it left at a deadline
+included (`executor.holding_threads`). Delivering the answer is outside the permit. The other is
+the open answer streams (`OpenStreams`), a stream taking a slot until its socket closes.
 
 An answer to a question or parts stores the definitions it names, so while `DFO_V2_IDENTITY`
 is off (`stores.specs.runtime.opens_new_definitions`) the route answers those bodies `503
@@ -613,8 +614,8 @@ _RUNS: set[asyncio.Task[None]] = set()
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
     streamed alike. An answer keeps its permit (`WorkClaims`) from `try_acquire`, before any
-    count is charged, until the route has answered and its run's events and every worker
-    thread the run started have ended, a run whose client has gone included."""
+    count is charged, until the route has answered and its run's events, and every worker
+    thread and shared describe the run started, have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
         self.instance_limit = instance_limit
@@ -662,15 +663,15 @@ DELIVERY_WAIT_S = 5.0
 class _Run:
     """One answer's events, produced by a task outside the request that keeps `permit`.
 
-    The permit bounds compute: the run gives it back when its events end, and every worker
-    thread they started has ended. The run owns the answer's part count. Once its events end,
-    on every path, it waits for the response to end (`Delivery.closed`), as long as the
-    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the parts
-    `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles once, to what
-    every call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line`
-    wraps the run and the settlement, and writes the request's `resolve` line (`resolve_line`)
-    after both, with `record`'s stages.
+    The permit bounds compute: the run gives it back when its events, and every worker thread and
+    shared describe they started, have ended. The run owns the answer's part count. Once its events
+    end, on every path, it waits for the response to end (`Delivery.closed`), as long as the
+    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the
+    parts `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
+    caller is charged the parts it was sent and no others. Model spend settles once, to what every
+    call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line` wraps the
+    run and the settlement, and writes the request's `resolve` line (`resolve_line`) after both,
+    with `record`'s stages.
     """
 
     def __init__(

@@ -65,6 +65,7 @@ from dfo_data_tools.platform.wire.caller import (
     CLIENT_HEADER,
     SERVICE_ACCOUNT_LOG_FIELDS,
     VERIFIED_VISITOR_LOG_FIELDS,
+    WITHHOLD_CLAIMS,
     delivery_identity,
     log_request,
     log_request_received,
@@ -678,6 +679,7 @@ async def trace_id_dispatch(
                 headers=request.headers,
                 verified_visitor=getattr(request.state, VERIFIED_VISITOR_LOG_FIELDS, None),
                 service_account=getattr(request.state, SERVICE_ACCOUNT_LOG_FIELDS, None),
+                withhold_claims=getattr(request.state, WITHHOLD_CLAIMS, False),
             )
         except Exception as exc:
             # A logging failure must not replace the response. The header value stays

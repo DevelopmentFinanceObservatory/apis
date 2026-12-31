@@ -19,6 +19,7 @@ from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.limits.ledger import (
     BUILD_CLASS,
+    _daily_scale,
     daily_limit,
     tier_limits,
 )
@@ -108,8 +109,9 @@ def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     monkeypatch.setenv("DFO_V2_DAILY_LIMIT_SCALE", "100")
-    tier_limits.cache_clear()
-    request.addfinalizer(tier_limits.cache_clear)
+    for cached in (_daily_scale, tier_limits):
+        cached.cache_clear()
+        request.addfinalizer(cached.cache_clear)
     published = contract()["x-limits"]["anonymous"]
     served = _client().get("/v2").json()["limits"]["anonymous"]
     assert served["build"] == {

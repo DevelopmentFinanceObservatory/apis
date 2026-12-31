@@ -86,7 +86,7 @@ from dfo_apis.v2.runtime import (
 )
 from dfo_apis.v2.search import scope_router, search_router, service_catalogue
 from dfo_apis.v2.service import ServedRelease, service_router
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR, log_event
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.web.app import within_prefix
 from search.engine.deps import SearchDepsCell
@@ -333,7 +333,9 @@ def build_v2_app(
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
 
     `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
-    the one the environment configures, and with none configured every key is refused.
+    the one the environment configures, and with none configured every key is refused. The app's
+    startup logs whether keys are checked (`v2_api_key_checks`), and its shutdown closes the
+    verifier.
 
     Route 2 serves the packaged document cut to the method and path pairs of the routes the app
     includes (`contract.served_openapi_bytes`), computed once as the app is built.
@@ -354,6 +356,7 @@ def build_v2_app(
     serves_components = RouteGroup.COMPONENTS in groups
     builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups or serves_components
     origins = frozenset(allowed_origins)
+    verifier = api_keys or api_key_verifier()
     cell = RuntimeCell(datasets)
     searches = RouteGroup.SEARCH in groups
     # Route 7 reads stored definitions through the same runtime when the Datasets surface runs.
@@ -403,6 +406,14 @@ def build_v2_app(
                 ]
             )
         async with AsyncExitStack() as stack:
+            if verifier is not None:
+                stack.callback(verifier.close)
+            log_event(
+                logger,
+                logging.INFO,
+                "v2_api_key_checks",
+                api_key_checks="off" if verifier is None else "on",
+            )
             if serves_components and component_store is None:
                 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
                 from dfo_apis.stores.database.provider import (
@@ -442,7 +453,7 @@ def build_v2_app(
     )
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)
-    if (verifier := api_keys or api_key_verifier()) is not None:
+    if verifier is not None:
         app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
@@ -488,6 +499,7 @@ def build_v2_app(
                 store=store,
                 checks=edit_checks,
                 principals=operation_deps.first_party_reads,
+                buckets=cell.buckets,
                 answers=search_answers,
                 allowed_origins=origins,
             ),
@@ -497,10 +509,18 @@ def build_v2_app(
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
     if serves_components:
-        from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST, account_router
+        from dfo_apis.v2.component_accounts import (
+            DELETE_ACCOUNT,
+            KEY_USAGE,
+            MOVE_GUEST,
+            RESET_KEY_USAGE,
+            account_router,
+        )
         from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
 
-        app.state.private_paths = frozenset({SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST})
+        app.state.private_paths = frozenset(
+            {SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST, KEY_USAGE, RESET_KEY_USAGE}
+        )
         include_routes(
             app,
             account_router(presentation=presentation, datasets=cell.get, writes=component_writes),

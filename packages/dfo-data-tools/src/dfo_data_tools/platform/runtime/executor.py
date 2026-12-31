@@ -9,7 +9,8 @@ goes to the holder: through the default executor (`SaturationTrackingExecutor`),
 path submits through these: graph reads and their hedges (`read_policy.ReadPolicy.run`), the
 place-check probes (`place_scope.check_lists`) and same-shape reads, whose private loop runs
 on a `ContextCarryingExecutor`. A thread started outside any pool passes its future to
-`hold_thread`, as the SDMX hedge sends do (`sdmx.hedge`).
+`hold_thread`, as the SDMX hedge sends do (`sdmx.hedge`). So does a task that can outlive the
+request that starts it.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 # and every SaturationTrackingExecutor stamps its workers the same way.
 _worker_owner = threading.local()
 
-type ThreadHolder = Callable[[Future[Any]], None]
+type ThreadHolder = Callable[[Future[Any] | asyncio.Future[Any]], None]
 
 _holder: contextvars.ContextVar[ThreadHolder | None] = contextvars.ContextVar(
     "dfo_thread_holder", default=None
@@ -48,7 +49,7 @@ def holding_threads(hold: ThreadHolder) -> Generator[None]:
         _holder.reset(token)
 
 
-def hold_thread(future: Future[Any]) -> None:
+def hold_thread(future: Future[Any] | asyncio.Future[Any]) -> None:
     """Pass `future` to the bound holder, if any."""
     hold = _holder.get()
     if hold is not None:

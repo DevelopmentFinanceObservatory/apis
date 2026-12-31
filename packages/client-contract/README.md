@@ -312,9 +312,7 @@ including grouping, file type and bundle contents, are part of the issued result
 For a saved card or slot, recover the displayed version and the row selection
 before downloading. The all-rows file of a version can include other rows.
 
-Graph Explorer keeps its schema, schema node, terms, usage, checks, and schema search routes, including `GET /api/graph/schema/node/{ref+}`. `GET /api/presentation/shares/{id}` and `POST /api/search/stated-scope` also stay on their existing compatibility paths. The share-slot rows have their own
-activation group so those readers can stay available until their replacements
-are verified.
+Every version 1 operation the website mirrors has a row, so each can carry its group's notice and answer with its replacement once the group is retired. The validator refuses a table that lacks one. The website mirrors no `/api/skills` operation. A row whose operation has no `/v2` counterpart, such as `POST /api/graph/schema/check`, has an empty `next`. The reads of a saved share are in the `share-slots` group, apart from the writes, so they can stay available until their replacements are verified.
 
 Archived links issued at the old website Cloud Run hostname can meet its ingress
 restriction before they reach the gateway. Use the same path and query at

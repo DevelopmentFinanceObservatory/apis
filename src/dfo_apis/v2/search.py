@@ -22,6 +22,7 @@ from dfo_apis.search.models.stated_scope import StatedScopeRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.service import first_party_route_class
 from search.catalogue.artifact import CatalogueArtifact
@@ -105,6 +106,7 @@ def search_router(
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
     principals: Callable[[], Principals],
+    buckets: MinuteBuckets,
     answers: AnswerServices | None = None,
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
@@ -112,13 +114,14 @@ def search_router(
     (`dfo_apis.v2.answer.route`) and route 7 (`dfo_apis.v2.options`). `store` returns the
     dataset store a `base` body's and an options read's stored definition is read from.
     `answers` is what route 4 reads besides them and the admission both routes take, its
-    callers read from the environment when omitted. `allowed_origins` is the first-party
+    callers read from the environment and its per-minute buckets `buckets`, the app's, when
+    omitted. `allowed_origins` is the first-party
     allow-list route 4's `Origin` check reads. `checks` returns the checks route 5 stores by,
     which both routes check every edit they offer by, unless `answers.checks` names others."""
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
     from dfo_apis.v2.options import options_router
 
-    services = answers or AnswerServices(callers=AnswerCallers.from_env())
+    services = answers or AnswerServices(callers=AnswerCallers.from_env(), buckets=buckets)
     checks = services.checks or checks
     router = APIRouter()
 

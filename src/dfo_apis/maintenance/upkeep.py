@@ -998,7 +998,9 @@ def enqueue_live_refresh(
 ) -> tuple[int, int]:
     """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
     background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
-    builds were joined or enqueued, and how many failures there were."""
+    builds were joined or enqueued, and how many failures there were. A build that ran out of memory
+    lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count, as
+    none is queued."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -1020,6 +1022,8 @@ def enqueue_live_refresh(
                 left=len(due) - index,
             )
             return builds, failed + full_fails
+        if job.state == "failed":
+            continue
         builds += 1
         started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
         if started.state == "pending" and started.dispatched_at is None:
