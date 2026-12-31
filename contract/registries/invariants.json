@@ -221,7 +221,8 @@
     "id": "I-28",
     "statement": "A no-data outcome names the applicable registered reason in precedence order.",
     "tests": [
-      "tests/apis/app/openapi/test_code_registry.py::test_every_no_data_reason_is_a_registry_code"
+      "tests/apis/v2/answer/test_projection.py::test_a_no_data_refusal_is_coded_by_the_gate_its_reading_failed",
+      "tests/apis/app/openapi/test_code_registry.py::test_every_code_the_v2_contract_and_the_platform_answer_has_an_entry"
     ]
   },
   {
@@ -508,10 +509,10 @@
   },
   {
     "id": "I-64",
-    "statement": "A problem uses a stable registered code and an action. Retired codes remain reserved.",
+    "statement": "A problem uses a stable registered code and an action. A registered code keeps its meaning and its status.",
     "tests": [
       "tests/apis/v2/answer/test_projection.py::test_a_declined_answer_carries_the_registry_action_of_its_reason",
-      "tests/apis/contract/test_shared_contract.py::test_every_action_names_an_active_registry_code"
+      "tests/apis/contract/test_shared_contract.py::test_every_action_names_a_registry_code"
     ]
   },
   {

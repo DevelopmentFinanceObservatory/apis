@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from dfo_spec_kit.registry import REGISTRY
 from fastapi import APIRouter, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
@@ -120,33 +121,23 @@ def test_no_matching_surface_falls_back_to_platform_default():
     assert body["capability_version"] == PLATFORM_CAPABILITY_VERSION
 
 
-def test_codes_endpoint_serves_every_mounted_catalogue(surface_a, surface_b):
-    app = create_app([surface_a, surface_b])
-    client = TestClient(app)
+def test_codes_endpoint_serves_a_registered_code_with_its_surfaces_title(surface_a):
+    registered = _make_surface("b", "/api/b", "dataset_unknown", "vb")
+    client = TestClient(create_app([surface_a, registered]))
 
-    resp_a = client.get("/codes/a_code")
-    assert resp_a.status_code == 200
-    assert resp_a.json() == {
-        "code": "a_code",
-        "classification": None,
-        "definition": None,
-        "lifecycle": None,
-        "mappings": [],
-        "title": "A Title",
-        "detail": "a default detail",
-    }
-
-    resp_b = client.get("/codes/b_code")
-    assert resp_b.status_code == 200
-    assert resp_b.json() == {
-        "code": "b_code",
-        "classification": None,
-        "definition": None,
-        "lifecycle": None,
-        "mappings": [],
+    resp = client.get("/codes/dataset_unknown")
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "code": "dataset_unknown",
+        "classification": "refusal",
+        "definition": REGISTRY["dataset_unknown"].definition,
+        "mappings": [{"endpoint": "v2", "channel": "problem_details", "http_status": 404}],
         "title": "B Title",
         "detail": "b default detail",
     }
+
+    # A code that only a surface's catalogue holds has no entry.
+    assert client.get("/codes/a_code").status_code == 404
 
     resp_platform = client.get("/codes/internal_error")
     assert resp_platform.status_code == 200
@@ -711,13 +702,13 @@ def test_surface_cannot_shadow_the_platform_codes_registry():
     with pytest.raises(SurfaceConfigurationError):
         create_app([shadow])
 
-    legit = _make_surface("legit", "/api/legit", "legit_code", "v1")
+    legit = _make_surface("legit", "/api/legit", "dataset_unknown", "v1")
     app = create_app([legit])
     client = TestClient(app)
-    resp = client.get("/codes/legit_code")
+    resp = client.get("/codes/dataset_unknown")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["code"] == "legit_code"
+    assert body["code"] == "dataset_unknown"
     assert body["title"] == "Legit Title"
 
 

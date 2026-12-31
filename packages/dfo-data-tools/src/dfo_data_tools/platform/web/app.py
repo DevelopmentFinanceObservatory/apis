@@ -10,7 +10,7 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterator, Sequence
 from concurrent.futures import Executor
 from contextlib import (
     AbstractAsyncContextManager,
@@ -19,9 +19,10 @@ from contextlib import (
     asynccontextmanager,
     suppress,
 )
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated, Any
 
+from dfo_spec_kit.registry import REGISTRY
 from fastapi import APIRouter, FastAPI, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
@@ -29,7 +30,6 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -56,11 +56,9 @@ from dfo_data_tools.platform.telemetry.trace import (
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.cors import PlatformCORSMiddleware
-from dfo_data_tools.platform.web.doors import RouteKey, route_keys
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
-from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.caller import (
     CLIENT_HEADER,
     SERVICE_ACCOUNT_LOG_FIELDS,
@@ -77,6 +75,7 @@ from dfo_data_tools.platform.wire.codes import (
     CodeCatalogue,
     CodeRegistryEntry,
     merge_catalogues,
+    registry_entry_body,
 )
 from dfo_data_tools.platform.wire.problem import (
     PROBLEM_JSON,
@@ -127,19 +126,12 @@ class Surface:
     before `call_next`. Returning a spec as data avoids the
     `ServerErrorMiddleware` re-raise caused by exceptions in this layer.
 
-    `registry_endpoints` maps a route's `doors.RouteKey`, its method and its path
-    as the router declares it, to the code registry endpoint it serves, such as
-    `datasets.mint`, so two methods on one path can serve two endpoints. Admission checks
-    and exception classification for a request that route matches run with that
-    endpoint bound (`codes.bound_registry_endpoint`), so `registered_status`
-    reads the route's status for a code.
-
     `finish` runs on every refusal a request this surface serves answers with, whichever
     produced it: an admission check, `classify`, the platform default when `classify` returns
     `None` (a timeout, an uncaught exception, a routing 404 or 405), or the platform's
-    refusal of a code the surface did not register. It runs with the route's registry endpoint
-    bound and returns the spec to render, so a member every body states is decided once. A
-    `finish` that raises is logged, and the refusal renders as it was classified.
+    refusal of a code the surface did not register. It returns the spec to render, so a
+    member every body states is decided once. A `finish` that raises is logged, and the
+    refusal renders as it was classified.
 
     `request_scope` returns a context manager entered around each request the
     surface serves, after its admission checks and before dependencies run. It
@@ -173,7 +165,6 @@ class Surface:
     exception_exemplars: tuple[BaseException, ...] = ()
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None
     middleware: tuple[Callable[[Request], ProblemSpec | None], ...] = ()
-    registry_endpoints: Mapping[RouteKey, str] = field(default_factory=dict)
     request_scope: Callable[[], AbstractContextManager[object]] | None = None
     public_paths: frozenset[str] = frozenset()
     description: str = ""
@@ -306,12 +297,6 @@ def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
                     "another surface's handler or the platform default instead of this "
                     "surface's own."
                 )
-        unrouted = sorted(set(surface.registry_endpoints) - route_keys(surface.router))
-        if unrouted:
-            raise SurfaceConfigurationError(
-                f"surface {surface.name!r} names registry endpoints for {unrouted!r}, which "
-                "no route on its router declares, so no request would bind them."
-            )
         get_paths = {
             route.path
             for route in surface.router.routes
@@ -898,16 +883,6 @@ def _envelope_for(request: Request, ctx: _AppContext) -> Envelope:
     return ctx.surface_envelopes[surface.name]
 
 
-def _registry_endpoint(surface: Surface, scope: Scope) -> str | None:
-    """The code registry endpoint of the first surface route that fully matches `scope`, as
-    the router would pick it, or `None` when that route names none."""
-    for route in surface.router.routes:
-        if isinstance(route, BaseRoute) and route.matches(scope)[0] == Match.FULL:
-            key = (scope.get("method", ""), getattr(route, "path", ""))
-            return surface.registry_endpoints.get(key)
-    return None
-
-
 def _log_refusal(surface: Surface | None, spec: ProblemSpec, exc: BaseException | None) -> None:
     """Log the line a classifier or admission check named for this refusal, after the name of
     the surface that classified it, with `exc`'s traceback when the spec requests it, so both
@@ -927,12 +902,10 @@ async def _admission_dispatch(
     """
     surface = matching_surface(request.url.path, ctx.surfaces)
     if surface is not None:
-        endpoint = _registry_endpoint(surface, request.scope) if surface.middleware else None
         for check in surface.middleware:
-            with codes.bound_registry_endpoint(endpoint):
-                spec = check(request)
+            spec = check(request)
             if spec is not None:
-                spec = _finished(surface, spec, endpoint)
+                spec = _finished(surface, spec)
                 _log_refusal(surface, spec, None)
                 response = _envelope_for(request, ctx).render(spec)
                 trace_id = getattr(request.state, "trace_id", None)
@@ -959,10 +932,8 @@ def _classify_and_envelope(
     surface = matching_surface(request.url.path, ctx.surfaces)
     envelope = _envelope_for(request, ctx)
     if surface is not None:
-        endpoint = _registry_endpoint(surface, request.scope)
         try:
-            with codes.bound_registry_endpoint(endpoint):
-                spec = surface.classify(exc)
+            spec = surface.classify(exc)
         except Exception:
             logger.exception(
                 "surface %r's classify() raised while classifying %s; "
@@ -984,20 +955,19 @@ def _classify_and_envelope(
                     surface.name,
                     type(exc).__name__,
                 )
-            return _finished(surface, spec, endpoint), envelope, surface.name
+            return _finished(surface, spec), envelope, surface.name
     spec = refusal.classify_default(exc)
     _log_refusal(None, spec, exc)
     if surface is not None:
-        return _finished(surface, spec, endpoint), envelope, None
+        return _finished(surface, spec), envelope, None
     return spec, envelope, None
 
 
-def _finished(surface: Surface, spec: ProblemSpec, endpoint: str | None) -> ProblemSpec:
-    """`spec` after `surface.finish`, run with `endpoint` bound. A `finish` that raises is
-    logged, and `spec` renders as it was classified."""
+def _finished(surface: Surface, spec: ProblemSpec) -> ProblemSpec:
+    """`spec` after `surface.finish`. A `finish` that raises is logged, and `spec` renders as
+    it was classified."""
     try:
-        with codes.bound_registry_endpoint(endpoint):
-            return surface.finish(spec)
+        return surface.finish(spec)
     except Exception:
         logger.exception(
             "surface %r's finish() raised on code %r; rendering the refusal as classified",
@@ -1074,9 +1044,7 @@ async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JS
             unhandled = refusal.render_unhandled_refusal()
             surface = matching_surface(request.url.path, ctx.surfaces)
             if surface is not None:
-                unhandled = _finished(
-                    surface, unhandled, _registry_endpoint(surface, request.scope)
-                )
+                unhandled = _finished(surface, unhandled)
             response = ctx.envelope.render(unhandled)
             response.headers[TRACE_ID_HEADER] = header_trace_id
             return response
@@ -1087,22 +1055,19 @@ async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JS
 
 
 def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
-    """Build the `/codes/{code}` handler from the merged platform registry.
+    """Build the `/codes/{code}` handler, which serves the code registry's entries with the
+    merged catalogue's titles.
 
-    Registry entries return code metadata without an envelope. Unknown codes
-    render through the envelope and include `PLATFORM_CAPABILITY_VERSION`.
+    Registry entries return code metadata without an envelope. A code with no entry
+    renders through the envelope and includes `PLATFORM_CAPABILITY_VERSION`.
     """
 
     async def get_code(
         code: Annotated[str, Path(openapi_examples=_CODE_EXAMPLE)],
     ) -> CodeRegistryEntry | JSONResponse:
-        catalogue_entry = ctx.registry.get(code)
-        registry_entry = codes.V1_REGISTRY[code] if code in codes.V1_REGISTRY else None  # noqa: SIM401 -- CodeRegistry has no .get()
-        if catalogue_entry is None and registry_entry is None:
+        if code not in REGISTRY:
             return refusal.render_code_not_found_refusal(ctx.envelope, code=code)
-        return codes.registry_entry_body(
-            code=code, registry_entry=registry_entry, catalogue_entry=catalogue_entry
-        )
+        return registry_entry_body(REGISTRY[code], ctx.registry.get(code))
 
     return get_code
 
